@@ -1,0 +1,537 @@
+package com.example.data.network
+
+import com.example.data.local.ApiConnectionDao
+import com.example.data.security.LocalCredentialCrypto
+import com.example.model.AssetClass
+import com.example.model.ExchangeId
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
+import okhttp3.Request
+import org.json.JSONArray
+import org.json.JSONObject
+import java.util.concurrent.ConcurrentHashMap
+import kotlin.math.pow
+
+data class RemoteSymbolEntry(
+    val providerId: String,
+    val providerShortName: String,
+    val symbol: String,
+    val displayName: String,
+    val baseAsset: String,
+    val quoteAsset: String,
+    val description: String,
+    val assetClass: AssetClass,
+    val minTick: Double
+) {
+    val searchKey: String = buildSearchKey(
+        symbol = symbol,
+        displayName = displayName,
+        baseAsset = baseAsset,
+        description = description,
+        providerShortName = providerShortName
+    )
+
+    companion object {
+        fun buildSearchKey(
+            symbol: String,
+            displayName: String,
+            baseAsset: String,
+            description: String,
+            providerShortName: String
+        ): String {
+            val cleanBase = baseAsset.uppercase()
+                .removeSuffix("USDT")
+                .removeSuffix("USDC")
+                .removeSuffix("USD")
+                .removePrefix("1000")
+            val alias = SymbolCatalogService.coinAliasFor(cleanBase)
+            return "${symbol.uppercase()}|${displayName.uppercase()}|${baseAsset.uppercase()}|${description.uppercase()}|${providerShortName.uppercase()}|$alias"
+        }
+    }
+}
+
+/**
+ * Fetches, normalizes, and caches exchange trading pair catalogs in memory with a 10-minute TTL
+ * and curated fallback pairs so typing prefixes ("bt") or full names ("bitcoin") always works instantly.
+ */
+class SymbolCatalogService(
+    private val apiConnectionDao: ApiConnectionDao? = null
+) {
+    private data class CachedList(
+        val fetchedAtMs: Long,
+        val items: List<RemoteSymbolEntry>
+    )
+
+    private val cache = ConcurrentHashMap<String, CachedList>()
+    private val mutexes = ConcurrentHashMap<String, Mutex>()
+
+    suspend fun getCatalogForProviders(
+        providerIds: Set<String>,
+        forceRefresh: Boolean = false
+    ): List<RemoteSymbolEntry> = withContext(Dispatchers.IO) {
+        val supported = providerIds.filter { it in SUPPORTED_CATALOG_PROVIDERS }
+        if (supported.isEmpty()) return@withContext emptyList()
+
+        val lists = coroutineScope {
+            supported.map { pid ->
+                async {
+                    runCatching { loadProviderCatalog(pid, forceRefresh) }
+                        .getOrElse { fallbackCatalogFor(pid) }
+                }
+            }.awaitAll()
+        }
+        lists.flatten()
+    }
+
+    private suspend fun loadProviderCatalog(providerId: String, forceRefresh: Boolean): List<RemoteSymbolEntry> {
+        val now = System.currentTimeMillis()
+        val existing = cache[providerId]
+        if (!forceRefresh && existing != null && (now - existing.fetchedAtMs) < CACHE_TTL_MS && existing.items.isNotEmpty()) {
+            return existing.items
+        }
+        val lock = mutexes.getOrPut(providerId) { Mutex() }
+        return lock.withLock {
+            val recheck = cache[providerId]
+            if (!forceRefresh && recheck != null && (System.currentTimeMillis() - recheck.fetchedAtMs) < CACHE_TTL_MS && recheck.items.isNotEmpty()) {
+                return@withLock recheck.items
+            }
+            val fetched = when (providerId) {
+                ExchangeId.BITGET_FUTURES.id -> fetchBitgetFuturesCatalog()
+                ExchangeId.BINANCE_SPOT.id -> fetchBinanceSpotCatalog()
+                ExchangeId.COINBASE.id -> fetchCoinbaseCatalog()
+                ExchangeId.ALPACA.id -> fetchAlpacaCatalog()
+                else -> emptyList()
+            }
+            val fallback = fallbackCatalogFor(providerId)
+            val merged = if (fetched.isNotEmpty()) {
+                val existingKeys = fetched.mapTo(HashSet(fetched.size)) { it.symbol.uppercase() }
+                val extras = fallback.filter { it.symbol.uppercase() !in existingKeys }
+                if (extras.isEmpty()) fetched else fetched + extras
+            } else {
+                fallback
+            }
+            if (merged.isNotEmpty()) {
+                cache[providerId] = CachedList(System.currentTimeMillis(), merged)
+                merged
+            } else {
+                recheck?.items ?: emptyList()
+            }
+        }
+    }
+
+    private fun fetchBitgetFuturesCatalog(): List<RemoteSymbolEntry> {
+        val req = Request.Builder()
+            .url("https://api.bitget.com/api/v2/mix/market/contracts?productType=USDT-FUTURES")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        return NetworkClient.httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            parseBitgetFuturesCatalogJson(resp.body?.string().orEmpty())
+        }
+    }
+
+    private fun fetchBinanceSpotCatalog(): List<RemoteSymbolEntry> {
+        val hosts = listOf(
+            "https://api.binance.com/api/v3/exchangeInfo",
+            "https://data-api.binance.vision/api/v3/exchangeInfo"
+        )
+        for (url in hosts) {
+            val req = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            val parsed = runCatching {
+                NetworkClient.httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) emptyList()
+                    else parseBinanceSpotCatalogJson(resp.body?.string().orEmpty())
+                }
+            }.getOrDefault(emptyList())
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return emptyList()
+    }
+
+    private fun fetchCoinbaseCatalog(): List<RemoteSymbolEntry> {
+        val req = Request.Builder()
+            .url("https://api.exchange.coinbase.com/products")
+            .header("Accept", "application/json")
+            .header("User-Agent", "DegenView-Android/1.0")
+            .get()
+            .build()
+        return NetworkClient.httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            parseCoinbaseCatalogJson(resp.body?.string().orEmpty())
+        }
+    }
+
+    private suspend fun fetchAlpacaCatalog(): List<RemoteSymbolEntry> {
+        val conn = apiConnectionDao?.getById(ExchangeId.ALPACA.id) ?: return emptyList()
+        val creds = LocalCredentialCrypto.decryptMap(conn.encryptedPayload)
+        val key = creds["apiKey"].orEmpty().trim()
+        val secret = creds["apiSecret"].orEmpty().trim()
+        if (key.isBlank() || secret.isBlank()) return emptyList()
+        val host = if (conn.environment.equals("DEMO", ignoreCase = true)) {
+            "https://paper-api.alpaca.markets"
+        } else {
+            "https://api.alpaca.markets"
+        }
+        val req = Request.Builder()
+            .url("$host/v2/assets?status=active&asset_class=us_equity")
+            .header("APCA-API-KEY-ID", key)
+            .header("APCA-API-SECRET-KEY", secret)
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        return NetworkClient.httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyList()
+            parseAlpacaAssetsCatalogJson(resp.body?.string().orEmpty())
+        }
+    }
+
+    companion object {
+        private const val CACHE_TTL_MS = 10 * 60 * 1000L
+
+        val SUPPORTED_CATALOG_PROVIDERS: Set<String> = setOf(
+            ExchangeId.BITGET_FUTURES.id,
+            ExchangeId.BINANCE_SPOT.id,
+            ExchangeId.COINBASE.id,
+            ExchangeId.ALPACA.id
+        )
+
+        private val COIN_FULL_NAMES: Map<String, String> = mapOf(
+            "BTC" to "BITCOIN XBT",
+            "XBT" to "BITCOIN BTC",
+            "ETH" to "ETHEREUM ETHER",
+            "SOL" to "SOLANA",
+            "BNB" to "BINANCE COIN BNB",
+            "XRP" to "RIPPLE XRP",
+            "ADA" to "CARDANO",
+            "DOGE" to "DOGECOIN",
+            "AVAX" to "AVALANCHE",
+            "DOT" to "POLKADOT",
+            "LINK" to "CHAINLINK",
+            "MATIC" to "POLYGON POL",
+            "POL" to "POLYGON MATIC",
+            "SUI" to "SUI NETWORK",
+            "TON" to "TONCOIN TELEGRAM",
+            "TRX" to "TRON",
+            "LTC" to "LITECOIN",
+            "BCH" to "BITCOIN CASH",
+            "NEAR" to "NEAR PROTOCOL",
+            "APT" to "APTOS",
+            "ARB" to "ARBITRUM",
+            "OP" to "OPTIMISM",
+            "PEPE" to "PEPE MEME",
+            "SHIB" to "SHIBA INU",
+            "WIF" to "DOGWIFHAT",
+            "BONK" to "BONK INU",
+            "UNI" to "UNISWAP",
+            "AAVE" to "AAVE DEFI",
+            "ATOM" to "COSMOS",
+            "FIL" to "FILECOIN",
+            "INJ" to "INJECTIVE",
+            "TIA" to "CELESTIA",
+            "SEI" to "SEI NETWORK",
+            "FET" to "FETCH AI ASI",
+            "RENDER" to "RENDER RNDR",
+            "TAO" to "BITTENSOR",
+            "HYPE" to "HYPERLIQUID",
+            "XAU" to "GOLD ORO",
+            "PAXG" to "PAX GOLD ORO XAU"
+        )
+
+        fun coinAliasFor(baseCoin: String): String =
+            COIN_FULL_NAMES[baseCoin.uppercase().trim()].orEmpty()
+
+        fun matchesMarketQuery(
+            query: String,
+            symbol: String,
+            displayName: String,
+            description: String,
+            providerShortName: String,
+            extraSearchKey: String? = null
+        ): Boolean {
+            val trimmed = query.trim().uppercase()
+            if (trimmed.isEmpty()) return true
+            val compactQuery = trimmed.replace("/", "").replace("-", "").replace(" ", "")
+            val cleanBase = symbol.uppercase()
+                .removeSuffix("USDT")
+                .removeSuffix("USDC")
+                .removeSuffix("USD")
+                .removeSuffix("-SWAP")
+                .removePrefix("1000")
+            val haystack = extraSearchKey ?: buildString {
+                append(symbol.uppercase()).append('|')
+                append(displayName.uppercase()).append('|')
+                append(description.uppercase()).append('|')
+                append(providerShortName.uppercase()).append('|')
+                append(coinAliasFor(cleanBase))
+            }
+            if (haystack.contains(trimmed)) return true
+            val compactSymbol = symbol.uppercase().replace("/", "").replace("-", "")
+            if (compactQuery.isNotEmpty() && compactSymbol.contains(compactQuery)) return true
+            val tokens = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
+            return tokens.size > 1 && tokens.all { haystack.contains(it) }
+        }
+
+        private data class SeedPair(val base: String, val name: String, val tick: Double)
+
+        private val POPULAR_CRYPTO_PAIRS: List<SeedPair> = listOf(
+            SeedPair("BTC", "Bitcoin", 0.1),
+            SeedPair("ETH", "Ethereum", 0.01),
+            SeedPair("SOL", "Solana", 0.001),
+            SeedPair("BNB", "Binance Coin", 0.01),
+            SeedPair("XRP", "Ripple", 0.0001),
+            SeedPair("DOGE", "Dogecoin", 0.00001),
+            SeedPair("ADA", "Cardano", 0.0001),
+            SeedPair("AVAX", "Avalanche", 0.001),
+            SeedPair("LINK", "Chainlink", 0.001),
+            SeedPair("SUI", "Sui", 0.0001),
+            SeedPair("TON", "Toncoin", 0.001),
+            SeedPair("TRX", "Tron", 0.00001),
+            SeedPair("DOT", "Polkadot", 0.001),
+            SeedPair("LTC", "Litecoin", 0.01),
+            SeedPair("BCH", "Bitcoin Cash", 0.01),
+            SeedPair("NEAR", "Near Protocol", 0.001),
+            SeedPair("APT", "Aptos", 0.001),
+            SeedPair("ARB", "Arbitrum", 0.0001),
+            SeedPair("OP", "Optimism", 0.0001),
+            SeedPair("PEPE", "Pepe", 0.00000001),
+            SeedPair("SHIB", "Shiba Inu", 0.00000001),
+            SeedPair("WIF", "Dogwifhat", 0.0001),
+            SeedPair("BONK", "Bonk", 0.0000001),
+            SeedPair("UNI", "Uniswap", 0.001),
+            SeedPair("AAVE", "Aave", 0.01),
+            SeedPair("ATOM", "Cosmos", 0.001),
+            SeedPair("FIL", "Filecoin", 0.001),
+            SeedPair("INJ", "Injective", 0.001),
+            SeedPair("TIA", "Celestia", 0.001),
+            SeedPair("SEI", "Sei", 0.0001),
+            SeedPair("FET", "Fetch.ai", 0.0001),
+            SeedPair("RENDER", "Render", 0.001),
+            SeedPair("TAO", "Bittensor", 0.1),
+            SeedPair("PAXG", "PAX Gold", 0.1)
+        )
+
+        fun fallbackCatalogFor(providerId: String): List<RemoteSymbolEntry> = when (providerId) {
+            ExchangeId.BITGET_FUTURES.id -> POPULAR_CRYPTO_PAIRS.map { p ->
+                val sym = if (p.base == "PEPE" || p.base == "SHIB" || p.base == "BONK") {
+                    "${p.base}USDT"
+                } else {
+                    "${p.base}USDT"
+                }
+                RemoteSymbolEntry(
+                    providerId = ExchangeId.BITGET_FUTURES.id,
+                    providerShortName = ExchangeId.BITGET_FUTURES.shortName,
+                    symbol = sym,
+                    displayName = "${p.base}/USDT",
+                    baseAsset = p.base,
+                    quoteAsset = "USDT",
+                    description = "${p.name} USDT-M Perpetual",
+                    assetClass = inferCryptoAssetClass(p.base),
+                    minTick = p.tick
+                )
+            }
+            ExchangeId.BINANCE_SPOT.id -> POPULAR_CRYPTO_PAIRS.map { p ->
+                RemoteSymbolEntry(
+                    providerId = ExchangeId.BINANCE_SPOT.id,
+                    providerShortName = ExchangeId.BINANCE_SPOT.shortName,
+                    symbol = "${p.base}USDT",
+                    displayName = "${p.base}/USDT",
+                    baseAsset = p.base,
+                    quoteAsset = "USDT",
+                    description = "Binance ${p.name} Spot",
+                    assetClass = inferCryptoAssetClass(p.base),
+                    minTick = p.tick
+                )
+            }
+            ExchangeId.COINBASE.id -> listOf("BTC", "ETH", "SOL", "XRP", "DOGE", "ADA", "AVAX", "LINK", "LTC", "SUI").map { base ->
+                RemoteSymbolEntry(
+                    providerId = ExchangeId.COINBASE.id,
+                    providerShortName = ExchangeId.COINBASE.shortName,
+                    symbol = "$base-USD",
+                    displayName = "$base/USD",
+                    baseAsset = base,
+                    quoteAsset = "USD",
+                    description = "Coinbase ${coinAliasFor(base).ifBlank { base }} Spot",
+                    assetClass = AssetClass.CRYPTO,
+                    minTick = if (base == "BTC" || base == "ETH") 0.01 else 0.001
+                )
+            }
+            else -> emptyList()
+        }
+
+        private fun inferCryptoAssetClass(baseCoin: String): AssetClass =
+            when (baseCoin.uppercase()) {
+                "XAU", "PAXG", "XAUT" -> AssetClass.GOLD
+                else -> AssetClass.CRYPTO
+            }
+
+        private fun tickFromDecimals(decimals: Int): Double {
+            if (decimals <= 0) return 1.0
+            return 10.0.pow(-decimals.coerceIn(1, 8))
+        }
+
+        fun parseBitgetFuturesCatalogJson(raw: String): List<RemoteSymbolEntry> {
+            if (!raw.trimStart().startsWith("{")) return emptyList()
+            val arr = JSONObject(raw).optJSONArray("data") ?: return emptyList()
+            val out = ArrayList<RemoteSymbolEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val status = obj.optString("symbolStatus", "normal")
+                if (status != "normal" && status.isNotBlank()) continue
+                val sym = obj.optString("symbol").uppercase().trim()
+                if (sym.isBlank()) continue
+                val base = obj.optString("baseCoin", sym.removeSuffix("USDT")).uppercase()
+                val quote = obj.optString("quoteCoin", "USDT").uppercase()
+                val decimals = obj.optInt("pricePlace", 2)
+                val fullName = coinAliasFor(base).split(' ').firstOrNull().orEmpty()
+                val desc = if (fullName.isNotBlank()) "$fullName $base/$quote USDT-M Perpetual" else "$base/$quote USDT-M Perpetual"
+                out.add(
+                    RemoteSymbolEntry(
+                        providerId = ExchangeId.BITGET_FUTURES.id,
+                        providerShortName = ExchangeId.BITGET_FUTURES.shortName,
+                        symbol = sym,
+                        displayName = "$base/$quote",
+                        baseAsset = base,
+                        quoteAsset = quote,
+                        description = desc,
+                        assetClass = inferCryptoAssetClass(base),
+                        minTick = tickFromDecimals(decimals)
+                    )
+                )
+            }
+            return out.sortedBy { it.symbol }
+        }
+
+        fun parseBinanceSpotCatalogJson(raw: String): List<RemoteSymbolEntry> {
+            if (!raw.trimStart().startsWith("{")) return emptyList()
+            val arr = JSONObject(raw).optJSONArray("symbols") ?: return emptyList()
+            val out = ArrayList<RemoteSymbolEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val status = obj.optString("status")
+                if (status != "TRADING") continue
+                if (obj.has("isSpotTradingAllowed") && !obj.optBoolean("isSpotTradingAllowed", true)) continue
+                val sym = obj.optString("symbol").uppercase().trim()
+                if (sym.isBlank()) continue
+                val base = obj.optString("baseAsset", sym).uppercase()
+                val quote = obj.optString("quoteAsset", "USDT").uppercase()
+                if (quote !in setOf("USDT", "USDC", "FDUSD", "BTC", "ETH", "EUR", "USD")) continue
+                var tick = tickFromDecimals(obj.optInt("quotePrecision", 2))
+                val filters = obj.optJSONArray("filters")
+                if (filters != null) {
+                    for (f in 0 until filters.length()) {
+                        val fObj = filters.optJSONObject(f) ?: continue
+                        if (fObj.optString("filterType") == "PRICE_FILTER") {
+                            fObj.optString("tickSize").toDoubleOrNull()?.takeIf { it > 0.0 }?.let { tick = it }
+                            break
+                        }
+                    }
+                }
+                val fullName = coinAliasFor(base).split(' ').firstOrNull().orEmpty()
+                val desc = if (fullName.isNotBlank()) "Binance $fullName ($base/$quote) Spot" else "Binance $base/$quote Spot"
+                out.add(
+                    RemoteSymbolEntry(
+                        providerId = ExchangeId.BINANCE_SPOT.id,
+                        providerShortName = ExchangeId.BINANCE_SPOT.shortName,
+                        symbol = sym,
+                        displayName = "$base/$quote",
+                        baseAsset = base,
+                        quoteAsset = quote,
+                        description = desc,
+                        assetClass = inferCryptoAssetClass(base),
+                        minTick = tick
+                    )
+                )
+            }
+            return out.sortedWith(
+                compareBy<RemoteSymbolEntry> {
+                    when (it.quoteAsset) {
+                        "USDT" -> 0
+                        "USDC" -> 1
+                        else -> 2
+                    }
+                }.thenBy { it.symbol }
+            )
+        }
+
+        fun parseCoinbaseCatalogJson(raw: String): List<RemoteSymbolEntry> {
+            val trimmed = raw.trimStart()
+            if (!trimmed.startsWith("[")) return emptyList()
+            val arr = JSONArray(trimmed)
+            val out = ArrayList<RemoteSymbolEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val status = obj.optString("status", "online")
+                val disabled = obj.optBoolean("trading_disabled", false)
+                if (status != "online" || disabled) continue
+                val id = obj.optString("id").uppercase().trim()
+                if (id.isBlank()) continue
+                val base = obj.optString("base_currency", id).uppercase()
+                val quote = obj.optString("quote_currency", "USD").uppercase()
+                val tick = obj.optString("quote_increment").toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.01
+                out.add(
+                    RemoteSymbolEntry(
+                        providerId = ExchangeId.COINBASE.id,
+                        providerShortName = ExchangeId.COINBASE.shortName,
+                        symbol = id,
+                        displayName = "$base/$quote",
+                        baseAsset = base,
+                        quoteAsset = quote,
+                        description = "Coinbase $base/$quote Spot",
+                        assetClass = inferCryptoAssetClass(base),
+                        minTick = tick
+                    )
+                )
+            }
+            return out.sortedWith(
+                compareBy<RemoteSymbolEntry> {
+                    when (it.quoteAsset) {
+                        "USD" -> 0
+                        "USDT", "USDC" -> 1
+                        else -> 2
+                    }
+                }.thenBy { it.symbol }
+            )
+        }
+
+        fun parseAlpacaAssetsCatalogJson(raw: String): List<RemoteSymbolEntry> {
+            val trimmed = raw.trimStart()
+            if (!trimmed.startsWith("[")) return emptyList()
+            val arr = JSONArray(trimmed)
+            val out = ArrayList<RemoteSymbolEntry>(arr.length().coerceAtMost(2000))
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (!obj.optBoolean("tradable", false)) continue
+                val status = obj.optString("status", "active")
+                if (status != "active") continue
+                val ticker = obj.optString("symbol").uppercase().trim()
+                if (ticker.isBlank() || ticker.contains(".")) continue
+                val name = obj.optString("name", ticker).ifBlank { ticker }
+                val exch = obj.optString("exchange", "US").ifBlank { "US" }
+                out.add(
+                    RemoteSymbolEntry(
+                        providerId = ExchangeId.ALPACA.id,
+                        providerShortName = ExchangeId.ALPACA.shortName,
+                        symbol = ticker,
+                        displayName = ticker,
+                        baseAsset = ticker,
+                        quoteAsset = "USD",
+                        description = "$name ($exch)",
+                        assetClass = AssetClass.STOCK,
+                        minTick = 0.01
+                    )
+                )
+            }
+            return out.sortedBy { it.symbol }
+        }
+    }
+}

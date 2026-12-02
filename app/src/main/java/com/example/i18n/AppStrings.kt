@@ -1,0 +1,956 @@
+package com.example.i18n
+
+import androidx.compose.runtime.Immutable
+import androidx.compose.runtime.staticCompositionLocalOf
+
+enum class AppLanguage(val code: String, val label: String) {
+    ES("es", "Español"),
+    EN("en", "English");
+
+    companion object {
+        fun fromCode(code: String): AppLanguage =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: ES
+    }
+}
+
+@Immutable
+sealed interface AppStrings {
+    val language: AppLanguage
+    // Top bar & status
+    val liveWs: String
+    val restFallback: String
+    val cachedOffline: String
+    val loadingHistory: String
+    val barsLoadedSuffix: String
+    val replayBadge: String
+    // Bottom actions / navigation
+    val navChart: String
+    val navPine: String
+    val navReplay: String
+    val navAlerts: String
+    val navSettings: String
+    // Watchlist
+    val marketsTitle: String
+    val searchSymbolHint: String
+    val favoritesOnly: String
+    val allExchanges: String
+    val addCustomSymbol: String
+    val symbolPlaceholder: String
+    val add: String
+    val assetCrypto: String
+    val assetGold: String
+    val assetIndex: String
+    val assetStock: String
+    // Pine Studio
+    val pineStudioTitle: String
+    val tabInputs: String
+    val tabEditor: String
+    val tabScripts: String
+    val tabLogs: String
+    val compileAndApply: String
+    val saveScript: String
+    val newScript: String
+    val duplicateScript: String
+    val resetInputs: String
+    val activeOnChart: String
+    val builtInBadge: String
+    val noDiagnostics: String
+    val compiledOk: String
+    val scriptSaved: String
+    val scriptNamePrompt: String
+    val scriptFilterHint: String
+    // Replay
+    val replayTitle: String
+    val replaySelectPrompt: String
+    val replayStep: String
+    val replayPlay: String
+    val replayPause: String
+    val replayExit: String
+    val replayBarLabel: String
+    // Alerts
+    val alertsTitle: String
+    val addPriceAlert: String
+    val conditionAbove: String
+    val conditionBelow: String
+    val targetPrice: String
+    val webhookUrlLabel: String
+    val enableNotificationsBtn: String
+    val notificationsGranted: String
+    val alertHistory: String
+    val noAlertsYet: String
+    val testWebhook: String
+    // Complete Settings
+    val settingsTitle: String
+    val languageSetting: String
+    val preferPollingSetting: String
+    val preferPollingSubtitle: String
+    val clearCacheBtn: String
+    val cacheClearedMsg: String
+    val aboutLicenseTitle: String
+    val aboutLicenseBody: String
+    val settingsTabGeneral: String
+    val settingsTabChart: String
+    val settingsTabAlerts: String
+    val showGridLabel: String
+    val showVolumeLabel: String
+    val showCountdownLabel: String
+    val showHudLabel: String
+    val crosshairMagnetLabel: String
+    val candleThemeLabel: String
+    val historyDepthLabel: String
+    val alertSoundLabel: String
+    val alertVibrateLabel: String
+    val cachedBarsStats: String
+    val clearDrawingsBtn: String
+    val openBrokersHubTitle: String
+    val openBrokersHubSub: String
+    // Drawing Tools
+    val drawToolsTitle: String
+    val toolCursor: String
+    val toolHorizontal: String
+    val toolTrendLine: String
+    val toolRay: String
+    val toolFib: String
+    val toolRect: String
+    val toolLongRr: String
+    val toolShortRr: String
+    val toolNote: String
+    val drawDeleteSelected: String
+    val drawClearAll: String
+    val drawHintTapDrag: String
+    val drawNotePrompt: String
+    // Brokers, Exchanges & Custom API Engine
+    val brokersHubTitle: String
+    val tabExchangesBrokers: String
+    val tabCustomApiEngine: String
+    val testConnectionBtn: String
+    val saveCredentialsBtn: String
+    val deleteCredentialsBtn: String
+    val environmentLive: String
+    val environmentDemo: String
+    val connectedBadge: String
+    val publicOnlyBadge: String
+    val keyRequiredBadge: String
+    val addSymbolFromProvider: String
+    val customApiNameLabel: String
+    val customApiBaseUrlLabel: String
+    val customApiPathLabel: String
+    val customApiAuthModeLabel: String
+    val customApiJsonPathLabel: String
+    val customApiCreateBtn: String
+    val customApiTestBtn: String
+    val customApiQuickTemplate: String
+    // Chart & Mew Evo HUD
+    val rsiLabel: String
+    val mewActiveHint: String
+    val mewDivOnlyHint: String
+    val orbActiveHint: String
+    val setupWaitingCross: String
+    val entryPendingBadge: String
+    val entryActiveBadge: String
+    val dashboardResult: String
+    val dashboardTotal: String
+    val dashboardWinRate: String
+    // Fullscreen, Theme, Visibility, Paste, 15 Drawings & Side Drawer
+    val fullScreenModeLabel: String
+    val fullScreenModeSub: String
+    val themeModeLabel: String
+    val darkModeBtn: String
+    val lightModeBtn: String
+    val themePresetsLabel: String
+    val accentColorLabel: String
+    val chartBgColorLabel: String
+    val visibleExchangesLabel: String
+    val visibleExchangesSub: String
+    val pastePineClipboard: String
+    val pasteEmptyMsg: String
+    val useLivePrice: String
+    val toolHorizRay: String
+    val toolVertical: String
+    val toolCrossLine: String
+    val toolExtended: String
+    val toolChannel: String
+    val toolPriceRange: String
+    val toolArrow: String
+    val drawStep1Hint: String
+    val drawStep2Hint: String
+    val drawSingleTapHint: String
+    val drawEditLabel: String
+    val drawDuplicate: String
+    val sideDrawerTools: String
+    val sideDrawerIndicators: String
+    val sideDrawerFavorites: String
+    val sideDrawerAll: String
+    val sideDrawerSearchInd: String
+    // Module 1: Drawing Precision, Undo/Redo, Lock, Continuous & Exact Coordinates
+    val drawUndo: String
+    val drawRedo: String
+    val drawLock: String
+    val drawUnlock: String
+    val drawContinuousMode: String
+    val drawCoordsBtn: String
+    val drawCoordsTitle: String
+    val drawPrice1Label: String
+    val drawPrice2Label: String
+    val drawEntryPrice: String
+    val drawTakeProfitPrice: String
+    val drawStopLossPrice: String
+    val drawChannelPrice3: String
+    val drawSaveCoords: String
+    // Module 2: Indicators, Subpanes, Movable HUD & Interactive Alerts
+    val indLegendTitle: String
+    val indHide: String
+    val indShow: String
+    val indMoveUp: String
+    val indMoveDown: String
+    val indRemove: String
+    val jumpToLatest: String
+    val quickAlertAtPrice: String
+    val alertCreatedMsg: String
+    val alertMovedMsg: String
+    // Module 3: Replay Pro, Watchlist/Stream, Alerts Pro, Pine Studio Copy/Undo & Local Backup
+    val replayStepBack: String
+    val reconnectStream: String
+    val deleteSymbol: String
+    val clearAlertHistory: String
+    val currentMarketAlerts: String
+    val allMarketsAlerts: String
+    val editAlertTitle: String
+    val copyCodeBtn: String
+    val codeCopiedMsg: String
+    val undoEditBtn: String
+    val backupTitle: String
+    val backupSub: String
+    val exportBackupBtn: String
+    val importBackupBtn: String
+    val backupCopiedMsg: String
+    val backupInvalidMsg: String
+    // Module 1 (Phase 2): API-filtered search & full catalogs
+    val searchActiveApisSub: String
+    val searchRefreshLabel: String
+    val fullCatalogCountSuffix: String
+    val enablePublicApiBtn: String
+    val disablePublicApiBtn: String
+    // Module 2 (Phase 2): Chart types & image snapshot
+    val chartTypeTitle: String
+    val chartCandles: String
+    val chartHollowCandles: String
+    val chartHeikinAshi: String
+    val chartOhlcBars: String
+    val chartLine: String
+    val chartArea: String
+    val chartBaseline: String
+    val chartRenko: String
+    val chartKagi: String
+    val snapshotBtnDesc: String
+    val snapshotSavedMsg: String
+    val snapshotShareBtn: String
+    val snapshotErrorMsg: String
+    // Module 3: Simplified Settings Pine UX & Main-screen copyable errors
+    val pineSettingsCardTitle: String
+    val pineSettingsCardSub: String
+    val pineHubSubtitle: String
+    val pineHubEditOption: String
+    val pineHubEditOptionSub: String
+    val pineHubAddOption: String
+    val pineHubAddOptionSub: String
+    val pineWizardStep1Title: String
+    val pineWizardStep2Title: String
+    val pineWizardNextBtn: String
+    val pineWizardBackBtn: String
+    val pineWizardCodeHint: String
+    val pineUpdateAndExitBtn: String
+    val pineErrorCopyBtn: String
+    val pineErrorCopiedMsg: String
+    val myPineScriptsSection: String
+    val pineInputsTitle: String
+    // Module 4: Complete Pro Drawing Suite (all 39 DegenView tools)
+    val toolDatePriceRange: String
+    val toolFibExtension: String
+    val toolEllipse: String
+    val toolBrush: String
+    val toolInfoLine: String
+    val toolTrendAngle: String
+    val toolRegressionChannel: String
+    val toolPitchfork: String
+    val toolFibChannel: String
+    val toolGannBox: String
+    val toolXabcdPattern: String
+    val toolHeadShoulders: String
+    val toolElliottImpulse: String
+    val toolElliottCorrection: String
+    val toolTriangle: String
+    val toolArc: String
+    val toolCurve: String
+    val toolHighlighter: String
+    val toolPriceLabel: String
+    val toolCallout: String
+    val toolAnchoredVwap: String
+    val toolDateRange: String
+    val toolForecast: String
+    val toolBarsPattern: String
+    val drawStep2DragHint: String
+    val drawBrushHint: String
+    val drawObjectsListBtn: String
+    val drawObjectsListTitle: String
+    val drawObjectsEmpty: String
+    val drawNudgeUp: String
+    val drawNudgeDown: String
+    val drawNudgeLeft: String
+    val drawNudgeRight: String
+    val drawCatAll: String
+    val drawCatLines: String
+    val drawCatFibChannel: String
+    val drawCatPatterns: String
+    val drawCatShapes: String
+    val drawCatMeasurePos: String
+    // Module 5: On-Chart '+' Alerts & Full Indicator Alerts (RSI, EMA, Custom Pine Plots)
+    val alertModePrice: String
+    val alertModeIndicator: String
+    val alertConditionCross: String
+    val alertPriceCrossIndAbove: String
+    val alertPriceCrossIndBelow: String
+    val alertSelectIndicator: String
+    val alertTargetValue: String
+    val alertCreateBtn: String
+    val alertQuickTitle: String
+    val alertQuickIndTitle: String
+    val alertRsiOverbought: String
+    val alertRsiMidline: String
+    val alertRsiOversold: String
+    val alertNoOverlayPriceCrossHint: String
+    val alertIndicatorBadge: String
+    val alertPriceBadge: String
+    val alertPlusDesc: String
+    // Module 3 (Phase 3): Movable Crosshair (+) Aiming & Interactive Android Replay
+    val drawPlaceHereBtn: String
+    val drawSetP1Btn: String
+    val drawSetP2Btn: String
+    val drawPlaceLongBtn: String
+    val drawPlaceShortBtn: String
+    val drawUndoP1Btn: String
+    val replayConfirmCutBtn: String
+    val replayTopBtnDesc: String
+    // Module 5: Independent candle colors, Save Session, and consolidated Indicator HUD
+    val bullCandleColorLabel: String
+    val bearCandleColorLabel: String
+    val saveSessionBtnDesc: String
+    val sessionSavedMsg: String
+    val toggleSubpanesLabel: String
+}
+
+object SpanishStrings : AppStrings {
+    override val language = AppLanguage.ES
+    override val liveWs = "WS VIVO"
+    override val restFallback = "REST 2s"
+    override val cachedOffline = "CACHÉ"
+    override val loadingHistory = "Cargando historial…"
+    override val barsLoadedSuffix = "velas"
+    override val replayBadge = "REPLAY"
+    override val navChart = "Gráfico"
+    override val navPine = "Pine v6"
+    override val navReplay = "Replay"
+    override val navAlerts = "Alertas"
+    override val navSettings = "Ajustes"
+    override val marketsTitle = "Mercados y Watchlist"
+    override val searchSymbolHint = "Buscar par, índice o broker…"
+    override val favoritesOnly = "Favoritos"
+    override val allExchanges = "Todos"
+    override val addCustomSymbol = "Añadir símbolo"
+    override val symbolPlaceholder = "Ej. AVAXUSDT"
+    override val add = "Añadir"
+    override val assetCrypto = "CRIPTO"
+    override val assetGold = "ORO"
+    override val assetIndex = "ÍNDICE"
+    override val assetStock = "ACCIÓN"
+    override val pineStudioTitle = "Pine Studio v6"
+    override val tabInputs = "Parámetros"
+    override val tabEditor = "Código"
+    override val tabScripts = "Scripts"
+    override val tabLogs = "Consola"
+    override val compileAndApply = "Compilar y Aplicar"
+    override val saveScript = "Guardar"
+    override val newScript = "Nuevo Script"
+    override val duplicateScript = "Duplicar"
+    override val resetInputs = "Restablecer"
+    override val activeOnChart = "Activo"
+    override val builtInBadge = "INTEGRADO"
+    override val noDiagnostics = "Sin errores ni advertencias de Pine v6."
+    override val compiledOk = "Compilado correctamente"
+    override val scriptSaved = "Script guardado localmente"
+    override val scriptNamePrompt = "Nombre del script"
+    override val scriptFilterHint = "Buscar en código…"
+    override val replayTitle = "Bar Replay"
+    override val replaySelectPrompt = "Arrastra la línea o toca una vela para cortar"
+    override val replayStep = "+1 Vela"
+    override val replayPlay = "Reproducir"
+    override val replayPause = "Pausar"
+    override val replayExit = "Salir"
+    override val replayBarLabel = "Vela"
+    override val alertsTitle = "Alertas y Webhooks"
+    override val addPriceAlert = "Nueva alerta de precio"
+    override val conditionAbove = "Precio cruza arriba"
+    override val conditionBelow = "Precio cruza abajo"
+    override val targetPrice = "Precio objetivo"
+    override val webhookUrlLabel = "URL Webhook HTTPS POST (Telegram / Bot)"
+    override val enableNotificationsBtn = "Activar notificaciones Android"
+    override val notificationsGranted = "Notificaciones activas"
+    override val alertHistory = "Registro de alertas"
+    override val noAlertsYet = "Sin alertas disparadas aún."
+    override val testWebhook = "Probar Webhook"
+    override val settingsTitle = "Ajustes Completos"
+    override val languageSetting = "Idioma / Language"
+    override val preferPollingSetting = "Usar respaldo REST polling (2s)"
+    override val preferPollingSubtitle = "Útil si la red móvil bloquea WebSockets"
+    override val clearCacheBtn = "Limpiar caché de velas"
+    override val cacheClearedMsg = "Caché de velas eliminada"
+    override val aboutLicenseTitle = "Licencia GPL-3.0-only y Atribución"
+    override val aboutLicenseBody = "Adaptación móvil inspirada en DegenView (© Nico Oelgart, GPL-3.0-only) con indicador integrado Mew Evo (© rangfern). Ejecución 100% local en dispositivo."
+    override val settingsTabGeneral = "General"
+    override val settingsTabChart = "Gráfico"
+    override val settingsTabAlerts = "Alertas"
+    override val showGridLabel = "Mostrar cuadrícula de precios"
+    override val showVolumeLabel = "Mostrar histograma de volumen"
+    override val showCountdownLabel = "Cuenta regresiva de vela"
+    override val showHudLabel = "Mostrar HUD de setup / EMA"
+    override val crosshairMagnetLabel = "Imán OHLC en mira y dibujo"
+    override val candleThemeLabel = "Paleta de velas"
+    override val historyDepthLabel = "Profundidad de historial"
+    override val alertSoundLabel = "Sonido en alertas locales"
+    override val alertVibrateLabel = "Vibración en alertas"
+    override val cachedBarsStats = "Velas en caché local"
+    override val clearDrawingsBtn = "Borrar todos los dibujos"
+    override val openBrokersHubTitle = "Exchanges, Brokers y Motor de APIs"
+    override val openBrokersHubSub = "Bitget, Bitunix, SimpleFX, OANDA, TwelveData, Finnhub y APIs personalizadas"
+    override val drawToolsTitle = "Dibujo"
+    override val toolCursor = "Cursor"
+    override val toolHorizontal = "Horiz."
+    override val toolTrendLine = "Tendencia"
+    override val toolRay = "Rayo"
+    override val toolFib = "Fib"
+    override val toolRect = "Zona"
+    override val toolLongRr = "Long R:R"
+    override val toolShortRr = "Short R:R"
+    override val toolNote = "Texto"
+    override val drawDeleteSelected = "Borrar"
+    override val drawClearAll = "Limpiar"
+    override val drawHintTapDrag = "Toca o arrastra en el gráfico"
+    override val drawNotePrompt = "Texto de nota en gráfico"
+    override val brokersHubTitle = "Exchanges, Brokers y APIs"
+    override val tabExchangesBrokers = "Exchanges & Brokers"
+    override val tabCustomApiEngine = "Motor API Libre"
+    override val testConnectionBtn = "Probar Conexión"
+    override val saveCredentialsBtn = "Guardar Cifrado"
+    override val deleteCredentialsBtn = "Eliminar Claves"
+    override val environmentLive = "Real / Live"
+    override val environmentDemo = "Demo / Testnet"
+    override val connectedBadge = "CLAVE GUARDADA"
+    override val publicOnlyBadge = "PÚBLICO GRATIS"
+    override val keyRequiredBadge = "REQUIERE API KEY"
+    override val addSymbolFromProvider = "Abrir en Gráfico"
+    override val customApiNameLabel = "Nombre del proveedor / broker"
+    override val customApiBaseUrlLabel = "Base URL (solo https://)"
+    override val customApiPathLabel = "Ruta velas ({symbol}, {interval}, {limit})"
+    override val customApiAuthModeLabel = "Autenticación"
+    override val customApiJsonPathLabel = "Ruta array JSON (ej. data, result.list)"
+    override val customApiCreateBtn = "Guardar API Personalizada"
+    override val customApiTestBtn = "Probar Endpoint"
+    override val customApiQuickTemplate = "Plantilla rápida:"
+    override val rsiLabel = "RSI"
+    override val mewActiveHint = "Mew + RSI"
+    override val mewDivOnlyHint = "Divergencias + RSI (TF > 15m)"
+    override val orbActiveHint = "ORB Evo v4 + EMA200 1H + RSI"
+    override val setupWaitingCross = "Esperando cruce EMA"
+    override val entryPendingBadge = "ORDEN PENDIENTE"
+    override val entryActiveBadge = "OP. ACTIVA"
+    override val dashboardResult = "RESULTADO"
+    override val dashboardTotal = "TOTAL"
+    override val dashboardWinRate = "WIN RATE"
+    override val fullScreenModeLabel = "Pantalla completa inmersiva"
+    override val fullScreenModeSub = "Oculta la barra de notificaciones y sistema"
+    override val themeModeLabel = "Modo de interfaz"
+    override val darkModeBtn = "Oscuro"
+    override val lightModeBtn = "Claro"
+    override val themePresetsLabel = "Temas y paletas"
+    override val accentColorLabel = "Color de acento"
+    override val chartBgColorLabel = "Fondo del gráfico"
+    override val visibleExchangesLabel = "Brokers y Exchanges visibles"
+    override val visibleExchangesSub = "Muestra u oculta conectores en el selector principal"
+    override val pastePineClipboard = "Pegar Pine v6"
+    override val pasteEmptyMsg = "El portapapeles está vacío"
+    override val useLivePrice = "Actual"
+    override val toolHorizRay = "Rayo H."
+    override val toolVertical = "Vertical"
+    override val toolCrossLine = "Cruz"
+    override val toolExtended = "Extend."
+    override val toolChannel = "Canal"
+    override val toolPriceRange = "Rango %"
+    override val toolArrow = "Flecha"
+    override val drawStep1Hint = "Mueve la cruz + y pulsa Fijar P1"
+    override val drawStep2Hint = "Mueve la cruz + y pulsa Fijar P2"
+    override val drawSingleTapHint = "Mueve la cruz + y pulsa Fijar"
+    override val drawEditLabel = "Texto"
+    override val drawDuplicate = "Clonar"
+    override val sideDrawerTools = "Herramientas"
+    override val sideDrawerIndicators = "Indicadores"
+    override val sideDrawerFavorites = "Favoritos"
+    override val sideDrawerAll = "Todos"
+    override val sideDrawerSearchInd = "Buscar indicador…"
+    override val drawUndo = "Deshacer"
+    override val drawRedo = "Rehacer"
+    override val drawLock = "Bloquear"
+    override val drawUnlock = "Desbloquear"
+    override val drawContinuousMode = "Continuo"
+    override val drawCoordsBtn = "Precios"
+    override val drawCoordsTitle = "Coordenadas exactas"
+    override val drawPrice1Label = "Precio 1"
+    override val drawPrice2Label = "Precio 2"
+    override val drawEntryPrice = "Entrada"
+    override val drawTakeProfitPrice = "Take Profit (TP)"
+    override val drawStopLossPrice = "Stop Loss (SL)"
+    override val drawChannelPrice3 = "Canal (Precio 3)"
+    override val drawSaveCoords = "Aplicar"
+    override val indLegendTitle = "Indicadores"
+    override val indHide = "Ocultar"
+    override val indShow = "Mostrar"
+    override val indMoveUp = "Subir panel"
+    override val indMoveDown = "Bajar panel"
+    override val indRemove = "Quitar"
+    override val jumpToLatest = "Última vela"
+    override val quickAlertAtPrice = "+ Alerta aquí"
+    override val alertCreatedMsg = "Alerta creada en"
+    override val alertMovedMsg = "Alerta movida a"
+    override val replayStepBack = "-1 Vela"
+    override val reconnectStream = "Reconectar"
+    override val deleteSymbol = "Quitar símbolo"
+    override val clearAlertHistory = "Limpiar registro"
+    override val currentMarketAlerts = "Este par"
+    override val allMarketsAlerts = "Todos"
+    override val editAlertTitle = "Editar alerta"
+    override val copyCodeBtn = "Copiar"
+    override val codeCopiedMsg = "Código Pine v6 copiado"
+    override val undoEditBtn = "Deshacer"
+    override val backupTitle = "Copia de seguridad local (JSON)"
+    override val backupSub = "Exporta o restaura scripts, alertas, watchlist, tema y dibujos (sin claves API)"
+    override val exportBackupBtn = "Exportar JSON"
+    override val importBackupBtn = "Importar JSON"
+    override val backupCopiedMsg = "Backup JSON copiado al portapapeles"
+    override val backupInvalidMsg = "El portapapeles no tiene un backup válido de DegenView"
+    override val searchActiveApisSub = "Mostrando Bitget Futuros, Binance Spot y APIs activas"
+    override val searchRefreshLabel = "Actualizar"
+    override val fullCatalogCountSuffix = "pares"
+    override val enablePublicApiBtn = "Activar API Pública en Buscador"
+    override val disablePublicApiBtn = "Quitar del Buscador"
+    override val chartTypeTitle = "Tipo de gráfico"
+    override val chartCandles = "Velas"
+    override val chartHollowCandles = "Velas huecas"
+    override val chartHeikinAshi = "Heikin Ashi"
+    override val chartOhlcBars = "Barras OHLC"
+    override val chartLine = "Línea"
+    override val chartArea = "Área"
+    override val chartBaseline = "Línea base"
+    override val chartRenko = "Renko"
+    override val chartKagi = "Kagi"
+    override val snapshotBtnDesc = "Capturar gráfico"
+    override val snapshotSavedMsg = "Captura guardada en Imágenes"
+    override val snapshotShareBtn = "Compartir"
+    override val snapshotErrorMsg = "No se pudo capturar el gráfico"
+    override val pineSettingsCardTitle = "Pine Script v6"
+    override val pineSettingsCardSub = "Añadir o editar tus indicadores y estrategias en código"
+    override val pineHubSubtitle = "Elige si deseas editar un script existente o añadir uno nuevo"
+    override val pineHubEditOption = "Editar"
+    override val pineHubEditOptionSub = "Abre un script en pantalla completa para modificar su código"
+    override val pineHubAddOption = "Añadir nuevo"
+    override val pineHubAddOptionSub = "Paso 1: nombre del script • Paso 2: pegar o escribir código"
+    override val pineWizardStep1Title = "Paso 1 de 2 · Nombre del script"
+    override val pineWizardStep2Title = "Paso 2 de 2 · Código Pine v6"
+    override val pineWizardNextBtn = "Siguiente"
+    override val pineWizardBackBtn = "Atrás"
+    override val pineWizardCodeHint = "Pega aquí tu código Pine Script v6 o escríbelo manualmente…"
+    override val pineUpdateAndExitBtn = "Actualizar y salir"
+    override val pineErrorCopyBtn = "Copiar error"
+    override val pineErrorCopiedMsg = "Error de Pine copiado al portapapeles"
+    override val myPineScriptsSection = "Mis Scripts Pine v6"
+    override val pineInputsTitle = "Parámetros del indicador"
+    override val toolDatePriceRange = "Rango F+P"
+    override val toolFibExtension = "Ext. Fib"
+    override val toolEllipse = "Elipse"
+    override val toolBrush = "Pincel"
+    override val toolInfoLine = "Línea Info"
+    override val toolTrendAngle = "Ángulo"
+    override val toolRegressionChannel = "Regresión"
+    override val toolPitchfork = "Tridente"
+    override val toolFibChannel = "Canal Fib"
+    override val toolGannBox = "Caja Gann"
+    override val toolXabcdPattern = "XABCD"
+    override val toolHeadShoulders = "H-C-H"
+    override val toolElliottImpulse = "Ondas 1-5"
+    override val toolElliottCorrection = "Ondas ABC"
+    override val toolTriangle = "Triángulo"
+    override val toolArc = "Arco"
+    override val toolCurve = "Curva"
+    override val toolHighlighter = "Marcador"
+    override val toolPriceLabel = "Etiq. Precio"
+    override val toolCallout = "Globo"
+    override val toolAnchoredVwap = "VWAP Ancl."
+    override val toolDateRange = "Rango Fecha"
+    override val toolForecast = "Proyección"
+    override val toolBarsPattern = "Patrón Velas"
+    override val drawStep2DragHint = "Mueve la cruz + y fija P1 → P2"
+    override val drawBrushHint = "Desliza el dedo para dibujar trazo libre"
+    override val drawObjectsListBtn = "Lista"
+    override val drawObjectsListTitle = "Dibujos en gráfico"
+    override val drawObjectsEmpty = "No hay dibujos en este par."
+    override val drawNudgeUp = "Subir"
+    override val drawNudgeDown = "Bajar"
+    override val drawNudgeLeft = "Izq."
+    override val drawNudgeRight = "Der."
+    override val drawCatAll = "Todos"
+    override val drawCatLines = "Líneas"
+    override val drawCatFibChannel = "Fib & Canal"
+    override val drawCatPatterns = "Patrones"
+    override val drawCatShapes = "Formas & Txt"
+    override val drawCatMeasurePos = "Posición & %"
+    override val alertModePrice = "Precio"
+    override val alertModeIndicator = "Indicador"
+    override val alertConditionCross = "Cualquier cruce"
+    override val alertPriceCrossIndAbove = "Precio cruza arriba"
+    override val alertPriceCrossIndBelow = "Precio cruza abajo"
+    override val alertSelectIndicator = "Indicador / Serie"
+    override val alertTargetValue = "Nivel objetivo"
+    override val alertCreateBtn = "Crear alerta"
+    override val alertQuickTitle = "Nueva alerta desde gráfico"
+    override val alertQuickIndTitle = "Alerta de indicador"
+    override val alertRsiOverbought = "Sobrecompra 70"
+    override val alertRsiMidline = "Media 50"
+    override val alertRsiOversold = "Sobreventa 30"
+    override val alertNoOverlayPriceCrossHint = "Se activará cuando el precio cruce la línea del indicador"
+    override val alertIndicatorBadge = "INDICADOR"
+    override val alertPriceBadge = "PRECIO"
+    override val alertPlusDesc = "Agregar alerta en este nivel (+)"
+    override val drawPlaceHereBtn = "Fijar aquí"
+    override val drawSetP1Btn = "Fijar P1"
+    override val drawSetP2Btn = "Fijar P2"
+    override val drawPlaceLongBtn = "Colocar Long (1:2)"
+    override val drawPlaceShortBtn = "Colocar Short (1:2)"
+    override val drawUndoP1Btn = "↩ P1"
+    override val replayConfirmCutBtn = "Cortar aquí"
+    override val replayTopBtnDesc = "Bar Replay"
+    override val bullCandleColorLabel = "Color vela alcista"
+    override val bearCandleColorLabel = "Color vela bajista"
+    override val saveSessionBtnDesc = "Guardar sesión en local"
+    override val sessionSavedMsg = "Sesión y configuración guardadas en local"
+    override val toggleSubpanesLabel = "Panel inferior"
+}
+
+object EnglishStrings : AppStrings {
+    override val language = AppLanguage.EN
+    override val liveWs = "WS LIVE"
+    override val restFallback = "REST 2s"
+    override val cachedOffline = "CACHED"
+    override val loadingHistory = "Loading history…"
+    override val barsLoadedSuffix = "bars"
+    override val replayBadge = "REPLAY"
+    override val navChart = "Chart"
+    override val navPine = "Pine v6"
+    override val navReplay = "Replay"
+    override val navAlerts = "Alerts"
+    override val navSettings = "Settings"
+    override val marketsTitle = "Markets & Watchlist"
+    override val searchSymbolHint = "Search pair, index or broker…"
+    override val favoritesOnly = "Favorites"
+    override val allExchanges = "All"
+    override val addCustomSymbol = "Add symbol"
+    override val symbolPlaceholder = "e.g. AVAXUSDT"
+    override val add = "Add"
+    override val assetCrypto = "CRYPTO"
+    override val assetGold = "GOLD"
+    override val assetIndex = "INDEX"
+    override val assetStock = "STOCK"
+    override val pineStudioTitle = "Pine Studio v6"
+    override val tabInputs = "Inputs"
+    override val tabEditor = "Code"
+    override val tabScripts = "Scripts"
+    override val tabLogs = "Console"
+    override val compileAndApply = "Compile & Apply"
+    override val saveScript = "Save"
+    override val newScript = "New Script"
+    override val duplicateScript = "Duplicate"
+    override val resetInputs = "Reset"
+    override val activeOnChart = "Active"
+    override val builtInBadge = "BUILT-IN"
+    override val noDiagnostics = "Zero Pine v6 errors or warnings."
+    override val compiledOk = "Compiled successfully"
+    override val scriptSaved = "Script saved locally"
+    override val scriptNamePrompt = "Script name"
+    override val scriptFilterHint = "Search code…"
+    override val replayTitle = "Bar Replay"
+    override val replaySelectPrompt = "Drag line or tap any candle to cut"
+    override val replayStep = "+1 Bar"
+    override val replayPlay = "Play"
+    override val replayPause = "Pause"
+    override val replayExit = "Exit"
+    override val replayBarLabel = "Bar"
+    override val alertsTitle = "Alerts & Webhooks"
+    override val addPriceAlert = "New price alert"
+    override val conditionAbove = "Price crosses above"
+    override val conditionBelow = "Price crosses below"
+    override val targetPrice = "Target price"
+    override val webhookUrlLabel = "HTTPS POST Webhook URL (Telegram / Bot)"
+    override val enableNotificationsBtn = "Enable Android notifications"
+    override val notificationsGranted = "Notifications enabled"
+    override val alertHistory = "Alert log"
+    override val noAlertsYet = "No alerts triggered yet."
+    override val testWebhook = "Test Webhook"
+    override val settingsTitle = "Complete Settings"
+    override val languageSetting = "Language / Idioma"
+    override val preferPollingSetting = "Prefer REST polling fallback (2s)"
+    override val preferPollingSubtitle = "Useful when mobile networks block WebSockets"
+    override val clearCacheBtn = "Clear candle cache"
+    override val cacheClearedMsg = "Candle cache cleared"
+    override val aboutLicenseTitle = "GPL-3.0-only License & Attribution"
+    override val aboutLicenseBody = "Mobile adaptation inspired by DegenView (© Nico Oelgart, GPL-3.0-only) with built-in Mew Evo indicator (© rangfern). 100% local on-device execution."
+    override val settingsTabGeneral = "General"
+    override val settingsTabChart = "Chart"
+    override val settingsTabAlerts = "Alerts"
+    override val showGridLabel = "Show price grid lines"
+    override val showVolumeLabel = "Show volume histogram"
+    override val showCountdownLabel = "Candle close countdown"
+    override val showHudLabel = "Show setup / EMA HUD"
+    override val crosshairMagnetLabel = "OHLC magnet snap"
+    override val candleThemeLabel = "Candle color palette"
+    override val historyDepthLabel = "History backfill depth"
+    override val alertSoundLabel = "Local notification sound"
+    override val alertVibrateLabel = "Alert vibration"
+    override val cachedBarsStats = "Cached bars on device"
+    override val clearDrawingsBtn = "Clear all drawings"
+    override val openBrokersHubTitle = "Exchanges, Brokers & API Engine"
+    override val openBrokersHubSub = "Bitget, Bitunix, SimpleFX, OANDA, TwelveData, Finnhub & Custom APIs"
+    override val drawToolsTitle = "Draw"
+    override val toolCursor = "Cursor"
+    override val toolHorizontal = "Horiz."
+    override val toolTrendLine = "Trend"
+    override val toolRay = "Ray"
+    override val toolFib = "Fib"
+    override val toolRect = "Zone"
+    override val toolLongRr = "Long R:R"
+    override val toolShortRr = "Short R:R"
+    override val toolNote = "Text"
+    override val drawDeleteSelected = "Delete"
+    override val drawClearAll = "Clear"
+    override val drawHintTapDrag = "Tap or drag on chart"
+    override val drawNotePrompt = "Chart note text"
+    override val brokersHubTitle = "Exchanges, Brokers & APIs"
+    override val tabExchangesBrokers = "Exchanges & Brokers"
+    override val tabCustomApiEngine = "Custom API Engine"
+    override val testConnectionBtn = "Test Connection"
+    override val saveCredentialsBtn = "Save Encrypted"
+    override val deleteCredentialsBtn = "Delete Keys"
+    override val environmentLive = "Live"
+    override val environmentDemo = "Demo / Testnet"
+    override val connectedBadge = "KEY SAVED"
+    override val publicOnlyBadge = "FREE PUBLIC"
+    override val keyRequiredBadge = "KEY REQUIRED"
+    override val addSymbolFromProvider = "Open on Chart"
+    override val customApiNameLabel = "Provider / broker name"
+    override val customApiBaseUrlLabel = "Base URL (https:// only)"
+    override val customApiPathLabel = "Candles path ({symbol}, {interval}, {limit})"
+    override val customApiAuthModeLabel = "Auth mode"
+    override val customApiJsonPathLabel = "JSON array path (e.g. data, result.list)"
+    override val customApiCreateBtn = "Save Custom API"
+    override val customApiTestBtn = "Test Endpoint"
+    override val customApiQuickTemplate = "Quick template:"
+    override val rsiLabel = "RSI"
+    override val mewActiveHint = "Mew + RSI"
+    override val mewDivOnlyHint = "Divergences + RSI (TF > 15m)"
+    override val orbActiveHint = "ORB Evo v4 + EMA200 1H + RSI"
+    override val setupWaitingCross = "Waiting EMA cross"
+    override val entryPendingBadge = "PENDING ENTRY"
+    override val entryActiveBadge = "ACTIVE TRADE"
+    override val dashboardResult = "RESULT"
+    override val dashboardTotal = "TOTAL"
+    override val dashboardWinRate = "WIN RATE"
+    override val fullScreenModeLabel = "Immersive Full-Screen"
+    override val fullScreenModeSub = "Hide status bar & system navigation bars"
+    override val themeModeLabel = "Appearance Mode"
+    override val darkModeBtn = "Dark"
+    override val lightModeBtn = "Light"
+    override val themePresetsLabel = "Theme Presets"
+    override val accentColorLabel = "Accent Color"
+    override val chartBgColorLabel = "Chart Background"
+    override val visibleExchangesLabel = "Visible Brokers & Exchanges"
+    override val visibleExchangesSub = "Show or hide connectors from main market picker"
+    override val pastePineClipboard = "Paste Pine v6"
+    override val pasteEmptyMsg = "Clipboard is empty"
+    override val useLivePrice = "Live"
+    override val toolHorizRay = "H. Ray"
+    override val toolVertical = "Vertical"
+    override val toolCrossLine = "Cross"
+    override val toolExtended = "Extended"
+    override val toolChannel = "Channel"
+    override val toolPriceRange = "Range %"
+    override val toolArrow = "Arrow"
+    override val drawStep1Hint = "Move + crosshair & tap Set P1"
+    override val drawStep2Hint = "Move + crosshair & tap Set P2"
+    override val drawSingleTapHint = "Move + crosshair & tap Place"
+    override val drawEditLabel = "Label"
+    override val drawDuplicate = "Clone"
+    override val sideDrawerTools = "Tools"
+    override val sideDrawerIndicators = "Indicators"
+    override val sideDrawerFavorites = "Favorites"
+    override val sideDrawerAll = "All"
+    override val sideDrawerSearchInd = "Search indicator…"
+    override val drawUndo = "Undo"
+    override val drawRedo = "Redo"
+    override val drawLock = "Lock"
+    override val drawUnlock = "Unlock"
+    override val drawContinuousMode = "Stay"
+    override val drawCoordsBtn = "Prices"
+    override val drawCoordsTitle = "Exact Coordinates"
+    override val drawPrice1Label = "Price 1"
+    override val drawPrice2Label = "Price 2"
+    override val drawEntryPrice = "Entry Price"
+    override val drawTakeProfitPrice = "Take Profit (TP)"
+    override val drawStopLossPrice = "Stop Loss (SL)"
+    override val drawChannelPrice3 = "Channel (Price 3)"
+    override val drawSaveCoords = "Apply"
+    override val indLegendTitle = "Indicators"
+    override val indHide = "Hide"
+    override val indShow = "Show"
+    override val indMoveUp = "Move up"
+    override val indMoveDown = "Move down"
+    override val indRemove = "Remove"
+    override val jumpToLatest = "Latest"
+    override val quickAlertAtPrice = "+ Alert here"
+    override val alertCreatedMsg = "Alert added at"
+    override val alertMovedMsg = "Alert moved to"
+    override val replayStepBack = "-1 Bar"
+    override val reconnectStream = "Reconnect"
+    override val deleteSymbol = "Remove symbol"
+    override val clearAlertHistory = "Clear log"
+    override val currentMarketAlerts = "This pair"
+    override val allMarketsAlerts = "All"
+    override val editAlertTitle = "Edit alert"
+    override val copyCodeBtn = "Copy"
+    override val codeCopiedMsg = "Pine v6 code copied"
+    override val undoEditBtn = "Undo"
+    override val backupTitle = "Local Backup (JSON)"
+    override val backupSub = "Export or restore scripts, alerts, watchlist, theme & drawings (no API keys)"
+    override val exportBackupBtn = "Export JSON"
+    override val importBackupBtn = "Import JSON"
+    override val backupCopiedMsg = "JSON backup copied to clipboard"
+    override val backupInvalidMsg = "Clipboard does not contain a valid DegenView backup"
+    override val searchActiveApisSub = "Showing Bitget Futures, Binance Spot & active APIs"
+    override val searchRefreshLabel = "Refresh"
+    override val fullCatalogCountSuffix = "pairs"
+    override val enablePublicApiBtn = "Enable Public API in Search"
+    override val disablePublicApiBtn = "Remove from Search"
+    override val chartTypeTitle = "Chart type"
+    override val chartCandles = "Candles"
+    override val chartHollowCandles = "Hollow candles"
+    override val chartHeikinAshi = "Heikin Ashi"
+    override val chartOhlcBars = "OHLC bars"
+    override val chartLine = "Line"
+    override val chartArea = "Area"
+    override val chartBaseline = "Baseline"
+    override val chartRenko = "Renko"
+    override val chartKagi = "Kagi"
+    override val snapshotBtnDesc = "Capture chart snapshot"
+    override val snapshotSavedMsg = "Snapshot saved to Pictures"
+    override val snapshotShareBtn = "Share"
+    override val snapshotErrorMsg = "Could not capture chart snapshot"
+    override val pineSettingsCardTitle = "Pine Script v6"
+    override val pineSettingsCardSub = "Add or edit your custom indicators and strategies"
+    override val pineHubSubtitle = "Choose whether to edit an existing script or add a new one"
+    override val pineHubEditOption = "Edit"
+    override val pineHubEditOptionSub = "Open a script in fullscreen to update its code"
+    override val pineHubAddOption = "Add new"
+    override val pineHubAddOptionSub = "Step 1: script name • Step 2: paste or write code"
+    override val pineWizardStep1Title = "Step 1 of 2 · Script Name"
+    override val pineWizardStep2Title = "Step 2 of 2 · Pine v6 Code"
+    override val pineWizardNextBtn = "Next"
+    override val pineWizardBackBtn = "Back"
+    override val pineWizardCodeHint = "Paste your Pine Script v6 code here or type manually…"
+    override val pineUpdateAndExitBtn = "Update & Exit"
+    override val pineErrorCopyBtn = "Copy error"
+    override val pineErrorCopiedMsg = "Pine error copied to clipboard"
+    override val myPineScriptsSection = "My Pine v6 Scripts"
+    override val pineInputsTitle = "Indicator Inputs"
+    override val toolDatePriceRange = "Date & %"
+    override val toolFibExtension = "Fib Ext."
+    override val toolEllipse = "Ellipse"
+    override val toolBrush = "Brush"
+    override val toolInfoLine = "Info Line"
+    override val toolTrendAngle = "Trend Angle"
+    override val toolRegressionChannel = "Regression"
+    override val toolPitchfork = "Pitchfork"
+    override val toolFibChannel = "Fib Channel"
+    override val toolGannBox = "Gann Box"
+    override val toolXabcdPattern = "XABCD"
+    override val toolHeadShoulders = "H&S"
+    override val toolElliottImpulse = "Impulse 1-5"
+    override val toolElliottCorrection = "Wave ABC"
+    override val toolTriangle = "Triangle"
+    override val toolArc = "Arc"
+    override val toolCurve = "Curve"
+    override val toolHighlighter = "Highlighter"
+    override val toolPriceLabel = "Price Label"
+    override val toolCallout = "Callout"
+    override val toolAnchoredVwap = "Anchored VWAP"
+    override val toolDateRange = "Date Range"
+    override val toolForecast = "Forecast"
+    override val toolBarsPattern = "Bars Pattern"
+    override val drawStep2DragHint = "Move + crosshair to set P1 → P2"
+    override val drawBrushHint = "Slide finger to draw freehand stroke"
+    override val drawObjectsListBtn = "List"
+    override val drawObjectsListTitle = "Drawings on chart"
+    override val drawObjectsEmpty = "No drawings on this pair."
+    override val drawNudgeUp = "Up"
+    override val drawNudgeDown = "Down"
+    override val drawNudgeLeft = "Left"
+    override val drawNudgeRight = "Right"
+    override val drawCatAll = "All"
+    override val drawCatLines = "Lines"
+    override val drawCatFibChannel = "Fib & Channel"
+    override val drawCatPatterns = "Patterns"
+    override val drawCatShapes = "Shapes & Txt"
+    override val drawCatMeasurePos = "Pos & Measure"
+    override val alertModePrice = "Price"
+    override val alertModeIndicator = "Indicator"
+    override val alertConditionCross = "Crossing"
+    override val alertPriceCrossIndAbove = "Price crosses above"
+    override val alertPriceCrossIndBelow = "Price crosses below"
+    override val alertSelectIndicator = "Indicator / Plot"
+    override val alertTargetValue = "Target level"
+    override val alertCreateBtn = "Create alert"
+    override val alertQuickTitle = "New on-chart alert"
+    override val alertQuickIndTitle = "Indicator alert"
+    override val alertRsiOverbought = "Overbought 70"
+    override val alertRsiMidline = "Midline 50"
+    override val alertRsiOversold = "Oversold 30"
+    override val alertNoOverlayPriceCrossHint = "Triggers when price crosses this indicator line"
+    override val alertIndicatorBadge = "INDICATOR"
+    override val alertPriceBadge = "PRICE"
+    override val alertPlusDesc = "Add alert at this level (+)"
+    override val drawPlaceHereBtn = "Place here"
+    override val drawSetP1Btn = "Set P1"
+    override val drawSetP2Btn = "Set P2"
+    override val drawPlaceLongBtn = "Place Long (1:2)"
+    override val drawPlaceShortBtn = "Place Short (1:2)"
+    override val drawUndoP1Btn = "↩ P1"
+    override val replayConfirmCutBtn = "Cut here"
+    override val replayTopBtnDesc = "Bar Replay"
+    override val bullCandleColorLabel = "Bull candle color"
+    override val bearCandleColorLabel = "Bear candle color"
+    override val saveSessionBtnDesc = "Save local session"
+    override val sessionSavedMsg = "Session & settings saved locally"
+    override val toggleSubpanesLabel = "Bottom pane"
+}
+
+fun stringsFor(language: AppLanguage): AppStrings =
+    when (language) {
+        AppLanguage.ES -> SpanishStrings
+        AppLanguage.EN -> EnglishStrings
+    }
+
+val LocalStrings = staticCompositionLocalOf<AppStrings> { SpanishStrings }

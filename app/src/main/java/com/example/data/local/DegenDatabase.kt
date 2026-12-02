@@ -1,0 +1,210 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.room.Database
+import androidx.room.Room
+import androidx.room.RoomDatabase
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
+import com.example.R
+import com.example.engine.pine.MewEvoSource
+import com.example.model.AssetClass
+import com.example.model.ExchangeId
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+
+@Database(
+    entities = [
+        CandleEntity::class,
+        WatchlistEntity::class,
+        PineScriptEntity::class,
+        AlertRuleEntity::class,
+        AlertEventEntity::class,
+        ChartDrawingEntity::class,
+        ApiConnectionEntity::class,
+        CustomProviderEntity::class
+    ],
+    version = 4,
+    exportSchema = false
+)
+abstract class DegenDatabase : RoomDatabase() {
+    abstract fun candleDao(): CandleDao
+    abstract fun watchlistDao(): WatchlistDao
+    abstract fun pineScriptDao(): PineScriptDao
+    abstract fun alertDao(): AlertDao
+    abstract fun drawingDao(): DrawingDao
+    abstract fun apiConnectionDao(): ApiConnectionDao
+    abstract fun customProviderDao(): CustomProviderDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: DegenDatabase? = null
+
+        @Volatile
+        private var instanceDbPath: String? = null
+
+        private val MIGRATION_3_4 = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chart_drawings ADD COLUMN price3 REAL NOT NULL DEFAULT 0.0")
+                db.execSQL("ALTER TABLE chart_drawings ADD COLUMN isLocked INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        fun getInstance(context: Context): DegenDatabase {
+            val appCtx = context.applicationContext
+            val dbPath = appCtx.getDatabasePath("degenview_terminal.db").absolutePath
+            val existing = INSTANCE
+            if (existing != null && instanceDbPath == dbPath) {
+                return existing
+            }
+            return synchronized(this) {
+                val recheck = INSTANCE
+                if (recheck != null && instanceDbPath == dbPath) {
+                    return@synchronized recheck
+                }
+                if (recheck != null && instanceDbPath != dbPath) {
+                    runCatching { recheck.close() }
+                }
+                val instance = Room.databaseBuilder(
+                    appCtx,
+                    DegenDatabase::class.java,
+                    "degenview_terminal.db"
+                )
+                    .addMigrations(MIGRATION_3_4)
+                    .fallbackToDestructiveMigration(dropAllTables = true)
+                    .build()
+                INSTANCE = instance
+                instanceDbPath = dbPath
+                CoroutineScope(Dispatchers.IO).launch {
+                    seedDefaults(instance, appCtx)
+                }
+                instance
+            }
+        }
+
+        private fun loadMewEvoSource(context: Context): String =
+            runCatching {
+                context.resources.openRawResource(R.raw.mew_evo)
+                    .bufferedReader()
+                    .use { it.readText() }
+                    .takeIf { it.isNotBlank() }
+            }.getOrNull() ?: MewEvoSource.MEW_EVO_SCRIPT_HEADER
+
+        suspend fun seedDefaults(db: DegenDatabase, context: Context? = null) {
+            db.watchlistDao().deleteByExchanges(listOf("BITGET_SPOT", "BINANCE_FUTURES"))
+            val defaultWatchlist = listOf(
+                // Bitget Futures (USDT-M only)
+                WatchlistEntity(ExchangeId.BITGET_FUTURES.id, "BTCUSDT", "BTC/USDT", "Bitcoin USDT Perpetual", AssetClass.CRYPTO.name, "UTC", 0.1, true, 1),
+                WatchlistEntity(ExchangeId.BITGET_FUTURES.id, "ETHUSDT", "ETH/USDT", "Ethereum USDT Perpetual", AssetClass.CRYPTO.name, "UTC", 0.01, true, 2),
+                WatchlistEntity(ExchangeId.BITGET_FUTURES.id, "SOLUSDT", "SOL/USDT", "Solana USDT Perpetual", AssetClass.CRYPTO.name, "UTC", 0.001, true, 3),
+                WatchlistEntity(ExchangeId.BITGET_FUTURES.id, "XRPUSDT", "XRP/USDT", "Ripple USDT Perpetual", AssetClass.CRYPTO.name, "UTC", 0.0001, false, 4),
+                WatchlistEntity(ExchangeId.BITGET_FUTURES.id, "XAUUSDT", "XAU/USDT", "Gold Tether Perpetual", AssetClass.GOLD.name, "UTC", 0.01, true, 5),
+                // Bitunix Futures
+                WatchlistEntity(ExchangeId.BITUNIX_FUTURES.id, "BTCUSDT", "BTC/USDT", "Bitunix Bitcoin Perp", AssetClass.CRYPTO.name, "UTC", 0.1, true, 10),
+                WatchlistEntity(ExchangeId.BITUNIX_FUTURES.id, "ETHUSDT", "ETH/USDT", "Bitunix Ethereum Perp", AssetClass.CRYPTO.name, "UTC", 0.01, false, 11),
+                WatchlistEntity(ExchangeId.BITUNIX_FUTURES.id, "SOLUSDT", "SOL/USDT", "Bitunix Solana Perp", AssetClass.CRYPTO.name, "UTC", 0.001, false, 12),
+                WatchlistEntity(ExchangeId.BITUNIX_FUTURES.id, "PAXGUSDT", "XAU/PAXG", "Bitunix Gold PAXG Perp", AssetClass.GOLD.name, "UTC", 0.1, false, 13),
+                // Bybit Linear
+                WatchlistEntity(ExchangeId.BYBIT_LINEAR.id, "BTCUSDT", "BTC/USDT", "Bybit Bitcoin Perpetual", AssetClass.CRYPTO.name, "UTC", 0.1, false, 20),
+                WatchlistEntity(ExchangeId.BYBIT_LINEAR.id, "ETHUSDT", "ETH/USDT", "Bybit Ethereum Perpetual", AssetClass.CRYPTO.name, "UTC", 0.01, false, 21),
+                WatchlistEntity(ExchangeId.BYBIT_LINEAR.id, "PAXGUSDT", "XAU/PAXG", "Bybit Gold Token Perp", AssetClass.GOLD.name, "UTC", 0.1, false, 22),
+                // Binance Spot (Spot only)
+                WatchlistEntity(ExchangeId.BINANCE_SPOT.id, "BTCUSDT", "BTC/USDT", "Bitcoin / Tether Binance Spot", AssetClass.CRYPTO.name, "UTC", 0.01, true, 30),
+                WatchlistEntity(ExchangeId.BINANCE_SPOT.id, "ETHUSDT", "ETH/USDT", "Ethereum / Tether Binance Spot", AssetClass.CRYPTO.name, "UTC", 0.01, false, 31),
+                WatchlistEntity(ExchangeId.BINANCE_SPOT.id, "SOLUSDT", "SOL/USDT", "Solana / Tether Binance Spot", AssetClass.CRYPTO.name, "UTC", 0.01, false, 32),
+                WatchlistEntity(ExchangeId.BINANCE_SPOT.id, "BNBUSDT", "BNB/USDT", "BNB / Tether Binance Spot", AssetClass.CRYPTO.name, "UTC", 0.01, false, 33),
+                WatchlistEntity(ExchangeId.BINANCE_SPOT.id, "PAXGUSDT", "PAXG/USDT", "Gold PAX Binance Spot", AssetClass.GOLD.name, "UTC", 0.1, false, 34),
+                // OKX Swap
+                WatchlistEntity(ExchangeId.OKX_SWAP.id, "BTC-USDT-SWAP", "BTC/USDT", "OKX Bitcoin Swap", AssetClass.CRYPTO.name, "UTC", 0.1, false, 40),
+                WatchlistEntity(ExchangeId.OKX_SWAP.id, "ETH-USDT-SWAP", "ETH/USDT", "OKX Ethereum Swap", AssetClass.CRYPTO.name, "UTC", 0.01, false, 41),
+                // Global Indices (for ORB Evo v4) & Gold Futures
+                WatchlistEntity(ExchangeId.INDICES.id, "^GSPC", "SPX500", "S&P 500 Index", AssetClass.INDEX.name, "America/New_York", 0.25, true, 50),
+                WatchlistEntity(ExchangeId.INDICES.id, "^NDX", "NAS100", "Nasdaq 100 Index", AssetClass.INDEX.name, "America/New_York", 0.25, true, 51),
+                WatchlistEntity(ExchangeId.INDICES.id, "^RUT", "US2000", "Russell 2000 Index", AssetClass.INDEX.name, "America/New_York", 0.1, false, 52),
+                WatchlistEntity(ExchangeId.INDICES.id, "^GDAXI", "DAX40", "DAX Performance Index", AssetClass.INDEX.name, "Europe/Berlin", 0.5, true, 53),
+                WatchlistEntity(ExchangeId.INDICES.id, "^FTSE", "FTSE100", "FTSE 100 Index", AssetClass.INDEX.name, "Europe/London", 0.5, false, 54),
+                WatchlistEntity(ExchangeId.INDICES.id, "^STOXX50E", "SX5E", "Euro Stoxx 50", AssetClass.INDEX.name, "Europe/Berlin", 0.5, false, 55),
+                WatchlistEntity(ExchangeId.INDICES.id, "^N225", "JP225", "Nikkei 225 Index", AssetClass.INDEX.name, "Asia/Tokyo", 1.0, false, 56),
+                WatchlistEntity(ExchangeId.INDICES.id, "^HSI", "HSI", "Hang Seng Index", AssetClass.INDEX.name, "Asia/Hong_Kong", 1.0, false, 57),
+                WatchlistEntity(ExchangeId.INDICES.id, "^AXJO", "ASX200", "S&P/ASX 200 Index", AssetClass.INDEX.name, "Australia/Sydney", 0.5, false, 58),
+                WatchlistEntity(ExchangeId.INDICES.id, "GC=F", "XAUUSD", "Gold Futures (No-Index)", AssetClass.GOLD.name, "America/New_York", 0.1, true, 59),
+                // SimpleFX Broker (Free Public Candles + WS + v3 Key Auth)
+                WatchlistEntity("SIMPLEFX", "BTCUSD", "BTCUSD", "SimpleFX Bitcoin / USD", AssetClass.CRYPTO.name, "UTC", 0.1, false, 60),
+                WatchlistEntity("SIMPLEFX", "ETHUSD", "ETHUSD", "SimpleFX Ethereum / USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 61),
+                WatchlistEntity("SIMPLEFX", "XAUUSD", "XAUUSD", "SimpleFX Gold Spot", AssetClass.GOLD.name, "UTC", 0.01, false, 62),
+                WatchlistEntity("SIMPLEFX", "SPX500", "SPX500", "SimpleFX S&P 500 Index", AssetClass.INDEX.name, "America/New_York", 0.25, false, 63),
+                WatchlistEntity("SIMPLEFX", "NDX100", "NDX100", "SimpleFX Nasdaq 100 Index", AssetClass.INDEX.name, "America/New_York", 0.25, false, 64),
+                WatchlistEntity("SIMPLEFX", "GER40", "DAX40", "SimpleFX Germany DAX 40", AssetClass.INDEX.name, "Europe/Berlin", 0.5, false, 65),
+                // Kraken, KuCoin, MEXC, Gate.io, BingX (Free Public Crypto APIs + Optional Private Keys)
+                WatchlistEntity("KRAKEN", "XBTUSD", "BTC/USD", "Kraken Bitcoin / USD", AssetClass.CRYPTO.name, "UTC", 0.1, false, 70),
+                WatchlistEntity("KRAKEN", "ETHUSD", "ETH/USD", "Kraken Ethereum / USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 71),
+                WatchlistEntity("KUCOIN", "BTC-USDT", "BTC/USDT", "KuCoin Bitcoin Spot", AssetClass.CRYPTO.name, "UTC", 0.1, false, 75),
+                WatchlistEntity("KUCOIN", "ETH-USDT", "ETH/USDT", "KuCoin Ethereum Spot", AssetClass.CRYPTO.name, "UTC", 0.01, false, 76),
+                WatchlistEntity("MEXC", "BTCUSDT", "BTC/USDT", "MEXC Bitcoin Spot", AssetClass.CRYPTO.name, "UTC", 0.01, false, 80),
+                WatchlistEntity("MEXC", "SOLUSDT", "SOL/USDT", "MEXC Solana Spot", AssetClass.CRYPTO.name, "UTC", 0.001, false, 81),
+                WatchlistEntity("GATE_IO", "BTC_USDT", "BTC/USDT", "Gate.io Bitcoin Spot", AssetClass.CRYPTO.name, "UTC", 0.1, false, 85),
+                WatchlistEntity("GATE_IO", "ETH_USDT", "ETH/USDT", "Gate.io Ethereum Spot", AssetClass.CRYPTO.name, "UTC", 0.01, false, 86),
+                WatchlistEntity("BINGX", "BTC-USDT", "BTC/USDT", "BingX Bitcoin Perp", AssetClass.CRYPTO.name, "UTC", 0.1, false, 90),
+                WatchlistEntity("BINGX", "ETH-USDT", "ETH/USDT", "BingX Ethereum Perp", AssetClass.CRYPTO.name, "UTC", 0.01, false, 91),
+                // OANDA v20 (Free Practice / Live Token), Twelve Data, Finnhub, Alpha Vantage
+                WatchlistEntity("OANDA_V20", "XAU_USD", "XAU/USD", "OANDA Gold Spot", AssetClass.GOLD.name, "America/New_York", 0.01, false, 95),
+                WatchlistEntity("OANDA_V20", "SPX500_USD", "SPX500", "OANDA S&P 500 CFD", AssetClass.INDEX.name, "America/New_York", 0.25, false, 96),
+                WatchlistEntity("OANDA_V20", "NAS100_USD", "NAS100", "OANDA Nasdaq 100 CFD", AssetClass.INDEX.name, "America/New_York", 0.25, false, 97),
+                WatchlistEntity("TWELVE_DATA", "BTC/USD", "BTC/USD", "Twelve Data Bitcoin", AssetClass.CRYPTO.name, "UTC", 0.1, false, 100),
+                WatchlistEntity("TWELVE_DATA", "XAU/USD", "XAU/USD", "Twelve Data Gold", AssetClass.GOLD.name, "America/New_York", 0.01, false, 101),
+                WatchlistEntity("TWELVE_DATA", "SPX", "SPX500", "Twelve Data S&P 500", AssetClass.INDEX.name, "America/New_York", 0.25, false, 102),
+                WatchlistEntity("FINNHUB", "BINANCE:BTCUSDT", "BTC/USDT", "Finnhub Crypto Feed", AssetClass.CRYPTO.name, "UTC", 0.1, false, 105),
+                WatchlistEntity("FINNHUB", "OANDA:XAU_USD", "XAU/USD", "Finnhub Gold Feed", AssetClass.GOLD.name, "America/New_York", 0.01, false, 106),
+                WatchlistEntity("ALPHA_VANTAGE", "SPY", "SPX500 ETF", "Alpha Vantage SPY", AssetClass.INDEX.name, "America/New_York", 0.01, false, 110),
+                // Coinbase Exchange (Public + Optional Keys)
+                WatchlistEntity(ExchangeId.COINBASE.id, "BTC-USD", "BTC/USD", "Coinbase Bitcoin USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 115),
+                WatchlistEntity(ExchangeId.COINBASE.id, "ETH-USD", "ETH/USD", "Coinbase Ethereum USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 116),
+                WatchlistEntity(ExchangeId.COINBASE.id, "SOL-USD", "SOL/USD", "Coinbase Solana USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 117),
+                // Alpaca Markets (US Stocks/ETFs & Crypto)
+                WatchlistEntity(ExchangeId.ALPACA.id, "AAPL", "AAPL", "Apple Inc. (US Equity)", AssetClass.STOCK.name, "America/New_York", 0.01, false, 120),
+                WatchlistEntity(ExchangeId.ALPACA.id, "NVDA", "NVDA", "NVIDIA Corp. (US Equity)", AssetClass.STOCK.name, "America/New_York", 0.01, false, 121),
+                WatchlistEntity(ExchangeId.ALPACA.id, "TSLA", "TSLA", "Tesla Inc. (US Equity)", AssetClass.STOCK.name, "America/New_York", 0.01, false, 122),
+                WatchlistEntity(ExchangeId.ALPACA.id, "SPY", "SPY", "SPDR S&P 500 ETF", AssetClass.INDEX.name, "America/New_York", 0.01, false, 123),
+                WatchlistEntity(ExchangeId.ALPACA.id, "QQQ", "QQQ", "Invesco QQQ Trust", AssetClass.INDEX.name, "America/New_York", 0.01, false, 124),
+                WatchlistEntity(ExchangeId.ALPACA.id, "BTC/USD", "BTC/USD", "Alpaca Crypto BTC/USD", AssetClass.CRYPTO.name, "UTC", 0.1, false, 125)
+            )
+            db.watchlistDao().insertIgnore(defaultWatchlist)
+
+            val fullMewSource = context?.let { loadMewEvoSource(it) } ?: MewEvoSource.MEW_EVO_SCRIPT_HEADER
+            val defaultScripts = listOf(
+                PineScriptEntity(
+                    id = MewEvoSource.MEW_EVO_ID,
+                    title = "Mew Evo (Mew + ORB Evo v4)",
+                    sourceCode = fullMewSource,
+                    isBuiltIn = true,
+                    isActive = true,
+                    inputOverridesJson = "{}",
+                    updatedAtMs = System.currentTimeMillis()
+                ),
+                PineScriptEntity(
+                    id = MewEvoSource.EMA_RSI_SAMPLE_ID,
+                    title = "EMA Ribbon & RSI Momentum",
+                    sourceCode = MewEvoSource.SAMPLE_EMA_RIBBON_RSI,
+                    isBuiltIn = false,
+                    isActive = false,
+                    inputOverridesJson = "{}",
+                    updatedAtMs = System.currentTimeMillis() - 1000L
+                ),
+                PineScriptEntity(
+                    id = MewEvoSource.ORB_SIMPLE_SAMPLE_ID,
+                    title = "ATR Volatility Channel",
+                    sourceCode = MewEvoSource.SAMPLE_ATR_BANDS,
+                    isBuiltIn = false,
+                    isActive = false,
+                    inputOverridesJson = "{}",
+                    updatedAtMs = System.currentTimeMillis() - 2000L
+                )
+            )
+            db.pineScriptDao().insertIgnore(defaultScripts)
+            if (fullMewSource.length > 3000) {
+                db.pineScriptDao().updateBuiltInSource(MewEvoSource.MEW_EVO_ID, fullMewSource)
+            }
+        }
+    }
+}

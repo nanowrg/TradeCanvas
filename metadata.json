@@ -1,0 +1,6 @@
+{
+  "name": "DegenView",
+  "description": "Native Android trading terminal with Bitget, Bitunix, Bybit, Binance, OKX and Index feeds, local Pine Script v6 engine with Mew Evo + ORB Evo v4, Bar Replay, and Alerts.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

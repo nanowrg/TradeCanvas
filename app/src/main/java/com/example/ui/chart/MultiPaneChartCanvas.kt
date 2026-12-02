@@ -1,0 +1,4273 @@
+package com.example.ui.chart
+
+import androidx.compose.animation.core.AnimationState
+import androidx.compose.animation.core.animateDecay
+import androidx.compose.animation.core.exponentialDecay
+import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.gestures.calculateCentroid
+import androidx.compose.foundation.gestures.calculatePan
+import androidx.compose.foundation.gestures.calculateZoom
+import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.offset
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AddAlert
+import androidx.compose.material.icons.filled.ArrowDownward
+import androidx.compose.material.icons.filled.ArrowUpward
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.DragIndicator
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.FastRewind
+import androidx.compose.material.icons.filled.FitScreen
+import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
+import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.drawscope.DrawScope
+import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.input.pointer.positionChanged
+import androidx.compose.ui.input.pointer.util.VelocityTracker
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextMeasurer
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.drawText
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.data.local.AlertRuleEntity
+import com.example.data.local.ChartDrawingEntity
+import com.example.data.repository.AlertDispatcher
+import com.example.engine.pine.IndicatorRenderModel
+import com.example.engine.pine.PineLabel
+import com.example.engine.pine.PineLabelStyle
+import com.example.engine.pine.PineLineStyle
+import com.example.engine.pine.PinePlotStyle
+import com.example.engine.pine.PineTable
+import com.example.engine.pine.PineTablePosition
+import com.example.engine.pine.PineTechnicalLib
+import com.example.engine.pine.PineTextSize
+import com.example.engine.pine.PlotSeries
+import com.example.i18n.LocalStrings
+import com.example.model.Candle
+import com.example.model.ChartType
+import com.example.model.Timeframe
+import com.example.ui.theme.BearRed
+import com.example.ui.theme.BullGreen
+import com.example.ui.theme.InfoBlue
+import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LocalDegenColors
+import com.example.ui.theme.WarnOrange
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.launch
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.roundToInt
+
+private data class PaneLayout(
+    val plotLeft: Float,
+    val plotRight: Float,
+    val mainTop: Float,
+    val mainBottom: Float,
+    val subTop: Float,
+    val subBottom: Float
+)
+
+private fun computePaneLayout(
+    totalW: Float,
+    totalH: Float,
+    showSubpane: Boolean,
+    subpaneHeightFraction: Float,
+    priceAxisWidthPx: Float,
+    timeAxisHeightPx: Float,
+    subpaneDividerHeightPx: Float
+): PaneLayout {
+    val plotLeft = 0f
+    val plotRight = (totalW - priceAxisWidthPx).coerceAtLeast(100f)
+    val mainTop = 4f
+    val mainBottom: Float
+    val subTop: Float
+    val subBottom: Float
+    if (showSubpane) {
+        val usableH = (totalH - timeAxisHeightPx - subpaneDividerHeightPx).coerceAtLeast(180f)
+        val clampedFrac = subpaneHeightFraction.coerceIn(0.14f, 0.68f)
+        mainBottom = (usableH * (1f - clampedFrac)).coerceAtLeast(110f)
+        subTop = mainBottom + subpaneDividerHeightPx
+        subBottom = (totalH - timeAxisHeightPx).coerceAtLeast(subTop + 56f)
+    } else {
+        mainBottom = (totalH - timeAxisHeightPx).coerceAtLeast(120f)
+        subTop = mainBottom
+        subBottom = mainBottom
+    }
+    return PaneLayout(plotLeft, plotRight, mainTop, mainBottom, subTop, subBottom)
+}
+
+@Composable
+fun MultiPaneChartCanvas(
+    candles: List<Candle>,
+    indicators: List<IndicatorRenderModel>,
+    minTick: Double,
+    timeframe: Timeframe,
+    viewport: ChartViewportState = ChartViewportState(),
+    onViewportChange: (ChartViewportState) -> Unit,
+    onSubpaneFractionCommitted: (Float) -> Unit = {},
+    onLoadMoreHistory: () -> Unit = {},
+    isReplayPickingCut: Boolean,
+    onReplayBarPicked: (Int) -> Unit,
+    onCancelReplayPick: () -> Unit = {},
+    appearance: ChartAppearanceConfig = ChartAppearanceConfig(),
+    drawings: List<ChartDrawingEntity> = emptyList(),
+    activeDrawingTool: DrawingToolType = DrawingToolType.NONE,
+    drawingColorHex: Long = 0xFFCCFF00L,
+    drawingStrokeWidth: Float = 2.5f,
+    drawingLineStyle: DrawingLineStyle = DrawingLineStyle.SOLID,
+    selectedDrawingId: String? = null,
+    onSelectDrawing: (String?) -> Unit = {},
+    onDrawingCreated: (DrawingAnchorDragState) -> Unit = {},
+    onDrawingUpdated: (id: String, timeMs1: Long, price1: Double, timeMs2: Long, price2: Double, price3: Double) -> Unit = { _, _, _, _, _, _ -> },
+    priceAlerts: List<AlertRuleEntity> = emptyList(),
+    indicatorAlerts: List<AlertRuleEntity> = emptyList(),
+    onMovePriceAlert: (ruleId: Long, newPrice: Double) -> Unit = { _, _ -> },
+    onCreateAlertAtPrice: (Double) -> Unit = {},
+    onCreateAlertAtPriceWithCondition: (conditionType: String, price: Double) -> Unit = { _, p -> onCreateAlertAtPrice(p) },
+    onCreateIndicatorAlert: (scriptId: String, plotTitle: String, conditionType: String, thresholdValue: Double?) -> Unit = { _, _, _, _ -> },
+    hiddenIndicatorIds: Set<String> = emptySet(),
+    subpaneOrder: List<String> = emptyList(),
+    onToggleIndicatorVisibility: (String) -> Unit = {},
+    onMoveSubpaneIndicator: (String, Int) -> Unit = { _, _ -> },
+    onOpenIndicatorSettings: (String) -> Unit = {},
+    onRemoveIndicator: (String) -> Unit = {},
+    chartType: ChartType = ChartType.CANDLES,
+    isCapturingSnapshot: Boolean = false,
+    modifier: Modifier = Modifier,
+    viewportSnapshotState: State<ChartViewportState>? = null
+) {
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    val textMeasurer = rememberTextMeasurer()
+    val density = LocalDensity.current
+    val haptic = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+
+    val bullColor = remember(appearance.bullColorHex) { Color(appearance.bullColorHex) }
+    val bearColor = remember(appearance.bearColorHex) { Color(appearance.bearColorHex) }
+    val bgColor = remember(appearance.bgColorHex) { Color(appearance.bgColorHex) }
+    val surfaceColor = remember(appearance.surfaceColorHex) { Color(appearance.surfaceColorHex) }
+    val gridColor = remember(appearance.gridColorHex) { Color(appearance.gridColorHex) }
+    val borderColor = remember(appearance.borderColorHex) { Color(appearance.borderColorHex) }
+    val accentColor = remember(appearance.accentColorHex) { Color(appearance.accentColorHex) }
+    val textPrimaryColor = remember(appearance.textPrimaryHex) { Color(appearance.textPrimaryHex) }
+    val textSecondaryColor = remember(appearance.textSecondaryHex) { Color(appearance.textSecondaryHex) }
+
+    val priceAxisWidthPx = with(density) { 64.dp.toPx() }
+    val timeAxisHeightPx = with(density) { 22.dp.toPx() }
+    val subpaneDividerHeightPx = with(density) { 24.dp.toPx() }
+    val subpaneSlotGapPx = with(density) { 6.dp.toPx() }
+    val minTimeTickGapPx = with(density) { 72.dp.toPx() }
+    val loupeRadiusPx = with(density) { 54.dp.toPx() }
+    val drawingThumbOffsetPx = with(density) { 60.dp.toPx() }
+
+    // Pre-allocated drawing primitives for 60/120fps zero-GC Canvas rendering
+    val reusableChannelPath = remember { Path() }
+    val reusableBrushPath = remember { Path() }
+    val reusableSubFillPath = remember { Path() }
+    val reusableLoupePath = remember { Path() }
+    val reusablePlotPath = remember { Path() }
+    val bullWickPath = remember { Path() }
+    val bullBodyPath = remember { Path() }
+    val bearWickPath = remember { Path() }
+    val bearBodyPath = remember { Path() }
+    val bullVolPath = remember { Path() }
+    val bearVolPath = remember { Path() }
+    val renderCache = remember(density.density) { ChartRenderCache() }
+    val crosshairDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f)) }
+    val subgridDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(4f, 4f)) }
+    val alertDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) }
+    val sdfCrosshair = remember { SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()) }
+    val sdf1d = remember { SimpleDateFormat("dd MMM", Locale.getDefault()) }
+    val sdfHours = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
+    val sdfIntraday = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+
+    var crosshairBarIndex by remember { mutableStateOf<Int?>(null) }
+    var crosshairY by remember { mutableStateOf<Float?>(null) }
+    var crosshairPrice by remember { mutableDoubleStateOf(0.0).let { mutableStateOf<Double?>(null) } }
+    var crosshairSubpaneScriptId by remember { mutableStateOf<String?>(null) }
+    var crosshairSubpanePlotTitle by remember { mutableStateOf<String?>(null) }
+    var crosshairSubpaneValue by remember { mutableStateOf<Double?>(null) }
+    var quickAlertDraft by remember { mutableStateOf<QuickAlertDraft?>(null) }
+    var draftDrawing by remember { mutableStateOf<DrawingAnchorDragState?>(null) }
+    var liveEditedDrawing by remember { mutableStateOf<ChartDrawingEntity?>(null) }
+    var liveMovedAlert by remember { mutableStateOf<Pair<Long, Double>?>(null) }
+    var aimTargetPos by remember { mutableStateOf<Offset?>(null) }
+    var aimMagnetTag by remember { mutableStateOf("") }
+    var replayPickBarIndex by remember { mutableStateOf<Int?>(null) }
+    var loupeFocusPos by remember { mutableStateOf<Offset?>(null) }
+    var loupeFocusBarFloat by remember { mutableFloatStateOf(0f) }
+    var loupeFocusPrice by remember { mutableDoubleStateOf(0.0) }
+    var loupeMagnetSnapped by remember { mutableStateOf(false) }
+    var legendExpanded by remember { mutableStateOf(false) }
+    var dashboardDragOffset by remember { mutableStateOf(Offset.Zero) }
+    var canvasSizePx by remember { mutableStateOf(IntSize(800, 600)) }
+    val nowMsState = remember { mutableLongStateOf(System.currentTimeMillis()) }
+
+    val chartSeries = remember(candles, chartType) {
+        ChartSeriesTransformer.transform(candles, chartType)
+    }
+    val renderCandles = chartSeries.displayCandles
+
+    LaunchedEffect(appearance.showCountdown, candles.isNotEmpty()) {
+        if (!appearance.showCountdown || candles.isEmpty()) return@LaunchedEffect
+        while (true) {
+            delay(1000L)
+            nowMsState.longValue = System.currentTimeMillis()
+        }
+    }
+
+    // Pre-filtered & ordered indicator models outside Canvas draw loop
+    val visibleIndicators = remember(indicators, hiddenIndicatorIds) {
+        indicators.filter { it.scriptId !in hiddenIndicatorIds }
+    }
+    val orderedSubpaneModels = remember(visibleIndicators, subpaneOrder) {
+        val subs = visibleIndicators.filter { it.hasSubpane && it.subpanePlots.any { p -> p.visible } }
+        if (subpaneOrder.isEmpty()) subs
+        else {
+            val byId = subs.associateBy { it.scriptId }
+            val ordered = subpaneOrder.mapNotNull { byId[it] }
+            val rest = subs.filter { it.scriptId !in subpaneOrder }
+            ordered + rest
+        }
+    }
+    val subpaneGroupInputs = remember(orderedSubpaneModels) {
+        orderedSubpaneModels.map { model ->
+            SubpaneGroupInput(
+                scriptId = model.scriptId,
+                title = model.scriptTitle,
+                plots = model.subpanePlots.filter { it.visible }.map { it.title to it.values }
+            )
+        }
+    }
+    val activeOverlayPlots = remember(visibleIndicators) {
+        visibleIndicators.flatMap { m -> m.overlayPlots.filter { it.visible } }
+    }
+    val sortedOverlayLabels = remember(visibleIndicators) {
+        visibleIndicators.flatMap { m -> m.labels.filter { it.forceOverlay } }
+            .sortedByDescending { it.price }
+    }
+    val visibleOverlayBoxes = remember(visibleIndicators) {
+        visibleIndicators.flatMap { m -> m.boxes.filter { it.forceOverlay } }
+    }
+    val visibleOverlayLines = remember(visibleIndicators) {
+        visibleIndicators.flatMap { m -> m.lines.filter { it.forceOverlay } }
+    }
+
+    val hasSubpane = orderedSubpaneModels.isNotEmpty()
+    val viewportShowSubpane by remember(viewport, viewportSnapshotState) {
+        derivedStateOf { (viewportSnapshotState?.value ?: viewport).showSubpane }
+    }
+    val subpaneFractionUi by remember(viewport, viewportSnapshotState) {
+        derivedStateOf { (viewportSnapshotState?.value ?: viewport).subpaneHeightFraction }
+    }
+    val viewportAutoFitUi by remember(viewport, viewportSnapshotState) {
+        derivedStateOf { (viewportSnapshotState?.value ?: viewport).autoFit }
+    }
+    val showJumpToLatestUi by remember(viewport, viewportSnapshotState, candles.size) {
+        derivedStateOf {
+            (viewportSnapshotState?.value ?: viewport).rightOffsetBars < -6f && candles.isNotEmpty()
+        }
+    }
+    val showSubpane = hasSubpane && viewportShowSubpane
+
+    var plotWidthPx by remember { mutableFloatStateOf(800f) }
+
+    val latestCandles by rememberUpdatedState(renderCandles)
+    val latestChartSeries by rememberUpdatedState(chartSeries)
+    val latestChartType by rememberUpdatedState(chartType)
+    val latestStaticViewport by rememberUpdatedState(viewport)
+    val latestShowSubpane by rememberUpdatedState(showSubpane)
+    val latestIsReplayPicking by rememberUpdatedState(isReplayPickingCut)
+    val latestOnViewportChange by rememberUpdatedState(onViewportChange)
+    val latestOnSubpaneFractionCommitted by rememberUpdatedState(onSubpaneFractionCommitted)
+    val latestOnLoadMoreHistory by rememberUpdatedState(onLoadMoreHistory)
+    val latestOnReplayPicked by rememberUpdatedState(onReplayBarPicked)
+    val latestCrosshairBar by rememberUpdatedState(crosshairBarIndex)
+    val latestActiveTool by rememberUpdatedState(activeDrawingTool)
+    val latestAimTargetPos by rememberUpdatedState(aimTargetPos)
+    val latestReplayPickIdx by rememberUpdatedState(replayPickBarIndex)
+    val latestDrawings by rememberUpdatedState(drawings)
+    val latestSelectedDrawingId by rememberUpdatedState(selectedDrawingId)
+    val latestDraftDrawing by rememberUpdatedState(draftDrawing)
+    val latestPriceAlerts by rememberUpdatedState(priceAlerts)
+    val latestOnMovePriceAlert by rememberUpdatedState(onMovePriceAlert)
+    val latestTimeframe by rememberUpdatedState(timeframe)
+    val latestMinTick by rememberUpdatedState(minTick)
+    val latestAppearance by rememberUpdatedState(appearance)
+    val latestOnSelectDrawing by rememberUpdatedState(onSelectDrawing)
+    val latestOnDrawingCreated by rememberUpdatedState(onDrawingCreated)
+    val latestOnDrawingUpdated by rememberUpdatedState(onDrawingUpdated)
+    val latestOrderedSubpaneModels by rememberUpdatedState(orderedSubpaneModels)
+    val latestSubpaneGroupInputs by rememberUpdatedState(subpaneGroupInputs)
+
+    fun applyCrosshairAt(
+        offset: Offset,
+        barIndex: Int,
+        layout: PaneLayout,
+        geo: ChartGeometry,
+        candles: List<Candle>,
+        allowMagnet: Boolean
+    ) {
+        crosshairBarIndex = barIndex
+        if (latestShowSubpane && latestSubpaneGroupInputs.isNotEmpty() && offset.y >= layout.subTop - 4f) {
+            val visRange = geo.visibleRange()
+            val srcIdx = latestChartSeries.sourceBarIndices
+            val mappedLeft = srcIdx?.getOrNull(visRange.first.coerceAtLeast(0)) ?: visRange.first
+            val mappedRight = srcIdx?.getOrNull(visRange.last.coerceIn(0, candles.lastIndex.coerceAtLeast(0))) ?: visRange.last
+            val slots = ChartGeometry.computeSubpaneSlots(
+                totalBars = candles.size,
+                leftIdx = mappedLeft,
+                rightIdx = mappedRight,
+                subTop = layout.subTop,
+                subBottom = layout.subBottom,
+                groups = latestSubpaneGroupInputs,
+                gapPx = subpaneSlotGapPx
+            )
+            val hitSlot = slots.firstOrNull { offset.y >= it.top - 6f && offset.y <= it.bottom + 6f }
+                ?: slots.minByOrNull { abs(offset.y - (it.top + it.bottom) * 0.5f) }
+            if (hitSlot != null) {
+                val model = latestOrderedSubpaneModels.firstOrNull { it.scriptId == hitSlot.scriptId }
+                val firstPlot = model?.subpanePlots?.firstOrNull { it.visible }
+                val subVal = hitSlot.yToValue(offset.y.coerceIn(hitSlot.top, hitSlot.bottom))
+                crosshairY = hitSlot.valueToY(subVal).coerceIn(hitSlot.top, hitSlot.bottom)
+                crosshairPrice = null
+                crosshairSubpaneScriptId = hitSlot.scriptId
+                crosshairSubpanePlotTitle = firstPlot?.title ?: hitSlot.title
+                crosshairSubpaneValue = subVal
+                return
+            }
+        }
+        val clampedY = offset.y.coerceIn(layout.mainTop, layout.mainBottom)
+        val rawPrice = geo.mainYToPrice(clampedY)
+        val snapped = if (allowMagnet) {
+            DrawingMath.snapPriceToNearestOhlc(candles, barIndex, rawPrice)
+        } else {
+            rawPrice
+        }
+        crosshairY = geo.priceToMainY(snapped).coerceIn(layout.mainTop, layout.mainBottom)
+        crosshairPrice = snapped
+        crosshairSubpaneScriptId = null
+        crosshairSubpanePlotTitle = null
+        crosshairSubpaneValue = null
+    }
+
+    fun clearCrosshair() {
+        crosshairBarIndex = null
+        crosshairY = null
+        crosshairPrice = null
+        crosshairSubpaneScriptId = null
+        crosshairSubpanePlotTitle = null
+        crosshairSubpaneValue = null
+    }
+
+    var flingJob by remember { mutableStateOf<Job?>(null) }
+
+    LaunchedEffect(activeDrawingTool, renderCandles.isNotEmpty(), canvasSizePx, isReplayPickingCut) {
+        draftDrawing = null
+        loupeFocusPos = null
+        if (activeDrawingTool == DrawingToolType.NONE || activeDrawingTool.isFreehand || isReplayPickingCut || renderCandles.isEmpty()) {
+            aimTargetPos = null
+            aimMagnetTag = ""
+        } else {
+            clearCrosshair()
+            val vp = viewportSnapshotState?.value ?: viewport
+            val layout = computePaneLayout(
+                totalW = canvasSizePx.width.toFloat().coerceAtLeast(300f),
+                totalH = canvasSizePx.height.toFloat().coerceAtLeast(300f),
+                showSubpane = hasSubpane && vp.showSubpane,
+                subpaneHeightFraction = vp.subpaneHeightFraction,
+                priceAxisWidthPx = priceAxisWidthPx,
+                timeAxisHeightPx = timeAxisHeightPx,
+                subpaneDividerHeightPx = subpaneDividerHeightPx
+            )
+            val geo = ChartGeometry.compute(
+                candles = renderCandles,
+                viewport = vp,
+                plotLeft = layout.plotLeft,
+                plotRight = layout.plotRight,
+                mainTop = layout.mainTop,
+                mainBottom = layout.mainBottom,
+                subTop = layout.subTop,
+                subBottom = layout.subBottom
+            )
+            val initX = ((layout.plotLeft + layout.plotRight) * 0.5f).coerceIn(layout.plotLeft + 24f, (layout.plotRight - 24f).coerceAtLeast(layout.plotLeft + 24f))
+            val initY = ((layout.mainTop + layout.mainBottom) * 0.48f).coerceIn(layout.mainTop + 24f, (layout.mainBottom - 24f).coerceAtLeast(layout.mainTop + 24f))
+            val rawPrice = geo.mainYToPrice(initY)
+            if (appearance.crosshairMagnet) {
+                val barIdx = geo.xToBarIndex(initX)
+                val (snapped, tag) = DrawingMath.snapPriceToNearestOhlcWithTag(renderCandles, barIdx, rawPrice)
+                val didSnap = tag.isNotEmpty() && snapped != rawPrice
+                aimTargetPos = Offset(initX, geo.priceToMainY(snapped).coerceIn(layout.mainTop, layout.mainBottom))
+                aimMagnetTag = if (didSnap) tag else ""
+            } else {
+                aimTargetPos = Offset(initX, initY)
+                aimMagnetTag = ""
+            }
+        }
+    }
+
+    LaunchedEffect(isReplayPickingCut, renderCandles.size) {
+        if (isReplayPickingCut && renderCandles.isNotEmpty()) {
+            clearCrosshair()
+            draftDrawing = null
+            aimTargetPos = null
+            aimMagnetTag = ""
+            val minBar = 30.coerceAtMost(renderCandles.lastIndex)
+            val vp = viewportSnapshotState?.value ?: viewport
+            val layout = computePaneLayout(
+                totalW = canvasSizePx.width.toFloat().coerceAtLeast(300f),
+                totalH = canvasSizePx.height.toFloat().coerceAtLeast(300f),
+                showSubpane = hasSubpane && vp.showSubpane,
+                subpaneHeightFraction = vp.subpaneHeightFraction,
+                priceAxisWidthPx = priceAxisWidthPx,
+                timeAxisHeightPx = timeAxisHeightPx,
+                subpaneDividerHeightPx = subpaneDividerHeightPx
+            )
+            val geo = ChartGeometry.compute(
+                candles = renderCandles,
+                viewport = vp,
+                plotLeft = layout.plotLeft,
+                plotRight = layout.plotRight,
+                mainTop = layout.mainTop,
+                mainBottom = layout.mainBottom,
+                subTop = layout.subTop,
+                subBottom = layout.subBottom
+            )
+            val defaultIdx = geo.xToBarIndex(layout.plotLeft + geo.plotWidth * 0.62f)
+                .coerceIn(minBar, renderCandles.lastIndex)
+            replayPickBarIndex = (replayPickBarIndex ?: defaultIdx).coerceIn(minBar, renderCandles.lastIndex)
+        } else {
+            replayPickBarIndex = null
+        }
+    }
+
+    LaunchedEffect(renderCandles.size, plotWidthPx, viewportSnapshotState, viewport) {
+        snapshotFlow {
+            val vp = viewportSnapshotState?.value ?: viewport
+            vp.rightOffsetBars to vp.barSpacingPx
+        }.collect { (rightOffset, rawSpacing) ->
+            if (renderCandles.isNotEmpty()) {
+                val spacing = rawSpacing.coerceIn(3f, 64f)
+                val rightEdge = (renderCandles.size - 1).toFloat() + rightOffset
+                val leftIdx = (rightEdge - plotWidthPx / spacing).toInt() - 2
+                if (leftIdx <= 40) {
+                    latestOnLoadMoreHistory()
+                }
+            }
+        }
+    }
+
+    val labelTextStyle = remember(textPrimaryColor) {
+        TextStyle(
+            fontFamily = JetBrainsMonoFamily,
+            fontWeight = FontWeight.SemiBold,
+            fontSize = 10.sp,
+            color = textPrimaryColor
+        )
+    }
+    val axisTextStyle = remember(textSecondaryColor) {
+        TextStyle(
+            fontFamily = JetBrainsMonoFamily,
+            fontWeight = FontWeight.Normal,
+            fontSize = 9.5.sp,
+            color = textSecondaryColor
+        )
+    }
+    val countdownTextStyle = remember(axisTextStyle) {
+        axisTextStyle.copy(fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
+    }
+    val alertPillTextStyle = remember(labelTextStyle) {
+        labelTextStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D1117))
+    }
+
+    val mewStats = remember(visibleIndicators) {
+        visibleIndicators.firstNotNullOfOrNull { it.mewStats }
+    }
+    val hasTopLeftTable = remember(visibleIndicators) {
+        visibleIndicators.any { m -> m.tables.any { it.position == PineTablePosition.TOP_LEFT } }
+    }
+
+    BoxWithConstraints(
+        modifier = modifier
+            .fillMaxSize()
+            .background(bgColor)
+            .onSizeChanged { sz ->
+                canvasSizePx = sz
+                plotWidthPx = (sz.width - priceAxisWidthPx).coerceAtLeast(100f)
+            }
+    ) {
+        val subpaneReserveDp = if (showSubpane) (maxHeight * subpaneFractionUi + 30.dp) else 32.dp
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .testTag("multi_pane_chart_canvas")
+                .pointerInput(Unit) {
+                    fun currentVp(): ChartViewportState = viewportSnapshotState?.value ?: latestStaticViewport
+                    detectTapGestures(
+                        onDoubleTap = { offset ->
+                            flingJob?.cancel()
+                            val vp = currentVp()
+                            val layout = computePaneLayout(
+                                size.width.toFloat(),
+                                size.height.toFloat(),
+                                latestShowSubpane,
+                                vp.subpaneHeightFraction,
+                                priceAxisWidthPx,
+                                timeAxisHeightPx,
+                                subpaneDividerHeightPx
+                            )
+                            val dividerCenterY = layout.mainBottom + subpaneDividerHeightPx * 0.5f
+                            if (latestShowSubpane && abs(offset.y - dividerCenterY) <= 36f) {
+                                latestOnViewportChange(vp.copy(subpaneHeightFraction = 0.28f))
+                                latestOnSubpaneFractionCommitted(0.28f)
+                            } else {
+                                latestOnViewportChange(
+                                    vp.copy(
+                                        manualPriceScale = 1f,
+                                        manualPriceOffset = 0.0,
+                                        lockedMinPrice = null,
+                                        lockedMaxPrice = null,
+                                        autoFit = true,
+                                        rightOffsetBars = 8f
+                                    )
+                                )
+                            }
+                            clearCrosshair()
+                        },
+                        onTap = { offset ->
+                            val c = latestCandles
+                            val vp = currentVp()
+                            val layout = computePaneLayout(
+                                size.width.toFloat(),
+                                size.height.toFloat(),
+                                latestShowSubpane,
+                                vp.subpaneHeightFraction,
+                                priceAxisWidthPx,
+                                timeAxisHeightPx,
+                                subpaneDividerHeightPx
+                            )
+                            val geo = ChartGeometry.compute(
+                                candles = c,
+                                viewport = vp,
+                                plotLeft = layout.plotLeft,
+                                plotRight = layout.plotRight,
+                                mainTop = layout.mainTop,
+                                mainBottom = layout.mainBottom,
+                                subTop = layout.subTop,
+                                subBottom = layout.subBottom
+                            )
+                            if (latestIsReplayPicking && c.isNotEmpty() && offset.x <= layout.plotRight && offset.y <= layout.mainBottom) {
+                                val minBar = 30.coerceAtMost(c.lastIndex)
+                                replayPickBarIndex = geo.xToBarIndex(offset.x).coerceIn(minBar, c.lastIndex)
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } else if (latestActiveTool != DrawingToolType.NONE &&
+                                !latestActiveTool.isFreehand &&
+                                c.isNotEmpty() &&
+                                offset.x <= layout.plotRight &&
+                                offset.y in layout.mainTop..layout.mainBottom
+                            ) {
+                                val clampedX = offset.x.coerceIn(layout.plotLeft, layout.plotRight)
+                                val clampedY = offset.y.coerceIn(layout.mainTop, layout.mainBottom)
+                                val rawPrice = geo.mainYToPrice(clampedY)
+                                if (latestAppearance.crosshairMagnet) {
+                                    val barIdx = geo.xToBarIndex(clampedX)
+                                    val (snapped, tag) = DrawingMath.snapPriceToNearestOhlcWithTag(c, barIdx, rawPrice)
+                                    val didSnap = tag.isNotEmpty() && snapped != rawPrice
+                                    aimTargetPos = Offset(clampedX, geo.priceToMainY(snapped).coerceIn(layout.mainTop, layout.mainBottom))
+                                    aimMagnetTag = if (didSnap) tag else ""
+                                } else {
+                                    aimTargetPos = Offset(clampedX, clampedY)
+                                    aimMagnetTag = ""
+                                }
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } else if (latestActiveTool == DrawingToolType.NONE &&
+                                c.isNotEmpty() &&
+                                offset.x > layout.plotRight &&
+                                offset.y in layout.mainTop..(if (latestShowSubpane) layout.subBottom else layout.mainBottom)
+                            ) {
+                                // 1-tap on the right price or subpane axis pins that exact horizontal level for quick + alert
+                                val pinBar = (c.lastIndex).coerceAtLeast(0)
+                                applyCrosshairAt(
+                                    offset = offset,
+                                    barIndex = pinBar,
+                                    layout = layout,
+                                    geo = geo,
+                                    candles = c,
+                                    allowMagnet = false
+                                )
+                            } else if (latestActiveTool == DrawingToolType.NONE) {
+                                clearCrosshair()
+                                val hit = DrawingMath.hitTestDrawings(
+                                    drawings = latestDrawings,
+                                    touch = offset,
+                                    candles = c,
+                                    geo = geo,
+                                    timeframeMs = latestTimeframe.ms,
+                                    minTick = latestMinTick
+                                )
+                                latestOnSelectDrawing(hit?.drawingId)
+                            }
+                        },
+                        onLongPress = { offset ->
+                            flingJob?.cancel()
+                            val c = latestCandles
+                            if (c.isNotEmpty()) {
+                                val vp = currentVp()
+                                val layout = computePaneLayout(
+                                    size.width.toFloat(),
+                                    size.height.toFloat(),
+                                    latestShowSubpane,
+                                    vp.subpaneHeightFraction,
+                                    priceAxisWidthPx,
+                                    timeAxisHeightPx,
+                                    subpaneDividerHeightPx
+                                )
+                                val geo = ChartGeometry.compute(
+                                    candles = c,
+                                    viewport = vp,
+                                    plotLeft = layout.plotLeft,
+                                    plotRight = layout.plotRight,
+                                    mainTop = layout.mainTop,
+                                    mainBottom = layout.mainBottom,
+                                    subTop = layout.subTop,
+                                    subBottom = layout.subBottom
+                                )
+                                val idx = geo.xToBarIndex(offset.x)
+                                applyCrosshairAt(
+                                    offset = offset,
+                                    barIndex = idx,
+                                    layout = layout,
+                                    geo = geo,
+                                    candles = c,
+                                    allowMagnet = latestAppearance.crosshairMagnet
+                                )
+                            }
+                        }
+                    )
+                }
+                .pointerInput(Unit) {
+                    fun currentVp(): ChartViewportState = viewportSnapshotState?.value ?: latestStaticViewport
+                    awaitEachGesture {
+                        val down = awaitFirstDown(requireUnconsumed = false)
+                        flingJob?.cancel()
+
+                        val isAxisDrag = down.position.x > (size.width - priceAxisWidthPx)
+                        var currentVp = currentVp()
+                        val velocityTracker = VelocityTracker()
+                        velocityTracker.addPosition(down.uptimeMillis, down.position)
+
+                        var accumPanX = 0f
+                        var accumPanY = 0f
+                        var unlockedVerticalPan = !currentVp.autoFit
+                        var wasPinching = false
+
+                        val initialLayout = computePaneLayout(
+                            size.width.toFloat(),
+                            size.height.toFloat(),
+                            latestShowSubpane,
+                            currentVp.subpaneHeightFraction,
+                            priceAxisWidthPx,
+                            timeAxisHeightPx,
+                            subpaneDividerHeightPx
+                        )
+                        val isDividerDrag = latestShowSubpane &&
+                            abs(down.position.y - (initialLayout.mainBottom + subpaneDividerHeightPx * 0.5f)) <= 32f
+
+                        val initialGeo = ChartGeometry.compute(
+                            candles = latestCandles,
+                            viewport = currentVp,
+                            plotLeft = initialLayout.plotLeft,
+                            plotRight = initialLayout.plotRight,
+                            mainTop = initialLayout.mainTop,
+                            mainBottom = initialLayout.mainBottom,
+                            subTop = initialLayout.subTop,
+                            subBottom = initialLayout.subBottom
+                        )
+
+                        // Thumb-free aim coordinate: 60dp above touch point so finger never occludes anchor
+                        fun thumbFreeAim(touch: Offset, layout: PaneLayout, applyOffset: Boolean = true): Offset {
+                            val offset = if (applyOffset) drawingThumbOffsetPx else 0f
+                            return Offset(
+                                x = touch.x.coerceIn(layout.plotLeft, layout.plotRight),
+                                y = (touch.y - offset).coerceIn(layout.mainTop, layout.mainBottom)
+                            )
+                        }
+
+                        // Track magnet OHLC snap tag transitions cleanly for subtle haptic tick
+                        var lastSnapSignature = ""
+                        fun resolveSnapWithHaptic(candles: List<Candle>, geo: ChartGeometry, aim: Offset, allowMagnet: Boolean): Triple<Double, String, Boolean> {
+                            val raw = geo.mainYToPrice(aim.y)
+                            if (!allowMagnet) {
+                                lastSnapSignature = ""
+                                return Triple(raw, "", false)
+                            }
+                            val barIdx = geo.xToBarIndex(aim.x)
+                            val (snapped, tag) = DrawingMath.snapPriceToNearestOhlcWithTag(candles, barIdx, raw)
+                            val didSnap = tag.isNotEmpty() && snapped != raw
+                            if (didSnap) {
+                                val sig = "$barIdx:$tag"
+                                if (sig != lastSnapSignature) {
+                                    lastSnapSignature = sig
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                }
+                            } else {
+                                lastSnapSignature = ""
+                            }
+                            return Triple(snapped, if (didSnap) tag else "", didSnap)
+                        }
+
+                        // Check if dragging an anchor handle (1..3) or whole drawing body (0) of the selected unlocked drawing
+                        var editingTarget: Pair<ChartDrawingEntity, Int>? = null
+                        var downBarFloat = 0f
+                        var downPrice = 0.0
+                        var origBar1 = 0f
+                        var origBar2 = 0f
+                        var anchorDragStarted = false
+                        if (!isDividerDrag && latestActiveTool == DrawingToolType.NONE && latestSelectedDrawingId != null && !isAxisDrag && latestCandles.isNotEmpty()) {
+                            val selectedEntity = latestDrawings.firstOrNull { it.id == latestSelectedDrawingId }
+                            if (selectedEntity != null && !selectedEntity.isLocked) {
+                                val hit = DrawingMath.hitTestDrawings(
+                                    drawings = listOf(selectedEntity),
+                                    touch = down.position,
+                                    candles = latestCandles,
+                                    geo = initialGeo,
+                                    timeframeMs = latestTimeframe.ms,
+                                    minTick = latestMinTick,
+                                    tolerancePx = 44f,
+                                    handleTolerancePx = 54f
+                                )
+                                if (hit != null) {
+                                    editingTarget = selectedEntity to hit.anchorIndex
+                                    downBarFloat = initialGeo.xToBarFloat(down.position.x)
+                                    downPrice = initialGeo.mainYToPrice(down.position.y)
+                                    origBar1 = DrawingMath.timeToBarFloat(latestCandles, selectedEntity.timeMs1, latestTimeframe.ms)
+                                    origBar2 = DrawingMath.timeToBarFloat(latestCandles, selectedEntity.timeMs2, latestTimeframe.ms)
+                                    if (hit.anchorIndex > 0) {
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Check if dragging an active price alert horizontal line
+                        var alertDragTargetId: Long? = null
+                        var alertDragStarted = false
+                        if (!isDividerDrag &&
+                            editingTarget == null &&
+                            latestActiveTool == DrawingToolType.NONE &&
+                            !isAxisDrag &&
+                            latestCandles.isNotEmpty() &&
+                            down.position.x <= initialLayout.plotRight &&
+                            down.position.y <= initialLayout.mainBottom
+                        ) {
+                            for (rule in latestPriceAlerts) {
+                                val thresh = rule.thresholdPrice ?: continue
+                                if (abs(down.position.y - initialGeo.priceToMainY(thresh)) <= 24f) {
+                                    alertDragTargetId = rule.id
+                                    break
+                                }
+                            }
+                        }
+
+                        // Check if dragging the Replay cut line handle
+                        var isReplayLineDrag = false
+                        if (!isDividerDrag &&
+                            !isAxisDrag &&
+                            latestIsReplayPicking &&
+                            latestCandles.isNotEmpty() &&
+                            down.position.x <= initialLayout.plotRight &&
+                            down.position.y <= initialLayout.mainBottom
+                        ) {
+                            val curPick = latestReplayPickIdx
+                            if (curPick != null) {
+                                val cutX = initialGeo.barToX(curPick.toFloat())
+                                if (abs(down.position.x - cutX) <= 56f) {
+                                    isReplayLineDrag = true
+                                    down.consume()
+                                }
+                            }
+                        }
+
+                        // Active drawing gesture: Freehand (BRUSH/HIGHLIGHTER) draws directly; non-freehand moves the persistent '+' crosshair
+                        val isActiveDrawingGesture = !isDividerDrag &&
+                            !isAxisDrag &&
+                            !latestIsReplayPicking &&
+                            !isReplayLineDrag &&
+                            alertDragTargetId == null &&
+                            latestActiveTool != DrawingToolType.NONE &&
+                            latestCandles.isNotEmpty() &&
+                            down.position.x <= initialLayout.plotRight &&
+                            down.position.y <= initialLayout.mainBottom
+
+                        val activeDrawTool = if (isActiveDrawingGesture) latestActiveTool else DrawingToolType.NONE
+                        val isBrushDraw = isActiveDrawingGesture && activeDrawTool.isFreehand
+                        val isAimCrosshairDrag = isActiveDrawingGesture && !isBrushDraw
+                        var aimDragMoved = false
+                        var aimCancelledByPinch = false
+                        var prevAimDragTouch = down.position
+                        var curAimRawPos = latestAimTargetPos ?: Offset(
+                            down.position.x.coerceIn(initialLayout.plotLeft, initialLayout.plotRight),
+                            down.position.y.coerceIn(initialLayout.mainTop, initialLayout.mainBottom)
+                        )
+                        var drawAnchor1TimeMs = 0L
+                        var drawAnchor1Price = 0.0
+                        var brushLastTouch = down.position
+                        val brushPoints = if (isBrushDraw) {
+                            val b0 = initialGeo.xToBarFloat(down.position.x)
+                            val t0 = DrawingMath.barFloatToTime(latestCandles, b0, latestTimeframe.ms)
+                            val p0 = initialGeo.mainYToPrice(down.position.y.coerceIn(initialLayout.mainTop, initialLayout.mainBottom))
+                            drawAnchor1TimeMs = t0
+                            drawAnchor1Price = p0
+                            mutableListOf(t0 to p0)
+                        } else null
+
+                        if (isBrushDraw && brushPoints != null) {
+                            down.consume()
+                            draftDrawing = DrawingAnchorDragState(
+                                toolType = activeDrawTool,
+                                timeMs1 = drawAnchor1TimeMs,
+                                price1 = drawAnchor1Price,
+                                timeMs2 = drawAnchor1TimeMs,
+                                price2 = drawAnchor1Price,
+                                strokePoints = brushPoints.toList()
+                            )
+                        }
+
+                        while (true) {
+                            val event = awaitPointerEvent()
+                            val pressedChanges = event.changes.filter { it.pressed }
+                            if (pressedChanges.isEmpty()) break
+
+                            val c = latestCandles
+                            val layout = computePaneLayout(
+                                size.width.toFloat(),
+                                size.height.toFloat(),
+                                latestShowSubpane,
+                                currentVp.subpaneHeightFraction,
+                                priceAxisWidthPx,
+                                timeAxisHeightPx,
+                                subpaneDividerHeightPx
+                            )
+
+                            if (isDividerDrag && pressedChanges.size == 1) {
+                                val pos = pressedChanges.first().position
+                                val usableH = (size.height.toFloat() - timeAxisHeightPx - subpaneDividerHeightPx).coerceAtLeast(180f)
+                                val newFrac = (1f - (pos.y - layout.mainTop) / usableH).coerceIn(0.14f, 0.68f)
+                                currentVp = currentVp.copy(subpaneHeightFraction = newFrac)
+                                latestOnViewportChange(currentVp)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                continue
+                            }
+
+                            if (pressedChanges.size == 1 && alertDragTargetId != null && c.isNotEmpty()) {
+                                val pos = pressedChanges.first().position
+                                val moveDist = kotlin.math.hypot(pos.x - down.position.x, pos.y - down.position.y)
+                                if (alertDragStarted || moveDist > 8f) {
+                                    alertDragStarted = true
+                                    val geo = ChartGeometry.compute(
+                                        candles = c,
+                                        viewport = currentVp,
+                                        plotLeft = layout.plotLeft,
+                                        plotRight = layout.plotRight,
+                                        mainTop = layout.mainTop,
+                                        mainBottom = layout.mainBottom,
+                                        subTop = layout.subTop,
+                                        subBottom = layout.subBottom
+                                    )
+                                    val aim = thumbFreeAim(pos, layout, applyOffset = true)
+                                    val rawPrice = geo.mainYToPrice(aim.y)
+                                    liveMovedAlert = alertDragTargetId to rawPrice
+                                    aimTargetPos = aim
+                                    aimMagnetTag = ""
+                                    loupeFocusPos = aim
+                                    loupeFocusBarFloat = geo.xToBarFloat(aim.x)
+                                    loupeFocusPrice = rawPrice
+                                    loupeMagnetSnapped = false
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                }
+                                continue
+                            }
+
+                            if (pressedChanges.size == 1 && isReplayLineDrag && c.isNotEmpty()) {
+                                val pos = pressedChanges.first().position
+                                val geo = ChartGeometry.compute(
+                                    candles = c,
+                                    viewport = currentVp,
+                                    plotLeft = layout.plotLeft,
+                                    plotRight = layout.plotRight,
+                                    mainTop = layout.mainTop,
+                                    mainBottom = layout.mainBottom,
+                                    subTop = layout.subTop,
+                                    subBottom = layout.subBottom
+                                )
+                                val minBar = 30.coerceAtMost(c.lastIndex)
+                                replayPickBarIndex = geo.xToBarIndex(pos.x).coerceIn(minBar, c.lastIndex)
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                continue
+                            }
+
+                            if (pressedChanges.size == 1 && editingTarget != null && c.isNotEmpty()) {
+                                val pos = pressedChanges.first().position
+                                val moveDist = kotlin.math.hypot(pos.x - down.position.x, pos.y - down.position.y)
+                                if (anchorDragStarted || moveDist > 8f) {
+                                    anchorDragStarted = true
+                                    val geo = ChartGeometry.compute(
+                                        candles = c,
+                                        viewport = currentVp,
+                                        plotLeft = layout.plotLeft,
+                                        plotRight = layout.plotRight,
+                                        mainTop = layout.mainTop,
+                                        mainBottom = layout.mainBottom,
+                                        subTop = layout.subTop,
+                                        subBottom = layout.subBottom
+                                    )
+                                    val (origEnt, anchorIdx) = editingTarget
+                                    val isHandleDrag = anchorIdx != 0
+                                    val aim = thumbFreeAim(pos, layout, applyOffset = isHandleDrag)
+                                    val curBarFloat = geo.xToBarFloat(aim.x)
+                                    val rawPrice = geo.mainYToPrice(aim.y)
+                                    val (snappedPrice, snapTag, didSnap) = resolveSnapWithHaptic(
+                                        c,
+                                        geo,
+                                        aim,
+                                        allowMagnet = isHandleDrag && latestAppearance.crosshairMagnet
+                                    )
+
+                                    val updated = when (anchorIdx) {
+                                        0 -> {
+                                            val deltaBars = curBarFloat - downBarFloat
+                                            val deltaPrice = rawPrice - downPrice
+                                            val t1 = DrawingMath.barFloatToTime(c, origBar1 + deltaBars, latestTimeframe.ms)
+                                            val t2 = DrawingMath.barFloatToTime(c, origBar2 + deltaBars, latestTimeframe.ms)
+                                            val shiftedLabel = if (DrawingToolType.fromName(origEnt.toolType).isFreehand) {
+                                                DrawingMath.shiftBrushPoints(origEnt.labelText, t1 - origEnt.timeMs1, deltaPrice)
+                                            } else origEnt.labelText
+                                            origEnt.copy(
+                                                timeMs1 = t1,
+                                                price1 = origEnt.price1 + deltaPrice,
+                                                timeMs2 = t2,
+                                                price2 = origEnt.price2 + deltaPrice,
+                                                price3 = if (origEnt.price3 != 0.0) origEnt.price3 + deltaPrice else 0.0,
+                                                labelText = shiftedLabel
+                                            )
+                                        }
+                                        1 -> {
+                                            val newT1 = DrawingMath.barFloatToTime(c, curBarFloat, latestTimeframe.ms)
+                                            origEnt.copy(timeMs1 = newT1, price1 = snappedPrice)
+                                        }
+                                        2 -> {
+                                            val newT2 = DrawingMath.barFloatToTime(c, curBarFloat, latestTimeframe.ms)
+                                            val tool = DrawingToolType.fromName(origEnt.toolType)
+                                            if ((tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION) && origEnt.price3 == 0.0) {
+                                                val (legacySl, _) = DrawingMath.computeLongShortTargets(
+                                                    tool == DrawingToolType.LONG_POSITION,
+                                                    origEnt.price1,
+                                                    origEnt.price2,
+                                                    0.0,
+                                                    latestMinTick
+                                                )
+                                                origEnt.copy(timeMs2 = newT2, price2 = snappedPrice, price3 = legacySl)
+                                            } else {
+                                                origEnt.copy(timeMs2 = newT2, price2 = snappedPrice)
+                                            }
+                                        }
+                                        else -> {
+                                            val tool = DrawingToolType.fromName(origEnt.toolType)
+                                            if (tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION) {
+                                                val newT2 = DrawingMath.barFloatToTime(c, curBarFloat, latestTimeframe.ms)
+                                                val (_, legacyTp) = DrawingMath.computeLongShortTargets(
+                                                    tool == DrawingToolType.LONG_POSITION,
+                                                    origEnt.price1,
+                                                    origEnt.price2,
+                                                    origEnt.price3,
+                                                    latestMinTick
+                                                )
+                                                origEnt.copy(
+                                                    timeMs2 = newT2,
+                                                    price2 = if (origEnt.price3 == 0.0) legacyTp else origEnt.price2,
+                                                    price3 = snappedPrice
+                                                )
+                                            } else {
+                                                origEnt.copy(price3 = snappedPrice)
+                                            }
+                                        }
+                                    }
+                                    liveEditedDrawing = updated
+                                    if (isHandleDrag) {
+                                        aimTargetPos = Offset(aim.x, geo.priceToMainY(snappedPrice))
+                                        aimMagnetTag = snapTag
+                                    } else {
+                                        aimTargetPos = null
+                                        aimMagnetTag = ""
+                                    }
+                                    loupeFocusPos = aim
+                                    loupeFocusBarFloat = curBarFloat
+                                    loupeFocusPrice = if (anchorIdx == 0) rawPrice else snappedPrice
+                                    loupeMagnetSnapped = didSnap
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                }
+                                continue
+                            }
+
+                            if (pressedChanges.size >= 2 && isAimCrosshairDrag) {
+                                aimCancelledByPinch = true
+                                loupeFocusPos = null
+                            }
+
+                            if (pressedChanges.size == 1 && isActiveDrawingGesture && !aimCancelledByPinch && c.isNotEmpty()) {
+                                val pos = pressedChanges.first().position
+                                val geo = ChartGeometry.compute(
+                                    candles = c,
+                                    viewport = currentVp,
+                                    plotLeft = layout.plotLeft,
+                                    plotRight = layout.plotRight,
+                                    mainTop = layout.mainTop,
+                                    mainBottom = layout.mainBottom,
+                                    subTop = layout.subTop,
+                                    subBottom = layout.subBottom
+                                )
+                                if (isBrushDraw && brushPoints != null) {
+                                    val distPt = kotlin.math.hypot(pos.x - brushLastTouch.x, pos.y - brushLastTouch.y)
+                                    if (distPt >= 10f && brushPoints.size < 160) {
+                                        brushLastTouch = pos
+                                        val cx = pos.x.coerceIn(layout.plotLeft, layout.plotRight)
+                                        val cy = pos.y.coerceIn(layout.mainTop, layout.mainBottom)
+                                        val bt = DrawingMath.barFloatToTime(c, geo.xToBarFloat(cx), latestTimeframe.ms)
+                                        val bp = geo.mainYToPrice(cy)
+                                        brushPoints.add(bt to bp)
+                                        draftDrawing = DrawingAnchorDragState(
+                                            toolType = activeDrawTool,
+                                            timeMs1 = drawAnchor1TimeMs,
+                                            price1 = drawAnchor1Price,
+                                            timeMs2 = bt,
+                                            price2 = bp,
+                                            strokePoints = brushPoints.toList()
+                                        )
+                                    }
+                                    event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                    continue
+                                } else {
+                                    val delta = pos - prevAimDragTouch
+                                    prevAimDragTouch = pos
+                                    val moveDist = kotlin.math.hypot(pos.x - down.position.x, pos.y - down.position.y)
+                                    if (aimDragMoved || moveDist > 8f) {
+                                        aimDragMoved = true
+                                        curAimRawPos = Offset(
+                                            x = (curAimRawPos.x + delta.x).coerceIn(layout.plotLeft, layout.plotRight),
+                                            y = (curAimRawPos.y + delta.y).coerceIn(layout.mainTop, layout.mainBottom)
+                                        )
+                                        val barF = geo.xToBarFloat(curAimRawPos.x)
+                                        val (pCur, snapTag, didSnap) = resolveSnapWithHaptic(
+                                            c,
+                                            geo,
+                                            curAimRawPos,
+                                            allowMagnet = latestAppearance.crosshairMagnet
+                                        )
+                                        val snappedPos = Offset(
+                                            curAimRawPos.x,
+                                            geo.priceToMainY(pCur).coerceIn(layout.mainTop, layout.mainBottom)
+                                        )
+                                        aimTargetPos = snappedPos
+                                        aimMagnetTag = snapTag
+                                        loupeFocusPos = snappedPos
+                                        loupeFocusBarFloat = barF
+                                        loupeFocusPrice = pCur
+                                        loupeMagnetSnapped = didSnap
+                                        event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                    }
+                                    continue
+                                }
+                            }
+
+                            if (pressedChanges.size == 1 && latestCrosshairBar != null) {
+                                val pos = pressedChanges.first().position
+                                val geo = ChartGeometry.compute(
+                                    candles = c,
+                                    viewport = currentVp,
+                                    plotLeft = layout.plotLeft,
+                                    plotRight = layout.plotRight,
+                                    mainTop = layout.mainTop,
+                                    mainBottom = layout.mainBottom,
+                                    subTop = layout.subTop,
+                                    subBottom = layout.subBottom
+                                )
+                                val idx = geo.xToBarIndex(pos.x)
+                                applyCrosshairAt(
+                                    offset = pos,
+                                    barIndex = idx,
+                                    layout = layout,
+                                    geo = geo,
+                                    candles = c,
+                                    allowMagnet = latestAppearance.crosshairMagnet && pos.x <= layout.plotRight
+                                )
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                continue
+                            }
+
+                            if (pressedChanges.size >= 2) {
+                                wasPinching = true
+                            } else if (!isAxisDrag && !wasPinching) {
+                                val pt = pressedChanges.first()
+                                velocityTracker.addPosition(pt.uptimeMillis, pt.position)
+                            }
+
+                            val zoom = event.calculateZoom()
+                            val pan = event.calculatePan()
+                            val centroid = event.calculateCentroid(useCurrent = true)
+
+                            if (zoom != 1f || pan != Offset.Zero) {
+                                fun ensureLockedRange(vp: ChartViewportState, curLayout: PaneLayout): ChartViewportState {
+                                    if (!vp.autoFit && vp.lockedMinPrice != null && vp.lockedMaxPrice != null && vp.lockedMaxPrice > vp.lockedMinPrice) {
+                                        return vp
+                                    }
+                                    if (c.isEmpty()) return vp.copy(autoFit = false)
+                                    val g = ChartGeometry.compute(
+                                        candles = c,
+                                        viewport = vp,
+                                        plotLeft = curLayout.plotLeft,
+                                        plotRight = curLayout.plotRight,
+                                        mainTop = curLayout.mainTop,
+                                        mainBottom = curLayout.mainBottom,
+                                        subTop = curLayout.subTop,
+                                        subBottom = curLayout.subBottom
+                                    )
+                                    return vp.copy(
+                                        autoFit = false,
+                                        manualPriceOffset = 0.0,
+                                        manualPriceScale = 1f,
+                                        lockedMinPrice = g.minPrice,
+                                        lockedMaxPrice = g.maxPrice
+                                    )
+                                }
+
+                                if (isAxisDrag) {
+                                    val lockedVp = ensureLockedRange(currentVp, layout)
+                                    val scaleFactor = (1f - pan.y / 360f).coerceIn(0.8f, 1.25f)
+                                    val lMin = lockedVp.lockedMinPrice
+                                    val lMax = lockedVp.lockedMaxPrice
+                                    currentVp = if (lMin != null && lMax != null && lMax > lMin) {
+                                        val mid = (lMin + lMax) * 0.5
+                                        val halfSpan = ((lMax - lMin) * 0.5 / scaleFactor).coerceAtLeast(1e-8)
+                                        lockedVp.copy(
+                                            lockedMinPrice = mid - halfSpan,
+                                            lockedMaxPrice = mid + halfSpan,
+                                            manualPriceScale = (lockedVp.manualPriceScale * scaleFactor).coerceIn(0.25f, 5f),
+                                            autoFit = false
+                                        )
+                                    } else {
+                                        lockedVp.copy(
+                                            manualPriceScale = (lockedVp.manualPriceScale * scaleFactor).coerceIn(0.25f, 5f),
+                                            autoFit = false
+                                        )
+                                    }
+                                    latestOnViewportChange(currentVp)
+                                } else if (c.isNotEmpty()) {
+                                    accumPanX += pan.x
+                                    accumPanY += pan.y
+
+                                    val lockedVp = ensureLockedRange(currentVp, layout)
+                                    val oldSpacing = lockedVp.barSpacingPx.coerceIn(3f, 64f)
+                                    val newSpacing = (oldSpacing * zoom).coerceIn(3f, 64f)
+                                    val plotW = (layout.plotRight - layout.plotLeft).coerceAtLeast(100f)
+
+                                    val oldRightEdgeBar = (c.size - 1).toFloat() + lockedVp.rightOffsetBars
+                                    val anchorX = if (centroid != Offset.Unspecified) {
+                                        centroid.x.coerceIn(layout.plotLeft, layout.plotRight)
+                                    } else {
+                                        layout.plotRight * 0.5f
+                                    }
+                                    val anchorBar = oldRightEdgeBar - (layout.plotRight - anchorX) / oldSpacing
+                                    val newRightEdgeBar = anchorBar + (layout.plotRight - anchorX) / newSpacing - (pan.x / newSpacing)
+                                    val rawRightOffset = newRightEdgeBar - (c.size - 1).toFloat()
+                                    val newRightOffset = ChartGeometry.clampRightOffset(
+                                        rightOffset = rawRightOffset,
+                                        totalBars = c.size,
+                                        plotWidth = plotW,
+                                        barSpacingPx = newSpacing
+                                    )
+
+                                    if (!unlockedVerticalPan &&
+                                        abs(accumPanY) > 16f &&
+                                        abs(accumPanY) > abs(accumPanX) * 0.6f &&
+                                        pressedChanges.size == 1
+                                    ) {
+                                        unlockedVerticalPan = true
+                                    }
+
+                                    val curMin = lockedVp.lockedMinPrice
+                                    val curMax = lockedVp.lockedMaxPrice
+                                    currentVp = if (unlockedVerticalPan &&
+                                        abs(pan.y) > 0.1f &&
+                                        pressedChanges.size == 1 &&
+                                        curMin != null &&
+                                        curMax != null &&
+                                        curMax > curMin
+                                    ) {
+                                        val mainH = (layout.mainBottom - layout.mainTop).coerceAtLeast(1f).toDouble()
+                                        val pricePerPx = (curMax - curMin).coerceAtLeast(1e-8) / mainH
+                                        val deltaPrice = pan.y * pricePerPx
+                                        lockedVp.copy(
+                                            barSpacingPx = newSpacing,
+                                            rightOffsetBars = newRightOffset,
+                                            lockedMinPrice = curMin + deltaPrice,
+                                            lockedMaxPrice = curMax + deltaPrice,
+                                            autoFit = false
+                                        )
+                                    } else {
+                                        lockedVp.copy(
+                                            barSpacingPx = newSpacing,
+                                            rightOffsetBars = newRightOffset,
+                                            autoFit = false
+                                        )
+                                    }
+                                    latestOnViewportChange(currentVp)
+                                }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                            }
+                        }
+
+                        if (isDividerDrag) {
+                            latestOnSubpaneFractionCommitted(currentVp.subpaneHeightFraction)
+                        }
+
+                        if (alertDragStarted) {
+                            liveMovedAlert?.let { (ruleId, newPrice) ->
+                                latestOnMovePriceAlert(ruleId, newPrice)
+                            }
+                            liveMovedAlert = null
+                            aimTargetPos = null
+                            aimMagnetTag = ""
+                            loupeFocusPos = null
+                        }
+
+                        if (anchorDragStarted) {
+                            liveEditedDrawing?.let { committed ->
+                                latestOnDrawingUpdated(
+                                    committed.id,
+                                    committed.timeMs1,
+                                    committed.price1,
+                                    committed.timeMs2,
+                                    committed.price2,
+                                    committed.price3
+                                )
+                            }
+                            liveEditedDrawing = null
+                            aimTargetPos = null
+                            aimMagnetTag = ""
+                            loupeFocusPos = null
+                        }
+
+                        if (isActiveDrawingGesture) {
+                            loupeFocusPos = null
+                            if (isBrushDraw) {
+                                val finished = latestDraftDrawing
+                                if (finished != null && finished.strokePoints.size >= 2) {
+                                    latestOnDrawingCreated(finished)
+                                }
+                                draftDrawing = null
+                            }
+                        }
+
+                        // Horizontal inertial fling on finger lift
+                        val c = latestCandles
+                        if (!isDividerDrag && !isAxisDrag && !wasPinching && !isActiveDrawingGesture && !isReplayLineDrag && !alertDragStarted && editingTarget == null && alertDragTargetId == null && latestCrosshairBar == null && c.isNotEmpty()) {
+                            val vx = velocityTracker.calculateVelocity().x
+                            if (abs(vx) > 140f) {
+                                val layout = computePaneLayout(
+                                    size.width.toFloat(),
+                                    size.height.toFloat(),
+                                    latestShowSubpane,
+                                    currentVp.subpaneHeightFraction,
+                                    priceAxisWidthPx,
+                                    timeAxisHeightPx,
+                                    subpaneDividerHeightPx
+                                )
+                                val plotW = (layout.plotRight - layout.plotLeft).coerceAtLeast(100f)
+                                flingJob = coroutineScope.launch {
+                                    var prevValue = 0f
+                                    AnimationState(
+                                        initialValue = 0f,
+                                        initialVelocity = vx
+                                    ).animateDecay(
+                                        animationSpec = exponentialDecay(frictionMultiplier = 2.4f)
+                                    ) {
+                                        val deltaPx = value - prevValue
+                                        prevValue = value
+                                        val vp = currentVp()
+                                        val spacing = vp.barSpacingPx.coerceIn(3f, 64f)
+                                        val nextOffset = ChartGeometry.clampRightOffset(
+                                            rightOffset = vp.rightOffsetBars - deltaPx / spacing,
+                                            totalBars = latestCandles.size,
+                                            plotWidth = plotW,
+                                            barSpacingPx = spacing
+                                        )
+                                        if (nextOffset != vp.rightOffsetBars) {
+                                            latestOnViewportChange(vp.copy(rightOffsetBars = nextOffset))
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+        ) {
+            val activeVp = viewportSnapshotState?.value ?: viewport
+            val activeShowSubpane = hasSubpane && activeVp.showSubpane
+            val totalW = size.width
+            val totalH = size.height
+            val layout = computePaneLayout(
+                totalW = totalW,
+                totalH = totalH,
+                showSubpane = activeShowSubpane,
+                subpaneHeightFraction = activeVp.subpaneHeightFraction,
+                priceAxisWidthPx = priceAxisWidthPx,
+                timeAxisHeightPx = timeAxisHeightPx,
+                subpaneDividerHeightPx = subpaneDividerHeightPx
+            )
+
+            val geo = ChartGeometry.compute(
+                candles = renderCandles,
+                viewport = activeVp,
+                plotLeft = layout.plotLeft,
+                plotRight = layout.plotRight,
+                mainTop = layout.mainTop,
+                mainBottom = layout.mainBottom,
+                subTop = layout.subTop,
+                subBottom = layout.subBottom
+            )
+
+            // 1. Grid lines & price axis labels (main pane)
+            drawMainGrid(
+                geo = geo,
+                minTick = minTick,
+                textMeasurer = textMeasurer,
+                axisStyle = axisTextStyle,
+                renderCache = renderCache,
+                totalW = totalW,
+                showGridLines = appearance.showGrid,
+                gridColor = gridColor,
+                borderColor = borderColor
+            )
+
+            // 2. Main Pane Clipped Layers
+            clipRect(layout.plotLeft, layout.mainTop, layout.plotRight, layout.mainBottom) {
+                val idxMap = chartSeries.sourceBarIndices
+                // Pine boxes (pre-filtered outside Canvas)
+                visibleOverlayBoxes.forEach { box ->
+                    val x1 = geo.barToX(mapRawBarToDisplay(box.leftBarIndex, idxMap).toFloat())
+                    val x2 = geo.barToX(mapRawBarToDisplay(box.rightBarIndex, idxMap).toFloat())
+                    val yTop = geo.priceToMainY(max(box.topPrice, box.bottomPrice))
+                    val yBot = geo.priceToMainY(min(box.topPrice, box.bottomPrice))
+                    val left = min(x1, x2)
+                    val width = max(2f, abs(x2 - x1))
+                    val height = max(2f, yBot - yTop)
+                    if (left + width >= layout.plotLeft && left <= layout.plotRight) {
+                        drawRect(
+                            color = box.bgColor,
+                            topLeft = Offset(left, yTop),
+                            size = Size(width, height)
+                        )
+                        drawRect(
+                            color = box.borderColor,
+                            topLeft = Offset(left, yTop),
+                            size = Size(width, height),
+                            style = Stroke(width = box.borderWidth.toFloat())
+                        )
+                    }
+                }
+
+                // Volume histogram at bottom 13% of main pane (2-Path batched)
+                if (appearance.showVolume) {
+                    drawVolumeHistogram(
+                        candles = renderCandles,
+                        geo = geo,
+                        bullColor = bullColor,
+                        bearColor = bearColor,
+                        bullVolPath = bullVolPath,
+                        bearVolPath = bearVolPath
+                    )
+                }
+
+                // Price series according to selected ChartType
+                drawPriceSeries(
+                    chartType = chartType,
+                    chartSeries = chartSeries,
+                    geo = geo,
+                    bullColor = bullColor,
+                    bearColor = bearColor,
+                    accentColor = accentColor,
+                    borderColor = borderColor,
+                    crosshairDashEffect = crosshairDashEffect,
+                    bullWickPath = bullWickPath,
+                    bullBodyPath = bullBodyPath,
+                    bearWickPath = bearWickPath,
+                    bearBodyPath = bearBodyPath,
+                    reusableLinePath = reusablePlotPath,
+                    reusableFillPath = reusableSubFillPath
+                )
+
+                // Overlay PlotSeries using fast single-Path drawing when uniform color
+                activeOverlayPlots.forEach { plot ->
+                    drawPlotSeries(
+                        plot = plot,
+                        geo = geo,
+                        isSubpane = false,
+                        reusablePath = reusablePlotPath,
+                        sourceBarIndices = idxMap
+                    )
+                }
+
+                // Pine Lines (Entry / SL / TP / ORB extensions)
+                visibleOverlayLines.forEach { line ->
+                    val x1 = geo.barToX(mapRawBarToDisplay(line.x1BarIndex, idxMap).toFloat())
+                    val x2 = geo.barToX(mapRawBarToDisplay(line.x2BarIndex, idxMap).toFloat())
+                    val y1 = geo.priceToMainY(line.y1)
+                    val y2 = geo.priceToMainY(line.y2)
+                    drawLine(
+                        color = line.color,
+                        start = Offset(x1, y1),
+                        end = Offset(x2, y2),
+                        strokeWidth = line.width.toFloat(),
+                        pathEffect = pathEffectFor(line.style)
+                    )
+                }
+
+                // Pine Labels with collision avoidance
+                drawOverlayLabelsWithCollisionAvoidance(
+                    labels = sortedOverlayLabels,
+                    geo = geo,
+                    textMeasurer = textMeasurer,
+                    baseStyle = labelTextStyle,
+                    renderCache = renderCache,
+                    sourceBarIndices = idxMap
+                )
+
+                val liveAimPreview: DrawingAnchorDragState? = if (
+                    activeDrawingTool != DrawingToolType.NONE &&
+                    !activeDrawingTool.isFreehand &&
+                    aimTargetPos != null &&
+                    renderCandles.isNotEmpty()
+                ) {
+                    val aimPos = aimTargetPos!!
+                    val aimBarF = geo.xToBarFloat(aimPos.x)
+                    val aimBarIdx = geo.xToBarIndex(aimPos.x)
+                    val aimTime = DrawingMath.barFloatToTime(renderCandles, aimBarF, timeframe.ms)
+                    val aimPrice = geo.mainYToPrice(aimPos.y)
+                    when {
+                        draftDrawing != null -> draftDrawing!!.copy(timeMs2 = aimTime, price2 = aimPrice)
+                        activeDrawingTool.usesDefaultLongShortPlacement -> {
+                            val (tp, sl, t2) = DrawingMath.computeDefaultLongShortPlacement(
+                                isLong = activeDrawingTool == DrawingToolType.LONG_POSITION,
+                                entryPrice = aimPrice,
+                                timeMs1 = aimTime,
+                                candles = renderCandles,
+                                barIdx = aimBarIdx,
+                                timeframeMs = timeframe.ms,
+                                minTick = minTick
+                            )
+                            DrawingAnchorDragState(
+                                toolType = activeDrawingTool,
+                                timeMs1 = aimTime,
+                                price1 = aimPrice,
+                                timeMs2 = t2,
+                                price2 = tp,
+                                price3 = sl
+                            )
+                        }
+                        activeDrawingTool.isSinglePoint -> DrawingAnchorDragState(
+                            toolType = activeDrawingTool,
+                            timeMs1 = aimTime,
+                            price1 = aimPrice,
+                            timeMs2 = aimTime,
+                            price2 = aimPrice
+                        )
+                        else -> null
+                    }
+                } else draftDrawing
+
+                // User interactive chart drawings
+                drawUserDrawings(
+                    drawings = drawings,
+                    liveOverrideDrawing = liveEditedDrawing,
+                    draftDrawing = liveAimPreview,
+                    draftColorHex = drawingColorHex,
+                    draftStrokeWidth = drawingStrokeWidth,
+                    draftLineStyle = drawingLineStyle,
+                    selectedDrawingId = selectedDrawingId,
+                    candles = renderCandles,
+                    geo = geo,
+                    timeframeMs = timeframe.ms,
+                    minTick = minTick,
+                    textMeasurer = textMeasurer,
+                    baseTextStyle = labelTextStyle,
+                    reusableChannelPath = reusableChannelPath,
+                    renderCache = renderCache,
+                    reusableBrushPath = reusableBrushPath
+                )
+
+                // Interactive On-Chart Price Alert Lines (draggable up/down)
+                drawPriceAlertLines(
+                    alerts = priceAlerts,
+                    liveMovedAlert = liveMovedAlert,
+                    geo = geo,
+                    minTick = minTick,
+                    alertDashEffect = alertDashEffect,
+                    textMeasurer = textMeasurer,
+                    pillStyle = alertPillTextStyle,
+                    renderCache = renderCache
+                )
+
+                // Live close price line (real market close)
+                candles.lastOrNull()?.let { last ->
+                    val ly = geo.priceToMainY(last.close)
+                    val col = if (last.close >= last.open) bullColor else bearColor
+                    drawLine(
+                        color = col.copy(alpha = 0.7f),
+                        start = Offset(layout.plotLeft, ly),
+                        end = Offset(layout.plotRight, ly),
+                        strokeWidth = 1.3f,
+                        pathEffect = crosshairDashEffect
+                    )
+                }
+            }
+
+            // Live Price Pill + Bar Countdown on right axis (real market bar)
+            candles.lastOrNull()?.let { last ->
+                val ly = geo.priceToMainY(last.close).coerceIn(layout.mainTop + 12f, layout.mainBottom - 18f)
+                val col = if (last.close >= last.open) bullColor else bearColor
+                val textCol = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+                val txt = PineTechnicalLib.formatPrice(last.close, minTick)
+                val measured = renderCache.measure(
+                    textMeasurer = textMeasurer,
+                    text = txt,
+                    baseStyle = axisTextStyle,
+                    colorOverride = textCol,
+                    boldOverride = true
+                )
+                val pillH = measured.size.height + 6f
+                drawRect(
+                    color = col,
+                    topLeft = Offset(layout.plotRight + 2f, ly - pillH / 2f),
+                    size = Size(priceAxisWidthPx - 4f, pillH)
+                )
+                drawText(
+                    measured,
+                    topLeft = Offset(layout.plotRight + 6f, ly - measured.size.height / 2f)
+                )
+
+                val nowMs = nowMsState.longValue
+                val nextCloseMs = last.openTimeMs + timeframe.ms
+                if (appearance.showCountdown && nowMs <= nextCloseMs + timeframe.ms) {
+                    val remSec = ((nextCloseMs - nowMs) / 1000L).coerceAtLeast(0L)
+                    val cdText = formatCountdown(remSec)
+                    val cdMeasured = renderCache.measure(
+                        textMeasurer = textMeasurer,
+                        text = cdText,
+                        baseStyle = countdownTextStyle,
+                        colorOverride = col
+                    )
+                    val cdY = ly + pillH / 2f + 2f
+                    if (cdY + cdMeasured.size.height < layout.mainBottom) {
+                        drawRect(
+                            color = surfaceColor.copy(alpha = 0.92f),
+                            topLeft = Offset(layout.plotRight + 2f, cdY),
+                            size = Size(priceAxisWidthPx - 4f, cdMeasured.size.height + 3f)
+                        )
+                        drawText(
+                            cdMeasured,
+                            topLeft = Offset(layout.plotRight + 6f, cdY + 1.5f)
+                        )
+                    }
+                }
+            }
+
+            // Right-axis price pill for currently dragged alert
+            liveMovedAlert?.let { (_, movedPrice) ->
+                val ay = geo.priceToMainY(movedPrice).coerceIn(layout.mainTop + 12f, layout.mainBottom - 12f)
+                val txt = PineTechnicalLib.formatPrice(movedPrice, minTick)
+                val m = renderCache.measure(textMeasurer, txt, alertPillTextStyle)
+                val pillH = m.size.height + 6f
+                drawRect(
+                    color = WarnOrange,
+                    topLeft = Offset(layout.plotRight + 2f, ay - pillH / 2f),
+                    size = Size(priceAxisWidthPx - 4f, pillH)
+                )
+                drawText(m, topLeft = Offset(layout.plotRight + 6f, ay - m.size.height / 2f))
+            }
+
+            // 3. Independent Multi-Subpane Slots (RSI / MACD / ATR / Stoch etc.)
+            if (activeShowSubpane) {
+                val visRange = geo.visibleRange()
+                val mappedLeft = chartSeries.sourceBarIndices?.getOrNull(visRange.first.coerceAtLeast(0)) ?: visRange.first
+                val mappedRight = chartSeries.sourceBarIndices?.getOrNull(visRange.last.coerceIn(0, renderCandles.lastIndex.coerceAtLeast(0))) ?: visRange.last
+                val slots = ChartGeometry.computeSubpaneSlots(
+                    totalBars = candles.size,
+                    leftIdx = mappedLeft,
+                    rightIdx = mappedRight,
+                    subTop = layout.subTop,
+                    subBottom = layout.subBottom,
+                    groups = subpaneGroupInputs,
+                    gapPx = subpaneSlotGapPx
+                )
+                drawMultiSubpanes(
+                    geo = geo,
+                    slots = slots,
+                    models = orderedSubpaneModels,
+                    indicatorAlerts = indicatorAlerts,
+                    alertDashEffect = alertDashEffect,
+                    alertPillStyle = alertPillTextStyle,
+                    textMeasurer = textMeasurer,
+                    axisStyle = axisTextStyle,
+                    renderCache = renderCache,
+                    totalW = totalW,
+                    surfaceColor = surfaceColor,
+                    borderColor = borderColor,
+                    gridColor = gridColor,
+                    accentColor = accentColor,
+                    subgridDashEffect = subgridDashEffect,
+                    reusableFillPath = reusableSubFillPath,
+                    reusablePlotPath = reusablePlotPath,
+                    sourceBarIndices = chartSeries.sourceBarIndices
+                )
+            }
+
+            // 4. Time Axis
+            drawTimeAxis(
+                candles = renderCandles,
+                geo = geo,
+                timeframe = timeframe,
+                mainBottom = layout.mainBottom,
+                subBottom = layout.subBottom,
+                showSubpane = activeShowSubpane,
+                minTickGapPx = minTimeTickGapPx,
+                textMeasurer = textMeasurer,
+                axisStyle = axisTextStyle,
+                renderCache = renderCache,
+                totalW = totalW,
+                borderColor = borderColor,
+                sdf1d = sdf1d,
+                sdfHours = sdfHours,
+                sdfIntraday = sdfIntraday
+            )
+
+            // 5. Right Axis Separator Line
+            drawLine(
+                color = borderColor,
+                start = Offset(layout.plotRight, 0f),
+                end = Offset(layout.plotRight, totalH - timeAxisHeightPx),
+                strokeWidth = 1f
+            )
+
+            // 6. Crosshair Overlay + Selected Right-Axis (Y) & Bottom Time-Axis (X) Badges
+            crosshairBarIndex?.let { idx ->
+                if (idx in renderCandles.indices) {
+                    val cx = geo.barToX(idx.toFloat())
+                    val maxPaneBottom = if (activeShowSubpane) layout.subBottom else layout.mainBottom
+                    val cy = (crosshairY ?: geo.priceToMainY(renderCandles[idx].close)).coerceIn(layout.mainTop, maxPaneBottom)
+                    drawLine(
+                        color = accentColor.copy(alpha = 0.55f),
+                        start = Offset(cx, layout.mainTop),
+                        end = Offset(cx, maxPaneBottom),
+                        strokeWidth = 1f,
+                        pathEffect = crosshairDashEffect
+                    )
+                    drawLine(
+                        color = accentColor.copy(alpha = 0.72f),
+                        start = Offset(layout.plotLeft, cy),
+                        end = Offset(layout.plotRight, cy),
+                        strokeWidth = 1.2f,
+                        pathEffect = crosshairDashEffect
+                    )
+                    val pillTextCol = if (accentColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+                    val levelText = crosshairSubpaneValue?.let { formatSubAxisVal(it) }
+                        ?: crosshairPrice?.let { PineTechnicalLib.formatPrice(it, minTick) }
+                    if (levelText != null) {
+                        val m = renderCache.measure(
+                            textMeasurer = textMeasurer,
+                            text = levelText,
+                            baseStyle = axisTextStyle,
+                            colorOverride = pillTextCol,
+                            boldOverride = true
+                        )
+                        val pillH = m.size.height + 6f
+                        val clampedPillTop = (cy - pillH / 2f).coerceIn(layout.mainTop + 2f, maxPaneBottom - pillH - 2f)
+                        drawRect(
+                            color = accentColor,
+                            topLeft = Offset(layout.plotRight + 2f, clampedPillTop),
+                            size = Size(priceAxisWidthPx - 4f, pillH)
+                        )
+                        drawText(
+                            m,
+                            topLeft = Offset(layout.plotRight + 6f, clampedPillTop + 3f)
+                        )
+                    }
+
+                    // X-axis timestamp pill at bottom axis (matching DegenView desktop)
+                    if (cx in layout.plotLeft..layout.plotRight) {
+                        val crossTimeStr = sdfCrosshair.format(Date(renderCandles[idx].openTimeMs))
+                        val tm = renderCache.measure(
+                            textMeasurer = textMeasurer,
+                            text = crossTimeStr,
+                            baseStyle = axisTextStyle,
+                            colorOverride = pillTextCol,
+                            boldOverride = true
+                        )
+                        val tPillW = tm.size.width + 10f
+                        val tPillH = tm.size.height + 5f
+                        val tAxisY = maxPaneBottom + 2f
+                        val tPillLeft = (cx - tPillW * 0.5f).coerceIn(
+                            layout.plotLeft + 2f,
+                            (layout.plotRight - tPillW - 2f).coerceAtLeast(layout.plotLeft + 2f)
+                        )
+                        drawRoundRect(
+                            color = accentColor,
+                            topLeft = Offset(tPillLeft, tAxisY),
+                            size = Size(tPillW, tPillH),
+                            cornerRadius = CornerRadius(4f, 4f)
+                        )
+                        drawText(tm, topLeft = Offset(tPillLeft + 5f, tAxisY + 2.5f))
+                    }
+                }
+            }
+
+            // 6b. Interactive Replay Cut-Line Preview & Shaded Future Zone
+            if (isReplayPickingCut && replayPickBarIndex != null && renderCandles.isNotEmpty()) {
+                val pickIdx = replayPickBarIndex!!.coerceIn(0, renderCandles.lastIndex)
+                val cutX = geo.barToX(pickIdx.toFloat())
+                val maxPaneBottom = if (activeShowSubpane) layout.subBottom else layout.mainBottom
+                val clampedCutX = cutX.coerceIn(layout.plotLeft, layout.plotRight)
+                if (clampedCutX < layout.plotRight) {
+                    drawRect(
+                        color = bgColor.copy(alpha = 0.60f),
+                        topLeft = Offset(clampedCutX, layout.mainTop),
+                        size = Size(layout.plotRight - clampedCutX, maxPaneBottom - layout.mainTop)
+                    )
+                }
+                if (cutX in (layout.plotLeft - 2f)..(layout.plotRight + 2f)) {
+                    drawLine(
+                        color = accentColor,
+                        start = Offset(cutX, layout.mainTop),
+                        end = Offset(cutX, maxPaneBottom),
+                        strokeWidth = 2.4f,
+                        pathEffect = crosshairDashEffect
+                    )
+                    val knobY = (layout.mainTop + layout.mainBottom) * 0.45f
+                    drawCircle(color = surfaceColor, radius = 14f, center = Offset(cutX, knobY))
+                    drawCircle(color = accentColor, radius = 14f, center = Offset(cutX, knobY), style = Stroke(2.2f))
+                    drawLine(color = accentColor, start = Offset(cutX - 5f, knobY - 5f), end = Offset(cutX - 5f, knobY + 5f), strokeWidth = 1.6f)
+                    drawLine(color = accentColor, start = Offset(cutX + 5f, knobY - 5f), end = Offset(cutX + 5f, knobY + 5f), strokeWidth = 1.6f)
+
+                    val cutDateStr = sdfCrosshair.format(Date(renderCandles[pickIdx].openTimeMs))
+                    val onAccentCol = if (accentColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+                    val cutMeasured = renderCache.measure(
+                        textMeasurer = textMeasurer,
+                        text = cutDateStr,
+                        baseStyle = axisTextStyle,
+                        colorOverride = onAccentCol,
+                        boldOverride = true
+                    )
+                    val pillW = cutMeasured.size.width + 12f
+                    val pillH = cutMeasured.size.height + 6f
+                    val pillX = (cutX - pillW * 0.5f).coerceIn(layout.plotLeft + 4f, (layout.plotRight - pillW - 4f).coerceAtLeast(layout.plotLeft + 4f))
+                    val timeBarY = (maxPaneBottom + 2f)
+                    drawRoundRect(
+                        color = accentColor,
+                        topLeft = Offset(pillX, timeBarY),
+                        size = Size(pillW, pillH),
+                        cornerRadius = CornerRadius(4f, 4f)
+                    )
+                    drawText(cutMeasured, topLeft = Offset(pillX + 6f, timeBarY + 3f))
+                }
+            }
+
+            // 7. Movable Aim Reticle (+ full X/Y guides & axis badges) & Precision Magnifier Loupe
+            val activeAimPos = aimTargetPos
+            if (activeAimPos != null && renderCandles.isNotEmpty()) {
+                drawAimTargetReticle(
+                    pos = activeAimPos,
+                    magnetTag = aimMagnetTag,
+                    accentColor = accentColor,
+                    surfaceColor = surfaceColor,
+                    textMeasurer = textMeasurer,
+                    baseTextStyle = labelTextStyle,
+                    renderCache = renderCache,
+                    plotLeft = layout.plotLeft,
+                    plotRight = layout.plotRight,
+                    mainTop = layout.mainTop,
+                    mainBottom = layout.mainBottom
+                )
+
+                val onAimAccent = if (accentColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+                val aimPrice = geo.mainYToPrice(activeAimPos.y)
+                val aimPriceStr = PineTechnicalLib.formatPrice(aimPrice, minTick)
+                val pm = renderCache.measure(
+                    textMeasurer = textMeasurer,
+                    text = aimPriceStr,
+                    baseStyle = axisTextStyle,
+                    colorOverride = onAimAccent,
+                    boldOverride = true
+                )
+                val pPillH = pm.size.height + 6f
+                val pPillTop = (activeAimPos.y - pPillH * 0.5f).coerceIn(layout.mainTop + 2f, layout.mainBottom - pPillH - 2f)
+                drawRect(
+                    color = accentColor,
+                    topLeft = Offset(layout.plotRight + 2f, pPillTop),
+                    size = Size(priceAxisWidthPx - 4f, pPillH)
+                )
+                drawText(pm, topLeft = Offset(layout.plotRight + 6f, pPillTop + 3f))
+
+                val aimBarIdx = geo.xToBarIndex(activeAimPos.x).coerceIn(0, renderCandles.lastIndex)
+                val aimTimeStr = sdfCrosshair.format(Date(renderCandles[aimBarIdx].openTimeMs))
+                val tm = renderCache.measure(
+                    textMeasurer = textMeasurer,
+                    text = aimTimeStr,
+                    baseStyle = axisTextStyle,
+                    colorOverride = onAimAccent,
+                    boldOverride = true
+                )
+                val tPillW = tm.size.width + 10f
+                val tPillH = tm.size.height + 5f
+                val tAxisY = (if (activeShowSubpane) layout.subBottom else layout.mainBottom) + 2f
+                val tPillLeft = (activeAimPos.x - tPillW * 0.5f).coerceIn(layout.plotLeft + 2f, (layout.plotRight - tPillW - 2f).coerceAtLeast(layout.plotLeft + 2f))
+                drawRoundRect(
+                    color = accentColor,
+                    topLeft = Offset(tPillLeft, tAxisY),
+                    size = Size(tPillW, tPillH),
+                    cornerRadius = CornerRadius(4f, 4f)
+                )
+                drawText(tm, topLeft = Offset(tPillLeft + 5f, tAxisY + 2.5f))
+            }
+
+            val activeLoupePos = loupeFocusPos
+            if (activeLoupePos != null && renderCandles.isNotEmpty()) {
+                drawPrecisionLoupe(
+                    candles = renderCandles,
+                    geo = geo,
+                    focusScreenPos = activeLoupePos,
+                    focusBarFloat = loupeFocusBarFloat,
+                    focusPrice = loupeFocusPrice,
+                    magnetSnapped = loupeMagnetSnapped,
+                    minTick = minTick,
+                    radiusPx = loupeRadiusPx,
+                    bullColor = bullColor,
+                    bearColor = bearColor,
+                    surfaceColor = surfaceColor,
+                    borderColor = borderColor,
+                    accentColor = accentColor,
+                    textMeasurer = textMeasurer,
+                    labelStyle = labelTextStyle,
+                    renderCache = renderCache,
+                    reusableLoupePath = reusableLoupePath
+                )
+            }
+        }
+
+        // Quick right-edge recovery pills (AUTO fit & Jump-to-Latest)
+        if (!isCapturingSnapshot && (!viewportAutoFitUi || showJumpToLatestUi)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(end = 72.dp, bottom = subpaneReserveDp)
+            ) {
+                if (!viewportAutoFitUi) {
+                    Surface(
+                        color = palette.card.copy(alpha = 0.92f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .border(1.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(8.dp))
+                            .clickable {
+                                val cur = viewportSnapshotState?.value ?: viewport
+                                onViewportChange(
+                                    cur.copy(
+                                        manualPriceScale = 1f,
+                                        manualPriceOffset = 0.0,
+                                        lockedMinPrice = null,
+                                        lockedMaxPrice = null,
+                                        autoFit = true
+                                    )
+                                )
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(Icons.Default.FitScreen, contentDescription = "Auto Fit", tint = palette.accent, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text("AUTO", style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                        }
+                    }
+                }
+                if (showJumpToLatestUi) {
+                    Surface(
+                        color = palette.card.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .testTag("jump_to_latest_button")
+                            .minimumInteractiveComponentSize()
+                            .border(1.dp, palette.accent.copy(alpha = 0.75f), RoundedCornerShape(8.dp))
+                            .clickable {
+                                flingJob?.cancel()
+                                val cur = viewportSnapshotState?.value ?: viewport
+                                onViewportChange(cur.copy(rightOffsetBars = 8f))
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardDoubleArrowRight,
+                                contentDescription = strings.jumpToLatest,
+                                tint = palette.accent,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
+        // Single Consolidated Top-Left Interactive Indicator HUD (replaces duplicate subpane strips)
+        if (!isCapturingSnapshot && crosshairBarIndex == null && (indicators.isNotEmpty() || (appearance.showLegendHud && mewStats != null))) {
+            Surface(
+                color = palette.surface.copy(alpha = 0.90f),
+                shape = RoundedCornerShape(8.dp),
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(start = 8.dp, top = 8.dp)
+                    .border(1.dp, palette.border.copy(alpha = 0.75f), RoundedCornerShape(8.dp))
+            ) {
+                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        modifier = Modifier
+                            .testTag("indicator_legend_toggle")
+                            .clickable { legendExpanded = !legendExpanded }
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Layers,
+                            contentDescription = strings.indLegendTitle,
+                            tint = palette.accent,
+                            modifier = Modifier.size(13.dp)
+                        )
+                        Text(
+                            text = "${strings.indLegendTitle} (${visibleIndicators.size}/${indicators.size})",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                            color = palette.textPrimary
+                        )
+                        Icon(
+                            imageVector = if (legendExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            contentDescription = strings.indLegendTitle,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                    }
+
+                    if (appearance.showLegendHud && mewStats != null && !hasTopLeftTable) {
+                        val emaLine = when {
+                            mewStats.isOrbIndex -> {
+                                val e = mewStats.latestEma200H1Value?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—"
+                                "EMA 200 1H  $e"
+                            }
+                            mewStats.isMewSupported -> {
+                                val e = mewStats.latestEmaValue?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—"
+                                "EMA(${timeframe.label})  $e"
+                            }
+                            else -> strings.mewDivOnlyHint
+                        }
+                        Text(
+                            text = emaLine,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                            color = if (mewStats.isOrbIndex || mewStats.isMewSupported) InfoBlue else palette.textSecondary
+                        )
+                        if (mewStats.activeStatusText.isNotBlank()) {
+                            val badgeCol = when {
+                                mewStats.activeDir > 0 -> palette.bull
+                                mewStats.activeDir < 0 -> palette.bear
+                                else -> WarnOrange
+                            }
+                            Text(
+                                text = mewStats.activeStatusText,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                color = badgeCol
+                            )
+                        } else if (mewStats.isMewSupported) {
+                            Text(
+                                text = strings.setupWaitingCross,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                color = palette.textSecondary
+                            )
+                        }
+                    }
+
+                    if (legendExpanded && indicators.isNotEmpty()) {
+                        Spacer(Modifier.size(4.dp))
+                        if (hasSubpane) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .testTag("toggle_subpane_from_legend")
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.card.copy(alpha = 0.8f))
+                                    .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        val cur = viewportSnapshotState?.value ?: viewport
+                                        onViewportChange(cur.copy(showSubpane = !cur.showSubpane))
+                                    }
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = strings.toggleSubpanesLabel,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
+                                    color = if (viewportShowSubpane) palette.accent else palette.textSecondary
+                                )
+                                Icon(
+                                    imageVector = if (viewportShowSubpane) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                                    contentDescription = strings.toggleSubpanesLabel,
+                                    tint = if (viewportShowSubpane) palette.accent else palette.textSecondary,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                            }
+                            Spacer(Modifier.size(4.dp))
+                        }
+                        indicators.forEach { model ->
+                            val isHidden = model.scriptId in hiddenIndicatorIds
+                            val primaryPlot = (model.overlayPlots + model.subpanePlots).firstOrNull { it.visible }
+                            val latestVal = primaryPlot?.values?.lastOrNull { !it.isNaN() }
+                            val valLabel = latestVal?.let {
+                                if (primaryPlot in model.overlayPlots) PineTechnicalLib.formatPrice(it, minTick)
+                                else formatSubAxisVal(it)
+                            }
+                            val subIdx = if (!isHidden && model.hasSubpane) {
+                                orderedSubpaneModels.indexOfFirst { it.scriptId == model.scriptId }
+                            } else -1
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                modifier = Modifier.padding(vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = if (valLabel != null && !isHidden) "${model.scriptTitle}: $valLabel" else model.scriptTitle,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = if (isHidden) palette.textSecondary.copy(alpha = 0.55f) else (primaryPlot?.defaultColor ?: palette.textPrimary)
+                                )
+                                if (orderedSubpaneModels.size > 1 && subIdx > 0) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .testTag("ind_move_up_${model.scriptId}")
+                                            .clickable { onMoveSubpaneIndicator(model.scriptId, -1) }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowUpward,
+                                            contentDescription = strings.indMoveUp,
+                                            tint = palette.textSecondary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
+                                if (orderedSubpaneModels.size > 1 && subIdx in 0 until orderedSubpaneModels.lastIndex) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(22.dp)
+                                            .testTag("ind_move_down_${model.scriptId}")
+                                            .clickable { onMoveSubpaneIndicator(model.scriptId, +1) }
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.ArrowDownward,
+                                            contentDescription = strings.indMoveDown,
+                                            tint = palette.textSecondary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clickable { onToggleIndicatorVisibility(model.scriptId) }
+                                ) {
+                                    Icon(
+                                        imageVector = if (isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        contentDescription = if (isHidden) strings.indShow else strings.indHide,
+                                        tint = if (isHidden) palette.accent else palette.textSecondary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .testTag("ind_alert_btn_${model.scriptId}")
+                                        .clickable {
+                                            val isOverlay = primaryPlot != null && primaryPlot in model.overlayPlots
+                                            val pTitle = primaryPlot?.title ?: model.scriptTitle
+                                            val isRsi = pTitle.contains("RSI", true) || pTitle.contains("STOCH", true)
+                                            quickAlertDraft = QuickAlertDraft(
+                                                isIndicator = true,
+                                                targetPrice = null,
+                                                priceCondition = "PRICE_ABOVE",
+                                                scriptId = model.scriptId,
+                                                plotTitle = pTitle,
+                                                isOverlayIndicator = isOverlay,
+                                                indCondition = if (isOverlay) "PRICE_CROSS_IND_ABOVE" else "INDICATOR_ABOVE",
+                                                indThreshold = latestVal ?: if (isRsi) 70.0 else null,
+                                                isRsiLike = isRsi
+                                            )
+                                        }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.AddAlert,
+                                        contentDescription = strings.alertQuickIndTitle,
+                                        tint = WarnOrange,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clickable { onOpenIndicatorSettings(model.scriptId) }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Tune,
+                                        contentDescription = model.scriptTitle,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(24.dp)
+                                        .clickable { onRemoveIndicator(model.scriptId) }
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Close,
+                                        contentDescription = strings.indRemove,
+                                        tint = palette.bear,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Crosshair OHLCV HUD + active subpane values + 1-tap "+ Alert here"
+        if (!isCapturingSnapshot) {
+            crosshairBarIndex?.let { idx ->
+            if (idx in renderCandles.indices) {
+                val c = renderCandles[idx]
+                val mappedSubIdx = chartSeries.sourceBarIndices?.getOrNull(idx) ?: idx
+                val targetAlertPrice = crosshairPrice ?: c.close
+                val isSubpaneCrosshair = crosshairSubpaneScriptId != null && crosshairSubpaneValue != null
+                fun openDraftFromCrosshair() {
+                    if (isSubpaneCrosshair) {
+                        val pTitle = crosshairSubpanePlotTitle ?: "RSI"
+                        val v = crosshairSubpaneValue!!
+                        val isRsi = pTitle.contains("RSI", true) || pTitle.contains("STOCH", true)
+                        quickAlertDraft = QuickAlertDraft(
+                            isIndicator = true,
+                            targetPrice = null,
+                            priceCondition = "PRICE_ABOVE",
+                            scriptId = crosshairSubpaneScriptId!!,
+                            plotTitle = pTitle,
+                            isOverlayIndicator = false,
+                            indCondition = if (v >= 50.0) "INDICATOR_ABOVE" else "INDICATOR_BELOW",
+                            indThreshold = v,
+                            isRsiLike = isRsi
+                        )
+                    } else {
+                        val p = targetAlertPrice
+                        val lastClose = renderCandles.lastOrNull()?.close
+                        val defCond = if (lastClose != null && p < lastClose) "PRICE_BELOW" else "PRICE_ABOVE"
+                        val firstOverlayModel = visibleIndicators.firstOrNull { it.overlayPlots.any { op -> op.visible } }
+                        val firstOverlayPlot = firstOverlayModel?.overlayPlots?.firstOrNull { it.visible }
+                        quickAlertDraft = QuickAlertDraft(
+                            isIndicator = false,
+                            targetPrice = p,
+                            priceCondition = defCond,
+                            scriptId = firstOverlayModel?.scriptId ?: AlertDispatcher.BUILTIN_RSI_SCRIPT_ID,
+                            plotTitle = firstOverlayPlot?.title ?: AlertDispatcher.BUILTIN_RSI_PLOT_TITLE,
+                            isOverlayIndicator = firstOverlayPlot != null,
+                            indCondition = if (firstOverlayPlot != null) "PRICE_CROSS_IND_ABOVE" else "INDICATOR_ABOVE",
+                            indThreshold = if (firstOverlayPlot != null) null else 70.0,
+                            isRsiLike = firstOverlayPlot == null
+                        )
+                    }
+                }
+                Surface(
+                    color = palette.surface.copy(alpha = 0.94f),
+                    shape = RoundedCornerShape(8.dp),
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 8.dp, top = 8.dp)
+                        .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                        Text(sdfCrosshair.format(Date(c.openTimeMs)), style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text("O ${PineTechnicalLib.formatPrice(c.open, minTick)}", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                            Text("H ${PineTechnicalLib.formatPrice(c.high, minTick)}", style = MaterialTheme.typography.labelSmall, color = palette.bull)
+                            Text("L ${PineTechnicalLib.formatPrice(c.low, minTick)}", style = MaterialTheme.typography.labelSmall, color = palette.bear)
+                            Text("C ${PineTechnicalLib.formatPrice(c.close, minTick)}", style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
+                        }
+                        if (orderedSubpaneModels.isNotEmpty()) {
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                orderedSubpaneModels.take(3).forEach { m ->
+                                    val p = m.subpanePlots.firstOrNull { it.visible } ?: return@forEach
+                                    val v = p.values.getOrNull(mappedSubIdx)?.takeIf { !it.isNaN() } ?: return@forEach
+                                    Text(
+                                        text = "${p.title} ${formatSubAxisVal(v)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                        color = p.defaultColor
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Floating on-chart '+' alert button directly beside the selected price/indicator crosshair level
+                val activeCrosshairY = crosshairY
+                if (activeCrosshairY != null && quickAlertDraft == null && !isReplayPickingCut && activeDrawingTool == DrawingToolType.NONE) {
+                    val touchBoxSizePx = with(density) { 48.dp.roundToPx() }
+                    val btnX = (canvasSizePx.width - priceAxisWidthPx - touchBoxSizePx + with(density) { 4.dp.roundToPx() })
+                        .roundToInt()
+                        .coerceAtLeast(8)
+                    val maxPaneBottomPx = (canvasSizePx.height - timeAxisHeightPx - touchBoxSizePx).roundToInt().coerceAtLeast(8)
+                    val btnY = (activeCrosshairY - touchBoxSizePx * 0.5f)
+                        .roundToInt()
+                        .coerceIn(4, maxPaneBottomPx)
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .offset { IntOffset(btnX, btnY) }
+                            .size(48.dp)
+                            .minimumInteractiveComponentSize()
+                            .testTag("chart_plus_alert_button")
+                            .clickable { openDraftFromCrosshair() }
+                    ) {
+                        Surface(
+                            color = WarnOrange,
+                            shape = CircleShape,
+                            shadowElevation = 4.dp,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .border(1.5.dp, Color(0xFF0D1117), CircleShape)
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = strings.alertPlusDesc,
+                                    tint = Color(0xFF0D1117),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        } // end if (!isCapturingSnapshot) crosshair HUD
+
+        // Floating Draggable Pine Tables (Mew Stats Dashboard — drag to reposition, double-tap to reset)
+        visibleIndicators.forEach { model ->
+            model.tables.forEach { table ->
+                PineDashboardOverlay(
+                    table = table,
+                    dragOffset = dashboardDragOffset,
+                    showDragHandle = !isCapturingSnapshot,
+                    onDragDelta = { delta ->
+                        val maxX = (canvasSizePx.width.toFloat() * 0.65f).coerceAtLeast(120f)
+                        val maxY = (canvasSizePx.height.toFloat() * 0.65f).coerceAtLeast(120f)
+                        dashboardDragOffset = Offset(
+                            x = (dashboardDragOffset.x + delta.x).coerceIn(-maxX, maxX),
+                            y = (dashboardDragOffset.y + delta.y).coerceIn(-maxY, maxY)
+                        )
+                    },
+                    onResetPosition = { dashboardDragOffset = Offset.Zero },
+                    modifier = Modifier
+                        .align(mapTableAlignment(table.position))
+                        .padding(
+                            top = 10.dp,
+                            start = 10.dp,
+                            end = 74.dp,
+                            bottom = subpaneReserveDp
+                        )
+                )
+            }
+        }
+
+        // Replay pick top hint & bottom interactive cut confirmation bar
+        if (!isCapturingSnapshot && isReplayPickingCut) {
+            Surface(
+                color = palette.accent,
+                shape = RoundedCornerShape(20.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 10.dp, start = 12.dp, end = 12.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                ) {
+                    Icon(Icons.Default.FastRewind, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(15.dp))
+                    Text(
+                        text = strings.replaySelectPrompt,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.onAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            val pickIdx = replayPickBarIndex
+            if (pickIdx != null && renderCandles.isNotEmpty()) {
+                val minBar = 30.coerceAtMost(renderCandles.lastIndex)
+                val maxBar = renderCandles.lastIndex
+                Surface(
+                    color = palette.surface.copy(alpha = 0.96f),
+                    shape = RoundedCornerShape(14.dp),
+                    tonalElevation = 6.dp,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .padding(start = 8.dp, end = 70.dp, bottom = subpaneReserveDp + 8.dp)
+                        .border(1.dp, palette.accent.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
+                        .testTag("replay_cut_confirm_bar")
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        modifier = Modifier
+                            .horizontalScroll(rememberScrollState())
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        TextButton(
+                            onClick = { replayPickBarIndex = (pickIdx - 10).coerceIn(minBar, maxBar) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("replay_pick_minus10")
+                        ) {
+                            Text("-10", style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
+                        }
+                        TextButton(
+                            onClick = { replayPickBarIndex = (pickIdx - 1).coerceIn(minBar, maxBar) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("replay_pick_minus1")
+                        ) {
+                            Text("-1", style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
+                        }
+                        Text(
+                            text = "${strings.replayBarLabel} ${pickIdx + 1}/${renderCandles.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.accent,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.padding(horizontal = 4.dp)
+                        )
+                        TextButton(
+                            onClick = { replayPickBarIndex = (pickIdx + 1).coerceIn(minBar, maxBar) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("replay_pick_plus1")
+                        ) {
+                            Text("+1", style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
+                        }
+                        TextButton(
+                            onClick = { replayPickBarIndex = (pickIdx + 10).coerceIn(minBar, maxBar) },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("replay_pick_plus10")
+                        ) {
+                            Text("+10", style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
+                        }
+                        Button(
+                            onClick = {
+                                val mappedIdx = chartSeries.sourceBarIndices?.getOrNull(pickIdx) ?: pickIdx
+                                onReplayBarPicked(mappedIdx)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.accent,
+                                contentColor = palette.onAccent
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("confirm_replay_cut_button")
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.replayConfirmCutBtn, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.bear.copy(alpha = 0.16f))
+                                .clickable { onCancelReplayPick() }
+                                .padding(horizontal = 8.dp, vertical = 8.dp)
+                                .testTag("cancel_replay_pick_button")
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = strings.replayExit, tint = palette.bear, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                }
+            }
+        }
+
+        // Movable Crosshair (+) Confirm Bar when placing a non-freehand drawing tool
+        if (!isCapturingSnapshot &&
+            activeDrawingTool != DrawingToolType.NONE &&
+            !activeDrawingTool.isFreehand &&
+            aimTargetPos != null &&
+            renderCandles.isNotEmpty() &&
+            !isReplayPickingCut
+        ) {
+            val btnLabel = when {
+                activeDrawingTool == DrawingToolType.LONG_POSITION -> strings.drawPlaceLongBtn
+                activeDrawingTool == DrawingToolType.SHORT_POSITION -> strings.drawPlaceShortBtn
+                activeDrawingTool.isSinglePoint -> strings.drawPlaceHereBtn
+                draftDrawing == null -> strings.drawSetP1Btn
+                else -> strings.drawSetP2Btn
+            }
+            val btnContainerColor = when (activeDrawingTool) {
+                DrawingToolType.LONG_POSITION -> palette.bull
+                DrawingToolType.SHORT_POSITION -> palette.bear
+                else -> palette.accent
+            }
+            val btnContentColor = if (btnContainerColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+
+            Surface(
+                color = palette.surface.copy(alpha = 0.96f),
+                shape = RoundedCornerShape(14.dp),
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(start = 10.dp, end = 72.dp, bottom = subpaneReserveDp + 48.dp)
+                    .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+                    .testTag("drawing_aim_confirm_bar")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    if (draftDrawing != null) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                                .clickable { draftDrawing = null }
+                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .testTag("undo_drawing_p1_button")
+                        ) {
+                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = strings.drawUndoP1Btn, tint = palette.textPrimary, modifier = Modifier.size(14.dp))
+                            Spacer(Modifier.width(3.dp))
+                            Text(strings.drawUndoP1Btn, style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
+                        }
+                    }
+
+                    Button(
+                        onClick = {
+                            val curAim = aimTargetPos ?: return@Button
+                            val vp = viewportSnapshotState?.value ?: viewport
+                            val layout = computePaneLayout(
+                                totalW = canvasSizePx.width.toFloat().coerceAtLeast(300f),
+                                totalH = canvasSizePx.height.toFloat().coerceAtLeast(300f),
+                                showSubpane = hasSubpane && vp.showSubpane,
+                                subpaneHeightFraction = vp.subpaneHeightFraction,
+                                priceAxisWidthPx = priceAxisWidthPx,
+                                timeAxisHeightPx = timeAxisHeightPx,
+                                subpaneDividerHeightPx = subpaneDividerHeightPx
+                            )
+                            val geo = ChartGeometry.compute(
+                                candles = renderCandles,
+                                viewport = vp,
+                                plotLeft = layout.plotLeft,
+                                plotRight = layout.plotRight,
+                                mainTop = layout.mainTop,
+                                mainBottom = layout.mainBottom,
+                                subTop = layout.subTop,
+                                subBottom = layout.subBottom
+                            )
+                            val aimBarF = geo.xToBarFloat(curAim.x)
+                            val aimBarIdx = geo.xToBarIndex(curAim.x)
+                            val aimTime = DrawingMath.barFloatToTime(renderCandles, aimBarF, timeframe.ms)
+                            val rawP = geo.mainYToPrice(curAim.y)
+                            val finalPrice = if (appearance.crosshairMagnet) {
+                                DrawingMath.snapPriceToNearestOhlc(renderCandles, aimBarIdx, rawP)
+                            } else rawP
+
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            when {
+                                activeDrawingTool.usesDefaultLongShortPlacement -> {
+                                    val (tp, sl, t2) = DrawingMath.computeDefaultLongShortPlacement(
+                                        isLong = activeDrawingTool == DrawingToolType.LONG_POSITION,
+                                        entryPrice = finalPrice,
+                                        timeMs1 = aimTime,
+                                        candles = renderCandles,
+                                        barIdx = aimBarIdx,
+                                        timeframeMs = timeframe.ms,
+                                        minTick = minTick
+                                    )
+                                    onDrawingCreated(
+                                        DrawingAnchorDragState(
+                                            toolType = activeDrawingTool,
+                                            timeMs1 = aimTime,
+                                            price1 = finalPrice,
+                                            timeMs2 = t2,
+                                            price2 = tp,
+                                            price3 = sl
+                                        )
+                                    )
+                                }
+                                activeDrawingTool.isSinglePoint -> {
+                                    onDrawingCreated(
+                                        DrawingAnchorDragState(
+                                            toolType = activeDrawingTool,
+                                            timeMs1 = aimTime,
+                                            price1 = finalPrice,
+                                            timeMs2 = aimTime,
+                                            price2 = finalPrice
+                                        )
+                                    )
+                                }
+                                draftDrawing == null -> {
+                                    draftDrawing = DrawingAnchorDragState(
+                                        toolType = activeDrawingTool,
+                                        timeMs1 = aimTime,
+                                        price1 = finalPrice,
+                                        timeMs2 = aimTime,
+                                        price2 = finalPrice
+                                    )
+                                    // Smart offset so P2 preview becomes immediately visible
+                                    val nextX = if (curAim.x + 88f <= layout.plotRight - 20f) curAim.x + 88f else (curAim.x - 88f).coerceAtLeast(layout.plotLeft + 20f)
+                                    val nextY = if (curAim.y - 44f >= layout.mainTop + 20f) curAim.y - 44f else (curAim.y + 44f).coerceAtMost(layout.mainBottom - 20f)
+                                    aimTargetPos = Offset(nextX, nextY)
+                                    aimMagnetTag = ""
+                                }
+                                else -> {
+                                    val completed = draftDrawing!!.copy(timeMs2 = aimTime, price2 = finalPrice)
+                                    draftDrawing = null
+                                    onDrawingCreated(completed)
+                                }
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = btnContainerColor,
+                            contentColor = btnContentColor
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("confirm_drawing_aim_button")
+                    ) {
+                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(btnLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+        }
+
+        // Floating On-Chart Quick Alert Config Popover (Price OR Indicator)
+        if (!isCapturingSnapshot) {
+            quickAlertDraft?.let { draft ->
+                OnChartQuickAlertPopover(
+                    draft = draft,
+                    minTick = minTick,
+                    indicators = visibleIndicators,
+                    onDismiss = { quickAlertDraft = null },
+                    onConfirmPrice = { cond, price ->
+                        onCreateAlertAtPriceWithCondition(cond, price)
+                        quickAlertDraft = null
+                        clearCrosshair()
+                    },
+                    onConfirmIndicator = { sid, title, cond, thresh ->
+                        onCreateIndicatorAlert(sid, title, cond, thresh)
+                        quickAlertDraft = null
+                        clearCrosshair()
+                    },
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .imePadding()
+                        .padding(horizontal = 16.dp)
+                )
+            }
+        }
+    }
+}
+
+private fun formatCountdown(remSec: Long): String {
+    val h = remSec / 3600L
+    val m = (remSec % 3600L) / 60L
+    val s = remSec % 60L
+    return if (h > 0L) {
+        "%02d:%02d:%02d".format(Locale.US, h, m, s)
+    } else {
+        "%02d:%02d".format(Locale.US, m, s)
+    }
+}
+
+@Composable
+private fun PineDashboardOverlay(
+    table: PineTable,
+    dragOffset: Offset,
+    showDragHandle: Boolean = true,
+    onDragDelta: (Offset) -> Unit,
+    onResetPosition: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDegenColors.current
+    Column(
+        modifier = modifier
+            .offset { IntOffset(dragOffset.x.roundToInt(), dragOffset.y.roundToInt()) }
+            .clip(RoundedCornerShape(8.dp))
+            .background(table.bgColor)
+            .border(max(1, table.borderWidth).dp, table.borderColor, RoundedCornerShape(8.dp))
+            .pointerInput(Unit) {
+                detectTapGestures(onDoubleTap = { onResetPosition() })
+            }
+            .pointerInput(Unit) {
+                detectDragGestures { change, dragAmount ->
+                    change.consume()
+                    onDragDelta(dragAmount)
+                }
+            }
+    ) {
+        for (r in 0 until table.rows) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                if (showDragHandle) {
+                    if (r == 0) {
+                        Icon(
+                            imageVector = Icons.Default.DragIndicator,
+                            contentDescription = "Drag Dashboard",
+                            tint = palette.textSecondary.copy(alpha = 0.7f),
+                            modifier = Modifier.size(11.dp)
+                        )
+                        Spacer(Modifier.width(2.dp))
+                    } else {
+                        Spacer(Modifier.width(13.dp))
+                    }
+                }
+                for (c in 0 until table.cols) {
+                    val cell = table.cells.firstOrNull { it.row == r && it.col == c }
+                    Text(
+                        text = cell?.text.orEmpty(),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontWeight = if (r == 0) FontWeight.Bold else FontWeight.SemiBold,
+                            fontSize = 10.sp
+                        ),
+                        color = cell?.textColor ?: palette.textPrimary,
+                        modifier = Modifier.width(if (c == 0) 64.dp else 54.dp)
+                    )
+                }
+            }
+        }
+    }
+}
+
+private fun mapTableAlignment(pos: PineTablePosition): Alignment = when (pos) {
+    PineTablePosition.TOP_LEFT -> Alignment.TopStart
+    PineTablePosition.TOP_CENTER -> Alignment.TopCenter
+    PineTablePosition.TOP_RIGHT -> Alignment.TopEnd
+    PineTablePosition.MIDDLE_LEFT -> Alignment.CenterStart
+    PineTablePosition.MIDDLE_CENTER -> Alignment.Center
+    PineTablePosition.MIDDLE_RIGHT -> Alignment.CenterEnd
+    PineTablePosition.BOTTOM_LEFT -> Alignment.BottomStart
+    PineTablePosition.BOTTOM_CENTER -> Alignment.BottomCenter
+    PineTablePosition.BOTTOM_RIGHT -> Alignment.BottomEnd
+}
+
+private fun DrawScope.drawMainGrid(
+    geo: ChartGeometry,
+    minTick: Double,
+    textMeasurer: TextMeasurer,
+    axisStyle: TextStyle,
+    renderCache: ChartRenderCache,
+    totalW: Float,
+    showGridLines: Boolean,
+    gridColor: Color,
+    borderColor: Color
+) {
+    val rows = 5
+    val span = geo.maxPrice - geo.minPrice
+    for (r in 0..rows) {
+        val frac = r.toFloat() / rows.toFloat()
+        val price = geo.minPrice + span * (1f - frac)
+        val y = geo.mainTop + geo.mainHeight * frac
+        if (showGridLines) {
+            drawLine(
+                color = gridColor,
+                start = Offset(geo.plotLeft, y),
+                end = Offset(geo.plotRight, y),
+                strokeWidth = 1f
+            )
+        }
+        if (r in 1 until rows) {
+            val txt = PineTechnicalLib.formatPrice(price, minTick)
+            val measured = renderCache.measure(textMeasurer, txt, axisStyle)
+            drawText(measured, topLeft = Offset(geo.plotRight + 6f, y - measured.size.height / 2f))
+        }
+    }
+    drawLine(
+        color = borderColor,
+        start = Offset(0f, geo.mainBottom),
+        end = Offset(totalW, geo.mainBottom),
+        strokeWidth = 1f
+    )
+}
+
+private fun DrawScope.drawVolumeHistogram(
+    candles: List<Candle>,
+    geo: ChartGeometry,
+    bullColor: Color,
+    bearColor: Color,
+    bullVolPath: Path,
+    bearVolPath: Path
+) {
+    if (candles.isEmpty()) return
+    val range = geo.visibleRange()
+    var maxVol = 0.0
+    for (i in range) {
+        maxVol = max(maxVol, candles[i].volume)
+    }
+    if (maxVol <= 0.0) return
+    val maxBarH = geo.mainHeight * 0.13f
+    val halfBarW = max(1.2f, geo.barSpacingPx * 0.65f) * 0.5f
+    val bottom = geo.mainBottom
+
+    bullVolPath.reset()
+    bearVolPath.reset()
+    for (i in range) {
+        val c = candles[i]
+        val x = geo.barToX(i.toFloat())
+        val h = ((c.volume / maxVol) * maxBarH).toFloat()
+        if (h <= 0f) continue
+        val path = if (c.close >= c.open) bullVolPath else bearVolPath
+        path.addRect(Rect(x - halfBarW, bottom - h, x + halfBarW, bottom))
+    }
+    drawPath(path = bullVolPath, color = bullColor.copy(alpha = 0.18f))
+    drawPath(path = bearVolPath, color = bearColor.copy(alpha = 0.18f))
+}
+
+private fun mapRawBarToDisplay(rawBarIndex: Int, sourceBarIndices: IntArray?): Int {
+    if (sourceBarIndices == null || sourceBarIndices.isEmpty()) return rawBarIndex
+    var lo = 0
+    var hi = sourceBarIndices.lastIndex
+    while (lo < hi) {
+        val mid = (lo + hi) ushr 1
+        if (sourceBarIndices[mid] < rawBarIndex) lo = mid + 1 else hi = mid
+    }
+    return lo
+}
+
+private fun DrawScope.drawPriceSeries(
+    chartType: ChartType,
+    chartSeries: TransformedChartSeries,
+    geo: ChartGeometry,
+    bullColor: Color,
+    bearColor: Color,
+    accentColor: Color,
+    borderColor: Color,
+    crosshairDashEffect: PathEffect,
+    bullWickPath: Path,
+    bullBodyPath: Path,
+    bearWickPath: Path,
+    bearBodyPath: Path,
+    reusableLinePath: Path,
+    reusableFillPath: Path
+) {
+    val candles = chartSeries.displayCandles
+    if (candles.isEmpty()) return
+    when (chartType) {
+        ChartType.CANDLES, ChartType.HEIKIN_ASHI -> {
+            drawCandlesticks(candles, geo, bullColor, bearColor, bullWickPath, bullBodyPath, bearWickPath, bearBodyPath)
+        }
+        ChartType.HOLLOW_CANDLES -> {
+            drawHollowCandlesticks(candles, geo, bullColor, bearColor, bullWickPath, bullBodyPath, bearWickPath, bearBodyPath)
+        }
+        ChartType.OHLC_BARS -> {
+            drawOhlcBars(candles, geo, bullColor, bearColor, bullBodyPath, bearBodyPath)
+        }
+        ChartType.LINE -> {
+            drawCloseLineOrArea(candles, geo, accentColor, fillArea = false, linePath = reusableLinePath, fillPath = reusableFillPath)
+        }
+        ChartType.AREA -> {
+            drawCloseLineOrArea(candles, geo, accentColor, fillArea = true, linePath = reusableLinePath, fillPath = reusableFillPath)
+        }
+        ChartType.BASELINE -> {
+            drawBaselineChart(candles, geo, bullColor, bearColor, borderColor, crosshairDashEffect, reusableLinePath, reusableFillPath)
+        }
+        ChartType.RENKO -> {
+            drawRenkoBricks(candles, geo, bullColor, bearColor, borderColor, bullBodyPath, bearBodyPath)
+        }
+        ChartType.KAGI -> {
+            drawKagiLines(candles, chartSeries.kagiIsYang, geo, bullColor, bearColor, bullBodyPath, bearBodyPath)
+        }
+    }
+}
+
+private fun DrawScope.drawHollowCandlesticks(
+    candles: List<Candle>,
+    geo: ChartGeometry,
+    bullColor: Color,
+    bearColor: Color,
+    bullWickPath: Path,
+    bullBodyPath: Path,
+    bearWickPath: Path,
+    bearBodyPath: Path
+) {
+    val range = geo.visibleRange()
+    val halfBodyW = max(1.5f, geo.barSpacingPx * 0.7f) * 0.5f
+    val halfWickW = max(1f, min(2.2f, geo.barSpacingPx * 0.15f)) * 0.5f
+    val strokeW = max(1.3f, min(2.4f, geo.barSpacingPx * 0.14f))
+
+    bullWickPath.reset()
+    bullBodyPath.reset()
+    bearWickPath.reset()
+    bearBodyPath.reset()
+
+    for (i in range) {
+        val c = candles[i]
+        val cx = geo.barToX(i.toFloat())
+        val yHigh = geo.priceToMainY(c.high)
+        val yLow = geo.priceToMainY(c.low)
+        val yOpen = geo.priceToMainY(c.open)
+        val yClose = geo.priceToMainY(c.close)
+        val isBull = c.close >= c.open
+
+        val bTop = min(yOpen, yClose)
+        val bBot = max(bTop + 1.5f, max(yOpen, yClose))
+        if (isBull) {
+            if (min(yHigh, yLow) < bTop) {
+                bullWickPath.addRect(Rect(cx - halfWickW, min(yHigh, yLow), cx + halfWickW, bTop))
+            }
+            if (max(yHigh, yLow) > bBot) {
+                bullWickPath.addRect(Rect(cx - halfWickW, bBot, cx + halfWickW, max(yHigh, yLow)))
+            }
+            bullBodyPath.addRect(Rect(cx - halfBodyW, bTop, cx + halfBodyW, bBot))
+        } else {
+            bearWickPath.addRect(Rect(cx - halfWickW, min(yHigh, yLow), cx + halfWickW, max(yHigh, yLow)))
+            bearBodyPath.addRect(Rect(cx - halfBodyW, bTop, cx + halfBodyW, bBot))
+        }
+    }
+
+    drawPath(path = bullWickPath, color = bullColor)
+    drawPath(path = bullBodyPath, color = bullColor, style = Stroke(width = strokeW))
+    drawPath(path = bearWickPath, color = bearColor)
+    drawPath(path = bearBodyPath, color = bearColor)
+}
+
+private fun DrawScope.drawOhlcBars(
+    candles: List<Candle>,
+    geo: ChartGeometry,
+    bullColor: Color,
+    bearColor: Color,
+    bullPath: Path,
+    bearPath: Path
+) {
+    val range = geo.visibleRange()
+    val tickW = max(2f, geo.barSpacingPx * 0.34f)
+    val strokeW = max(1.4f, min(2.8f, geo.barSpacingPx * 0.18f))
+    bullPath.reset()
+    bearPath.reset()
+
+    for (i in range) {
+        val c = candles[i]
+        val cx = geo.barToX(i.toFloat())
+        val yHigh = geo.priceToMainY(c.high)
+        val yLow = geo.priceToMainY(c.low)
+        val yOpen = geo.priceToMainY(c.open)
+        val yClose = geo.priceToMainY(c.close)
+        val path = if (c.close >= c.open) bullPath else bearPath
+
+        path.moveTo(cx, min(yHigh, yLow))
+        path.lineTo(cx, max(yHigh, yLow).coerceAtLeast(min(yHigh, yLow) + 1f))
+        path.moveTo(cx - tickW, yOpen)
+        path.lineTo(cx, yOpen)
+        path.moveTo(cx, yClose)
+        path.lineTo(cx + tickW, yClose)
+    }
+
+    drawPath(path = bullPath, color = bullColor, style = Stroke(width = strokeW))
+    drawPath(path = bearPath, color = bearColor, style = Stroke(width = strokeW))
+}
+
+private fun DrawScope.drawCloseLineOrArea(
+    candles: List<Candle>,
+    geo: ChartGeometry,
+    lineColor: Color,
+    fillArea: Boolean,
+    linePath: Path,
+    fillPath: Path
+) {
+    val range = geo.visibleRange()
+    val first = range.first.coerceAtLeast(0)
+    val last = range.last.coerceAtMost(candles.lastIndex)
+    if (first > last) return
+
+    linePath.reset()
+    if (fillArea) fillPath.reset()
+
+    val firstX = geo.barToX(first.toFloat())
+    val lastX = geo.barToX(last.toFloat())
+    for (i in first..last) {
+        val x = geo.barToX(i.toFloat())
+        val y = geo.priceToMainY(candles[i].close)
+        if (i == first) {
+            linePath.moveTo(x, y)
+            if (fillArea) {
+                fillPath.moveTo(x, geo.mainBottom)
+                fillPath.lineTo(x, y)
+            }
+        } else {
+            linePath.lineTo(x, y)
+            if (fillArea) fillPath.lineTo(x, y)
+        }
+    }
+    if (fillArea) {
+        fillPath.lineTo(lastX, geo.mainBottom)
+        fillPath.close()
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(lineColor.copy(alpha = 0.32f), lineColor.copy(alpha = 0.02f)),
+                startY = geo.mainTop,
+                endY = geo.mainBottom
+            )
+        )
+    }
+    drawPath(path = linePath, color = lineColor, style = Stroke(width = 2.4f))
+    if (lastX in geo.plotLeft..geo.plotRight) {
+        val lastY = geo.priceToMainY(candles[last].close)
+        drawCircle(color = lineColor, radius = 3.8f, center = Offset(lastX, lastY))
+    }
+}
+
+private fun DrawScope.drawBaselineChart(
+    candles: List<Candle>,
+    geo: ChartGeometry,
+    bullColor: Color,
+    bearColor: Color,
+    borderColor: Color,
+    dashEffect: PathEffect,
+    linePath: Path,
+    fillPath: Path
+) {
+    val range = geo.visibleRange()
+    val first = range.first.coerceAtLeast(0)
+    val last = range.last.coerceAtMost(candles.lastIndex)
+    if (first > last) return
+
+    val baselinePrice = (candles[first].close + candles[last].close) * 0.5
+    val baseY = geo.priceToMainY(baselinePrice).coerceIn(geo.mainTop + 4f, geo.mainBottom - 4f)
+
+    linePath.reset()
+    fillPath.reset()
+    val firstX = geo.barToX(first.toFloat())
+    val lastX = geo.barToX(last.toFloat())
+    for (i in first..last) {
+        val x = geo.barToX(i.toFloat())
+        val y = geo.priceToMainY(candles[i].close)
+        if (i == first) {
+            linePath.moveTo(x, y)
+            fillPath.moveTo(firstX, baseY)
+            fillPath.lineTo(x, y)
+        } else {
+            linePath.lineTo(x, y)
+            fillPath.lineTo(x, y)
+        }
+    }
+    fillPath.lineTo(lastX, baseY)
+    fillPath.close()
+
+    drawLine(
+        color = borderColor.copy(alpha = 0.85f),
+        start = Offset(geo.plotLeft, baseY),
+        end = Offset(geo.plotRight, baseY),
+        strokeWidth = 1.2f,
+        pathEffect = dashEffect
+    )
+
+    clipRect(geo.plotLeft, geo.mainTop, geo.plotRight, baseY) {
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(bullColor.copy(alpha = 0.30f), bullColor.copy(alpha = 0.03f)),
+                startY = geo.mainTop,
+                endY = baseY
+            )
+        )
+        drawPath(path = linePath, color = bullColor, style = Stroke(width = 2.3f))
+    }
+    clipRect(geo.plotLeft, baseY, geo.plotRight, geo.mainBottom) {
+        drawPath(
+            path = fillPath,
+            brush = Brush.verticalGradient(
+                colors = listOf(bearColor.copy(alpha = 0.03f), bearColor.copy(alpha = 0.30f)),
+                startY = baseY,
+                endY = geo.mainBottom
+            )
+        )
+        drawPath(path = linePath, color = bearColor, style = Stroke(width = 2.3f))
+    }
+}
+
+private fun DrawScope.drawRenkoBricks(
+    candles: List<Candle>,
+    geo: ChartGeometry,
+    bullColor: Color,
+    bearColor: Color,
+    borderColor: Color,
+    bullBodyPath: Path,
+    bearBodyPath: Path
+) {
+    val range = geo.visibleRange()
+    val halfBrickW = max(2f, geo.barSpacingPx * 0.92f) * 0.5f
+    bullBodyPath.reset()
+    bearBodyPath.reset()
+    for (i in range) {
+        val c = candles[i]
+        val cx = geo.barToX(i.toFloat())
+        val yOpen = geo.priceToMainY(c.open)
+        val yClose = geo.priceToMainY(c.close)
+        val top = min(yOpen, yClose)
+        val bot = max(top + 2f, max(yOpen, yClose))
+        val target = if (c.close >= c.open) bullBodyPath else bearBodyPath
+        target.addRect(Rect(cx - halfBrickW, top, cx + halfBrickW, bot))
+    }
+    drawPath(path = bullBodyPath, color = bullColor)
+    drawPath(path = bearBodyPath, color = bearColor)
+    drawPath(path = bullBodyPath, color = borderColor.copy(alpha = 0.45f), style = Stroke(width = 0.9f))
+    drawPath(path = bearBodyPath, color = borderColor.copy(alpha = 0.45f), style = Stroke(width = 0.9f))
+}
+
+private fun DrawScope.drawKagiLines(
+    candles: List<Candle>,
+    kagiIsYang: BooleanArray?,
+    geo: ChartGeometry,
+    bullColor: Color,
+    bearColor: Color,
+    yangPath: Path,
+    yinPath: Path
+) {
+    val range = geo.visibleRange()
+    val first = range.first.coerceAtLeast(0)
+    val last = range.last.coerceAtMost(candles.lastIndex)
+    if (first > last) return
+
+    yangPath.reset()
+    yinPath.reset()
+
+    for (i in first..last) {
+        val c = candles[i]
+        val x = geo.barToX(i.toFloat())
+        val yOpen = geo.priceToMainY(c.open)
+        val yClose = geo.priceToMainY(c.close)
+        val isYang = kagiIsYang?.getOrNull(i) ?: (c.close >= c.open)
+        val path = if (isYang) yangPath else yinPath
+        if (i > first) {
+            val prevX = geo.barToX((i - 1).toFloat())
+            path.moveTo(prevX, yOpen)
+            path.lineTo(x, yOpen)
+        } else {
+            path.moveTo(x, yOpen)
+        }
+        path.lineTo(x, yClose)
+    }
+
+    drawPath(path = yinPath, color = bearColor, style = Stroke(width = 2.0f))
+    drawPath(path = yangPath, color = bullColor, style = Stroke(width = 4.4f))
+}
+
+private fun DrawScope.drawCandlesticks(
+    candles: List<Candle>,
+    geo: ChartGeometry,
+    bullColor: Color,
+    bearColor: Color,
+    bullWickPath: Path,
+    bullBodyPath: Path,
+    bearWickPath: Path,
+    bearBodyPath: Path
+) {
+    if (candles.isEmpty()) return
+    val range = geo.visibleRange()
+    val halfBodyW = max(1.5f, geo.barSpacingPx * 0.7f) * 0.5f
+    val halfWickW = max(1f, min(2.2f, geo.barSpacingPx * 0.15f)) * 0.5f
+
+    bullWickPath.reset()
+    bullBodyPath.reset()
+    bearWickPath.reset()
+    bearBodyPath.reset()
+
+    for (i in range) {
+        val c = candles[i]
+        val cx = geo.barToX(i.toFloat())
+        val yHigh = geo.priceToMainY(c.high)
+        val yLow = geo.priceToMainY(c.low)
+        val yOpen = geo.priceToMainY(c.open)
+        val yClose = geo.priceToMainY(c.close)
+        val isBull = c.close >= c.open
+
+        val wickPath = if (isBull) bullWickPath else bearWickPath
+        val bodyPath = if (isBull) bullBodyPath else bearBodyPath
+
+        val wTop = min(yHigh, yLow)
+        val wBot = max(yHigh, yLow).coerceAtLeast(wTop + 1f)
+        wickPath.addRect(Rect(cx - halfWickW, wTop, cx + halfWickW, wBot))
+
+        val bTop = min(yOpen, yClose)
+        val bHeight = max(1.5f, abs(yClose - yOpen))
+        bodyPath.addRect(Rect(cx - halfBodyW, bTop, cx + halfBodyW, bTop + bHeight))
+    }
+
+    drawPath(path = bullWickPath, color = bullColor)
+    drawPath(path = bullBodyPath, color = bullColor)
+    drawPath(path = bearWickPath, color = bearColor)
+    drawPath(path = bearBodyPath, color = bearColor)
+}
+
+private fun DrawScope.drawPriceAlertLines(
+    alerts: List<AlertRuleEntity>,
+    liveMovedAlert: Pair<Long, Double>?,
+    geo: ChartGeometry,
+    minTick: Double,
+    alertDashEffect: PathEffect,
+    textMeasurer: TextMeasurer,
+    pillStyle: TextStyle,
+    renderCache: ChartRenderCache
+) {
+    if (alerts.isEmpty()) return
+    for (rule in alerts) {
+        val isDragging = liveMovedAlert?.first == rule.id
+        val price = if (isDragging) liveMovedAlert!!.second else (rule.thresholdPrice ?: continue)
+        val y = geo.priceToMainY(price)
+        if (y < geo.mainTop - 16f || y > geo.mainBottom + 16f) continue
+        drawLine(
+            color = WarnOrange.copy(alpha = if (isDragging) 1f else 0.88f),
+            start = Offset(geo.plotLeft, y),
+            end = Offset(geo.plotRight, y),
+            strokeWidth = if (isDragging) 2.4f else 1.5f,
+            pathEffect = if (isDragging) null else alertDashEffect
+        )
+        val label = "ALT ${PineTechnicalLib.formatPrice(price, minTick)}"
+        val m = renderCache.measure(textMeasurer, label, pillStyle)
+        val padX = 6f
+        val padY = 2.5f
+        val pw = m.size.width + padX * 2f
+        val ph = m.size.height + padY * 2f
+        val pillLeft = (geo.plotRight - pw - 6f).coerceAtLeast(geo.plotLeft + 4f)
+        val pillTop = (y - ph / 2f).coerceIn(geo.mainTop + 2f, geo.mainBottom - ph - 2f)
+        drawRoundRect(
+            color = WarnOrange,
+            topLeft = Offset(pillLeft, pillTop),
+            size = Size(pw, ph),
+            cornerRadius = CornerRadius(4f, 4f)
+        )
+        drawText(m, topLeft = Offset(pillLeft + padX, pillTop + padY))
+    }
+}
+
+private fun DrawScope.drawPlotSeries(
+    plot: PlotSeries,
+    geo: ChartGeometry,
+    isSubpane: Boolean,
+    reusablePath: Path,
+    subpaneSlot: SubpaneSlotGeometry? = null,
+    sourceBarIndices: IntArray? = null
+) {
+    val vals = plot.values
+    if (vals.isEmpty()) return
+    val range = geo.visibleRange()
+    val maxIdx = if (sourceBarIndices != null) (geo.totalBars - 1) else vals.lastIndex
+    val first = range.first.coerceAtLeast(0)
+    val last = range.last.coerceAtMost(maxIdx)
+    if (first > last) return
+
+    fun mapY(v: Double): Float = when {
+        subpaneSlot != null -> subpaneSlot.valueToY(v)
+        isSubpane -> geo.valueToSubY(v)
+        else -> geo.priceToMainY(v)
+    }
+
+    fun valueAt(displayIdx: Int): Double {
+        val rawIdx = if (sourceBarIndices != null) sourceBarIndices.getOrElse(displayIdx) { -1 } else displayIdx
+        return if (rawIdx in vals.indices) vals[rawIdx] else Double.NaN
+    }
+
+    val isHistogram = plot.style == PinePlotStyle.HISTOGRAM ||
+        (isSubpane && plot.title.equals("Histogram", ignoreCase = true))
+    if (isHistogram) {
+        val minR = subpaneSlot?.minVal ?: geo.subMinVal
+        val maxR = subpaneSlot?.maxVal ?: geo.subMaxVal
+        val baselineVal = 0.0.coerceIn(minR, maxR)
+        val baselineY = mapY(baselineVal)
+        val barW = max(1.6f, geo.barSpacingPx * 0.56f)
+        for (i in first..last) {
+            val rawIdx = if (sourceBarIndices != null) sourceBarIndices.getOrElse(i) { -1 } else i
+            val v = if (rawIdx in vals.indices) vals[rawIdx] else Double.NaN
+            if (v.isNaN()) continue
+            val x = geo.barToX(i.toFloat())
+            val y = mapY(v)
+            val col = plot.colors?.getOrNull(rawIdx)
+                ?: if (v >= 0.0) BullGreen.copy(alpha = 0.55f) else BearRed.copy(alpha = 0.55f)
+            val top = min(y, baselineY)
+            val h = max(1.5f, abs(y - baselineY))
+            drawRect(
+                color = col,
+                topLeft = Offset(x - barW / 2f, top),
+                size = Size(barW, h)
+            )
+        }
+        return
+    }
+
+    if (plot.style == PinePlotStyle.CIRCLES) {
+        for (i in first..last step 2) {
+            val v = valueAt(i)
+            if (v.isNaN()) continue
+            val x = geo.barToX(i.toFloat())
+            val y = mapY(v)
+            drawCircle(color = plot.defaultColor, radius = max(1.4f, plot.lineWidth.toFloat()), center = Offset(x, y))
+        }
+        return
+    }
+
+    val perBarColors = plot.colors
+    if (perBarColors == null) {
+        // Fast single-Path batching for uniform-color LINE series (zero per-segment drawLine overhead)
+        reusablePath.reset()
+        var hasSegmentStart = false
+        for (i in first..last) {
+            val v = valueAt(i)
+            if (v.isNaN()) {
+                hasSegmentStart = false
+                continue
+            }
+            val x = geo.barToX(i.toFloat())
+            val y = mapY(v)
+            if (!hasSegmentStart) {
+                reusablePath.moveTo(x, y)
+                hasSegmentStart = true
+            } else {
+                reusablePath.lineTo(x, y)
+            }
+        }
+        drawPath(
+            path = reusablePath,
+            color = plot.defaultColor,
+            style = Stroke(width = plot.lineWidth.toFloat())
+        )
+    } else {
+        var prevX = Float.NaN
+        var prevY = Float.NaN
+        for (i in first..last) {
+            val rawIdx = if (sourceBarIndices != null) sourceBarIndices.getOrElse(i) { -1 } else i
+            val v = if (rawIdx in vals.indices) vals[rawIdx] else Double.NaN
+            if (v.isNaN()) {
+                prevX = Float.NaN
+                prevY = Float.NaN
+                continue
+            }
+            val x = geo.barToX(i.toFloat())
+            val y = mapY(v)
+            val segColor = perBarColors.getOrNull(rawIdx) ?: plot.defaultColor
+            if (!prevX.isNaN() && !prevY.isNaN()) {
+                drawLine(
+                    color = segColor,
+                    start = Offset(prevX, prevY),
+                    end = Offset(x, y),
+                    strokeWidth = plot.lineWidth.toFloat()
+                )
+            }
+            prevX = x
+            prevY = y
+        }
+    }
+}
+
+private fun formatSubAxisVal(v: Double): String {
+    val a = abs(v)
+    return when {
+        a >= 1_000_000.0 -> "%.1fM".format(Locale.US, v / 1_000_000.0)
+        a >= 1_000.0 -> "%.1fK".format(Locale.US, v / 1_000.0)
+        a >= 10.0 -> "%.0f".format(Locale.US, v)
+        a >= 1.0 -> "%.1f".format(Locale.US, v)
+        else -> "%.3f".format(Locale.US, v)
+    }
+}
+
+private fun DrawScope.drawMultiSubpanes(
+    geo: ChartGeometry,
+    slots: List<SubpaneSlotGeometry>,
+    models: List<IndicatorRenderModel>,
+    indicatorAlerts: List<AlertRuleEntity>,
+    alertDashEffect: PathEffect,
+    alertPillStyle: TextStyle,
+    textMeasurer: TextMeasurer,
+    axisStyle: TextStyle,
+    renderCache: ChartRenderCache,
+    totalW: Float,
+    surfaceColor: Color,
+    borderColor: Color,
+    gridColor: Color,
+    accentColor: Color,
+    subgridDashEffect: PathEffect,
+    reusableFillPath: Path,
+    reusablePlotPath: Path,
+    sourceBarIndices: IntArray? = null
+) {
+    val divH = (geo.subTop - geo.mainBottom).coerceAtLeast(4f)
+    drawRect(
+        color = surfaceColor,
+        topLeft = Offset(0f, geo.mainBottom),
+        size = Size(totalW, divH)
+    )
+    // Visual resize drag pill on the divider bar
+    val handleW = 44f
+    val handleH = 4f
+    drawRoundRect(
+        color = accentColor.copy(alpha = 0.55f),
+        topLeft = Offset(geo.plotRight * 0.5f - handleW * 0.5f, geo.mainBottom + (divH - handleH) * 0.5f),
+        size = Size(handleW, handleH),
+        cornerRadius = CornerRadius(2f, 2f)
+    )
+    drawLine(
+        color = borderColor,
+        start = Offset(0f, geo.subTop),
+        end = Offset(totalW, geo.subTop),
+        strokeWidth = 1f
+    )
+
+    if (slots.isEmpty()) return
+    val visRange = geo.visibleRange()
+    val first = visRange.first.coerceAtLeast(0)
+
+    slots.forEachIndexed { slotIdx, slot ->
+        val model = models.getOrNull(slotIdx) ?: return@forEachIndexed
+        if (slotIdx > 0) {
+            val sepY = slot.top - 3f
+            drawLine(
+                color = borderColor.copy(alpha = 0.75f),
+                start = Offset(0f, sepY),
+                end = Offset(totalW, sepY),
+                strokeWidth = 1f
+            )
+        }
+
+        val gridLevels: List<Double> = when {
+            slot.minVal == 0.0 && slot.maxVal == 100.0 -> listOf(70.0, 50.0, 30.0)
+            slot.minVal == -100.0 && slot.maxVal == 0.0 -> listOf(-20.0, -50.0, -80.0)
+            slot.isZeroBased && slot.minVal < 0.0 && slot.maxVal > 0.0 -> {
+                listOf(slot.maxVal * 0.72, 0.0, slot.minVal * 0.72)
+            }
+            else -> {
+                val mid = (slot.minVal + slot.maxVal) * 0.5
+                val pad = (slot.maxVal - slot.minVal) * 0.15
+                listOf(slot.maxVal - pad, mid, slot.minVal + pad)
+            }
+        }
+
+        val isFixedBounds = (slot.minVal == 0.0 && slot.maxVal == 100.0) ||
+            (slot.minVal == -100.0 && slot.maxVal == 0.0)
+        for (lvl in gridLevels) {
+            val y = slot.valueToY(lvl)
+            drawLine(
+                color = if (lvl == 0.0) borderColor else gridColor,
+                start = Offset(geo.plotLeft, y),
+                end = Offset(geo.plotRight, y),
+                strokeWidth = if (lvl == 0.0) 1.2f else 1f,
+                pathEffect = if (lvl == 0.0) null else subgridDashEffect
+            )
+            val label = if (isFixedBounds) lvl.toInt().toString() else formatSubAxisVal(lvl)
+            val m = renderCache.measure(textMeasurer, label, axisStyle)
+            val clampedY = (y - m.size.height / 2f).coerceIn(
+                slot.top + 1f,
+                (slot.bottom - m.size.height - 1f).coerceAtLeast(slot.top + 1f)
+            )
+            drawText(m, topLeft = Offset(geo.plotRight + 6f, clampedY))
+        }
+
+        clipRect(geo.plotLeft, slot.top, geo.plotRight, slot.bottom) {
+            model.subpaneFills.forEach { fill ->
+                val series = model.subpanePlots.firstOrNull { it.id == fill.seriesIdA } ?: return@forEach
+                val maxFillIdx = if (sourceBarIndices != null) (geo.totalBars - 1) else series.values.lastIndex
+                val last = visRange.last.coerceAtMost(maxFillIdx)
+                if (first <= last) {
+                    if (fill.isOverbought) {
+                        val yThresh = slot.valueToY(fill.lowerThreshold)
+                        val yTop = slot.valueToY(fill.upperThreshold)
+                        reusableFillPath.reset()
+                        var started = false
+                        for (i in first..last) {
+                            val rawIdx = if (sourceBarIndices != null) sourceBarIndices.getOrElse(i) { -1 } else i
+                            val v = if (rawIdx in series.values.indices) series.values[rawIdx] else Double.NaN
+                            val x = geo.barToX(i.toFloat())
+                            if (!v.isNaN() && v > fill.lowerThreshold) {
+                                val y = slot.valueToY(v)
+                                if (!started) {
+                                    reusableFillPath.moveTo(x, yThresh)
+                                    reusableFillPath.lineTo(x, y)
+                                    started = true
+                                } else {
+                                    reusableFillPath.lineTo(x, y)
+                                }
+                            } else if (started) {
+                                reusableFillPath.lineTo(x, yThresh)
+                                reusableFillPath.close()
+                                started = false
+                            }
+                        }
+                        if (started) {
+                            reusableFillPath.lineTo(geo.barToX(last.toFloat()), yThresh)
+                            reusableFillPath.close()
+                        }
+                        drawPath(
+                            path = reusableFillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(fill.topColor, fill.bottomColor),
+                                startY = yTop,
+                                endY = yThresh
+                            )
+                        )
+                    } else {
+                        val yThresh = slot.valueToY(fill.upperThreshold)
+                        val yBot = slot.valueToY(fill.lowerThreshold)
+                        reusableFillPath.reset()
+                        var started = false
+                        for (i in first..last) {
+                            val rawIdx = if (sourceBarIndices != null) sourceBarIndices.getOrElse(i) { -1 } else i
+                            val v = if (rawIdx in series.values.indices) series.values[rawIdx] else Double.NaN
+                            val x = geo.barToX(i.toFloat())
+                            if (!v.isNaN() && v < fill.upperThreshold) {
+                                val y = slot.valueToY(v)
+                                if (!started) {
+                                    reusableFillPath.moveTo(x, yThresh)
+                                    reusableFillPath.lineTo(x, y)
+                                    started = true
+                                } else {
+                                    reusableFillPath.lineTo(x, y)
+                                }
+                            } else if (started) {
+                                reusableFillPath.lineTo(x, yThresh)
+                                reusableFillPath.close()
+                                started = false
+                            }
+                        }
+                        if (started) {
+                            reusableFillPath.lineTo(geo.barToX(last.toFloat()), yThresh)
+                            reusableFillPath.close()
+                        }
+                        drawPath(
+                            path = reusableFillPath,
+                            brush = Brush.verticalGradient(
+                                colors = listOf(fill.topColor, fill.bottomColor),
+                                startY = yThresh,
+                                endY = yBot
+                            )
+                        )
+                    }
+                }
+            }
+
+            model.subpanePlots.forEach { plot ->
+                if (plot.visible) {
+                    drawPlotSeries(
+                        plot = plot,
+                        geo = geo,
+                        isSubpane = true,
+                        reusablePath = reusablePlotPath,
+                        subpaneSlot = slot,
+                        sourceBarIndices = sourceBarIndices
+                    )
+                }
+            }
+
+            model.lines.forEach { line ->
+                if (!line.forceOverlay) {
+                    val x1 = geo.barToX(mapRawBarToDisplay(line.x1BarIndex, sourceBarIndices).toFloat())
+                    val x2 = geo.barToX(mapRawBarToDisplay(line.x2BarIndex, sourceBarIndices).toFloat())
+                    val y1 = slot.valueToY(line.y1)
+                    val y2 = slot.valueToY(line.y2)
+                    drawLine(
+                        color = line.color,
+                        start = Offset(x1, y1),
+                        end = Offset(x2, y2),
+                        strokeWidth = line.width.toFloat(),
+                        pathEffect = pathEffectFor(line.style)
+                    )
+                }
+            }
+
+            // Active subpane indicator alert horizontal levels (e.g. RSI 70 / RSI 30)
+            if (indicatorAlerts.isNotEmpty()) {
+                val plotNames = model.subpanePlots.flatMap { listOf(it.title.lowercase(), it.id.lowercase()) }.toSet()
+                val slotIsRsi = slot.title.contains("RSI", ignoreCase = true) || plotNames.any { it.contains("rsi") }
+                for (rule in indicatorAlerts) {
+                    val thresh = rule.thresholdPrice ?: continue
+                    val (sigScript, sigPlot) = AlertDispatcher.parseIndicatorSignal(rule.signalName)
+                    val matchesSlot = (sigScript.isNotBlank() && sigScript == model.scriptId) ||
+                        (sigPlot.isNotBlank() && sigPlot.lowercase() in plotNames) ||
+                        (slotIsRsi && (sigScript == AlertDispatcher.BUILTIN_RSI_SCRIPT_ID || sigPlot.contains("rsi", ignoreCase = true)))
+                    if (!matchesSlot) continue
+                    if (thresh < slot.minVal || thresh > slot.maxVal) continue
+                    val ay = slot.valueToY(thresh)
+                    drawLine(
+                        color = WarnOrange.copy(alpha = 0.88f),
+                        start = Offset(geo.plotLeft, ay),
+                        end = Offset(geo.plotRight, ay),
+                        strokeWidth = 1.4f,
+                        pathEffect = alertDashEffect
+                    )
+                    val pillText = "ALT ${formatSubAxisVal(thresh)}"
+                    val pm = renderCache.measure(textMeasurer, pillText, alertPillStyle)
+                    val padX = 5f
+                    val padY = 2f
+                    val pw = pm.size.width + padX * 2f
+                    val ph = pm.size.height + padY * 2f
+                    val pillLeft = (geo.plotRight - pw - 6f).coerceAtLeast(geo.plotLeft + 4f)
+                    val pillTop = (ay - ph / 2f).coerceIn(slot.top + 1f, (slot.bottom - ph - 1f).coerceAtLeast(slot.top + 1f))
+                    drawRoundRect(
+                        color = WarnOrange,
+                        topLeft = Offset(pillLeft, pillTop),
+                        size = Size(pw, ph),
+                        cornerRadius = CornerRadius(4f, 4f)
+                    )
+                    drawText(pm, topLeft = Offset(pillLeft + padX, pillTop + padY))
+                }
+            }
+        }
+    }
+}
+
+private fun DrawScope.drawOverlayLabelsWithCollisionAvoidance(
+    labels: List<PineLabel>,
+    geo: ChartGeometry,
+    textMeasurer: TextMeasurer,
+    baseStyle: TextStyle,
+    renderCache: ChartRenderCache,
+    sourceBarIndices: IntArray? = null
+) {
+    if (labels.isEmpty()) return
+    // Track placed rectangles in screen space for labels sharing an X zone so tight TP1/TP2/ENTRY/SL don't overlap
+    val placedRects = mutableListOf<Triple<Float, Float, Float>>() // (leftX, topY, bottomY)
+
+    val sorted = labels.sortedBy { geo.priceToMainY(it.price) }
+    val borderTint = Color.White.copy(alpha = 0.22f)
+    for (lbl in sorted) {
+        val x = geo.barToX(mapRawBarToDisplay(lbl.barIndex, sourceBarIndices).toFloat())
+        if (x < geo.plotLeft - 140f || x > geo.plotRight + 140f) continue
+        val y = geo.priceToMainY(lbl.price)
+        if (y < geo.mainTop - 40f || y > geo.mainBottom + 40f) continue
+
+        val fontSizeSp = when (lbl.size) {
+            PineTextSize.TINY -> 8.5f
+            PineTextSize.SMALL -> 9.5f
+            PineTextSize.NORMAL -> 10.5f
+            PineTextSize.LARGE -> 11.5f
+        }
+        val measured = renderCache.measure(
+            textMeasurer = textMeasurer,
+            text = lbl.text,
+            baseStyle = baseStyle,
+            colorOverride = lbl.textColor,
+            fontSizeSpOverride = fontSizeSp
+        )
+        val padX = 6f
+        val padY = 3f
+        val bw = measured.size.width + padX * 2f
+        val bh = measured.size.height + padY * 2f
+
+        val leftX = when (lbl.style) {
+            PineLabelStyle.LABEL_RIGHT -> x - bw - 4f
+            PineLabelStyle.LABEL_LEFT -> x + 4f
+            PineLabelStyle.LABEL_LOWER_LEFT -> x - bw / 2f
+            PineLabelStyle.LABEL_UP, PineLabelStyle.LABEL_DOWN, PineLabelStyle.NONE -> x - bw / 2f
+        }
+        var topY = when (lbl.style) {
+            PineLabelStyle.LABEL_DOWN -> y - bh - 4f
+            PineLabelStyle.LABEL_UP -> y + 4f
+            else -> y - bh / 2f
+        }
+
+        // Nudge downward slightly if colliding horizontally and vertically with an already-placed pill
+        for (placed in placedRects) {
+            val (pLeft, pTop, pBot) = placed
+            if (abs(leftX - pLeft) < bw * 0.85f && topY < pBot + 2f && (topY + bh) > pTop - 2f) {
+                topY = pBot + 2f
+            }
+        }
+        placedRects.add(Triple(leftX, topY, topY + bh))
+
+        drawRoundRect(
+            color = lbl.bgColor,
+            topLeft = Offset(leftX, topY),
+            size = Size(bw, bh),
+            cornerRadius = CornerRadius(5f, 5f)
+        )
+        drawRoundRect(
+            color = borderTint,
+            topLeft = Offset(leftX, topY),
+            size = Size(bw, bh),
+            cornerRadius = CornerRadius(5f, 5f),
+            style = Stroke(width = 1f)
+        )
+        drawText(measured, topLeft = Offset(leftX + padX, topY + padY))
+    }
+}
+
+private fun DrawScope.drawTimeAxis(
+    candles: List<Candle>,
+    geo: ChartGeometry,
+    timeframe: Timeframe,
+    mainBottom: Float,
+    subBottom: Float,
+    showSubpane: Boolean,
+    minTickGapPx: Float,
+    textMeasurer: TextMeasurer,
+    axisStyle: TextStyle,
+    renderCache: ChartRenderCache,
+    totalW: Float,
+    borderColor: Color,
+    sdf1d: SimpleDateFormat,
+    sdfHours: SimpleDateFormat,
+    sdfIntraday: SimpleDateFormat
+) {
+    val yBase = if (showSubpane) subBottom else mainBottom
+    drawLine(
+        color = borderColor,
+        start = Offset(0f, yBase),
+        end = Offset(totalW, yBase),
+        strokeWidth = 1f
+    )
+    if (candles.isEmpty()) return
+    val range = geo.visibleRange()
+    val maxTicks = max(2, (geo.plotWidth / minTickGapPx).toInt())
+    val count = (range.last - range.first + 1).coerceAtLeast(1)
+    val step = max(1, count / maxTicks)
+    var lastDrawnX = -Float.MAX_VALUE
+    for (i in range.first..range.last step step) {
+        val x = geo.barToX(i.toFloat())
+        if (x < 30f || x > geo.plotRight - 30f) continue
+        if (x - lastDrawnX < minTickGapPx) continue
+        val label = renderCache.formatTimestamp(
+            openTimeMs = candles[i].openTimeMs,
+            timeframe = timeframe,
+            sdf1d = sdf1d,
+            sdfHours = sdfHours,
+            sdfIntraday = sdfIntraday
+        )
+        val m = renderCache.measure(textMeasurer, label, axisStyle)
+        drawText(m, topLeft = Offset(x - m.size.width / 2f, yBase + 4f))
+        lastDrawnX = x
+    }
+}
+
+private fun DrawScope.drawPrecisionLoupe(
+    candles: List<Candle>,
+    geo: ChartGeometry,
+    focusScreenPos: Offset,
+    focusBarFloat: Float,
+    focusPrice: Double,
+    magnetSnapped: Boolean,
+    minTick: Double,
+    radiusPx: Float,
+    bullColor: Color,
+    bearColor: Color,
+    surfaceColor: Color,
+    borderColor: Color,
+    accentColor: Color,
+    textMeasurer: TextMeasurer,
+    labelStyle: TextStyle,
+    renderCache: ChartRenderCache,
+    reusableLoupePath: Path
+) {
+    val margin = 18f
+    val placeOnRight = focusScreenPos.x < geo.plotLeft + geo.plotWidth * 0.5f
+    val cx = if (placeOnRight) {
+        (geo.plotRight - radiusPx - margin).coerceAtLeast(geo.plotLeft + radiusPx + margin)
+    } else {
+        (geo.plotLeft + radiusPx + margin).coerceAtMost(geo.plotRight - radiusPx - margin)
+    }
+    val cy = (geo.mainTop + radiusPx + margin + 28f).coerceAtMost(geo.mainBottom - radiusPx - margin)
+    val zoomFactor = 2.25f
+    val pxPerBar = (geo.barSpacingPx * zoomFactor).coerceIn(6f, 84f)
+    val pxPerPrice = (1.0 / max(1e-12, geo.pricePerPx())) * zoomFactor.toDouble()
+
+    reusableLoupePath.reset()
+    reusableLoupePath.addOval(Rect(cx - radiusPx, cy - radiusPx, cx + radiusPx, cy + radiusPx))
+
+    drawCircle(color = surfaceColor.copy(alpha = 0.96f), radius = radiusPx, center = Offset(cx, cy))
+
+    clipPath(reusableLoupePath) {
+        // Subtle crosshair inside lens
+        drawLine(
+            color = borderColor.copy(alpha = 0.65f),
+            start = Offset(cx - radiusPx, cy),
+            end = Offset(cx + radiusPx, cy),
+            strokeWidth = 1f
+        )
+        drawLine(
+            color = borderColor.copy(alpha = 0.65f),
+            start = Offset(cx, cy - radiusPx),
+            end = Offset(cx, cy + radiusPx),
+            strokeWidth = 1f
+        )
+
+        val barsHalfWindow = ((radiusPx / pxPerBar).toInt() + 2).coerceAtLeast(3)
+        val centerIdx = focusBarFloat.toInt()
+        val startIdx = (centerIdx - barsHalfWindow).coerceAtLeast(0)
+        val endIdx = (centerIdx + barsHalfWindow).coerceAtMost(candles.lastIndex)
+        val bodyW = max(2f, pxPerBar * 0.68f)
+        val wickW = max(1.2f, min(3f, pxPerBar * 0.16f))
+
+        for (i in startIdx..endIdx) {
+            val c = candles[i]
+            val bx = cx + (i.toFloat() - focusBarFloat) * pxPerBar
+            val yHigh = cy - ((c.high - focusPrice) * pxPerPrice).toFloat()
+            val yLow = cy - ((c.low - focusPrice) * pxPerPrice).toFloat()
+            val yOpen = cy - ((c.open - focusPrice) * pxPerPrice).toFloat()
+            val yClose = cy - ((c.close - focusPrice) * pxPerPrice).toFloat()
+            val col = if (c.close >= c.open) bullColor else bearColor
+            drawLine(color = col, start = Offset(bx, yHigh), end = Offset(bx, yLow), strokeWidth = wickW)
+            val top = min(yOpen, yClose)
+            val h = max(1.5f, abs(yClose - yOpen))
+            drawRect(color = col, topLeft = Offset(bx - bodyW / 2f, top), size = Size(bodyW, h))
+        }
+
+        // Precision center reticle
+        val reticleCol = if (magnetSnapped) accentColor else Color.White
+        drawCircle(color = reticleCol, radius = if (magnetSnapped) 6f else 4f, center = Offset(cx, cy), style = Stroke(width = 2f))
+        drawCircle(color = reticleCol, radius = 2f, center = Offset(cx, cy))
+    }
+
+    drawCircle(
+        color = if (magnetSnapped) accentColor else borderColor,
+        radius = radiusPx,
+        center = Offset(cx, cy),
+        style = Stroke(width = if (magnetSnapped) 2.6f else 1.8f)
+    )
+
+    // Compact price pill directly beneath lens
+    val priceStr = PineTechnicalLib.formatPrice(focusPrice, minTick)
+    val badgeTxt = if (magnetSnapped) "MAG • $priceStr" else priceStr
+    val onBadge = if (accentColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+    val measured = renderCache.measure(
+        textMeasurer = textMeasurer,
+        text = badgeTxt,
+        baseStyle = labelStyle,
+        colorOverride = if (magnetSnapped) onBadge else labelStyle.color,
+        fontSizeSpOverride = 9f,
+        boldOverride = true
+    )
+    val pillW = measured.size.width + 12f
+    val pillH = measured.size.height + 4f
+    val pillTop = cy + radiusPx + 4f
+    drawRoundRect(
+        color = if (magnetSnapped) accentColor else surfaceColor.copy(alpha = 0.94f),
+        topLeft = Offset(cx - pillW / 2f, pillTop),
+        size = Size(pillW, pillH),
+        cornerRadius = CornerRadius(6f, 6f)
+    )
+    if (!magnetSnapped) {
+        drawRoundRect(
+            color = borderColor,
+            topLeft = Offset(cx - pillW / 2f, pillTop),
+            size = Size(pillW, pillH),
+            cornerRadius = CornerRadius(6f, 6f),
+            style = Stroke(width = 1f)
+        )
+    }
+    drawText(measured, topLeft = Offset(cx - measured.size.width / 2f, pillTop + 2f))
+}
+
+private val PINE_DASH_EFFECT = PathEffect.dashPathEffect(floatArrayOf(10f, 6f))
+private val PINE_DOT_EFFECT = PathEffect.dashPathEffect(floatArrayOf(3f, 4f))
+
+private fun pathEffectFor(style: PineLineStyle): PathEffect? = when (style) {
+    PineLineStyle.SOLID -> null
+    PineLineStyle.DASHED -> PINE_DASH_EFFECT
+    PineLineStyle.DOTTED -> PINE_DOT_EFFECT
+}
+
+private data class QuickAlertDraft(
+    val isIndicator: Boolean,
+    val targetPrice: Double?,
+    val priceCondition: String,
+    val scriptId: String,
+    val plotTitle: String,
+    val isOverlayIndicator: Boolean,
+    val indCondition: String,
+    val indThreshold: Double?,
+    val isRsiLike: Boolean
+)
+
+private data class QuickIndChoice(
+    val scriptId: String,
+    val plotTitle: String,
+    val isOverlay: Boolean,
+    val latestValue: Double?,
+    val isRsiLike: Boolean
+)
+
+@Composable
+private fun OnChartQuickAlertPopover(
+    draft: QuickAlertDraft,
+    minTick: Double,
+    indicators: List<IndicatorRenderModel>,
+    onDismiss: () -> Unit,
+    onConfirmPrice: (conditionType: String, price: Double) -> Unit,
+    onConfirmIndicator: (scriptId: String, plotTitle: String, conditionType: String, thresholdValue: Double?) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+
+    val indChoices = remember(indicators) {
+        val list = mutableListOf<QuickIndChoice>()
+        val seen = mutableSetOf<String>()
+        for (m in indicators) {
+            for (p in m.overlayPlots) {
+                if (!p.visible) continue
+                val key = AlertDispatcher.encodeIndicatorSignal(m.scriptId, p.title)
+                if (seen.add(key)) {
+                    list.add(
+                        QuickIndChoice(
+                            scriptId = m.scriptId,
+                            plotTitle = p.title,
+                            isOverlay = true,
+                            latestValue = p.values.lastOrNull { !it.isNaN() },
+                            isRsiLike = false
+                        )
+                    )
+                }
+            }
+            for (p in m.subpanePlots) {
+                if (!p.visible) continue
+                val key = AlertDispatcher.encodeIndicatorSignal(m.scriptId, p.title)
+                if (seen.add(key)) {
+                    list.add(
+                        QuickIndChoice(
+                            scriptId = m.scriptId,
+                            plotTitle = p.title,
+                            isOverlay = false,
+                            latestValue = p.values.lastOrNull { !it.isNaN() },
+                            isRsiLike = p.title.contains("RSI", true) || p.title.contains("STOCH", true)
+                        )
+                    )
+                }
+            }
+        }
+        val hasAnyRsi = list.any { it.plotTitle.contains("RSI", true) }
+        if (!hasAnyRsi) {
+            list.add(
+                QuickIndChoice(
+                    scriptId = AlertDispatcher.BUILTIN_RSI_SCRIPT_ID,
+                    plotTitle = AlertDispatcher.BUILTIN_RSI_PLOT_TITLE,
+                    isOverlay = false,
+                    latestValue = null,
+                    isRsiLike = true
+                )
+            )
+        }
+        list
+    }
+
+    var isIndicatorMode by remember(draft) { mutableStateOf(draft.isIndicator) }
+    var priceText by remember(draft) {
+        mutableStateOf(
+            draft.targetPrice?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: ""
+        )
+    }
+    var priceCond by remember(draft) { mutableStateOf(draft.priceCondition) }
+    var selectedIndKey by remember(draft) {
+        mutableStateOf(AlertDispatcher.encodeIndicatorSignal(draft.scriptId, draft.plotTitle))
+    }
+    var indCond by remember(draft) { mutableStateOf(draft.indCondition) }
+    var indValText by remember(draft) {
+        mutableStateOf(
+            draft.indThreshold?.let { String.format(Locale.US, "%.2f", it) } ?: ""
+        )
+    }
+
+    val activeIndChoice = indChoices.firstOrNull {
+        AlertDispatcher.encodeIndicatorSignal(it.scriptId, it.plotTitle) == selectedIndKey
+    } ?: indChoices.first()
+
+    val onWarnTextColor = if (WarnOrange.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+
+    Surface(
+        color = palette.card.copy(alpha = 0.98f),
+        shape = RoundedCornerShape(14.dp),
+        shadowElevation = 10.dp,
+        modifier = modifier
+            .widthIn(min = 260.dp, max = 330.dp)
+            .testTag("on_chart_alert_config_card")
+            .border(1.dp, WarnOrange.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AddAlert,
+                        contentDescription = strings.alertQuickTitle,
+                        tint = WarnOrange,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Text(
+                        text = if (isIndicatorMode) strings.alertQuickIndTitle else strings.alertQuickTitle,
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                        color = palette.textPrimary
+                    )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("on_chart_alert_close")
+                        .clickable { onDismiss() }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Close",
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            // Mode switcher: Price vs Indicator
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                FilterChip(
+                    selected = !isIndicatorMode,
+                    onClick = { isIndicatorMode = false },
+                    label = { Text(strings.alertModePrice, style = MaterialTheme.typography.labelSmall) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = WarnOrange.copy(alpha = 0.2f),
+                        selectedLabelColor = WarnOrange
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+                FilterChip(
+                    selected = isIndicatorMode,
+                    onClick = { isIndicatorMode = true },
+                    label = { Text(strings.alertModeIndicator, style = MaterialTheme.typography.labelSmall) },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = WarnOrange.copy(alpha = 0.2f),
+                        selectedLabelColor = WarnOrange
+                    ),
+                    modifier = Modifier.weight(1f)
+                )
+            }
+
+            if (!isIndicatorMode) {
+                OutlinedTextField(
+                    value = priceText,
+                    onValueChange = { priceText = it },
+                    label = { Text(strings.targetPrice) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = WarnOrange,
+                        unfocusedBorderColor = palette.border,
+                        focusedLabelColor = WarnOrange
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("on_chart_alert_price_input")
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    listOf(
+                        "PRICE_ABOVE" to strings.conditionAbove,
+                        "PRICE_BELOW" to strings.conditionBelow,
+                        "PRICE_CROSS" to strings.alertConditionCross
+                    ).forEach { (code, label) ->
+                        FilterChip(
+                            selected = priceCond == code,
+                            onClick = { priceCond = code },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = palette.accent.copy(alpha = 0.18f),
+                                selectedLabelColor = palette.accent
+                            )
+                        )
+                    }
+                }
+                val parsedPrice = priceText.trim().replace(",", ".").toDoubleOrNull()
+                Button(
+                    onClick = {
+                        if (parsedPrice != null && parsedPrice > 0.0) {
+                            onConfirmPrice(priceCond, parsedPrice)
+                        }
+                    },
+                    enabled = parsedPrice != null && parsedPrice > 0.0,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = WarnOrange,
+                        contentColor = onWarnTextColor
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("on_chart_alert_submit")
+                ) {
+                    Text(strings.alertCreateBtn, fontWeight = FontWeight.Bold)
+                }
+            } else {
+                Text(
+                    text = strings.alertSelectIndicator,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary
+                )
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    indChoices.forEach { choice ->
+                        val key = AlertDispatcher.encodeIndicatorSignal(choice.scriptId, choice.plotTitle)
+                        val selected = key == selectedIndKey
+                        FilterChip(
+                            selected = selected,
+                            onClick = {
+                                selectedIndKey = key
+                                if (!choice.isOverlay && AlertDispatcher.isPriceCrossIndicatorCondition(indCond)) {
+                                    indCond = "INDICATOR_ABOVE"
+                                }
+                                if (choice.isRsiLike && indValText.isBlank()) {
+                                    indValText = "70.00"
+                                } else if (!choice.isRsiLike && choice.latestValue != null && indValText.isBlank()) {
+                                    indValText = String.format(Locale.US, "%.2f", choice.latestValue)
+                                }
+                            },
+                            label = { Text(choice.plotTitle, style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = palette.accent.copy(alpha = 0.18f),
+                                selectedLabelColor = palette.accent
+                            )
+                        )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    val condOptions = buildList {
+                        add("INDICATOR_ABOVE" to strings.conditionAbove)
+                        add("INDICATOR_BELOW" to strings.conditionBelow)
+                        add("INDICATOR_CROSS" to strings.alertConditionCross)
+                        if (activeIndChoice.isOverlay) {
+                            add("PRICE_CROSS_IND_ABOVE" to strings.alertPriceCrossIndAbove)
+                            add("PRICE_CROSS_IND_BELOW" to strings.alertPriceCrossIndBelow)
+                        }
+                    }
+                    condOptions.forEach { (code, label) ->
+                        FilterChip(
+                            selected = indCond == code,
+                            onClick = { indCond = code },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = palette.accent.copy(alpha = 0.18f),
+                                selectedLabelColor = palette.accent
+                            )
+                        )
+                    }
+                }
+
+                val needsThreshold = !AlertDispatcher.isPriceCrossIndicatorCondition(indCond)
+                if (needsThreshold) {
+                    OutlinedTextField(
+                        value = indValText,
+                        onValueChange = { indValText = it },
+                        label = { Text(strings.alertTargetValue) },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = WarnOrange,
+                            unfocusedBorderColor = palette.border,
+                            focusedLabelColor = WarnOrange
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("on_chart_alert_ind_input")
+                    )
+                    if (activeIndChoice.isRsiLike) {
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            listOf(
+                                "70" to "RSI 70",
+                                "50" to "RSI 50",
+                                "30" to "RSI 30"
+                            ).forEach { (vStr, lbl) ->
+                                FilterChip(
+                                    selected = indValText.trim().startsWith(vStr),
+                                    onClick = { indValText = vStr },
+                                    label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
+                    }
+                } else {
+                    Text(
+                        text = strings.alertNoOverlayPriceCrossHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary
+                    )
+                }
+
+                val parsedInd = if (needsThreshold) indValText.trim().replace(",", ".").toDoubleOrNull() else null
+                Button(
+                    onClick = {
+                        if (!needsThreshold || parsedInd != null) {
+                            onConfirmIndicator(
+                                activeIndChoice.scriptId,
+                                activeIndChoice.plotTitle,
+                                indCond,
+                                parsedInd
+                            )
+                        }
+                    },
+                    enabled = !needsThreshold || parsedInd != null,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = WarnOrange,
+                        contentColor = onWarnTextColor
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .testTag("on_chart_alert_submit")
+                ) {
+                    Text(strings.alertCreateBtn, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+

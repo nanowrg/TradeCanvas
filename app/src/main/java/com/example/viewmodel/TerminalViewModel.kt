@@ -1,0 +1,2188 @@
+package com.example.viewmodel
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.example.data.local.AlertEventEntity
+import com.example.data.local.AlertRuleEntity
+import com.example.data.local.ApiConnectionEntity
+import com.example.data.local.AppPrefs
+import com.example.data.local.ChartDrawingEntity
+import com.example.data.local.CustomProviderEntity
+import com.example.data.local.DegenDatabase
+import com.example.data.local.LocalBackupManager
+import com.example.data.local.PineScriptEntity
+import com.example.data.local.PreferencesStore
+import com.example.data.local.WatchlistEntity
+import com.example.data.network.AuthTestResult
+import com.example.data.network.ExchangeAuthTester
+import com.example.data.network.MarketDataRepository
+import com.example.data.network.ProviderCatalog
+import com.example.data.network.RemoteSymbolEntry
+import com.example.data.network.SymbolCatalogService
+import com.example.data.repository.AlertDispatcher
+import com.example.data.security.LocalCredentialCrypto
+import com.example.data.security.UrlSecurityValidator
+import com.example.engine.pine.BuiltInIndicatorSpec
+import com.example.engine.pine.IndicatorRenderModel
+import com.example.engine.pine.MewEvoEvaluator
+import com.example.engine.pine.MewEvoSource
+import com.example.engine.pine.PineDiagnostic
+import com.example.engine.pine.PineInputDef
+import com.example.engine.pine.PineInterpreter
+import com.example.i18n.AppLanguage
+import com.example.model.AssetClass
+import com.example.model.Candle
+import com.example.model.ChartType
+import com.example.model.ExchangeId
+import com.example.model.StreamHealth
+import com.example.model.SymbolMeta
+import com.example.model.Timeframe
+import com.example.ui.chart.ChartViewportState
+import com.example.ui.chart.DrawingAnchorDragState
+import com.example.ui.chart.DrawingLineStyle
+import com.example.ui.chart.DrawingMath
+import com.example.ui.chart.DrawingToolType
+import com.example.ui.theme.DegenThemePresets
+import com.example.ui.theme.ThemePresetSpec
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import org.json.JSONObject
+import java.util.UUID
+
+data class ReplayState(
+    val isActive: Boolean = false,
+    val isPickingCut: Boolean = false,
+    val cursorIndex: Int = 0,
+    val totalBars: Int = 0,
+    val isPlaying: Boolean = false,
+    val speedMultiplier: Int = 1
+)
+
+private data class StreamKey(
+    val providerId: String,
+    val symbol: String,
+    val timeframe: Timeframe,
+    val preferPolling: Boolean,
+    val historyTargetBars: Int
+)
+
+data class TerminalUiState(
+    val prefs: AppPrefs = AppPrefs(),
+    val activeSymbolMeta: SymbolMeta = SymbolMeta(
+        exchange = ExchangeId.BITGET_FUTURES,
+        symbol = "BTCUSDT",
+        displayName = "BTC/USDT",
+        description = "Bitcoin USDT Perpetual",
+        assetClass = AssetClass.CRYPTO,
+        timezone = "UTC",
+        minTick = 0.1,
+        isFavorite = true
+    ),
+    val fullCandles: List<Candle> = emptyList(),
+    val visibleCandles: List<Candle> = emptyList(),
+    val h1Candles: List<Candle> = emptyList(),
+    val streamHealth: StreamHealth = StreamHealth.LOADING,
+    val streamError: String? = null,
+    val indicatorModels: List<IndicatorRenderModel> = emptyList(),
+    val replay: ReplayState = ReplayState(),
+    val selectedStudioScriptId: String = MewEvoSource.MEW_EVO_ID,
+    val editorDiagnostics: List<PineDiagnostic> = emptyList(),
+    val latestAlertBanner: AlertEventEntity? = null,
+    val toastMessage: String? = null,
+    // Drawing tool state
+    val activeDrawingTool: DrawingToolType = DrawingToolType.NONE,
+    val drawingLineStyle: DrawingLineStyle = DrawingLineStyle.SOLID,
+    val selectedDrawingId: String? = null,
+    val pendingNoteAnchor: DrawingAnchorDragState? = null,
+    val editingDrawingNoteId: String? = null,
+    val editingDrawingCoordsId: String? = null,
+    val continuousDrawingMode: Boolean = false,
+    val canUndoDrawing: Boolean = false,
+    val canRedoDrawing: Boolean = false,
+    // Module 2: On-chart indicator controls & multi-subpane ordering
+    val hiddenIndicatorIds: Set<String> = emptySet(),
+    val subpaneOrder: List<String> = emptyList(),
+    // Settings / Connections / History UI state
+    val cachedCandleCount: Int = 0,
+    val isLoadingOlderHistory: Boolean = false,
+    val isTestingConnection: Boolean = false,
+    val lastAuthTestResult: AuthTestResult? = null,
+    // Module 1: Remote Pair Catalogs
+    val remoteCatalogSymbols: List<RemoteSymbolEntry> = emptyList(),
+    val isLoadingCatalog: Boolean = false,
+    // Module 5: Local Session Save state
+    val hasUnsavedSessionChanges: Boolean = false
+)
+
+private sealed interface DrawingUndoAction {
+    data class Created(val entity: ChartDrawingEntity) : DrawingUndoAction
+    data class Deleted(val entity: ChartDrawingEntity) : DrawingUndoAction
+    data class Updated(val before: ChartDrawingEntity, val after: ChartDrawingEntity) : DrawingUndoAction
+    data class BatchCleared(val items: List<ChartDrawingEntity>) : DrawingUndoAction
+}
+
+@OptIn(ExperimentalCoroutinesApi::class)
+class TerminalViewModel(application: Application) : AndroidViewModel(application) {
+
+    private val db = DegenDatabase.getInstance(application)
+    private val prefsStore = PreferencesStore(application)
+    private val marketRepo = MarketDataRepository(
+        candleDao = db.candleDao(),
+        apiConnectionDao = db.apiConnectionDao(),
+        customProviderDao = db.customProviderDao()
+    )
+    private val alertDispatcher = AlertDispatcher(application, db.alertDao())
+    private val catalogService = SymbolCatalogService(db.apiConnectionDao())
+
+    private val mewEvaluator = MewEvoEvaluator()
+    private val pineInterpreter = PineInterpreter()
+
+    private val _uiState = MutableStateFlow(TerminalUiState())
+    val uiState: StateFlow<TerminalUiState> = _uiState.asStateFlow()
+
+    private val _viewportState = MutableStateFlow(ChartViewportState())
+    val viewportState: StateFlow<ChartViewportState> = _viewportState.asStateFlow()
+
+    val watchlist: StateFlow<List<WatchlistEntity>> = db.watchlistDao().observeWatchlist()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val pineScripts: StateFlow<List<PineScriptEntity>> = db.pineScriptDao().observeScripts()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val alertRules: StateFlow<List<AlertRuleEntity>> = alertDispatcher.rules
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val alertEvents: StateFlow<List<AlertEventEntity>> = alertDispatcher.events
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val apiConnections: StateFlow<List<ApiConnectionEntity>> = db.apiConnectionDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val customProviders: StateFlow<List<CustomProviderEntity>> = db.customProviderDao().observeAll()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val currentDrawings: StateFlow<List<ChartDrawingEntity>> = prefsStore.prefsFlow
+        .map { it.activeProviderId to it.activeSymbol }
+        .distinctUntilChanged()
+        .flatMapLatest { (providerId, symbol) ->
+            db.drawingDao().observeDrawings(providerId, symbol)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private var streamJob: Job? = null
+    private var prefetchJob: Job? = null
+    private var replayPlayJob: Job? = null
+    private var lastTickPrice: Double? = null
+    private val exhaustedHistoryKeys = mutableSetOf<String>()
+    private val evalRequests = Channel<Unit>(Channel.CONFLATED)
+    private val undoStack = ArrayDeque<DrawingUndoAction>()
+    private val redoStack = ArrayDeque<DrawingUndoAction>()
+
+    private var initialSessionPrefsRestored = false
+
+    init {
+        viewModelScope.launch {
+            prefsStore.prefsFlow.collectLatest { prefs ->
+                if (_uiState.value.fullCandles.isEmpty()) {
+                    _viewportState.update { vp ->
+                        if (vp.subpaneHeightFraction == prefs.subpaneHeightFraction) vp
+                        else vp.copy(subpaneHeightFraction = prefs.subpaneHeightFraction)
+                    }
+                }
+                _uiState.update { state ->
+                    if (!initialSessionPrefsRestored) {
+                        initialSessionPrefsRestored = true
+                        state.copy(
+                            prefs = prefs,
+                            hiddenIndicatorIds = prefs.hiddenIndicatorIds,
+                            subpaneOrder = prefs.subpaneOrder
+                        )
+                    } else {
+                        state.copy(prefs = prefs)
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            for (trigger in evalRequests) {
+                val barCount = _uiState.value.visibleCandles.size
+                runIndicatorEvaluation(pineScripts.value)
+                delay(if (barCount > 2500) 95L else 28L)
+            }
+        }
+
+        viewModelScope.launch {
+            prefsStore.prefsFlow
+                .map {
+                    StreamKey(
+                        providerId = it.activeProviderId,
+                        symbol = it.activeSymbol,
+                        timeframe = it.activeTimeframe,
+                        preferPolling = it.preferRestPolling,
+                        historyTargetBars = it.historyTargetBars
+                    )
+                }
+                .distinctUntilChanged()
+                .collectLatest { key ->
+                    val meta = resolveSymbolMeta(key.providerId, key.symbol)
+                    replayPlayJob?.cancel()
+                    val curShowSubpane = _viewportState.value.showSubpane
+                    val curSubFrac = _uiState.value.prefs.subpaneHeightFraction
+                    _viewportState.value = ChartViewportState(
+                        showSubpane = curShowSubpane,
+                        subpaneHeightFraction = curSubFrac
+                    )
+                    _uiState.update {
+                        it.copy(
+                            activeSymbolMeta = meta,
+                            fullCandles = emptyList(),
+                            visibleCandles = emptyList(),
+                            h1Candles = emptyList(),
+                            indicatorModels = emptyList(),
+                            streamHealth = StreamHealth.LOADING,
+                            streamError = null,
+                            isLoadingOlderHistory = false,
+                            replay = ReplayState(),
+                            selectedDrawingId = null
+                        )
+                    }
+                    lastTickPrice = null
+                    startMarketStream(key.providerId, meta, key.timeframe, key.preferPolling, key.historyTargetBars)
+                    refreshCachedCandleCount()
+                }
+        }
+
+        viewModelScope.launch {
+            pineScripts.collectLatest {
+                evalRequests.trySend(Unit)
+            }
+        }
+
+        // Reactive remote symbol catalog loader scoped strictly to enabled/configured APIs
+        viewModelScope.launch {
+            kotlinx.coroutines.flow.combine(
+                apiConnections,
+                prefsStore.prefsFlow.map { it.hiddenProviderIds to it.activeProviderId }.distinctUntilChanged(),
+                customProviders
+            ) { conns, (hidden, activePid), customs ->
+                val allIds = (ProviderCatalog.builtInProviders.map { it.providerId } +
+                    customs.map { it.providerId }).toSet()
+                allIds.filterTo(LinkedHashSet()) { pid ->
+                    ProviderCatalog.isProviderEnabledForSearch(
+                        providerId = pid,
+                        apiConnections = conns,
+                        customProviders = customs,
+                        hiddenProviderIds = hidden,
+                        activeProviderId = activePid
+                    )
+                }
+            }.distinctUntilChanged().collectLatest { enabledIds ->
+                loadCatalogForSet(enabledIds, forceRefresh = false)
+            }
+        }
+    }
+
+    private fun refreshCachedCandleCount() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val count = marketRepo.getCachedCandleCount()
+            _uiState.update { it.copy(cachedCandleCount = count) }
+        }
+    }
+
+    private suspend fun resolveSymbolMeta(providerId: String, symbol: String): SymbolMeta {
+        val customList = db.customProviderDao().getAll()
+        val shortName = ProviderCatalog.shortNameFor(providerId, customList)
+        val found = db.watchlistDao().getAll()
+            .firstOrNull { it.exchange == providerId && it.symbol.equals(symbol, ignoreCase = true) }
+        if (found != null) {
+            return SymbolMeta(
+                exchange = ExchangeId.fromId(providerId),
+                symbol = found.symbol,
+                displayName = found.displayName,
+                description = found.description,
+                assetClass = runCatching { AssetClass.valueOf(found.assetClass) }.getOrDefault(AssetClass.CRYPTO),
+                timezone = found.timezone,
+                minTick = found.minTick,
+                isFavorite = found.isFavorite,
+                providerId = providerId,
+                providerShortName = shortName
+            )
+        }
+        val lower = symbol.lowercase()
+        val spec = ProviderCatalog.findSpec(providerId, customList)
+        val isExplicitCryptoPair = symbol.contains("/") || lower.endsWith("usdt") || lower.endsWith("usdc") || lower.endsWith("btc")
+        val assetClass = when {
+            lower.contains("xau") || lower.contains("gold") || lower.contains("oro") || lower.contains("paxg") -> AssetClass.GOLD
+            providerId == ExchangeId.INDICES.id ||
+                lower.contains("spx") || lower.contains("ndx") || lower.contains("nas100") ||
+                lower.contains("dax") || lower.contains("ger40") || lower.contains("ftse") ||
+                lower.contains("jp225") || lower.contains("hsi") || lower.contains("asx") ||
+                lower.contains("rut") || lower.contains("us2000") || lower == "spy" || lower == "qqq" -> AssetClass.INDEX
+            spec != null && spec.defaultAssetClass == AssetClass.INDEX && !lower.contains("btc") && !lower.contains("eth") && !lower.contains("sol") -> AssetClass.INDEX
+            spec != null && spec.defaultAssetClass == AssetClass.STOCK && !isExplicitCryptoPair -> AssetClass.STOCK
+            else -> AssetClass.CRYPTO
+        }
+        return SymbolMeta(
+            exchange = ExchangeId.fromId(providerId),
+            symbol = symbol.uppercase(),
+            displayName = symbol.uppercase(),
+            description = "$symbol ($shortName)",
+            assetClass = assetClass,
+            timezone = if (assetClass == AssetClass.INDEX || assetClass == AssetClass.STOCK) "America/New_York" else "UTC",
+            minTick = when (assetClass) {
+                AssetClass.INDEX -> 0.25
+                AssetClass.STOCK -> 0.01
+                else -> 0.01
+            },
+            providerId = providerId,
+            providerShortName = shortName
+        )
+    }
+
+    private fun startMarketStream(
+        providerId: String,
+        meta: SymbolMeta,
+        timeframe: Timeframe,
+        preferPolling: Boolean,
+        targetCount: Int
+    ) {
+        streamJob?.cancel()
+        prefetchJob?.cancel()
+        streamJob = viewModelScope.launch {
+            var prevLastBarOpenMs: Long? = null
+            marketRepo.observeMarketStream(
+                providerId = providerId,
+                symbol = meta.symbol,
+                assetClass = meta.assetClass,
+                timeframe = timeframe,
+                preferRestPolling = preferPolling,
+                targetCount = targetCount
+            ).collectLatest { update ->
+                val currentState = _uiState.value
+                val existingFull = currentState.fullCandles
+                val mergedCandles = if (update.candles.isNotEmpty() && existingFull.isNotEmpty()) {
+                    val updateFirstMs = update.candles.first().openTimeMs
+                    val existingFirstMs = existingFull.first().openTimeMs
+                    if (updateFirstMs <= existingFirstMs) {
+                        update.candles
+                    } else {
+                        val splitIdx = existingFull.indexOfFirst { it.openTimeMs >= updateFirstMs }
+                        if (splitIdx <= 0) {
+                            update.candles
+                        } else {
+                            ArrayList<Candle>(splitIdx + update.candles.size).apply {
+                                addAll(existingFull.subList(0, splitIdx))
+                                addAll(update.candles)
+                            }
+                        }
+                    }
+                } else {
+                    update.candles
+                }
+
+                val replay = currentState.replay
+                val visible = if (replay.isActive && mergedCandles.isNotEmpty()) {
+                    val end = replay.cursorIndex.coerceIn(0, mergedCandles.lastIndex)
+                    mergedCandles.subList(0, end + 1)
+                } else {
+                    mergedCandles
+                }
+
+                val prevLast = prevLastBarOpenMs
+                val newLast = mergedCandles.lastOrNull()?.openTimeMs
+                val curVp = _viewportState.value
+                if (!replay.isActive &&
+                    prevLast != null &&
+                    newLast != null &&
+                    newLast > prevLast &&
+                    curVp.rightOffsetBars < -1f
+                ) {
+                    var appendedBars = 0
+                    for (idx in mergedCandles.lastIndex downTo 0) {
+                        if (mergedCandles[idx].openTimeMs > prevLast) appendedBars++ else break
+                    }
+                    if (appendedBars > 0) {
+                        _viewportState.update { vp ->
+                            vp.copy(rightOffsetBars = vp.rightOffsetBars - appendedBars.toFloat())
+                        }
+                    }
+                }
+                prevLastBarOpenMs = newLast
+
+                _uiState.update {
+                    it.copy(
+                        fullCandles = mergedCandles,
+                        visibleCandles = visible,
+                        h1Candles = update.h1Candles,
+                        streamHealth = update.health,
+                        streamError = update.errorMessage,
+                        replay = if (replay.isActive) replay.copy(totalBars = mergedCandles.size) else replay
+                    )
+                }
+
+                if (!replay.isActive && mergedCandles.isNotEmpty()) {
+                    val latestBar = mergedCandles.last()
+                    val prefs = _uiState.value.prefs
+                    val alertEvent = alertDispatcher.evaluatePriceTick(
+                        providerId = providerId,
+                        providerShortName = meta.providerShortName,
+                        symbol = meta.symbol,
+                        prevPrice = lastTickPrice,
+                        currentPrice = latestBar.close,
+                        webhookUrl = prefs.webhookUrl,
+                        soundEnabled = prefs.alertSoundEnabled,
+                        vibrateEnabled = prefs.alertVibrateEnabled
+                    )
+                    if (alertEvent != null) {
+                        _uiState.update { it.copy(latestAlertBanner = alertEvent) }
+                    }
+                    lastTickPrice = latestBar.close
+                }
+                evalRequests.trySend(Unit)
+            }
+        }
+        prefetchJob = viewModelScope.launch {
+            delay(1800L)
+            marketRepo.prefetchCompanionTimeframes(providerId, meta.symbol, timeframe)
+        }
+    }
+
+    fun loadOlderHistoryIfNeeded() {
+        val state = _uiState.value
+        if (state.isLoadingOlderHistory || state.replay.isActive || state.fullCandles.isEmpty()) return
+        val providerId = state.prefs.activeProviderId
+        val symbol = state.activeSymbolMeta.symbol
+        val tf = state.prefs.activeTimeframe
+        val key = "${providerId}_${symbol}_${tf.code}"
+        if (key in exhaustedHistoryKeys) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isLoadingOlderHistory = true) }
+            val oldestMs = state.fullCandles.first().openTimeMs
+            val older = runCatching {
+                marketRepo.loadOlderHistoryPage(providerId, symbol, tf, oldestMs)
+            }.getOrDefault(emptyList())
+
+            if (older.isEmpty()) {
+                exhaustedHistoryKeys.add(key)
+                _uiState.update { it.copy(isLoadingOlderHistory = false) }
+                return@launch
+            }
+
+            _uiState.update { cur ->
+                if (cur.prefs.activeProviderId != providerId ||
+                    cur.activeSymbolMeta.symbol != symbol ||
+                    cur.prefs.activeTimeframe != tf ||
+                    cur.replay.isActive
+                ) {
+                    cur.copy(isLoadingOlderHistory = false)
+                } else {
+                    val existingFirst = cur.fullCandles.firstOrNull()?.openTimeMs ?: Long.MAX_VALUE
+                    val trulyOlder = older.filter { it.openTimeMs < existingFirst }
+                    val combined = if (trulyOlder.isNotEmpty()) {
+                        (trulyOlder + cur.fullCandles).distinctBy { it.openTimeMs }.sortedBy { it.openTimeMs }
+                    } else {
+                        cur.fullCandles
+                    }
+                    cur.copy(
+                        fullCandles = combined,
+                        visibleCandles = combined,
+                        isLoadingOlderHistory = false
+                    )
+                }
+            }
+            evalRequests.trySend(Unit)
+            refreshCachedCandleCount()
+        }
+    }
+
+    private suspend fun runIndicatorEvaluation(scripts: List<PineScriptEntity>) {
+        val state = _uiState.value
+        val candles = state.visibleCandles
+        val h1 = state.h1Candles
+        val meta = state.activeSymbolMeta
+        val tf = state.prefs.activeTimeframe
+
+        val models = withContext(Dispatchers.Default) {
+            scripts.filter { it.isActive }.map { script ->
+                if (script.id == MewEvoSource.MEW_EVO_ID) {
+                    mewEvaluator.evaluate(
+                        scriptId = script.id,
+                        scriptTitle = script.title,
+                        candles = candles,
+                        h1Candles = h1,
+                        symbolMeta = meta,
+                        timeframe = tf,
+                        overridesJson = script.inputOverridesJson
+                    )
+                } else {
+                    pineInterpreter.evaluate(
+                        scriptId = script.id,
+                        source = script.sourceCode,
+                        candles = candles,
+                        symbolMeta = meta,
+                        timeframe = tf,
+                        overridesJson = script.inputOverridesJson,
+                        h1Candles = h1
+                    )
+                }
+            }
+        }
+
+        _uiState.update { it.copy(indicatorModels = models) }
+
+        val triggers = models.flatMap { it.alertTriggers }
+        if (!state.replay.isActive) {
+            val prefs = state.prefs
+            val indEv = alertDispatcher.evaluateIndicatorAlerts(
+                providerId = meta.providerId,
+                providerShortName = meta.providerShortName,
+                symbol = meta.symbol,
+                candles = candles,
+                indicatorModels = models,
+                webhookUrl = prefs.webhookUrl,
+                soundEnabled = prefs.alertSoundEnabled,
+                vibrateEnabled = prefs.alertVibrateEnabled
+            )
+            val scriptEv = if (triggers.isNotEmpty()) {
+                alertDispatcher.evaluateScriptTriggers(
+                    providerId = meta.providerId,
+                    providerShortName = meta.providerShortName,
+                    symbol = meta.symbol,
+                    triggers = triggers,
+                    webhookUrl = prefs.webhookUrl,
+                    soundEnabled = prefs.alertSoundEnabled,
+                    vibrateEnabled = prefs.alertVibrateEnabled
+                )
+            } else null
+            val bannerEv = indEv ?: scriptEv
+            if (bannerEv != null) {
+                _uiState.update { it.copy(latestAlertBanner = bannerEv) }
+            }
+        }
+    }
+
+    fun selectMarket(providerId: String, symbol: String) {
+        viewModelScope.launch {
+            prefsStore.setActiveMarket(providerId, symbol)
+        }
+    }
+
+    fun selectTimeframe(tf: Timeframe) {
+        viewModelScope.launch {
+            prefsStore.setTimeframe(tf)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun updateViewport(vp: ChartViewportState) {
+        _viewportState.value = vp
+    }
+
+    fun toggleFavorite(item: WatchlistEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.watchlistDao().setFavorite(item.exchange, item.symbol, !item.isFavorite)
+        }
+    }
+
+    fun removeWatchlistSymbol(item: WatchlistEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.watchlistDao().deleteSymbol(item.exchange, item.symbol)
+            val state = _uiState.value
+            if (state.prefs.activeProviderId == item.exchange &&
+                state.activeSymbolMeta.symbol.equals(item.symbol, ignoreCase = true)
+            ) {
+                val next = db.watchlistDao().getAll().firstOrNull()
+                if (next != null) {
+                    prefsStore.setActiveMarket(next.exchange, next.symbol)
+                }
+            }
+        }
+    }
+
+    fun retryMarketStream() {
+        val state = _uiState.value
+        val prefs = state.prefs
+        _uiState.update { it.copy(streamHealth = StreamHealth.LOADING, streamError = null) }
+        startMarketStream(
+            providerId = prefs.activeProviderId,
+            meta = state.activeSymbolMeta,
+            timeframe = prefs.activeTimeframe,
+            preferPolling = prefs.preferRestPolling,
+            targetCount = prefs.historyTargetBars
+        )
+    }
+
+    fun addCustomSymbol(providerId: String, rawSymbol: String) {
+        val sym = rawSymbol.trim().uppercase()
+        if (sym.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val meta = resolveSymbolMeta(providerId, sym)
+            db.watchlistDao().upsert(
+                WatchlistEntity(
+                    exchange = providerId,
+                    symbol = sym,
+                    displayName = sym,
+                    description = "$sym (${meta.providerShortName})",
+                    assetClass = meta.assetClass.name,
+                    timezone = meta.timezone,
+                    minTick = meta.minTick,
+                    isFavorite = true,
+                    sortOrder = 0
+                )
+            )
+            prefsStore.setActiveMarket(providerId, sym)
+        }
+    }
+
+    fun openRemoteSymbol(entry: RemoteSymbolEntry) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val tz = if (entry.assetClass == AssetClass.STOCK || entry.assetClass == AssetClass.INDEX) {
+                "America/New_York"
+            } else {
+                "UTC"
+            }
+            db.watchlistDao().upsert(
+                WatchlistEntity(
+                    exchange = entry.providerId,
+                    symbol = entry.symbol,
+                    displayName = entry.displayName,
+                    description = entry.description,
+                    assetClass = entry.assetClass.name,
+                    timezone = tz,
+                    minTick = entry.minTick,
+                    isFavorite = false,
+                    sortOrder = 50
+                )
+            )
+            prefsStore.setActiveMarket(entry.providerId, entry.symbol)
+        }
+    }
+
+    fun refreshRemoteCatalogs(forceRefresh: Boolean = false) {
+        viewModelScope.launch {
+            val prefs = _uiState.value.prefs
+            val conns = apiConnections.value
+            val customs = customProviders.value
+            val allIds = (ProviderCatalog.builtInProviders.map { it.providerId } +
+                customs.map { it.providerId }).toSet()
+            val enabledIds = allIds.filterTo(LinkedHashSet()) { pid ->
+                ProviderCatalog.isProviderEnabledForSearch(
+                    providerId = pid,
+                    apiConnections = conns,
+                    customProviders = customs,
+                    hiddenProviderIds = prefs.hiddenProviderIds,
+                    activeProviderId = prefs.activeProviderId
+                )
+            }
+            loadCatalogForSet(enabledIds, forceRefresh = forceRefresh)
+        }
+    }
+
+    private suspend fun loadCatalogForSet(enabledIds: Set<String>, forceRefresh: Boolean) {
+        _uiState.update { it.copy(isLoadingCatalog = true) }
+        val entries = runCatching {
+            catalogService.getCatalogForProviders(enabledIds, forceRefresh)
+        }.getOrDefault(emptyList())
+        _uiState.update { it.copy(remoteCatalogSymbols = entries, isLoadingCatalog = false) }
+    }
+
+    fun setChartType(type: ChartType) {
+        viewModelScope.launch {
+            prefsStore.setChartType(type)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    // ── Chart Drawing Tools (Module 1: Undo/Redo, Continuous, Lock, 3-pt, Exact Coords) ──
+    private fun pushUndo(action: DrawingUndoAction) {
+        if (undoStack.size >= 30) {
+            undoStack.removeFirst()
+        }
+        undoStack.addLast(action)
+        redoStack.clear()
+        _uiState.update {
+            it.copy(canUndoDrawing = undoStack.isNotEmpty(), canRedoDrawing = false)
+        }
+    }
+
+    private fun syncUndoFlags(selectedId: String? = _uiState.value.selectedDrawingId) {
+        _uiState.update {
+            it.copy(
+                canUndoDrawing = undoStack.isNotEmpty(),
+                canRedoDrawing = redoStack.isNotEmpty(),
+                selectedDrawingId = selectedId,
+                hasUnsavedSessionChanges = true
+            )
+        }
+    }
+
+    fun undoDrawing() {
+        val action = undoStack.removeLastOrNull() ?: return
+        redoStack.addLast(action)
+        viewModelScope.launch(Dispatchers.IO) {
+            var nextSel: String? = _uiState.value.selectedDrawingId
+            when (action) {
+                is DrawingUndoAction.Created -> {
+                    db.drawingDao().deleteById(action.entity.id)
+                    if (nextSel == action.entity.id) nextSel = null
+                }
+                is DrawingUndoAction.Deleted -> {
+                    db.drawingDao().upsert(action.entity)
+                    nextSel = action.entity.id
+                }
+                is DrawingUndoAction.Updated -> {
+                    db.drawingDao().upsert(action.before)
+                    nextSel = action.before.id
+                }
+                is DrawingUndoAction.BatchCleared -> {
+                    action.items.forEach { db.drawingDao().upsert(it) }
+                }
+            }
+            syncUndoFlags(nextSel)
+        }
+    }
+
+    fun redoDrawing() {
+        val action = redoStack.removeLastOrNull() ?: return
+        undoStack.addLast(action)
+        viewModelScope.launch(Dispatchers.IO) {
+            var nextSel: String? = _uiState.value.selectedDrawingId
+            when (action) {
+                is DrawingUndoAction.Created -> {
+                    db.drawingDao().upsert(action.entity)
+                    nextSel = action.entity.id
+                }
+                is DrawingUndoAction.Deleted -> {
+                    db.drawingDao().deleteById(action.entity.id)
+                    if (nextSel == action.entity.id) nextSel = null
+                }
+                is DrawingUndoAction.Updated -> {
+                    db.drawingDao().upsert(action.after)
+                    nextSel = action.after.id
+                }
+                is DrawingUndoAction.BatchCleared -> {
+                    action.items.forEach { db.drawingDao().deleteById(it.id) }
+                    nextSel = null
+                }
+            }
+            syncUndoFlags(nextSel)
+        }
+    }
+
+    fun toggleContinuousDrawingMode() {
+        _uiState.update { it.copy(continuousDrawingMode = !it.continuousDrawingMode) }
+    }
+
+    fun setDrawingTool(tool: DrawingToolType) {
+        _uiState.update { it.copy(activeDrawingTool = tool, selectedDrawingId = null) }
+    }
+
+    fun selectDrawing(id: String?) {
+        _uiState.update { it.copy(selectedDrawingId = id) }
+    }
+
+    fun cycleDrawingLineStyle() {
+        val next = when (_uiState.value.drawingLineStyle) {
+            DrawingLineStyle.SOLID -> DrawingLineStyle.DASHED
+            DrawingLineStyle.DASHED -> DrawingLineStyle.DOTTED
+            DrawingLineStyle.DOTTED -> DrawingLineStyle.SOLID
+        }
+        _uiState.update { it.copy(drawingLineStyle = next) }
+    }
+
+    fun setDrawingColor(colorHex: Long) {
+        viewModelScope.launch {
+            prefsStore.setDrawingColor(colorHex)
+        }
+    }
+
+    fun onDrawingCreated(anchor: DrawingAnchorDragState) {
+        if (anchor.toolType == DrawingToolType.TEXT_NOTE) {
+            _uiState.update { it.copy(pendingNoteAnchor = anchor) }
+            return
+        }
+        saveDrawingFromAnchor(anchor, label = "")
+    }
+
+    fun confirmTextNote(text: String) {
+        val pending = _uiState.value.pendingNoteAnchor ?: return
+        _uiState.update { it.copy(pendingNoteAnchor = null) }
+        saveDrawingFromAnchor(pending, label = text.trim())
+    }
+
+    fun dismissTextNote() {
+        _uiState.update { it.copy(pendingNoteAnchor = null) }
+    }
+
+    private fun saveDrawingFromAnchor(anchor: DrawingAnchorDragState, label: String) {
+        val state = _uiState.value
+        val minTick = state.activeSymbolMeta.minTick
+        val tfMs = state.prefs.activeTimeframe.ms
+        var finalT2 = anchor.timeMs2
+        var finalP2 = anchor.price2
+        var finalP3 = anchor.price3
+
+        if (anchor.toolType == DrawingToolType.LONG_POSITION || anchor.toolType == DrawingToolType.SHORT_POSITION) {
+            val isLong = anchor.toolType == DrawingToolType.LONG_POSITION
+            if (anchor.price3 == 0.0 && kotlin.math.abs(anchor.price2 - anchor.price1) <= minTick) {
+                val candles = state.visibleCandles
+                val barIdx = DrawingMath.timeToBarFloat(candles, anchor.timeMs1, tfMs).toInt()
+                val (tp, sl, t2) = DrawingMath.computeDefaultLongShortPlacement(
+                    isLong = isLong,
+                    entryPrice = anchor.price1,
+                    timeMs1 = anchor.timeMs1,
+                    candles = candles,
+                    barIdx = barIdx,
+                    timeframeMs = tfMs,
+                    minTick = minTick
+                )
+                finalP2 = tp
+                finalP3 = sl
+                finalT2 = t2
+            } else {
+                val (sl, tp) = DrawingMath.computeLongShortTargets(isLong, anchor.price1, anchor.price2, anchor.price3, minTick)
+                finalP2 = tp
+                finalP3 = sl
+                if (kotlin.math.abs(finalT2 - anchor.timeMs1) < tfMs * 3L) {
+                    finalT2 = anchor.timeMs1 + tfMs * 10L
+                }
+            }
+        } else if ((anchor.toolType == DrawingToolType.PARALLEL_CHANNEL ||
+                anchor.toolType == DrawingToolType.FIB_CHANNEL ||
+                anchor.toolType == DrawingToolType.PITCHFORK) && finalP3 == 0.0) {
+            finalP3 = anchor.price1 + DrawingMath.computeChannelDeltaPrice(anchor.price1, anchor.price2, 0.0)
+        } else if ((anchor.toolType == DrawingToolType.FIB_EXTENSION ||
+                anchor.toolType == DrawingToolType.TRIANGLE) && finalP3 == 0.0) {
+            finalP3 = (anchor.price1 + anchor.price2) * 0.5
+        }
+        val finalLabel = if (anchor.toolType.isFreehand && anchor.strokePoints.isNotEmpty()) {
+            DrawingMath.encodeBrushPoints(anchor.strokePoints)
+        } else {
+            label
+        }
+
+        val entity = ChartDrawingEntity(
+            id = UUID.randomUUID().toString(),
+            exchange = state.prefs.activeProviderId,
+            symbol = state.activeSymbolMeta.symbol,
+            toolType = anchor.toolType.name,
+            timeMs1 = anchor.timeMs1,
+            price1 = anchor.price1,
+            timeMs2 = finalT2,
+            price2 = finalP2,
+            colorHex = state.prefs.drawingColorHex,
+            strokeWidth = 2.5f,
+            lineStyle = state.drawingLineStyle.name,
+            labelText = finalLabel,
+            createdAtMs = System.currentTimeMillis(),
+            price3 = finalP3,
+            isLocked = false
+        )
+        pushUndo(DrawingUndoAction.Created(entity))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(entity)
+            _uiState.update { cur ->
+                cur.copy(
+                    activeDrawingTool = if (cur.continuousDrawingMode) anchor.toolType else DrawingToolType.NONE,
+                    selectedDrawingId = if (cur.continuousDrawingMode) null else entity.id,
+                    hasUnsavedSessionChanges = true
+                )
+            }
+        }
+    }
+
+    fun updateDrawingAnchors(id: String, t1: Long, p1: Double, t2: Long, p2: Double, p3: Double) {
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        if (existing.isLocked) return
+        val updatedLabel = if (DrawingToolType.fromName(existing.toolType).isFreehand) {
+            DrawingMath.shiftBrushPoints(existing.labelText, t1 - existing.timeMs1, p1 - existing.price1)
+        } else {
+            existing.labelText
+        }
+        val updated = existing.copy(
+            timeMs1 = t1,
+            price1 = p1,
+            timeMs2 = t2,
+            price2 = p2,
+            price3 = p3,
+            labelText = updatedLabel
+        )
+        if (updated == existing) return
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun nudgeSelectedDrawing(deltaBars: Int, deltaTicks: Int) {
+        val id = _uiState.value.selectedDrawingId ?: return
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        if (existing.isLocked) return
+        val state = _uiState.value
+        val candles = state.visibleCandles
+        val visibleRange = if (candles.isNotEmpty()) {
+            val hi = candles.maxOf { it.high }
+            val lo = candles.minOf { it.low }
+            (hi - lo).coerceAtLeast(state.activeSymbolMeta.minTick * 10.0)
+        } else {
+            existing.price1 * 0.02
+        }
+        val priceStep = kotlin.math.max(state.activeSymbolMeta.minTick, visibleRange * 0.008)
+        val deltaPrice = deltaTicks.toDouble() * priceStep
+        val updated = DrawingMath.nudgeDrawingBy(
+            entity = existing,
+            deltaBars = deltaBars,
+            deltaPrice = deltaPrice,
+            timeframeMs = state.prefs.activeTimeframe.ms
+        )
+        if (updated == existing) return
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun toggleDrawingLockById(id: String) {
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val updated = existing.copy(isLocked = !existing.isLocked)
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun deleteDrawingById(id: String) {
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        pushUndo(DrawingUndoAction.Deleted(existing))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().deleteById(id)
+            _uiState.update {
+                val base = if (it.selectedDrawingId == id) it.copy(selectedDrawingId = null) else it
+                base.copy(hasUnsavedSessionChanges = true)
+            }
+        }
+    }
+
+    fun toggleSelectedDrawingLock() {
+        val id = _uiState.value.selectedDrawingId ?: return
+        toggleDrawingLockById(id)
+    }
+
+    fun requestEditDrawingCoords(id: String) {
+        _uiState.update { it.copy(editingDrawingCoordsId = id) }
+    }
+
+    fun confirmEditDrawingCoords(p1: Double, p2: Double?, p3: Double?) {
+        val id = _uiState.value.editingDrawingCoordsId ?: return
+        _uiState.update { it.copy(editingDrawingCoordsId = null) }
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        if (existing.isLocked) return
+        val updated = existing.copy(
+            price1 = p1,
+            price2 = p2 ?: existing.price2,
+            price3 = p3 ?: existing.price3
+        )
+        if (updated == existing) return
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun dismissEditDrawingCoords() {
+        _uiState.update { it.copy(editingDrawingCoordsId = null) }
+    }
+
+    fun updateSelectedDrawingColor(colorHex: Long) {
+        val id = _uiState.value.selectedDrawingId ?: return
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val updated = existing.copy(colorHex = colorHex)
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun cycleSelectedDrawingLineStyle() {
+        val id = _uiState.value.selectedDrawingId ?: return
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val next = when (DrawingLineStyle.fromName(existing.lineStyle)) {
+            DrawingLineStyle.SOLID -> DrawingLineStyle.DASHED
+            DrawingLineStyle.DASHED -> DrawingLineStyle.DOTTED
+            DrawingLineStyle.DOTTED -> DrawingLineStyle.SOLID
+        }
+        val updated = existing.copy(lineStyle = next.name)
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun cycleSelectedDrawingStrokeWidth() {
+        val id = _uiState.value.selectedDrawingId ?: return
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val next = when {
+            existing.strokeWidth < 2f -> 2.5f
+            existing.strokeWidth < 3.5f -> 4f
+            else -> 1f
+        }
+        val updated = existing.copy(strokeWidth = next)
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun requestEditDrawingNote(id: String) {
+        _uiState.update { it.copy(editingDrawingNoteId = id) }
+    }
+
+    fun confirmEditDrawingNote(label: String) {
+        val id = _uiState.value.editingDrawingNoteId ?: return
+        _uiState.update { it.copy(editingDrawingNoteId = null) }
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val updated = existing.copy(labelText = label.trim())
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun dismissEditDrawingNote() {
+        _uiState.update { it.copy(editingDrawingNoteId = null) }
+    }
+
+    fun duplicateSelectedDrawing() {
+        val id = _uiState.value.selectedDrawingId ?: return
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val candles = _uiState.value.visibleCandles
+        val minP = candles.minOfOrNull { it.low } ?: existing.price1
+        val maxP = candles.maxOfOrNull { it.high } ?: existing.price1
+        val priceOffset = ((maxP - minP) * 0.025).takeIf { it > 0.0 } ?: (existing.price1 * 0.002)
+        val timeOffset = _uiState.value.prefs.activeTimeframe.ms * 2L
+        val clone = existing.copy(
+            id = UUID.randomUUID().toString(),
+            timeMs1 = existing.timeMs1 + timeOffset,
+            price1 = existing.price1 + priceOffset,
+            timeMs2 = existing.timeMs2 + timeOffset,
+            price2 = existing.price2 + priceOffset,
+            price3 = if (existing.price3 != 0.0) existing.price3 + priceOffset else 0.0,
+            isLocked = false,
+            createdAtMs = System.currentTimeMillis()
+        )
+        pushUndo(DrawingUndoAction.Created(clone))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(clone)
+            _uiState.update { it.copy(selectedDrawingId = clone.id, hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun deleteSelectedDrawing() {
+        val id = _uiState.value.selectedDrawingId ?: return
+        val existing = currentDrawings.value.firstOrNull { it.id == id }
+        if (existing != null) {
+            pushUndo(DrawingUndoAction.Deleted(existing))
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().deleteById(id)
+            _uiState.update { it.copy(selectedDrawingId = null, hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun clearMarketDrawings() {
+        val state = _uiState.value
+        val items = currentDrawings.value
+        if (items.isNotEmpty()) {
+            pushUndo(DrawingUndoAction.BatchCleared(items))
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().clearForMarket(state.prefs.activeProviderId, state.activeSymbolMeta.symbol)
+            _uiState.update { it.copy(selectedDrawingId = null, hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun clearAllDrawings() {
+        val items = currentDrawings.value
+        if (items.isNotEmpty()) {
+            pushUndo(DrawingUndoAction.BatchCleared(items))
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().clearAll()
+            _uiState.update { it.copy(selectedDrawingId = null, toastMessage = "Dibujos eliminados", hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    // ── Brokers, Exchanges & Custom API Engine ──
+    fun clearAuthTestResult() {
+        _uiState.update { it.copy(lastAuthTestResult = null) }
+    }
+
+    fun saveProviderCredentials(providerId: String, creds: Map<String, String>, env: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val encrypted = LocalCredentialCrypto.encryptMap(creds)
+            val existing = db.apiConnectionDao().getById(providerId)
+            val entity = ApiConnectionEntity(
+                providerId = providerId,
+                encryptedPayload = encrypted,
+                environment = env,
+                enabled = true,
+                lastTestStatus = existing?.lastTestStatus ?: "UNTESTED",
+                lastTestMessage = existing?.lastTestMessage ?: "",
+                accountSummary = existing?.accountSummary ?: "",
+                updatedAtMs = System.currentTimeMillis()
+            )
+            db.apiConnectionDao().upsert(entity)
+            _uiState.update { it.copy(toastMessage = "Credenciales guardadas con cifrado local") }
+            val prefs = _uiState.value.prefs
+            if (prefs.activeProviderId == providerId) {
+                startMarketStream(providerId, _uiState.value.activeSymbolMeta, prefs.activeTimeframe, prefs.preferRestPolling, prefs.historyTargetBars)
+            }
+        }
+    }
+
+    fun testProviderConnection(
+        providerId: String,
+        creds: Map<String, String>,
+        env: String,
+        customSpec: CustomProviderEntity? = null
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            _uiState.update { it.copy(isTestingConnection = true, lastAuthTestResult = null) }
+            val res = ExchangeAuthTester.testConnection(
+                providerId = providerId,
+                creds = creds,
+                isDemo = env.equals("DEMO", ignoreCase = true),
+                customSpec = customSpec
+            )
+            val existing = db.apiConnectionDao().getById(providerId)
+            if (existing != null) {
+                db.apiConnectionDao().upsert(
+                    existing.copy(
+                        environment = env,
+                        lastTestStatus = res.statusCode,
+                        lastTestMessage = res.message,
+                        accountSummary = res.accountSummary,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+            _uiState.update { it.copy(isTestingConnection = false, lastAuthTestResult = res) }
+        }
+    }
+
+    fun deleteProviderCredentials(providerId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.apiConnectionDao().deleteById(providerId)
+            _uiState.update { it.copy(lastAuthTestResult = null, toastMessage = "Credenciales eliminadas") }
+        }
+    }
+
+    fun enablePublicProvider(providerId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val encrypted = LocalCredentialCrypto.encryptMap(mapOf("mode" to "PUBLIC"))
+            val entity = ApiConnectionEntity(
+                providerId = providerId,
+                encryptedPayload = encrypted,
+                environment = "LIVE",
+                enabled = true,
+                lastTestStatus = "PUBLIC",
+                lastTestMessage = "Public API enabled",
+                accountSummary = "Public market data",
+                updatedAtMs = System.currentTimeMillis()
+            )
+            db.apiConnectionDao().upsert(entity)
+            val msg = if (_uiState.value.prefs.language == AppLanguage.ES) {
+                "API pública habilitada en búsqueda"
+            } else {
+                "Public API enabled for market search"
+            }
+            _uiState.update { it.copy(toastMessage = msg) }
+        }
+    }
+
+    fun saveCustomProvider(provider: CustomProviderEntity, creds: Map<String, String>) {
+        val urlCheck = UrlSecurityValidator.validateHttpsEndpoint(provider.baseUrl)
+        if (!urlCheck.isValid) {
+            _uiState.update { it.copy(toastMessage = urlCheck.errorMessage) }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            db.customProviderDao().upsert(provider)
+            val encrypted = LocalCredentialCrypto.encryptMap(
+                if (creds.any { it.value.isNotBlank() }) creds else mapOf("mode" to "PUBLIC")
+            )
+            db.apiConnectionDao().upsert(
+                ApiConnectionEntity(
+                    providerId = provider.providerId,
+                    encryptedPayload = encrypted,
+                    environment = "LIVE",
+                    enabled = true,
+                    lastTestStatus = if (creds.any { it.value.isNotBlank() }) "UNTESTED" else "PUBLIC",
+                    lastTestMessage = "",
+                    accountSummary = provider.baseUrl,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+            val starterSymbol = when (provider.defaultAssetClass) {
+                AssetClass.INDEX.name -> "SPY"
+                AssetClass.STOCK.name -> "AAPL"
+                else -> "BTCUSDT"
+            }
+            val starterTz = if (provider.defaultAssetClass == AssetClass.INDEX.name || provider.defaultAssetClass == AssetClass.STOCK.name) {
+                "America/New_York"
+            } else {
+                "UTC"
+            }
+            db.watchlistDao().insertIgnore(
+                listOf(
+                    WatchlistEntity(
+                        exchange = provider.providerId,
+                        symbol = starterSymbol,
+                        displayName = starterSymbol,
+                        description = "${provider.name} ($starterSymbol)",
+                        assetClass = provider.defaultAssetClass,
+                        timezone = starterTz,
+                        minTick = 0.01,
+                        isFavorite = true,
+                        sortOrder = 200
+                    )
+                )
+            )
+            _uiState.update { it.copy(toastMessage = "API ${provider.shortName} guardada") }
+        }
+    }
+
+    fun deleteCustomProvider(providerId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.customProviderDao().deleteById(providerId)
+            db.apiConnectionDao().deleteById(providerId)
+            _uiState.update { it.copy(toastMessage = "Proveedor eliminado") }
+        }
+    }
+
+    // ── Pine Studio Actions ──
+    fun selectStudioScript(id: String) {
+        _uiState.update { it.copy(selectedStudioScriptId = id, editorDiagnostics = emptyList()) }
+    }
+
+    fun toggleScriptActive(script: PineScriptEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.pineScriptDao().upsert(script.copy(isActive = !script.isActive, updatedAtMs = System.currentTimeMillis()))
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun getInputsForScript(script: PineScriptEntity): List<PineInputDef> {
+        return if (script.id == MewEvoSource.MEW_EVO_ID) {
+            MewEvoSource.MEW_EVO_INPUT_DEFS
+        } else {
+            pineInterpreter.analyzeOnly(script.sourceCode).inputDefs
+        }
+    }
+
+    fun updateScriptInput(script: PineScriptEntity, key: String, newValue: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val obj = runCatching { JSONObject(script.inputOverridesJson) }.getOrElse { JSONObject() }
+            obj.put(key, newValue)
+            db.pineScriptDao().upsert(
+                script.copy(inputOverridesJson = obj.toString(), updatedAtMs = System.currentTimeMillis())
+            )
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun resetScriptInputs(script: PineScriptEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.pineScriptDao().upsert(script.copy(inputOverridesJson = "{}", updatedAtMs = System.currentTimeMillis()))
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun compileAndSaveScript(script: PineScriptEntity, newSource: String, newTitle: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val analysis = if (script.id == MewEvoSource.MEW_EVO_ID) {
+                PineInterpreter.ParseResult(MewEvoSource.MEW_EVO_INPUT_DEFS, emptyList(), script.title, false)
+            } else {
+                pineInterpreter.analyzeOnly(newSource)
+            }
+            _uiState.update { it.copy(editorDiagnostics = analysis.diagnostics) }
+            val resolvedTitle = newTitle.ifBlank { analysis.indicatorTitle }
+            db.pineScriptDao().upsert(
+                script.copy(
+                    title = resolvedTitle,
+                    sourceCode = if (script.isBuiltIn) script.sourceCode else newSource,
+                    isActive = true,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+        }
+    }
+
+    fun createNewScript(title: String) {
+        createUserPineScript(
+            name = title,
+            rawCode = MewEvoSource.SAMPLE_EMA_RIBBON_RSI.replace("EMA Ribbon & RSI Momentum", title.ifBlank { "My Pine v6 Script" })
+        )
+    }
+
+    fun createUserPineScript(name: String, rawCode: String) {
+        val cleanName = name.trim().ifBlank { "Mi Script Pine" }
+        val trimmedCode = rawCode.trim()
+        val finalSource = when {
+            trimmedCode.isEmpty() -> "//@version=6\nindicator(\"$cleanName\", overlay=true)\nplot(ta.ema(close, 21), title=\"EMA 21\", color=color.lime)"
+            Regex("^\\s*//@version=\\d+", RegexOption.MULTILINE).containsMatchIn(trimmedCode) -> trimmedCode
+            else -> "//@version=6\n$trimmedCode"
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val id = "custom_${UUID.randomUUID()}"
+            val entity = PineScriptEntity(
+                id = id,
+                title = cleanName,
+                sourceCode = finalSource,
+                isBuiltIn = false,
+                isActive = true,
+                inputOverridesJson = "{}",
+                updatedAtMs = System.currentTimeMillis()
+            )
+            db.pineScriptDao().upsert(entity)
+            _uiState.update {
+                it.copy(
+                    selectedStudioScriptId = id,
+                    editorDiagnostics = emptyList(),
+                    toastMessage = "Pine v6: $cleanName",
+                    hasUnsavedSessionChanges = true
+                )
+            }
+            evalRequests.trySend(Unit)
+        }
+    }
+
+    fun updateUserPineScriptAndApply(script: PineScriptEntity, newTitle: String, newSource: String) {
+        val cleanTitle = newTitle.trim().ifBlank { script.title }
+        val trimmed = newSource.trim()
+        val finalSource = if (trimmed.isBlank()) script.sourceCode else trimmed
+        viewModelScope.launch(Dispatchers.IO) {
+            db.pineScriptDao().upsert(
+                script.copy(
+                    title = cleanTitle,
+                    sourceCode = if (script.isBuiltIn) script.sourceCode else finalSource,
+                    isActive = true,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+            _uiState.update {
+                it.copy(
+                    selectedStudioScriptId = script.id,
+                    editorDiagnostics = emptyList(),
+                    toastMessage = "Pine v6: $cleanTitle",
+                    hasUnsavedSessionChanges = true
+                )
+            }
+            evalRequests.trySend(Unit)
+        }
+    }
+
+    fun duplicateScript(script: PineScriptEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val id = "custom_${UUID.randomUUID()}"
+            val copySource = if (script.id == MewEvoSource.MEW_EVO_ID) {
+                MewEvoSource.SAMPLE_EMA_RIBBON_RSI
+            } else {
+                script.sourceCode
+            }
+            val entity = PineScriptEntity(
+                id = id,
+                title = "${script.title} (Copy)",
+                sourceCode = copySource,
+                isBuiltIn = false,
+                isActive = true,
+                inputOverridesJson = script.inputOverridesJson,
+                updatedAtMs = System.currentTimeMillis()
+            )
+            db.pineScriptDao().upsert(entity)
+            _uiState.update { it.copy(selectedStudioScriptId = id) }
+        }
+    }
+
+    fun deleteCustomScript(id: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.pineScriptDao().deleteCustomScript(id)
+            _uiState.update { it.copy(selectedStudioScriptId = MewEvoSource.MEW_EVO_ID) }
+        }
+    }
+
+    fun importAndCompilePineScript(rawCode: String) {
+        val trimmed = rawCode.trim()
+        if (trimmed.isEmpty()) return
+        val normalized = when {
+            Regex("^\\s*//@version=\\d+", RegexOption.MULTILINE).containsMatchIn(trimmed) ->
+                Regex("^\\s*//@version=\\d+", RegexOption.MULTILINE).replaceFirst(trimmed, "//@version=6")
+            else -> "//@version=6\n$trimmed"
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val analysis = pineInterpreter.analyzeOnly(normalized)
+            val id = "custom_${UUID.randomUUID()}"
+            val title = analysis.indicatorTitle.ifBlank { "Imported Pine v6" }
+            val entity = PineScriptEntity(
+                id = id,
+                title = title,
+                sourceCode = normalized,
+                isBuiltIn = false,
+                isActive = true,
+                inputOverridesJson = "{}",
+                updatedAtMs = System.currentTimeMillis()
+            )
+            db.pineScriptDao().upsert(entity)
+            _uiState.update {
+                it.copy(
+                    selectedStudioScriptId = id,
+                    editorDiagnostics = analysis.diagnostics,
+                    toastMessage = "Pine v6: $title"
+                )
+            }
+        }
+    }
+
+    fun toggleCatalogIndicator(spec: BuiltInIndicatorSpec) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = pineScripts.value.firstOrNull { it.id == spec.id }
+            if (existing != null) {
+                db.pineScriptDao().upsert(
+                    existing.copy(
+                        isActive = !existing.isActive,
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            } else {
+                db.pineScriptDao().upsert(
+                    PineScriptEntity(
+                        id = spec.id,
+                        title = spec.title,
+                        sourceCode = spec.pineSource,
+                        isBuiltIn = true,
+                        isActive = true,
+                        inputOverridesJson = "{}",
+                        updatedAtMs = System.currentTimeMillis()
+                    )
+                )
+            }
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    // ── Module 2: On-Chart Indicator Visibility, Subpane Reorder & Quick Removal ──
+    fun toggleIndicatorVisibility(scriptId: String) {
+        var nextIds: Set<String> = emptySet()
+        _uiState.update { state ->
+            val next = state.hiddenIndicatorIds.toMutableSet()
+            if (!next.add(scriptId)) next.remove(scriptId)
+            nextIds = next
+            state.copy(hiddenIndicatorIds = next, hasUnsavedSessionChanges = true)
+        }
+        viewModelScope.launch {
+            prefsStore.setHiddenIndicatorIds(nextIds)
+        }
+    }
+
+    fun moveSubpaneIndicator(scriptId: String, delta: Int) {
+        if (delta == 0) return
+        var nextOrder: List<String>? = null
+        _uiState.update { state ->
+            val activeIds = state.indicatorModels
+                .filter { it.hasSubpane && it.scriptId !in state.hiddenIndicatorIds }
+                .map { it.scriptId }
+            if (activeIds.size <= 1 || scriptId !in activeIds) return@update state
+            val ordered = (state.subpaneOrder.filter { it in activeIds } +
+                activeIds.filter { it !in state.subpaneOrder }).toMutableList()
+            val idx = ordered.indexOf(scriptId)
+            if (idx < 0) return@update state
+            val target = (idx + delta).coerceIn(0, ordered.lastIndex)
+            if (target == idx) return@update state
+            ordered.removeAt(idx)
+            ordered.add(target, scriptId)
+            nextOrder = ordered
+            state.copy(subpaneOrder = ordered, hasUnsavedSessionChanges = true)
+        }
+        nextOrder?.let { orderToSave ->
+            viewModelScope.launch { prefsStore.setSubpaneOrder(orderToSave) }
+        }
+    }
+
+    fun removeIndicatorFromChart(scriptId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = pineScripts.value.firstOrNull { it.id == scriptId } ?: return@launch
+            db.pineScriptDao().upsert(
+                existing.copy(
+                    isActive = false,
+                    updatedAtMs = System.currentTimeMillis()
+                )
+            )
+            val nextHidden = _uiState.value.hiddenIndicatorIds - scriptId
+            prefsStore.setHiddenIndicatorIds(nextHidden)
+            _uiState.update { state ->
+                state.copy(
+                    hiddenIndicatorIds = nextHidden,
+                    hasUnsavedSessionChanges = true
+                )
+            }
+        }
+    }
+
+    // ── Bar Replay Actions ──
+    fun startReplayPickMode() {
+        val full = _uiState.value.fullCandles
+        if (full.isEmpty()) return
+        _uiState.update {
+            it.copy(
+                replay = it.replay.copy(isPickingCut = true, totalBars = full.size)
+            )
+        }
+    }
+
+    fun setReplayCutIndex(barIndex: Int) {
+        val full = _uiState.value.fullCandles
+        if (full.isEmpty()) return
+        val clamped = barIndex.coerceIn(30.coerceAtMost(full.lastIndex), full.lastIndex)
+        val sliced = full.subList(0, clamped + 1)
+        _viewportState.update {
+            it.copy(rightOffsetBars = 8f, autoFit = true, manualPriceOffset = 0.0, manualPriceScale = 1f)
+        }
+        _uiState.update {
+            it.copy(
+                visibleCandles = sliced,
+                replay = ReplayState(
+                    isActive = true,
+                    isPickingCut = false,
+                    cursorIndex = clamped,
+                    totalBars = full.size,
+                    isPlaying = false,
+                    speedMultiplier = it.replay.speedMultiplier
+                )
+            )
+        }
+        evalRequests.trySend(Unit)
+    }
+
+    fun stepReplayForward() {
+        val state = _uiState.value
+        val full = state.fullCandles
+        if (!state.replay.isActive || full.isEmpty()) return
+        val next = (state.replay.cursorIndex + 1).coerceAtMost(full.lastIndex)
+        if (next == state.replay.cursorIndex) {
+            pauseReplay()
+            return
+        }
+        val sliced = full.subList(0, next + 1)
+        _uiState.update {
+            it.copy(
+                visibleCandles = sliced,
+                replay = it.replay.copy(cursorIndex = next)
+            )
+        }
+        evalRequests.trySend(Unit)
+    }
+
+    fun stepReplayBackward() {
+        val state = _uiState.value
+        val full = state.fullCandles
+        if (!state.replay.isActive || full.isEmpty()) return
+        pauseReplay()
+        val minBar = 30.coerceAtMost(full.lastIndex)
+        val prev = (state.replay.cursorIndex - 1).coerceAtLeast(minBar)
+        if (prev == state.replay.cursorIndex) return
+        val sliced = full.subList(0, prev + 1)
+        _uiState.update {
+            it.copy(
+                visibleCandles = sliced,
+                replay = it.replay.copy(cursorIndex = prev)
+            )
+        }
+        evalRequests.trySend(Unit)
+    }
+
+    fun jumpReplayToIndex(targetIdx: Int) {
+        val state = _uiState.value
+        val full = state.fullCandles
+        if (!state.replay.isActive || full.isEmpty()) return
+        val minBar = 30.coerceAtMost(full.lastIndex)
+        val clamped = targetIdx.coerceIn(minBar, full.lastIndex)
+        if (clamped == state.replay.cursorIndex) return
+        val sliced = full.subList(0, clamped + 1)
+        _uiState.update {
+            it.copy(
+                visibleCandles = sliced,
+                replay = it.replay.copy(cursorIndex = clamped)
+            )
+        }
+        evalRequests.trySend(Unit)
+    }
+
+    fun toggleReplayPlay() {
+        if (_uiState.value.replay.isPlaying) {
+            pauseReplay()
+        } else {
+            _uiState.update { it.copy(replay = it.replay.copy(isPlaying = true)) }
+            replayPlayJob?.cancel()
+            replayPlayJob = viewModelScope.launch {
+                while (isActive && _uiState.value.replay.isPlaying) {
+                    val speed = _uiState.value.replay.speedMultiplier.coerceAtLeast(1)
+                    delay(1000L / speed)
+                    stepReplayForward()
+                }
+            }
+        }
+    }
+
+    fun pauseReplay() {
+        replayPlayJob?.cancel()
+        _uiState.update { it.copy(replay = it.replay.copy(isPlaying = false)) }
+    }
+
+    fun cycleReplaySpeed() {
+        val nextSpeed = when (_uiState.value.replay.speedMultiplier) {
+            1 -> 2
+            2 -> 5
+            5 -> 10
+            else -> 1
+        }
+        _uiState.update { it.copy(replay = it.replay.copy(speedMultiplier = nextSpeed)) }
+    }
+
+    fun exitReplay() {
+        replayPlayJob?.cancel()
+        val full = _uiState.value.fullCandles
+        _uiState.update {
+            it.copy(
+                visibleCandles = full,
+                replay = ReplayState()
+            )
+        }
+        evalRequests.trySend(Unit)
+    }
+
+    // ── Alerts & Complete Settings Actions ──
+    fun addPriceAlert(conditionType: String, price: Double) {
+        val meta = _uiState.value.activeSymbolMeta
+        val formatted = com.example.engine.pine.PineTechnicalLib.formatPrice(price, meta.minTick)
+        val prefix = if (_uiState.value.prefs.language == AppLanguage.ES) "Alerta creada en" else "Alert added at"
+        viewModelScope.launch {
+            alertDispatcher.addPriceRule(meta.providerId, meta.symbol, conditionType, price)
+            _uiState.update { it.copy(toastMessage = "$prefix $formatted", hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun addQuickPriceAlertAt(price: Double, conditionTypeOverride: String? = null) {
+        val state = _uiState.value
+        val meta = state.activeSymbolMeta
+        val lastClose = state.visibleCandles.lastOrNull()?.close ?: price
+        val condition = conditionTypeOverride ?: if (price >= lastClose) "PRICE_ABOVE" else "PRICE_BELOW"
+        val formatted = com.example.engine.pine.PineTechnicalLib.formatPrice(price, meta.minTick)
+        val prefix = if (state.prefs.language == AppLanguage.ES) "Alerta creada en" else "Alert added at"
+        viewModelScope.launch {
+            alertDispatcher.addPriceRule(meta.providerId, meta.symbol, condition, price)
+            _uiState.update { it.copy(toastMessage = "$prefix $formatted", hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun addIndicatorAlert(
+        scriptId: String,
+        plotTitle: String,
+        conditionType: String,
+        thresholdValue: Double?
+    ) {
+        val state = _uiState.value
+        val meta = state.activeSymbolMeta
+        val encodedSignal = AlertDispatcher.encodeIndicatorSignal(scriptId, plotTitle)
+        val targetLabel = thresholdValue?.let { String.format(java.util.Locale.US, "%.2f", it) } ?: "Price"
+        val prefix = if (state.prefs.language == AppLanguage.ES) "Alerta de indicador:" else "Indicator alert:"
+        viewModelScope.launch {
+            alertDispatcher.addIndicatorRule(
+                providerId = meta.providerId,
+                symbol = meta.symbol,
+                conditionType = conditionType,
+                signalName = encodedSignal,
+                thresholdValue = thresholdValue
+            )
+            _uiState.update { it.copy(toastMessage = "$prefix $plotTitle ($targetLabel)", hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun updateAlertRulePrice(ruleId: Long, newPrice: Double) {
+        val existing = alertRules.value.firstOrNull { it.id == ruleId } ?: return
+        val state = _uiState.value
+        val lastClose = state.visibleCandles.lastOrNull()?.close ?: newPrice
+        val nextCondition = if (existing.conditionType == "PRICE_CROSS") {
+            "PRICE_CROSS"
+        } else if (newPrice >= lastClose) {
+            "PRICE_ABOVE"
+        } else {
+            "PRICE_BELOW"
+        }
+        val formatted = com.example.engine.pine.PineTechnicalLib.formatPrice(newPrice, state.activeSymbolMeta.minTick)
+        val prefix = if (state.prefs.language == AppLanguage.ES) "Alerta movida a" else "Alert moved to"
+        viewModelScope.launch(Dispatchers.IO) {
+            db.alertDao().upsertRule(
+                existing.copy(
+                    thresholdPrice = newPrice,
+                    conditionType = nextCondition,
+                    enabled = true
+                )
+            )
+            _uiState.update { it.copy(toastMessage = "$prefix $formatted", hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun toggleAlertRule(rule: AlertRuleEntity) {
+        viewModelScope.launch {
+            alertDispatcher.toggleRule(rule, !rule.enabled)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun updateAlertRule(rule: AlertRuleEntity, conditionType: String, newThreshold: Double?) {
+        val isPrice = !AlertDispatcher.isIndicatorCondition(conditionType)
+        if (isPrice && (newThreshold == null || newThreshold <= 0.0)) return
+        if (!isPrice && !AlertDispatcher.isPriceCrossIndicatorCondition(conditionType) && newThreshold == null) return
+        viewModelScope.launch(Dispatchers.IO) {
+            db.alertDao().upsertRule(
+                rule.copy(
+                    conditionType = conditionType,
+                    thresholdPrice = newThreshold,
+                    enabled = true
+                )
+            )
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun deleteAlertRule(id: Long) {
+        viewModelScope.launch {
+            alertDispatcher.deleteRule(id)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun clearAlertEvents() {
+        viewModelScope.launch {
+            alertDispatcher.clearEvents()
+        }
+    }
+
+    fun setWebhookUrl(url: String) {
+        val trimmed = url.trim()
+        if (trimmed.isEmpty()) {
+            viewModelScope.launch { prefsStore.setWebhookUrl("") }
+            return
+        }
+        val check = com.example.data.security.UrlSecurityValidator.validateHttpsEndpoint(trimmed)
+        if (!check.isValid) {
+            _uiState.update { it.copy(toastMessage = "Webhook bloqueado: ${check.errorMessage}") }
+            return
+        }
+        viewModelScope.launch {
+            prefsStore.setWebhookUrl(trimmed)
+        }
+    }
+
+    fun testWebhook(url: String) {
+        viewModelScope.launch {
+            val status = alertDispatcher.testWebhook(url)
+            _uiState.update { it.copy(toastMessage = "Webhook: $status") }
+        }
+    }
+
+    fun dismissAlertBanner() {
+        _uiState.update { it.copy(latestAlertBanner = null) }
+    }
+
+    fun consumeToast() {
+        _uiState.update { it.copy(toastMessage = null) }
+    }
+
+    fun setLanguage(lang: AppLanguage) {
+        _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        viewModelScope.launch {
+            prefsStore.setLanguage(lang)
+        }
+    }
+
+    fun setPreferRestPolling(prefer: Boolean) {
+        _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        viewModelScope.launch {
+            prefsStore.setPreferRestPolling(prefer)
+        }
+    }
+
+    fun setShowGrid(show: Boolean) {
+        _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        viewModelScope.launch {
+            prefsStore.setShowGrid(show)
+        }
+    }
+
+    fun setShowVolume(show: Boolean) {
+        _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        viewModelScope.launch {
+            prefsStore.setShowVolume(show)
+        }
+    }
+
+    fun setShowCountdown(show: Boolean) {
+        _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        viewModelScope.launch {
+            prefsStore.setShowCountdown(show)
+        }
+    }
+
+    fun setShowLegendHud(show: Boolean) {
+        _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        viewModelScope.launch {
+            prefsStore.setShowLegendHud(show)
+        }
+    }
+
+    fun setCrosshairMagnet(magnet: Boolean) {
+        _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        viewModelScope.launch {
+            prefsStore.setCrosshairMagnet(magnet)
+        }
+    }
+
+    fun setCandleColors(bullHex: Long, bearHex: Long) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(bullCandleColorHex = bullHex, bearCandleColorHex = bearHex),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.setCandleColors(bullHex, bearHex)
+        }
+    }
+
+    fun setHistoryTargetBars(bars: Int) {
+        _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        viewModelScope.launch {
+            prefsStore.setHistoryTargetBars(bars)
+        }
+    }
+
+    fun setAlertSoundEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsStore.setAlertSoundEnabled(enabled) }
+    }
+
+    fun setAlertVibrateEnabled(enabled: Boolean) {
+        viewModelScope.launch { prefsStore.setAlertVibrateEnabled(enabled) }
+    }
+
+    fun setFullScreenImmersive(enabled: Boolean) {
+        _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        viewModelScope.launch {
+            prefsStore.setFullScreenImmersive(enabled)
+        }
+    }
+
+    fun applyThemePreset(preset: ThemePresetSpec) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(
+                    themePresetId = preset.id,
+                    isDarkMode = preset.isDark,
+                    accentColorHex = preset.accentHex,
+                    chartBgColorHex = preset.bgHex,
+                    chartSurfaceColorHex = preset.surfaceHex,
+                    gridColorHex = preset.gridHex,
+                    bullCandleColorHex = preset.bullHex,
+                    bearCandleColorHex = preset.bearHex
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.applyThemePreset(
+                presetId = preset.id,
+                isDarkMode = preset.isDark,
+                accentHex = preset.accentHex,
+                bgHex = preset.bgHex,
+                surfaceHex = preset.surfaceHex,
+                gridHex = preset.gridHex,
+                bullHex = preset.bullHex,
+                bearHex = preset.bearHex
+            )
+        }
+    }
+
+    fun setDarkMode(isDark: Boolean) {
+        val currentAccent = _uiState.value.prefs.accentColorHex
+        val nextAccent = if (isDark && currentAccent == 0xFF2962FFL) {
+            0xFFCCFF00L
+        } else if (!isDark && currentAccent == 0xFFCCFF00L) {
+            0xFF2962FFL
+        } else {
+            currentAccent
+        }
+        val bgHex = if (isDark) 0xFF131722L else 0xFFF4F6FAL
+        val surfaceHex = if (isDark) 0xFF1E222DL else 0xFFFFFFFFL
+        val gridHex = if (isDark) 0xFF1B202EL else 0xFFE2E8F0L
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(
+                    themePresetId = "CUSTOM",
+                    isDarkMode = isDark,
+                    accentColorHex = nextAccent,
+                    chartBgColorHex = bgHex,
+                    chartSurfaceColorHex = surfaceHex,
+                    gridColorHex = gridHex
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.setCustomThemeColors(
+                isDarkMode = isDark,
+                accentHex = nextAccent,
+                bgHex = bgHex,
+                surfaceHex = surfaceHex,
+                gridHex = gridHex
+            )
+        }
+    }
+
+    fun setAccentColor(hex: Long) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(
+                    themePresetId = "CUSTOM",
+                    accentColorHex = hex
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.setCustomThemeColors(accentHex = hex)
+        }
+    }
+
+    fun setChartBgColor(hex: Long) {
+        val isLightBg = hex in DegenThemePresets.chartBgLightSwatches
+        val surfaceHex = if (isLightBg) 0xFFFFFFFFL else 0xFF1E222DL
+        val gridHex = if (isLightBg) 0xFFE2E8F0L else 0xFF1B202EL
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(
+                    themePresetId = "CUSTOM",
+                    isDarkMode = !isLightBg,
+                    chartBgColorHex = hex,
+                    chartSurfaceColorHex = surfaceHex,
+                    gridColorHex = gridHex
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        viewModelScope.launch {
+            prefsStore.setCustomThemeColors(
+                isDarkMode = !isLightBg,
+                bgHex = hex,
+                surfaceHex = surfaceHex,
+                gridHex = gridHex
+            )
+        }
+    }
+
+    fun setSubpaneHeightFraction(fraction: Float) {
+        val clamped = fraction.coerceIn(0.14f, 0.68f)
+        _viewportState.update { it.copy(subpaneHeightFraction = clamped) }
+        _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        viewModelScope.launch {
+            prefsStore.setSubpaneHeightFraction(clamped)
+        }
+    }
+
+    fun saveLocalSession() {
+        val state = _uiState.value
+        val vpFraction = _viewportState.value.subpaneHeightFraction
+        val prefsSnapshot = state.prefs.copy(
+            hiddenIndicatorIds = state.hiddenIndicatorIds,
+            subpaneOrder = state.subpaneOrder,
+            subpaneHeightFraction = vpFraction
+        )
+        viewModelScope.launch(Dispatchers.IO) {
+            val scripts = runCatching { db.pineScriptDao().getAll() }.getOrDefault(pineScripts.value)
+            val wl = runCatching { db.watchlistDao().getAll() }.getOrDefault(watchlist.value)
+            val providers = runCatching { db.customProviderDao().getAll() }.getOrDefault(customProviders.value)
+            val rules = runCatching { db.alertDao().getAllRules() }.getOrDefault(alertRules.value)
+            val draws = runCatching { db.drawingDao().getAll() }.getOrDefault(currentDrawings.value)
+            val fileSaved = runCatching {
+                val json = LocalBackupManager.exportToJson(
+                    prefs = prefsSnapshot,
+                    pineScripts = scripts,
+                    watchlist = wl,
+                    customProviders = providers,
+                    alertRules = rules,
+                    drawings = draws
+                )
+                val filesDir = getApplication<Application>().filesDir
+                if (!filesDir.exists()) filesDir.mkdirs()
+                val sessionFile = java.io.File(filesDir, "degenview_local_session.json")
+                sessionFile.writeText(json)
+                true
+            }.getOrDefault(false)
+            runCatching {
+                prefsStore.saveSessionState(
+                    hiddenIndicatorIds = state.hiddenIndicatorIds,
+                    subpaneOrder = state.subpaneOrder,
+                    subpaneHeightFraction = vpFraction,
+                    currentPrefs = prefsSnapshot
+                )
+            }
+            if (fileSaved) {
+                val msg = com.example.i18n.stringsFor(prefsSnapshot.language).sessionSavedMsg
+                _uiState.update {
+                    it.copy(
+                        hasUnsavedSessionChanges = false,
+                        toastMessage = msg
+                    )
+                }
+            }
+        }
+    }
+
+    fun setProviderHidden(providerId: String, hidden: Boolean) {
+        viewModelScope.launch {
+            prefsStore.setProviderHidden(providerId, hidden)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun toggleFavoriteDrawingTool(tool: DrawingToolType) {
+        viewModelScope.launch { prefsStore.toggleFavoriteDrawingTool(tool.name) }
+    }
+
+    fun toggleFavoriteIndicator(indicatorId: String) {
+        viewModelScope.launch { prefsStore.toggleFavoriteIndicator(indicatorId) }
+    }
+
+    fun showToast(message: String) {
+        _uiState.update { it.copy(toastMessage = message) }
+    }
+
+    fun clearCandleCache() {
+        viewModelScope.launch {
+            exhaustedHistoryKeys.clear()
+            marketRepo.clearCache()
+            val prefs = _uiState.value.prefs
+            startMarketStream(prefs.activeProviderId, _uiState.value.activeSymbolMeta, prefs.activeTimeframe, prefs.preferRestPolling, prefs.historyTargetBars)
+            refreshCachedCandleCount()
+        }
+    }
+
+    fun exportLocalBackupJson(onJsonReady: (String) -> Unit) {
+        val state = _uiState.value
+        viewModelScope.launch(Dispatchers.IO) {
+            val json = LocalBackupManager.exportToJson(
+                prefs = state.prefs,
+                pineScripts = db.pineScriptDao().getAll(),
+                watchlist = db.watchlistDao().getAll(),
+                customProviders = db.customProviderDao().getAll(),
+                alertRules = db.alertDao().getAllRules(),
+                drawings = db.drawingDao().getAll()
+            )
+            withContext(Dispatchers.Main) {
+                onJsonReady(json)
+            }
+        }
+    }
+
+    fun importLocalBackupJson(rawJson: String) {
+        val currentState = _uiState.value
+        val parsed = LocalBackupManager.parseBackupJson(rawJson, currentState.prefs)
+        if (parsed == null) {
+            val err = if (currentState.prefs.language == AppLanguage.ES) {
+                "El portapapeles no tiene un backup válido de DegenView"
+            } else {
+                "Clipboard does not contain a valid DegenView backup"
+            }
+            _uiState.update { it.copy(toastMessage = err) }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            prefsStore.restoreFromBackup(parsed.prefs)
+
+            val existingScripts = db.pineScriptDao().getAll().associateBy { it.id }
+            parsed.pineScripts.forEach { imported ->
+                val prev = existingScripts[imported.id]
+                if (imported.isBuiltIn && prev != null) {
+                    db.pineScriptDao().upsert(
+                        prev.copy(
+                            isActive = imported.isActive,
+                            inputOverridesJson = imported.inputOverridesJson,
+                            updatedAtMs = System.currentTimeMillis()
+                        )
+                    )
+                } else if (!imported.isBuiltIn && imported.sourceCode.isNotBlank()) {
+                    db.pineScriptDao().upsert(imported)
+                }
+            }
+
+            if (parsed.watchlist.isNotEmpty()) {
+                parsed.watchlist.forEach { db.watchlistDao().upsert(it) }
+            }
+            if (parsed.customProviders.isNotEmpty()) {
+                parsed.customProviders.forEach { db.customProviderDao().upsert(it) }
+            }
+            if (parsed.drawings.isNotEmpty()) {
+                parsed.drawings.forEach { db.drawingDao().upsert(it) }
+            }
+            if (parsed.alertRules.isNotEmpty()) {
+                val existingRules = db.alertDao().getAllRules()
+                parsed.alertRules.forEach { rule ->
+                    val duplicate = existingRules.any {
+                        it.exchange == rule.exchange &&
+                            it.symbol == rule.symbol &&
+                            it.conditionType == rule.conditionType &&
+                            it.thresholdPrice == rule.thresholdPrice &&
+                            it.signalName == rule.signalName
+                    }
+                    if (!duplicate) {
+                        db.alertDao().upsertRule(rule)
+                    }
+                }
+            }
+
+            val msg = if (parsed.prefs.language == AppLanguage.ES) {
+                "Backup restaurado (${parsed.pineScripts.size} scripts, ${parsed.drawings.size} dibujos)"
+            } else {
+                "Backup restored (${parsed.pineScripts.size} scripts, ${parsed.drawings.size} drawings)"
+            }
+            _uiState.update { it.copy(toastMessage = msg) }
+            evalRequests.trySend(Unit)
+        }
+    }
+}

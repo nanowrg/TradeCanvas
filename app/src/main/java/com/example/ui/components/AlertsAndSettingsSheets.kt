@@ -1,0 +1,1600 @@
+package com.example.ui.components
+
+import android.Manifest
+import android.content.pm.PackageManager
+import android.os.Build
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AddAlert
+import androidx.compose.material.icons.filled.Check
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.Code
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ContentPaste
+import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.ExpandLess
+import androidx.compose.material.icons.filled.ExpandMore
+import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import androidx.core.content.ContextCompat
+import com.example.data.local.AlertEventEntity
+import com.example.data.local.AlertRuleEntity
+import com.example.data.local.AppPrefs
+import com.example.data.local.CustomProviderEntity
+import com.example.data.network.ProviderCatalog
+import com.example.data.repository.AlertDispatcher
+import com.example.engine.pine.IndicatorRenderModel
+import com.example.engine.pine.PineTechnicalLib
+import com.example.i18n.AppLanguage
+import com.example.i18n.LocalStrings
+import com.example.model.SymbolMeta
+import com.example.ui.theme.DegenThemePresets
+import com.example.ui.theme.InfoBlue
+import com.example.ui.theme.LocalDegenColors
+import com.example.ui.theme.ThemePresetSpec
+import com.example.ui.theme.WarnOrange
+import java.util.Locale
+
+private data class IndicatorAlertTarget(
+    val scriptId: String,
+    val plotTitle: String,
+    val scriptTitle: String,
+    val isOverlay: Boolean,
+    val latestValue: Double?
+)
+
+@Composable
+fun AlertsSheet(
+    symbolMeta: SymbolMeta,
+    lastPrice: Double?,
+    webhookUrl: String,
+    rules: List<AlertRuleEntity>,
+    events: List<AlertEventEntity>,
+    indicatorModels: List<IndicatorRenderModel> = emptyList(),
+    onAddPriceAlert: (conditionType: String, price: Double) -> Unit,
+    onAddIndicatorAlert: (scriptId: String, plotTitle: String, conditionType: String, thresholdValue: Double?) -> Unit = { _, _, _, _ -> },
+    onToggleRule: (AlertRuleEntity) -> Unit,
+    onDeleteRule: (Long) -> Unit,
+    onSaveWebhook: (String) -> Unit,
+    onTestWebhook: (String) -> Unit,
+    onDismiss: () -> Unit,
+    onUpdateRule: (AlertRuleEntity, String, Double?) -> Unit = { _, _, _ -> },
+    onClearEvents: () -> Unit = {},
+    alertSoundEnabled: Boolean = true,
+    alertVibrateEnabled: Boolean = true,
+    onSetAlertSound: (Boolean) -> Unit = {},
+    onSetAlertVibrate: (Boolean) -> Unit = {}
+) {
+    BackHandler { onDismiss() }
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    val context = LocalContext.current
+
+    var notifGranted by remember {
+        mutableStateOf(
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
+                    PackageManager.PERMISSION_GRANTED
+            } else true
+        )
+    }
+    val notifLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestPermission()
+    ) { granted -> notifGranted = granted }
+
+    var alertMode by remember { mutableIntStateOf(0) } // 0 = Price, 1 = Indicator
+    var condition by remember { mutableStateOf("PRICE_ABOVE") }
+    // Key ONLY by symbol/provider so live WebSocket ticks never wipe user input!
+    var targetPriceText by remember(symbolMeta.providerId, symbolMeta.symbol) {
+        mutableStateOf(lastPrice?.let { PineTechnicalLib.formatPrice(it, symbolMeta.minTick) } ?: "")
+    }
+    val indicatorTargets = remember(indicatorModels) {
+        val list = mutableListOf<IndicatorAlertTarget>()
+        indicatorModels.forEach { m ->
+            m.subpanePlots.filter { it.visible }.forEach { p ->
+                val cur = p.values.lastOrNull { it.isFinite() }
+                list.add(IndicatorAlertTarget(m.scriptId, p.title, m.scriptTitle, isOverlay = false, latestValue = cur))
+            }
+            m.overlayPlots.filter { it.visible }.forEach { p ->
+                val cur = p.values.lastOrNull { it.isFinite() }
+                list.add(IndicatorAlertTarget(m.scriptId, p.title, m.scriptTitle, isOverlay = true, latestValue = cur))
+            }
+        }
+        val hasRsi = list.any { it.plotTitle.contains("RSI", ignoreCase = true) }
+        if (!hasRsi) {
+            list.add(
+                0,
+                IndicatorAlertTarget(
+                    scriptId = AlertDispatcher.BUILTIN_RSI_SCRIPT_ID,
+                    plotTitle = AlertDispatcher.BUILTIN_RSI_PLOT_TITLE,
+                    scriptTitle = "RSI(14)",
+                    isOverlay = false,
+                    latestValue = null
+                )
+            )
+        }
+        list.distinctBy { "${it.scriptId}::${it.plotTitle}" }
+    }
+    var selectedIndKey by remember(indicatorTargets.size) {
+        mutableStateOf(
+            indicatorTargets.firstOrNull { it.plotTitle.contains("RSI", ignoreCase = true) }
+                ?.let { AlertDispatcher.encodeIndicatorSignal(it.scriptId, it.plotTitle) }
+                ?: indicatorTargets.firstOrNull()?.let { AlertDispatcher.encodeIndicatorSignal(it.scriptId, it.plotTitle) }
+                ?: AlertDispatcher.encodeIndicatorSignal(AlertDispatcher.BUILTIN_RSI_SCRIPT_ID, AlertDispatcher.BUILTIN_RSI_PLOT_TITLE)
+        )
+    }
+    val selectedIndicator = indicatorTargets.firstOrNull {
+        AlertDispatcher.encodeIndicatorSignal(it.scriptId, it.plotTitle) == selectedIndKey
+    } ?: indicatorTargets.first()
+    var indCondition by remember { mutableStateOf("INDICATOR_ABOVE") }
+    var indThresholdText by remember(selectedIndKey) {
+        mutableStateOf(
+            if (selectedIndicator.plotTitle.contains("RSI", ignoreCase = true)) {
+                "70"
+            } else {
+                selectedIndicator.latestValue?.let { String.format(Locale.US, "%.2f", it) } ?: "0"
+            }
+        )
+    }
+    var webhookInput by remember(webhookUrl) { mutableStateOf(webhookUrl) }
+    var onlyCurrentSymbol by remember { mutableStateOf(true) }
+    var editingRule by remember { mutableStateOf<AlertRuleEntity?>(null) }
+
+    val displayedRules = remember(rules, onlyCurrentSymbol, symbolMeta.providerId, symbolMeta.symbol) {
+        if (!onlyCurrentSymbol) {
+            rules
+        } else {
+            rules.filter {
+                it.exchange == symbolMeta.providerId &&
+                    it.symbol.equals(symbolMeta.symbol, ignoreCase = true)
+            }
+        }
+    }
+
+    Surface(
+        color = palette.surface,
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .heightIn(max = 620.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text("${strings.alertsTitle} • ${symbolMeta.displayName}", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_alerts_button")) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
+                }
+            }
+
+            LazyColumn(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .testTag("alerts_sheet_list"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                item(key = "alerts_controls_header") {
+                    Column(modifier = Modifier.fillMaxWidth()) {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.card)
+                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            Icons.Default.NotificationsActive,
+                            contentDescription = null,
+                            tint = if (notifGranted) palette.bull else palette.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            if (notifGranted) strings.notificationsGranted else strings.enableNotificationsBtn,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textPrimary
+                        )
+                    }
+                    if (!notifGranted) {
+                        OutlinedButton(onClick = { notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS) }) {
+                            Text("OK", color = palette.accent)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(8.dp))
+            }
+
+            // Segmented Mode Switcher: Price vs Indicator (RSI, EMA, Custom Pine Plots)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.card)
+                    .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                    .padding(3.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                listOf(0 to strings.alertModePrice, 1 to "${strings.alertModeIndicator} (RSI / EMA)").forEach { (tabIdx, lbl) ->
+                    val sel = alertMode == tabIdx
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag(if (tabIdx == 0) "alert_mode_price_tab" else "alert_mode_indicator_tab")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (sel) palette.accent else Color.Transparent)
+                            .clickable { alertMode = tabIdx }
+                            .padding(vertical = 7.dp, horizontal = 6.dp)
+                    ) {
+                        Text(
+                            text = lbl,
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (sel) palette.onAccent else palette.textSecondary
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.height(8.dp))
+
+            if (alertMode == 0) {
+                // Create Price Alert
+                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    listOf(
+                        "PRICE_ABOVE" to strings.conditionAbove,
+                        "PRICE_BELOW" to strings.conditionBelow,
+                        "PRICE_CROSS" to strings.alertConditionCross
+                    ).forEach { (code, lbl) ->
+                        val sel = condition == code
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) palette.accentDim else palette.card)
+                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                .clickable { condition = code }
+                                .padding(vertical = 7.dp, horizontal = 4.dp)
+                        ) {
+                            Text(lbl, style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textSecondary)
+                        }
+                    }
+                }
+                Spacer(Modifier.height(6.dp))
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    OutlinedTextField(
+                        value = targetPriceText,
+                        onValueChange = { targetPriceText = it },
+                        label = { Text(strings.targetPrice, style = MaterialTheme.typography.labelSmall) },
+                        trailingIcon = {
+                            if (targetPriceText.isNotEmpty()) {
+                                IconButton(onClick = { targetPriceText = "" }) {
+                                    Icon(Icons.Default.Close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                                }
+                            }
+                        },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.border,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary
+                        ),
+                        modifier = Modifier.weight(1f).testTag("alert_price_input")
+                    )
+                    if (lastPrice != null) {
+                        OutlinedButton(
+                            onClick = {
+                                targetPriceText = PineTechnicalLib.formatPrice(lastPrice, symbolMeta.minTick)
+                            },
+                            modifier = Modifier.testTag("fill_live_alert_price_button")
+                        ) {
+                            Text(strings.useLivePrice, style = MaterialTheme.typography.labelSmall, color = InfoBlue)
+                        }
+                    }
+                    Button(
+                        onClick = {
+                            val p = targetPriceText.replace(',', '.').toDoubleOrNull()
+                            if (p != null && p > 0.0) {
+                                onAddPriceAlert(condition, p)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                        modifier = Modifier.testTag("add_alert_button")
+                    ) {
+                        Icon(Icons.Default.AddAlert, contentDescription = strings.addPriceAlert, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text(strings.add, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                if (lastPrice != null) {
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            "-2%" to -0.02,
+                            "-1%" to -0.01,
+                            "-0.5%" to -0.005,
+                            "+0.5%" to 0.005,
+                            "+1%" to 0.01,
+                            "+2%" to 0.02
+                        ).forEach { (label, pct) ->
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .testTag("alert_pct_chip_$label")
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.card)
+                                    .border(
+                                        1.dp,
+                                        if (pct >= 0) palette.bull.copy(alpha = 0.45f) else palette.bear.copy(alpha = 0.45f),
+                                        RoundedCornerShape(6.dp)
+                                    )
+                                    .clickable {
+                                        val target = lastPrice * (1.0 + pct)
+                                        targetPriceText = PineTechnicalLib.formatPrice(target, symbolMeta.minTick)
+                                        condition = if (pct >= 0.0) "PRICE_ABOVE" else "PRICE_BELOW"
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
+                            ) {
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (pct >= 0) palette.bull else palette.bear,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                    }
+                }
+            } else {
+                // Create Indicator Alert (RSI, EMA, MACD, Custom Pine Scripts)
+                Text(strings.alertSelectIndicator, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                Spacer(Modifier.height(4.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    indicatorTargets.forEach { target ->
+                        val key = AlertDispatcher.encodeIndicatorSignal(target.scriptId, target.plotTitle)
+                        val sel = key == selectedIndKey
+                        val liveStr = target.latestValue?.let { String.format(Locale.US, " %.2f", it) } ?: ""
+                        Box(
+                            modifier = Modifier
+                                .testTag("ind_alert_target_${target.plotTitle}")
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) palette.accentDim else palette.card)
+                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                .clickable {
+                                    selectedIndKey = key
+                                    if (!target.isOverlay && AlertDispatcher.isPriceCrossIndicatorCondition(indCondition)) {
+                                        indCondition = "INDICATOR_ABOVE"
+                                    }
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text(
+                                text = "${target.plotTitle}$liveStr",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Normal,
+                                color = if (sel) palette.accent else palette.textPrimary
+                            )
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                val condChoices = buildList {
+                    add("INDICATOR_ABOVE" to strings.conditionAbove)
+                    add("INDICATOR_BELOW" to strings.conditionBelow)
+                    add("INDICATOR_CROSS" to strings.alertConditionCross)
+                    if (selectedIndicator.isOverlay) {
+                        add("PRICE_CROSS_IND_ABOVE" to strings.alertPriceCrossIndAbove)
+                        add("PRICE_CROSS_IND_BELOW" to strings.alertPriceCrossIndBelow)
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    condChoices.forEach { (code, lbl) ->
+                        val sel = indCondition == code
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(if (sel) palette.accentDim else palette.card)
+                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                .clickable { indCondition = code }
+                                .padding(horizontal = 9.dp, vertical = 6.dp)
+                        ) {
+                            Text(lbl, style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textSecondary)
+                        }
+                    }
+                }
+
+                Spacer(Modifier.height(6.dp))
+                val needsLevel = !AlertDispatcher.isPriceCrossIndicatorCondition(indCondition)
+                if (needsLevel) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = indThresholdText,
+                            onValueChange = { indThresholdText = it },
+                            label = { Text(strings.alertTargetValue, style = MaterialTheme.typography.labelSmall) },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = palette.accent,
+                                unfocusedBorderColor = palette.border,
+                                focusedTextColor = palette.textPrimary,
+                                unfocusedTextColor = palette.textPrimary
+                            ),
+                            modifier = Modifier.weight(1f).testTag("indicator_alert_threshold_input")
+                        )
+                        if (selectedIndicator.latestValue != null) {
+                            OutlinedButton(
+                                onClick = {
+                                    indThresholdText = String.format(Locale.US, "%.2f", selectedIndicator.latestValue)
+                                }
+                            ) {
+                                Text(strings.useLivePrice, style = MaterialTheme.typography.labelSmall, color = InfoBlue)
+                            }
+                        }
+                        Button(
+                            onClick = {
+                                val thresh = indThresholdText.replace(',', '.').toDoubleOrNull() ?: return@Button
+                                onAddIndicatorAlert(
+                                    selectedIndicator.scriptId,
+                                    selectedIndicator.plotTitle,
+                                    indCondition,
+                                    thresh
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                            modifier = Modifier.testTag("add_indicator_alert_button")
+                        ) {
+                            Icon(Icons.Default.AddAlert, contentDescription = strings.alertCreateBtn, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.add, fontWeight = FontWeight.Bold)
+                        }
+                    }
+
+                    if (selectedIndicator.plotTitle.contains("RSI", ignoreCase = true)) {
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            listOf(
+                                Triple(strings.alertRsiOverbought, "70", "INDICATOR_ABOVE"),
+                                Triple(strings.alertRsiMidline, "50", "INDICATOR_CROSS"),
+                                Triple(strings.alertRsiOversold, "30", "INDICATOR_BELOW")
+                            ).forEach { (label, valStr, presetCond) ->
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("rsi_preset_$valStr")
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(palette.card)
+                                        .border(1.dp, InfoBlue.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            indThresholdText = valStr
+                                            indCondition = presetCond
+                                        }
+                                        .padding(vertical = 5.dp, horizontal = 4.dp)
+                                ) {
+                                    Text(label, style = MaterialTheme.typography.labelSmall, color = InfoBlue, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = strings.alertNoOverlayPriceCrossHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Button(
+                            onClick = {
+                                onAddIndicatorAlert(
+                                    selectedIndicator.scriptId,
+                                    selectedIndicator.plotTitle,
+                                    indCondition,
+                                    null
+                                )
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                            modifier = Modifier.testTag("add_indicator_alert_button")
+                        ) {
+                            Icon(Icons.Default.AddAlert, contentDescription = strings.alertCreateBtn, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.add, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // Webhook URL
+            val webhookValidation = if (webhookInput.isBlank()) {
+                com.example.data.security.UrlSecurityValidator.ValidationResult(true)
+            } else {
+                com.example.data.security.UrlSecurityValidator.validateHttpsEndpoint(webhookInput)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedTextField(
+                    value = webhookInput,
+                    onValueChange = { next ->
+                        webhookInput = next
+                        val trimmed = next.trim()
+                        if (trimmed.isEmpty() || com.example.data.security.UrlSecurityValidator.validateHttpsEndpoint(trimmed).isValid) {
+                            onSaveWebhook(trimmed)
+                        }
+                    },
+                    label = { Text(strings.webhookUrlLabel, style = MaterialTheme.typography.labelSmall) },
+                    isError = webhookInput.isNotBlank() && !webhookValidation.isValid,
+                    supportingText = if (webhookInput.isNotBlank() && !webhookValidation.isValid) {
+                        { Text(webhookValidation.errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall) }
+                    } else null,
+                    trailingIcon = {
+                        if (webhookInput.isNotEmpty()) {
+                            IconButton(onClick = {
+                                webhookInput = ""
+                                onSaveWebhook("")
+                            }) {
+                                Icon(Icons.Default.Close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = InfoBlue,
+                        unfocusedBorderColor = palette.border,
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary
+                    ),
+                    modifier = Modifier.weight(1f).testTag("webhook_url_input")
+                )
+                OutlinedButton(
+                    onClick = { onTestWebhook(webhookInput) },
+                    modifier = Modifier.testTag("test_webhook_button")
+                ) {
+                    Text(strings.testWebhook, style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
+            SettingsToggleRow(strings.alertSoundLabel, null, alertSoundEnabled, onSetAlertSound)
+            Spacer(Modifier.height(6.dp))
+            SettingsToggleRow(strings.alertVibrateLabel, null, alertVibrateEnabled, onSetAlertVibrate)
+
+            Spacer(Modifier.height(6.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                FilterChip(
+                    selected = onlyCurrentSymbol,
+                    onClick = { onlyCurrentSymbol = true },
+                    label = { Text("${strings.currentMarketAlerts} (${symbolMeta.displayName})") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = palette.accentDim,
+                        selectedLabelColor = palette.accent
+                    )
+                )
+                FilterChip(
+                    selected = !onlyCurrentSymbol,
+                    onClick = { onlyCurrentSymbol = false },
+                    label = { Text("${strings.allMarketsAlerts} (${rules.size})") },
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = palette.accentDim,
+                        selectedLabelColor = palette.accent
+                    )
+                )
+            }
+
+                        HorizontalDivider(color = palette.border)
+                    }
+                }
+                items(displayedRules, key = { "rule_${it.id}" }) { r ->
+                    val isInd = AlertDispatcher.isIndicatorCondition(r.conditionType)
+                    val (_, plotTitle) = AlertDispatcher.parseIndicatorSignal(r.signalName)
+                    val condLabel = when (r.conditionType) {
+                        "PRICE_ABOVE", "INDICATOR_ABOVE" -> strings.conditionAbove
+                        "PRICE_BELOW", "INDICATOR_BELOW" -> strings.conditionBelow
+                        "PRICE_CROSS", "INDICATOR_CROSS" -> strings.alertConditionCross
+                        "PRICE_CROSS_IND_ABOVE" -> strings.alertPriceCrossIndAbove
+                        "PRICE_CROSS_IND_BELOW" -> strings.alertPriceCrossIndBelow
+                        else -> r.conditionType
+                    }
+                    val targetDesc = if (isInd) {
+                        if (AlertDispatcher.isPriceCrossIndicatorCondition(r.conditionType)) {
+                            "$plotTitle · $condLabel"
+                        } else {
+                            "$plotTitle · $condLabel ${r.thresholdPrice?.let { String.format(Locale.US, "%.2f", it) } ?: ""}"
+                        }
+                    } else {
+                        "${r.thresholdPrice ?: r.signalName}"
+                    }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.card)
+                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(if (isInd) InfoBlue.copy(alpha = 0.2f) else WarnOrange.copy(alpha = 0.2f))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = if (isInd) strings.alertIndicatorBadge else strings.alertPriceBadge,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isInd) InfoBlue else WarnOrange,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Text("${r.symbol} • $condLabel", style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
+                            }
+                            Text(targetDesc, style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                        }
+                        if (r.thresholdPrice != null) {
+                            IconButton(
+                                onClick = { editingRule = r },
+                                modifier = Modifier.testTag("edit_alert_${r.id}")
+                            ) {
+                                Icon(Icons.Default.Edit, contentDescription = strings.editAlertTitle, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                        Switch(
+                            checked = r.enabled,
+                            onCheckedChange = { onToggleRule(r) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
+                        )
+                        IconButton(onClick = { onDeleteRule(r.id) }) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete alert", tint = palette.bear, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+
+                item {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(top = 6.dp),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(strings.alertHistory, style = MaterialTheme.typography.labelMedium, color = palette.textSecondary)
+                        if (events.isNotEmpty()) {
+                            TextButton(
+                                onClick = onClearEvents,
+                                modifier = Modifier.testTag("clear_alert_events_button")
+                            ) {
+                                Text(strings.clearAlertHistory, style = MaterialTheme.typography.labelSmall, color = palette.bear)
+                            }
+                        }
+                    }
+                }
+                if (events.isEmpty()) {
+                    item {
+                        Text(strings.noAlertsYet, style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
+                    }
+                } else {
+                    items(events, key = { "ev_${it.id}" }) { ev ->
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.bgVoid)
+                                .padding(8.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text("${ev.symbol} • ${ev.title}", style = MaterialTheme.typography.labelMedium, color = palette.accent)
+                                Text(ev.message, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                            }
+                            if (ev.webhookStatus != "NONE") {
+                                Text(ev.webhookStatus, style = MaterialTheme.typography.labelSmall, color = if (ev.webhookSent) palette.bull else palette.bear)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    editingRule?.let { ruleToEdit ->
+        val isIndRule = AlertDispatcher.isIndicatorCondition(ruleToEdit.conditionType)
+        var editCond by remember(ruleToEdit.id) { mutableStateOf(ruleToEdit.conditionType) }
+        var editPrice by remember(ruleToEdit.id) {
+            mutableStateOf(
+                ruleToEdit.thresholdPrice?.let {
+                    if (isIndRule) String.format(Locale.US, "%.2f", it)
+                    else PineTechnicalLib.formatPrice(it, symbolMeta.minTick)
+                } ?: ""
+            )
+        }
+        val condOptions = if (isIndRule) {
+            listOf(
+                "INDICATOR_ABOVE" to strings.conditionAbove,
+                "INDICATOR_BELOW" to strings.conditionBelow,
+                "INDICATOR_CROSS" to strings.alertConditionCross
+            )
+        } else {
+            listOf(
+                "PRICE_ABOVE" to strings.conditionAbove,
+                "PRICE_BELOW" to strings.conditionBelow,
+                "PRICE_CROSS" to strings.alertConditionCross
+            )
+        }
+        AlertDialog(
+            onDismissRequest = { editingRule = null },
+            containerColor = palette.surface,
+            title = {
+                Text("${strings.editAlertTitle} • ${ruleToEdit.symbol}", color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        condOptions.forEach { (code, lbl) ->
+                            val sel = editCond == code
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (sel) palette.accentDim else palette.card)
+                                    .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                    .clickable { editCond = code }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp)
+                            ) {
+                                Text(lbl, style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textSecondary)
+                            }
+                        }
+                    }
+                    OutlinedTextField(
+                        value = editPrice,
+                        onValueChange = { editPrice = it },
+                        label = { Text(if (isIndRule) strings.alertTargetValue else strings.targetPrice, style = MaterialTheme.typography.labelSmall) },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.border,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary
+                        ),
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        val p = editPrice.replace(',', '.').toDoubleOrNull()
+                        if (p != null && (isIndRule || p > 0.0)) {
+                            onUpdateRule(ruleToEdit, editCond, p)
+                            editingRule = null
+                        }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent)
+                ) {
+                    Text(strings.drawSaveCoords, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { editingRule = null }) {
+                    Text("✕", color = palette.textSecondary)
+                }
+            }
+        )
+    }
+}
+
+@Composable
+fun SettingsSheet(
+    prefs: AppPrefs,
+    customProviders: List<CustomProviderEntity>,
+    cachedCandleCount: Int,
+    configuredConnectionCount: Int,
+    onSetLanguage: (AppLanguage) -> Unit,
+    onSetFullScreenImmersive: (Boolean) -> Unit,
+    onSetPreferPolling: (Boolean) -> Unit,
+    onSetShowGrid: (Boolean) -> Unit,
+    onSetShowVolume: (Boolean) -> Unit,
+    onSetShowCountdown: (Boolean) -> Unit,
+    onSetShowLegendHud: (Boolean) -> Unit,
+    onSetCrosshairMagnet: (Boolean) -> Unit,
+    onSetCandleColors: (Long, Long) -> Unit,
+    onApplyThemePreset: (ThemePresetSpec) -> Unit,
+    onSetDarkMode: (Boolean) -> Unit,
+    onSetAccentColor: (Long) -> Unit,
+    onSetChartBgColor: (Long) -> Unit,
+    onSetProviderHidden: (providerId: String, hidden: Boolean) -> Unit,
+    onSetHistoryTargetBars: (Int) -> Unit,
+    onOpenBrokersHub: () -> Unit,
+    onClearCandleCache: () -> Unit,
+    onClearAllDrawings: () -> Unit,
+    onDismiss: () -> Unit,
+    onExportBackupJson: ((String) -> Unit) -> Unit = {},
+    onImportBackupJson: (String) -> Unit = {},
+    onNotifyMessage: (String) -> Unit = {},
+    onOpenPineManager: () -> Unit = {}
+) {
+    BackHandler { onDismiss() }
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    val clipboard = LocalClipboardManager.current
+    var selectedTab by remember { mutableIntStateOf(0) } // 0=General, 1=Chart
+    var showProvidersVisibility by remember { mutableStateOf(false) }
+
+    val allProviders = remember(customProviders) {
+        ProviderCatalog.builtInProviders + customProviders.mapNotNull {
+            ProviderCatalog.findSpec(it.providerId, customProviders)
+        }
+    }
+
+    Surface(
+        color = palette.surface,
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .heightIn(max = 650.dp)
+    ) {
+        Column(modifier = Modifier.padding(16.dp)) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(strings.settingsTitle, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_settings_button")) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
+                }
+            }
+
+            // Brokers, Exchanges & Custom API Engine Banner Card
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("open_brokers_hub_button")
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.accentDim)
+                    .border(1.dp, palette.accent, RoundedCornerShape(10.dp))
+                    .clickable { onOpenBrokersHub() }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(strings.openBrokersHubTitle, style = MaterialTheme.typography.titleSmall, color = palette.accent, fontWeight = FontWeight.Bold)
+                    Text(strings.openBrokersHubSub, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
+                }
+                Text(
+                    text = "$configuredConnectionCount/${allProviders.size}",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = palette.onAccent,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(palette.accent)
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                )
+            }
+
+            Spacer(Modifier.height(8.dp))
+
+            // Pine Script v6 Card (strictly accessible from Settings)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("open_pine_manager_from_settings")
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.card)
+                    .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                    .clickable { onOpenPineManager() }
+                    .padding(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Icon(Icons.Default.Code, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
+                Spacer(Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(strings.pineSettingsCardTitle, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                    Text(strings.pineSettingsCardSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                }
+                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.accent)
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            // Settings sub-tabs (General & Chart)
+            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                listOf(
+                    0 to strings.settingsTabGeneral,
+                    1 to strings.settingsTabChart
+                ).forEach { (idx, label) ->
+                    val sel = selectedTab == idx
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("settings_tab_$idx")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (sel) palette.accentDim else palette.card)
+                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                            .clickable { selectedTab = idx }
+                            .padding(vertical = 8.dp)
+                    ) {
+                        Text(label, style = MaterialTheme.typography.labelMedium, color = if (sel) palette.accent else palette.textSecondary, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(10.dp))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState()),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                when (selectedTab) {
+                    0 -> {
+                        // Language Switcher
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .padding(12.dp)
+                        ) {
+                            Text(strings.languageSetting, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                AppLanguage.entries.forEach { lang ->
+                                    val selected = prefs.language == lang
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("lang_option_${lang.code}")
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (selected) palette.accentDim else palette.bgVoid)
+                                            .border(1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                            .clickable { onSetLanguage(lang) }
+                                            .padding(vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            lang.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selected) palette.accent else palette.textSecondary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingsToggleRow(
+                            title = strings.fullScreenModeLabel,
+                            subtitle = strings.fullScreenModeSub,
+                            checked = prefs.fullScreenImmersive,
+                            onCheckedChange = onSetFullScreenImmersive
+                        )
+
+                        SettingsToggleRow(
+                            title = strings.preferPollingSetting,
+                            subtitle = strings.preferPollingSubtitle,
+                            checked = prefs.preferRestPolling,
+                            onCheckedChange = onSetPreferPolling
+                        )
+
+                        // History Depth Selector (expanded for deep backfill)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .padding(12.dp)
+                        ) {
+                            Text(strings.historyDepthLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                listOf(2000, 5000, 10000, 20000).forEach { depth ->
+                                    val sel = prefs.historyTargetBars == depth
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (sel) palette.accentDim else palette.bgVoid)
+                                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                            .clickable { onSetHistoryTargetBars(depth) }
+                                            .padding(vertical = 8.dp)
+                                    ) {
+                                        Text("$depth", style = MaterialTheme.typography.labelMedium, color = if (sel) palette.accent else palette.textSecondary)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Visible Brokers & Exchanges Toggle Section
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .padding(12.dp)
+                        ) {
+                            val visibleCount = allProviders.count { it.providerId !in prefs.hiddenProviderIds }
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("toggle_visible_exchanges_section")
+                                    .clickable { showProvidersVisibility = !showProvidersVisibility },
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(strings.visibleExchangesLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                    Text(
+                                        "${strings.visibleExchangesSub} ($visibleCount/${allProviders.size})",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.textSecondary
+                                    )
+                                }
+                                Icon(
+                                    imageVector = if (showProvidersVisibility) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    contentDescription = null,
+                                    tint = palette.accent
+                                )
+                            }
+
+                            if (showProvidersVisibility) {
+                                Spacer(Modifier.height(8.dp))
+                                HorizontalDivider(color = palette.border)
+                                Spacer(Modifier.height(6.dp))
+                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                    allProviders.forEach { spec ->
+                                        val isVisible = spec.providerId !in prefs.hiddenProviderIds
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(palette.bgVoid)
+                                                .padding(horizontal = 10.dp, vertical = 4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.SpaceBetween
+                                        ) {
+                                            Text(
+                                                text = spec.displayName,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.textPrimary,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Switch(
+                                                checked = isVisible,
+                                                onCheckedChange = { checked ->
+                                                    onSetProviderHidden(spec.providerId, !checked)
+                                                },
+                                                colors = SwitchDefaults.colors(
+                                                    checkedThumbColor = palette.onAccent,
+                                                    checkedTrackColor = palette.accent
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Cache stats + Clear actions
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .padding(12.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(strings.cachedBarsStats, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                            Text("$cachedCandleCount", style = MaterialTheme.typography.labelLarge, color = palette.accent, fontWeight = FontWeight.Bold)
+                        }
+
+                        OutlinedButton(
+                            onClick = onClearCandleCache,
+                            modifier = Modifier.fillMaxWidth().testTag("clear_cache_button")
+                        ) {
+                            Text(strings.clearCacheBtn, color = palette.bear)
+                        }
+
+                        OutlinedButton(
+                            onClick = onClearAllDrawings,
+                            modifier = Modifier.fillMaxWidth().testTag("settings_clear_drawings_button")
+                        ) {
+                            Text(strings.clearDrawingsBtn, color = palette.textSecondary)
+                        }
+
+                        // Local JSON Backup & Restore (Clipboard, zero storage permissions)
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .padding(12.dp)
+                        ) {
+                            Text(strings.backupTitle, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                            Spacer(Modifier.height(3.dp))
+                            Text(strings.backupSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        onExportBackupJson { json ->
+                                            clipboard.setText(AnnotatedString(json))
+                                            onNotifyMessage(strings.backupCopiedMsg)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("export_backup_button")
+                                ) {
+                                    Icon(Icons.Default.ContentCopy, contentDescription = strings.exportBackupBtn, tint = palette.accent, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(strings.exportBackupBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
+                                Button(
+                                    onClick = {
+                                        val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                        if (clip.isBlank()) {
+                                            onNotifyMessage(strings.backupInvalidMsg)
+                                        } else {
+                                            onImportBackupJson(clip)
+                                        }
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("import_backup_button")
+                                ) {
+                                    Icon(Icons.Default.ContentPaste, contentDescription = strings.importBackupBtn, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(strings.importBackupBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
+                            }
+                        }
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.bgVoid)
+                                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                                .padding(12.dp)
+                        ) {
+                            Text(strings.aboutLicenseTitle, style = MaterialTheme.typography.labelLarge, color = palette.accent)
+                            Spacer(Modifier.height(4.dp))
+                            Text(strings.aboutLicenseBody, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                        }
+                    }
+
+                    1 -> {
+                        // Light / Dark Mode Switcher
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .padding(12.dp)
+                        ) {
+                            Text(strings.themeModeLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                            Spacer(Modifier.height(8.dp))
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(true to strings.darkModeBtn, false to strings.lightModeBtn).forEach { (darkOpt, label) ->
+                                    val sel = prefs.isDarkMode == darkOpt
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("theme_mode_${if (darkOpt) "dark" else "light"}")
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (sel) palette.accentDim else palette.bgVoid)
+                                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                            .clickable { onSetDarkMode(darkOpt) }
+                                            .padding(vertical = 10.dp)
+                                    ) {
+                                        Text(label, style = MaterialTheme.typography.labelLarge, color = if (sel) palette.accent else palette.textSecondary, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Theme Presets
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .padding(12.dp)
+                        ) {
+                            Text(strings.themePresetsLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DegenThemePresets.presets.forEach { preset ->
+                                    val sel = prefs.themePresetId == preset.id
+                                    val title = if (strings.language == AppLanguage.ES) preset.labelEs else preset.labelEn
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .testTag("theme_preset_${preset.id}")
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (sel) palette.accentDim else palette.bgVoid)
+                                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                            .clickable { onApplyThemePreset(preset) }
+                                            .padding(horizontal = 10.dp, vertical = 8.dp)
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                            Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bgHex)).border(1.dp, palette.border, CircleShape))
+                                            Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bullHex)))
+                                            Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bearHex)))
+                                            Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.accentHex)))
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(title, style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textSecondary)
+                                    }
+                                }
+                            }
+                        }
+
+                        // Custom Accent Color Swatches
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .padding(12.dp)
+                        ) {
+                            Text(strings.accentColorLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DegenThemePresets.accentSwatches.forEach { hex ->
+                                    val sel = prefs.accentColorHex == hex
+                                    val c = Color(hex)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(c)
+                                            .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
+                                            .clickable { onSetAccentColor(hex) }
+                                    ) {
+                                        if (sel) {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Custom Chart Background Color Swatches
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .padding(12.dp)
+                        ) {
+                            Text(strings.chartBgColorLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                            Spacer(Modifier.height(8.dp))
+                            val bgSwatches = DegenThemePresets.chartBgDarkSwatches + DegenThemePresets.chartBgLightSwatches
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                bgSwatches.forEachIndexed { idx, hex ->
+                                    val sel = prefs.chartBgColorHex == hex
+                                    val c = Color(hex)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .testTag("chart_bg_swatch_$idx")
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(c)
+                                            .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.accent else palette.border, CircleShape)
+                                            .clickable { onSetChartBgColor(hex) }
+                                    ) {
+                                        if (sel) {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // Independent Bull & Bear Candle Color Pickers + Quick Pair Presets
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .padding(12.dp)
+                        ) {
+                            Text(strings.candleThemeLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                            Spacer(Modifier.height(8.dp))
+
+                            Text(strings.bullCandleColorLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                            Spacer(Modifier.height(5.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DegenThemePresets.bullCandleSwatches.forEachIndexed { idx, hex ->
+                                    val sel = prefs.bullCandleColorHex == hex
+                                    val c = Color(hex)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .testTag("bull_color_swatch_$idx")
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(c)
+                                            .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
+                                            .clickable { onSetCandleColors(hex, prefs.bearCandleColorHex) }
+                                    ) {
+                                        if (sel) {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+                            Text(strings.bearCandleColorLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                            Spacer(Modifier.height(5.dp))
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                DegenThemePresets.bearCandleSwatches.forEachIndexed { idx, hex ->
+                                    val sel = prefs.bearCandleColorHex == hex
+                                    val c = Color(hex)
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .testTag("bear_color_swatch_$idx")
+                                            .size(28.dp)
+                                            .clip(CircleShape)
+                                            .background(c)
+                                            .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
+                                            .clickable { onSetCandleColors(prefs.bullCandleColorHex, hex) }
+                                    ) {
+                                        if (sel) {
+                                            Icon(
+                                                Icons.Default.Check,
+                                                contentDescription = null,
+                                                tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Spacer(Modifier.height(10.dp))
+                            val themes = listOf(
+                                Triple("Neon", 0xFF00E676L, 0xFFFF3B69L),
+                                Triple("TradingView", 0xFF089981L, 0xFFF23645L),
+                                Triple("Nord", 0xFF26A69AL, 0xFFEF5350L),
+                                Triple("Lime/Blue", 0xFFCCFF00L, 0xFF2962FFL),
+                                Triple("Amber/Rose", 0xFFFACC15L, 0xFFE91E63L),
+                                Triple("B/W Pro", 0xFF10B981L, 0xFF475569L)
+                            )
+                            Row(
+                                modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                themes.forEach { (title, bull, bear) ->
+                                    val sel = prefs.bullCandleColorHex == bull && prefs.bearCandleColorHex == bear
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (sel) palette.accentDim else palette.bgVoid)
+                                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                            .clickable { onSetCandleColors(bull, bear) }
+                                            .padding(vertical = 7.dp, horizontal = 9.dp)
+                                    ) {
+                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            Box(Modifier.size(10.dp).background(Color(bull), RoundedCornerShape(2.dp)))
+                                            Box(Modifier.size(10.dp).background(Color(bear), RoundedCornerShape(2.dp)))
+                                        }
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(title, style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textSecondary)
+                                    }
+                                }
+                            }
+                        }
+
+                        SettingsToggleRow(strings.showGridLabel, null, prefs.showGrid, onSetShowGrid)
+                        SettingsToggleRow(strings.showVolumeLabel, null, prefs.showVolume, onSetShowVolume)
+                        SettingsToggleRow(strings.showCountdownLabel, null, prefs.showCountdown, onSetShowCountdown)
+                        SettingsToggleRow(strings.showHudLabel, null, prefs.showLegendHud, onSetShowLegendHud)
+                        SettingsToggleRow(strings.crosshairMagnetLabel, null, prefs.crosshairMagnet, onSetCrosshairMagnet)
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsToggleRow(
+    title: String,
+    subtitle: String?,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    val palette = LocalDegenColors.current
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.card)
+            .padding(horizontal = 12.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween
+    ) {
+        Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+            Text(title, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+            if (!subtitle.isNullOrBlank()) {
+                Text(subtitle, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+            }
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
+        )
+    }
+}

@@ -1,0 +1,405 @@
+package com.example.data.local
+
+import android.content.Context
+import androidx.datastore.core.DataStore
+import androidx.datastore.preferences.core.PreferenceDataStoreFactory
+import androidx.datastore.preferences.core.Preferences
+import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
+import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
+import androidx.datastore.preferences.core.stringSetPreferencesKey
+import androidx.datastore.preferences.preferencesDataStoreFile
+import com.example.i18n.AppLanguage
+import com.example.model.ChartType
+import com.example.model.ExchangeId
+import com.example.model.Timeframe
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.map
+import java.util.concurrent.ConcurrentHashMap
+
+private val dataStoreCache = ConcurrentHashMap<String, DataStore<Preferences>>()
+
+private fun getOrCreateDataStore(context: Context): DataStore<Preferences> {
+    val appCtx = context.applicationContext
+    val key = appCtx.filesDir.absolutePath
+    return dataStoreCache[key] ?: synchronized(dataStoreCache) {
+        dataStoreCache.getOrPut(key) {
+            PreferenceDataStoreFactory.create(
+                produceFile = { appCtx.preferencesDataStoreFile("degenview_prefs") }
+            )
+        }
+    }
+}
+
+val DEFAULT_FAVORITE_DRAWING_TOOLS: Set<String> = setOf(
+    "HORIZONTAL_LINE",
+    "TREND_LINE",
+    "FIB_RETRACEMENT",
+    "RECTANGLE",
+    "LONG_POSITION",
+    "SHORT_POSITION",
+    "TEXT_NOTE"
+)
+
+val DEFAULT_FAVORITE_INDICATORS: Set<String> = setOf(
+    "builtin_mew_evo_v4",
+    "cat_ema_ribbon",
+    "cat_rsi",
+    "cat_macd",
+    "cat_supertrend"
+)
+
+data class AppPrefs(
+    val language: AppLanguage = AppLanguage.ES,
+    val activeProviderId: String = ExchangeId.BITGET_FUTURES.id,
+    val activeSymbol: String = "BTCUSDT",
+    val activeTimeframe: Timeframe = Timeframe.M5,
+    val preferRestPolling: Boolean = false,
+    val webhookUrl: String = "",
+    // Chart appearance & terminal settings
+    val showGrid: Boolean = true,
+    val showVolume: Boolean = true,
+    val showCountdown: Boolean = true,
+    val showLegendHud: Boolean = true,
+    val crosshairMagnet: Boolean = true,
+    val bullCandleColorHex: Long = 0xFF00E676L,
+    val bearCandleColorHex: Long = 0xFFFF3B69L,
+    val historyTargetBars: Int = 5000,
+    val alertSoundEnabled: Boolean = true,
+    val alertVibrateEnabled: Boolean = true,
+    val drawingColorHex: Long = 0xFFCCFF00L,
+    // Immersive full-screen & theme customization
+    val fullScreenImmersive: Boolean = true,
+    val isDarkMode: Boolean = true,
+    val themePresetId: String = "NORD_NEON",
+    val accentColorHex: Long = 0xFFCCFF00L,
+    val chartBgColorHex: Long = 0xFF131722L,
+    val chartSurfaceColorHex: Long = 0xFF1E222DL,
+    val gridColorHex: Long = 0xFF1B202EL,
+    // Subpane height ratio (0.14..0.62)
+    val subpaneHeightFraction: Float = 0.28f,
+    val chartType: ChartType = ChartType.CANDLES,
+    // Provider visibility & favorites
+    val hiddenProviderIds: Set<String> = emptySet(),
+    val favoriteDrawingTools: Set<String> = DEFAULT_FAVORITE_DRAWING_TOOLS,
+    val favoriteIndicatorIds: Set<String> = DEFAULT_FAVORITE_INDICATORS,
+    // Indicator legend visibility & subpane order persistence
+    val hiddenIndicatorIds: Set<String> = emptySet(),
+    val subpaneOrder: List<String> = emptyList()
+) {
+    val activeExchange: ExchangeId
+        get() = ExchangeId.fromId(activeProviderId)
+}
+
+class PreferencesStore(private val context: Context) {
+
+    private object Keys {
+        val LANGUAGE = stringPreferencesKey("language")
+        val EXCHANGE = stringPreferencesKey("active_exchange")
+        val SYMBOL = stringPreferencesKey("active_symbol")
+        val TIMEFRAME = stringPreferencesKey("active_timeframe")
+        val PREFER_REST_POLLING = booleanPreferencesKey("prefer_rest_polling")
+        val WEBHOOK_URL = stringPreferencesKey("webhook_url")
+        val SHOW_GRID = booleanPreferencesKey("show_grid")
+        val SHOW_VOLUME = booleanPreferencesKey("show_volume")
+        val SHOW_COUNTDOWN = booleanPreferencesKey("show_countdown")
+        val SHOW_LEGEND_HUD = booleanPreferencesKey("show_legend_hud")
+        val CROSSHAIR_MAGNET = booleanPreferencesKey("crosshair_magnet")
+        val BULL_COLOR = longPreferencesKey("bull_candle_color")
+        val BEAR_COLOR = longPreferencesKey("bear_candle_color")
+        val HISTORY_TARGET_BARS = intPreferencesKey("history_target_bars")
+        val ALERT_SOUND = booleanPreferencesKey("alert_sound")
+        val ALERT_VIBRATE = booleanPreferencesKey("alert_vibrate")
+        val DRAWING_COLOR = longPreferencesKey("drawing_color")
+
+        val FULL_SCREEN_IMMERSIVE = booleanPreferencesKey("full_screen_immersive")
+        val IS_DARK_MODE = booleanPreferencesKey("is_dark_mode")
+        val THEME_PRESET_ID = stringPreferencesKey("theme_preset_id")
+        val ACCENT_COLOR = longPreferencesKey("accent_color")
+        val CHART_BG_COLOR = longPreferencesKey("chart_bg_color")
+        val CHART_SURFACE_COLOR = longPreferencesKey("chart_surface_color")
+        val GRID_COLOR = longPreferencesKey("grid_color")
+        val SUBPANE_HEIGHT_FRACTION = floatPreferencesKey("subpane_height_fraction")
+        val CHART_TYPE = stringPreferencesKey("chart_type")
+        val HIDDEN_PROVIDER_IDS = stringSetPreferencesKey("hidden_provider_ids")
+        val FAVORITE_DRAWING_TOOLS = stringSetPreferencesKey("favorite_drawing_tools")
+        val FAVORITE_INDICATOR_IDS = stringSetPreferencesKey("favorite_indicator_ids")
+        val HIDDEN_INDICATOR_IDS = stringSetPreferencesKey("hidden_indicator_ids")
+        val SUBPANE_ORDER = stringPreferencesKey("subpane_order")
+    }
+
+    val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
+        val isDark = p[Keys.IS_DARK_MODE] ?: true
+        val rawProvider = p[Keys.EXCHANGE] ?: ExchangeId.BITGET_FUTURES.id
+        val normalizedProvider = when (rawProvider) {
+            "BITGET_SPOT" -> ExchangeId.BITGET_FUTURES.id
+            "BINANCE_FUTURES" -> ExchangeId.BINANCE_SPOT.id
+            else -> rawProvider
+        }
+        AppPrefs(
+            language = AppLanguage.fromCode(p[Keys.LANGUAGE] ?: AppLanguage.ES.code),
+            activeProviderId = normalizedProvider,
+            activeSymbol = p[Keys.SYMBOL] ?: "BTCUSDT",
+            activeTimeframe = Timeframe.fromCode(p[Keys.TIMEFRAME] ?: Timeframe.M5.code),
+            preferRestPolling = p[Keys.PREFER_REST_POLLING] ?: false,
+            webhookUrl = p[Keys.WEBHOOK_URL] ?: "",
+            showGrid = p[Keys.SHOW_GRID] ?: true,
+            showVolume = p[Keys.SHOW_VOLUME] ?: true,
+            showCountdown = p[Keys.SHOW_COUNTDOWN] ?: true,
+            showLegendHud = p[Keys.SHOW_LEGEND_HUD] ?: true,
+            crosshairMagnet = p[Keys.CROSSHAIR_MAGNET] ?: true,
+            bullCandleColorHex = p[Keys.BULL_COLOR] ?: 0xFF00E676L,
+            bearCandleColorHex = p[Keys.BEAR_COLOR] ?: 0xFFFF3B69L,
+            historyTargetBars = (p[Keys.HISTORY_TARGET_BARS] ?: 5000).coerceIn(1000, 25000),
+            alertSoundEnabled = p[Keys.ALERT_SOUND] ?: true,
+            alertVibrateEnabled = p[Keys.ALERT_VIBRATE] ?: true,
+            drawingColorHex = p[Keys.DRAWING_COLOR] ?: 0xFFCCFF00L,
+            fullScreenImmersive = p[Keys.FULL_SCREEN_IMMERSIVE] ?: true,
+            isDarkMode = isDark,
+            themePresetId = p[Keys.THEME_PRESET_ID] ?: "NORD_NEON",
+            accentColorHex = p[Keys.ACCENT_COLOR] ?: if (isDark) 0xFFCCFF00L else 0xFF2962FFL,
+            chartBgColorHex = p[Keys.CHART_BG_COLOR] ?: if (isDark) 0xFF131722L else 0xFFF4F6FAL,
+            chartSurfaceColorHex = p[Keys.CHART_SURFACE_COLOR] ?: if (isDark) 0xFF1E222DL else 0xFFFFFFFFL,
+            gridColorHex = p[Keys.GRID_COLOR] ?: if (isDark) 0xFF1B202EL else 0xFFE2E8F0L,
+            subpaneHeightFraction = (p[Keys.SUBPANE_HEIGHT_FRACTION] ?: 0.28f).coerceIn(0.14f, 0.68f),
+            chartType = ChartType.fromCode(p[Keys.CHART_TYPE] ?: ChartType.CANDLES.code),
+            hiddenProviderIds = p[Keys.HIDDEN_PROVIDER_IDS] ?: emptySet(),
+            favoriteDrawingTools = p[Keys.FAVORITE_DRAWING_TOOLS] ?: DEFAULT_FAVORITE_DRAWING_TOOLS,
+            favoriteIndicatorIds = p[Keys.FAVORITE_INDICATOR_IDS] ?: DEFAULT_FAVORITE_INDICATORS,
+            hiddenIndicatorIds = p[Keys.HIDDEN_INDICATOR_IDS] ?: emptySet(),
+            subpaneOrder = p[Keys.SUBPANE_ORDER]
+                ?.split("|")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
+        )
+    }
+
+    suspend fun setLanguage(language: AppLanguage) {
+        context.dataStore.edit { it[Keys.LANGUAGE] = language.code }
+    }
+
+    suspend fun setActiveMarket(providerId: String, symbol: String) {
+        context.dataStore.edit {
+            it[Keys.EXCHANGE] = providerId
+            it[Keys.SYMBOL] = symbol
+        }
+    }
+
+    suspend fun setTimeframe(timeframe: Timeframe) {
+        context.dataStore.edit { it[Keys.TIMEFRAME] = timeframe.code }
+    }
+
+    suspend fun setPreferRestPolling(prefer: Boolean) {
+        context.dataStore.edit { it[Keys.PREFER_REST_POLLING] = prefer }
+    }
+
+    suspend fun setWebhookUrl(url: String) {
+        context.dataStore.edit { it[Keys.WEBHOOK_URL] = url.trim() }
+    }
+
+    suspend fun setShowGrid(show: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_GRID] = show }
+    }
+
+    suspend fun setShowVolume(show: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_VOLUME] = show }
+    }
+
+    suspend fun setShowCountdown(show: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_COUNTDOWN] = show }
+    }
+
+    suspend fun setShowLegendHud(show: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_LEGEND_HUD] = show }
+    }
+
+    suspend fun setCrosshairMagnet(magnet: Boolean) {
+        context.dataStore.edit { it[Keys.CROSSHAIR_MAGNET] = magnet }
+    }
+
+    suspend fun setCandleColors(bullHex: Long, bearHex: Long) {
+        context.dataStore.edit {
+            it[Keys.BULL_COLOR] = bullHex
+            it[Keys.BEAR_COLOR] = bearHex
+        }
+    }
+
+    suspend fun setBullCandleColor(bullHex: Long) {
+        context.dataStore.edit { it[Keys.BULL_COLOR] = bullHex }
+    }
+
+    suspend fun setBearCandleColor(bearHex: Long) {
+        context.dataStore.edit { it[Keys.BEAR_COLOR] = bearHex }
+    }
+
+    suspend fun setHiddenIndicatorIds(ids: Set<String>) {
+        context.dataStore.edit { it[Keys.HIDDEN_INDICATOR_IDS] = ids }
+    }
+
+    suspend fun setSubpaneOrder(order: List<String>) {
+        context.dataStore.edit { it[Keys.SUBPANE_ORDER] = order.joinToString("|") }
+    }
+
+    suspend fun saveSessionState(
+        hiddenIndicatorIds: Set<String>,
+        subpaneOrder: List<String>,
+        subpaneHeightFraction: Float,
+        currentPrefs: AppPrefs
+    ) {
+        context.dataStore.edit {
+            it[Keys.EXCHANGE] = currentPrefs.activeProviderId
+            it[Keys.SYMBOL] = currentPrefs.activeSymbol
+            it[Keys.TIMEFRAME] = currentPrefs.activeTimeframe.code
+            it[Keys.CHART_TYPE] = currentPrefs.chartType.code
+            it[Keys.SHOW_GRID] = currentPrefs.showGrid
+            it[Keys.SHOW_VOLUME] = currentPrefs.showVolume
+            it[Keys.SHOW_COUNTDOWN] = currentPrefs.showCountdown
+            it[Keys.SHOW_LEGEND_HUD] = currentPrefs.showLegendHud
+            it[Keys.CROSSHAIR_MAGNET] = currentPrefs.crosshairMagnet
+            it[Keys.BULL_COLOR] = currentPrefs.bullCandleColorHex
+            it[Keys.BEAR_COLOR] = currentPrefs.bearCandleColorHex
+            it[Keys.DRAWING_COLOR] = currentPrefs.drawingColorHex
+            it[Keys.IS_DARK_MODE] = currentPrefs.isDarkMode
+            it[Keys.THEME_PRESET_ID] = currentPrefs.themePresetId
+            it[Keys.ACCENT_COLOR] = currentPrefs.accentColorHex
+            it[Keys.CHART_BG_COLOR] = currentPrefs.chartBgColorHex
+            it[Keys.CHART_SURFACE_COLOR] = currentPrefs.chartSurfaceColorHex
+            it[Keys.GRID_COLOR] = currentPrefs.gridColorHex
+            it[Keys.SUBPANE_HEIGHT_FRACTION] = subpaneHeightFraction.coerceIn(0.14f, 0.68f)
+            it[Keys.HIDDEN_INDICATOR_IDS] = hiddenIndicatorIds
+            it[Keys.SUBPANE_ORDER] = subpaneOrder.joinToString("|")
+        }
+    }
+
+    suspend fun setHistoryTargetBars(bars: Int) {
+        context.dataStore.edit { it[Keys.HISTORY_TARGET_BARS] = bars.coerceIn(1000, 25000) }
+    }
+
+    suspend fun setAlertSoundEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ALERT_SOUND] = enabled }
+    }
+
+    suspend fun setAlertVibrateEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.ALERT_VIBRATE] = enabled }
+    }
+
+    suspend fun setDrawingColor(colorHex: Long) {
+        context.dataStore.edit { it[Keys.DRAWING_COLOR] = colorHex }
+    }
+
+    suspend fun setFullScreenImmersive(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.FULL_SCREEN_IMMERSIVE] = enabled }
+    }
+
+    suspend fun applyThemePreset(
+        presetId: String,
+        isDarkMode: Boolean,
+        accentHex: Long,
+        bgHex: Long,
+        surfaceHex: Long,
+        gridHex: Long,
+        bullHex: Long? = null,
+        bearHex: Long? = null
+    ) {
+        context.dataStore.edit {
+            it[Keys.THEME_PRESET_ID] = presetId
+            it[Keys.IS_DARK_MODE] = isDarkMode
+            it[Keys.ACCENT_COLOR] = accentHex
+            it[Keys.CHART_BG_COLOR] = bgHex
+            it[Keys.CHART_SURFACE_COLOR] = surfaceHex
+            it[Keys.GRID_COLOR] = gridHex
+            if (bullHex != null) it[Keys.BULL_COLOR] = bullHex
+            if (bearHex != null) it[Keys.BEAR_COLOR] = bearHex
+        }
+    }
+
+    suspend fun setCustomThemeColors(
+        isDarkMode: Boolean? = null,
+        accentHex: Long? = null,
+        bgHex: Long? = null,
+        surfaceHex: Long? = null,
+        gridHex: Long? = null
+    ) {
+        context.dataStore.edit {
+            it[Keys.THEME_PRESET_ID] = "CUSTOM"
+            if (isDarkMode != null) it[Keys.IS_DARK_MODE] = isDarkMode
+            if (accentHex != null) it[Keys.ACCENT_COLOR] = accentHex
+            if (bgHex != null) it[Keys.CHART_BG_COLOR] = bgHex
+            if (surfaceHex != null) it[Keys.CHART_SURFACE_COLOR] = surfaceHex
+            if (gridHex != null) it[Keys.GRID_COLOR] = gridHex
+        }
+    }
+
+    suspend fun setSubpaneHeightFraction(fraction: Float) {
+        context.dataStore.edit { it[Keys.SUBPANE_HEIGHT_FRACTION] = fraction.coerceIn(0.14f, 0.68f) }
+    }
+
+    suspend fun setChartType(chartType: ChartType) {
+        context.dataStore.edit { it[Keys.CHART_TYPE] = chartType.code }
+    }
+
+    suspend fun setProviderHidden(providerId: String, hidden: Boolean) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.HIDDEN_PROVIDER_IDS]?.toMutableSet() ?: mutableSetOf()
+            if (hidden) current.add(providerId) else current.remove(providerId)
+            prefs[Keys.HIDDEN_PROVIDER_IDS] = current
+        }
+    }
+
+    suspend fun toggleFavoriteDrawingTool(toolName: String) {
+        context.dataStore.edit { prefs ->
+            val current = (prefs[Keys.FAVORITE_DRAWING_TOOLS] ?: DEFAULT_FAVORITE_DRAWING_TOOLS).toMutableSet()
+            if (!current.add(toolName) && current.size > 1) {
+                current.remove(toolName)
+            }
+            prefs[Keys.FAVORITE_DRAWING_TOOLS] = current
+        }
+    }
+
+    suspend fun toggleFavoriteIndicator(indicatorId: String) {
+        context.dataStore.edit { prefs ->
+            val current = (prefs[Keys.FAVORITE_INDICATOR_IDS] ?: DEFAULT_FAVORITE_INDICATORS).toMutableSet()
+            if (!current.add(indicatorId)) current.remove(indicatorId)
+            prefs[Keys.FAVORITE_INDICATOR_IDS] = current
+        }
+    }
+
+    suspend fun restoreFromBackup(restored: AppPrefs) {
+        context.dataStore.edit {
+            it[Keys.LANGUAGE] = restored.language.code
+            it[Keys.PREFER_REST_POLLING] = restored.preferRestPolling
+            it[Keys.WEBHOOK_URL] = restored.webhookUrl.trim()
+            it[Keys.SHOW_GRID] = restored.showGrid
+            it[Keys.SHOW_VOLUME] = restored.showVolume
+            it[Keys.SHOW_COUNTDOWN] = restored.showCountdown
+            it[Keys.SHOW_LEGEND_HUD] = restored.showLegendHud
+            it[Keys.CROSSHAIR_MAGNET] = restored.crosshairMagnet
+            it[Keys.BULL_COLOR] = restored.bullCandleColorHex
+            it[Keys.BEAR_COLOR] = restored.bearCandleColorHex
+            it[Keys.HISTORY_TARGET_BARS] = restored.historyTargetBars.coerceIn(1000, 25000)
+            it[Keys.ALERT_SOUND] = restored.alertSoundEnabled
+            it[Keys.ALERT_VIBRATE] = restored.alertVibrateEnabled
+            it[Keys.DRAWING_COLOR] = restored.drawingColorHex
+            it[Keys.FULL_SCREEN_IMMERSIVE] = restored.fullScreenImmersive
+            it[Keys.IS_DARK_MODE] = restored.isDarkMode
+            it[Keys.THEME_PRESET_ID] = restored.themePresetId
+            it[Keys.ACCENT_COLOR] = restored.accentColorHex
+            it[Keys.CHART_BG_COLOR] = restored.chartBgColorHex
+            it[Keys.CHART_SURFACE_COLOR] = restored.chartSurfaceColorHex
+            it[Keys.GRID_COLOR] = restored.gridColorHex
+            it[Keys.SUBPANE_HEIGHT_FRACTION] = restored.subpaneHeightFraction.coerceIn(0.14f, 0.68f)
+            it[Keys.CHART_TYPE] = restored.chartType.code
+            it[Keys.HIDDEN_PROVIDER_IDS] = restored.hiddenProviderIds
+            if (restored.favoriteDrawingTools.isNotEmpty()) {
+                it[Keys.FAVORITE_DRAWING_TOOLS] = restored.favoriteDrawingTools
+            }
+            it[Keys.FAVORITE_INDICATOR_IDS] = restored.favoriteIndicatorIds
+            it[Keys.HIDDEN_INDICATOR_IDS] = restored.hiddenIndicatorIds
+            it[Keys.SUBPANE_ORDER] = restored.subpaneOrder.joinToString("|")
+        }
+    }
+}

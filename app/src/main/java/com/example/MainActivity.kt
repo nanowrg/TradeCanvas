@@ -1,0 +1,1108 @@
+package com.example
+
+import android.os.Bundle
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.CandlestickChart
+import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.Notifications
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Warning
+import androidx.compose.material.icons.outlined.CandlestickChart
+import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
+import androidx.compose.material3.NavigationRail
+import androidx.compose.material3.NavigationRailItem
+import androidx.compose.material3.NavigationRailItemDefaults
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
+import com.example.data.local.AlertEventEntity
+import com.example.data.local.AlertRuleEntity
+import com.example.data.local.ApiConnectionEntity
+import com.example.data.local.ChartDrawingEntity
+import com.example.data.local.CustomProviderEntity
+import com.example.data.local.PineScriptEntity
+import com.example.data.local.WatchlistEntity
+import com.example.data.repository.AlertDispatcher
+import com.example.engine.pine.DiagnosticSeverity
+import com.example.i18n.LocalStrings
+import com.example.i18n.stringsFor
+import com.example.model.StreamHealth
+import com.example.ui.chart.ChartAppearanceConfig
+import com.example.ui.chart.ChartSnapshotHelper
+import com.example.ui.chart.DrawingToolType
+import com.example.ui.chart.MultiPaneChartCanvas
+import com.example.ui.components.AlertsSheet
+import com.example.ui.components.BrokerConnectionsSheet
+import com.example.ui.components.ChartDrawingToolbarOverlay
+import com.example.ui.components.ChartSideDrawer
+import com.example.ui.components.DrawingCoordinatesDialog
+import com.example.ui.components.DrawingNoteDialog
+import com.example.ui.components.DrawingObjectsListDialog
+import com.example.ui.components.DrawingPlacementBanner
+import com.example.ui.components.DrawingQuickEditBar
+import com.example.ui.components.PineStudioOpenMode
+import com.example.ui.components.PineStudioSheet
+import com.example.ui.components.ReplayControlBar
+import com.example.ui.components.SettingsSheet
+import com.example.ui.components.TopTerminalBar
+import com.example.ui.components.WatchlistSheet
+import com.example.ui.theme.DegenViewTheme
+import com.example.ui.theme.LocalDegenColors
+import com.example.viewmodel.TerminalUiState
+import com.example.viewmodel.TerminalViewModel
+import kotlinx.coroutines.launch
+
+private enum class ActiveDrawer {
+    NONE,
+    WATCHLIST,
+    PINE_STUDIO,
+    ALERTS,
+    SETTINGS,
+    BROKERS_HUB
+}
+
+private fun Color.toArgbLong(): Long = toArgb().toLong() and 0xFFFFFFFFL
+
+class MainActivity : ComponentActivity() {
+
+    private var immersiveEnabled: Boolean = true
+    private var darkModeEnabled: Boolean = true
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        WindowCompat.setDecorFitsSystemWindows(window, false)
+        setContent {
+            val vm: TerminalViewModel = viewModel()
+            val uiState by vm.uiState.collectAsStateWithLifecycle()
+
+            LaunchedEffect(uiState.prefs.fullScreenImmersive, uiState.prefs.isDarkMode) {
+                applySystemBarMode(
+                    fullScreenImmersive = uiState.prefs.fullScreenImmersive,
+                    isDarkMode = uiState.prefs.isDarkMode
+                )
+            }
+
+            DegenViewTheme(
+                isDarkMode = uiState.prefs.isDarkMode,
+                accentHex = uiState.prefs.accentColorHex,
+                chartBgHex = uiState.prefs.chartBgColorHex,
+                chartSurfaceHex = uiState.prefs.chartSurfaceColorHex,
+                gridHex = uiState.prefs.gridColorHex,
+                bullHex = uiState.prefs.bullCandleColorHex,
+                bearHex = uiState.prefs.bearCandleColorHex
+            ) {
+                DegenViewApp(vm = vm, uiState = uiState)
+            }
+        }
+    }
+
+    override fun onWindowFocusChanged(hasFocus: Boolean) {
+        super.onWindowFocusChanged(hasFocus)
+        if (hasFocus) {
+            applySystemBarMode(immersiveEnabled, darkModeEnabled)
+        }
+    }
+
+    private fun applySystemBarMode(fullScreenImmersive: Boolean, isDarkMode: Boolean) {
+        immersiveEnabled = fullScreenImmersive
+        darkModeEnabled = isDarkMode
+        val controller = WindowCompat.getInsetsController(window, window.decorView)
+        controller.isAppearanceLightStatusBars = !isDarkMode
+        controller.isAppearanceLightNavigationBars = !isDarkMode
+        if (fullScreenImmersive) {
+            controller.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+            controller.hide(WindowInsetsCompat.Type.systemBars())
+        } else {
+            controller.show(WindowInsetsCompat.Type.systemBars())
+        }
+    }
+}
+
+@Composable
+private fun DegenViewApp(
+    vm: TerminalViewModel,
+    uiState: TerminalUiState
+) {
+    val watchlist by vm.watchlist.collectAsStateWithLifecycle()
+    val pineScripts by vm.pineScripts.collectAsStateWithLifecycle()
+    val alertRules by vm.alertRules.collectAsStateWithLifecycle()
+    val alertEvents by vm.alertEvents.collectAsStateWithLifecycle()
+    val drawings by vm.currentDrawings.collectAsStateWithLifecycle()
+    val apiConnections by vm.apiConnections.collectAsStateWithLifecycle()
+    val customProviders by vm.customProviders.collectAsStateWithLifecycle()
+
+    val strings = stringsFor(uiState.prefs.language)
+    val palette = LocalDegenColors.current
+    val context = LocalContext.current
+    val coroutineScope = rememberCoroutineScope()
+    val chartGraphicsLayer = rememberGraphicsLayer()
+    var activeDrawer by remember { mutableStateOf(ActiveDrawer.NONE) }
+    var pineOpenMode by remember { mutableStateOf(PineStudioOpenMode.SETTINGS_HUB) }
+    var drawingToolbarExpanded by remember { mutableStateOf(false) }
+    var showDrawingObjectsDialog by remember { mutableStateOf(false) }
+    var sideDrawerOpen by remember { mutableStateOf(false) }
+    var isCapturingSnapshot by remember { mutableStateOf(false) }
+    val snackbarHostState = remember { SnackbarHostState() }
+
+    suspend fun captureAndSaveSnapshot() {
+        isCapturingSnapshot = true
+        try {
+            androidx.compose.runtime.withFrameNanos { }
+            androidx.compose.runtime.withFrameNanos { }
+            val rawBitmap = chartGraphicsLayer.toImageBitmap().asAndroidBitmap()
+            val saveRes = ChartSnapshotHelper.saveAndPrepareShareUri(
+                context = context,
+                bitmap = rawBitmap,
+                symbol = uiState.activeSymbolMeta.symbol,
+                timeframe = uiState.prefs.activeTimeframe
+            )
+            val msg = if (saveRes.savedToGallery) strings.snapshotSavedMsg else strings.snapshotBtnDesc
+            val res = snackbarHostState.showSnackbar(
+                message = msg,
+                actionLabel = if (saveRes.shareUri != null) strings.snapshotShareBtn else null,
+                duration = SnackbarDuration.Short
+            )
+            if (res == SnackbarResult.ActionPerformed && saveRes.shareUri != null) {
+                ChartSnapshotHelper.launchShareIntent(context, saveRes.shareUri, strings.snapshotBtnDesc)
+            }
+        } catch (_: Throwable) {
+            snackbarHostState.showSnackbar(strings.snapshotErrorMsg)
+        } finally {
+            isCapturingSnapshot = false
+        }
+    }
+
+    LaunchedEffect(uiState.toastMessage) {
+        val msg = uiState.toastMessage
+        if (!msg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(msg)
+            vm.consumeToast()
+        }
+    }
+
+    val lastPrice = uiState.visibleCandles.lastOrNull()?.close
+    val hasSubpaneModel = remember(uiState.indicatorModels, uiState.hiddenIndicatorIds) {
+        uiState.indicatorModels.any { it.hasSubpane && it.scriptId !in uiState.hiddenIndicatorIds }
+    }
+    val activeMarketAlerts = remember(alertRules, uiState.prefs.activeProviderId, uiState.activeSymbolMeta.symbol) {
+        alertRules.filter {
+            it.enabled &&
+                it.exchange == uiState.prefs.activeProviderId &&
+                it.symbol == uiState.activeSymbolMeta.symbol &&
+                !AlertDispatcher.isIndicatorCondition(it.conditionType) &&
+                it.thresholdPrice != null
+        }
+    }
+    val activeMarketIndicatorAlerts = remember(alertRules, uiState.prefs.activeProviderId, uiState.activeSymbolMeta.symbol) {
+        alertRules.filter {
+            it.enabled &&
+                it.exchange == uiState.prefs.activeProviderId &&
+                it.symbol == uiState.activeSymbolMeta.symbol &&
+                AlertDispatcher.isIndicatorCondition(it.conditionType)
+        }
+    }
+    val selectedDrawing = remember(uiState.selectedDrawingId, drawings) {
+        drawings.firstOrNull { it.id == uiState.selectedDrawingId }
+    }
+    val chartAppearance = remember(uiState.prefs, palette) {
+        ChartAppearanceConfig(
+            showGrid = uiState.prefs.showGrid,
+            showVolume = uiState.prefs.showVolume,
+            showCountdown = uiState.prefs.showCountdown,
+            showLegendHud = uiState.prefs.showLegendHud,
+            crosshairMagnet = uiState.prefs.crosshairMagnet,
+            bullColorHex = uiState.prefs.bullCandleColorHex,
+            bearColorHex = uiState.prefs.bearCandleColorHex,
+            bgColorHex = uiState.prefs.chartBgColorHex,
+            surfaceColorHex = uiState.prefs.chartSurfaceColorHex,
+            gridColorHex = uiState.prefs.gridColorHex,
+            borderColorHex = palette.border.toArgbLong(),
+            accentColorHex = uiState.prefs.accentColorHex,
+            textPrimaryHex = palette.textPrimary.toArgbLong(),
+            textSecondaryHex = palette.textSecondary.toArgbLong()
+        )
+    }
+
+    CompositionLocalProvider(LocalStrings provides strings) {
+        BoxWithConstraints(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(palette.bgVoid)
+        ) {
+            val isTabletOrWide = maxWidth >= 720.dp
+            val isBottomSheetDrawer = activeDrawer != ActiveDrawer.NONE && activeDrawer != ActiveDrawer.PINE_STUDIO
+
+            Scaffold(
+                containerColor = palette.bgVoid,
+                contentWindowInsets = if (uiState.prefs.fullScreenImmersive) {
+                    WindowInsets(0, 0, 0, 0)
+                } else {
+                    WindowInsets.safeDrawing
+                },
+                snackbarHost = { SnackbarHost(snackbarHostState) },
+                bottomBar = {
+                    if (!isTabletOrWide) {
+                        TerminalBottomBar(
+                            activeDrawer = activeDrawer,
+                            fullScreenImmersive = uiState.prefs.fullScreenImmersive,
+                            onSelectChart = { activeDrawer = ActiveDrawer.NONE },
+                            onSelectSettings = {
+                                activeDrawer = if (activeDrawer == ActiveDrawer.SETTINGS) ActiveDrawer.NONE else ActiveDrawer.SETTINGS
+                            }
+                        )
+                    }
+                }
+            ) { innerPadding ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding)
+                ) {
+                    if (isTabletOrWide) {
+                        TerminalNavRail(
+                            activeDrawer = activeDrawer,
+                            onSelectChart = { activeDrawer = ActiveDrawer.NONE },
+                            onSelectSettings = {
+                                activeDrawer = if (activeDrawer == ActiveDrawer.SETTINGS) ActiveDrawer.NONE else ActiveDrawer.SETTINGS
+                            }
+                        )
+                    }
+
+                    // Main Chart Column
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxHeight()
+                    ) {
+                        Column(modifier = Modifier.fillMaxSize()) {
+                            TopTerminalBar(
+                                symbolMeta = uiState.activeSymbolMeta,
+                                timeframe = uiState.prefs.activeTimeframe,
+                                candles = uiState.visibleCandles,
+                                streamHealth = uiState.streamHealth,
+                                isReplayActive = uiState.replay.isActive,
+                                onOpenWatchlist = {
+                                    activeDrawer = ActiveDrawer.WATCHLIST
+                                    vm.refreshRemoteCatalogs(false)
+                                },
+                                onSelectTimeframe = { vm.selectTimeframe(it) },
+                                isLoadingOlderHistory = uiState.isLoadingOlderHistory,
+                                onRetryStream = { vm.retryMarketStream() },
+                                chartType = uiState.prefs.chartType,
+                                onSelectChartType = { vm.setChartType(it) },
+                                onCaptureSnapshot = {
+                                    coroutineScope.launch { captureAndSaveSnapshot() }
+                                },
+                                hasUnsavedChanges = uiState.hasUnsavedSessionChanges,
+                                onSaveSession = { vm.saveLocalSession() },
+                                isReplayPicking = uiState.replay.isPickingCut,
+                                onToggleReplay = {
+                                    activeDrawer = ActiveDrawer.NONE
+                                    if (uiState.replay.isActive || uiState.replay.isPickingCut) {
+                                        vm.exitReplay()
+                                    } else {
+                                        vm.startReplayPickMode()
+                                    }
+                                },
+                                activeAlertCount = alertRules.count { it.enabled },
+                                onOpenAlerts = {
+                                    activeDrawer = if (activeDrawer == ActiveDrawer.ALERTS) ActiveDrawer.NONE else ActiveDrawer.ALERTS
+                                }
+                            )
+
+                            ChartViewportSection(
+                                vm = vm,
+                                uiState = uiState,
+                                hasSubpaneModel = hasSubpaneModel,
+                                chartAppearance = chartAppearance,
+                                drawablesSnapshotLayer = chartGraphicsLayer,
+                                isCapturingSnapshot = isCapturingSnapshot,
+                                drawings = drawings,
+                                selectedDrawing = selectedDrawing,
+                                activeMarketAlerts = activeMarketAlerts,
+                                activeMarketIndicatorAlerts = activeMarketIndicatorAlerts,
+                                pineScripts = pineScripts,
+                                drawingToolbarExpanded = drawingToolbarExpanded,
+                                onToggleDrawingToolbarExpanded = { drawingToolbarExpanded = !drawingToolbarExpanded },
+                                onSetDrawingToolbarExpanded = { drawingToolbarExpanded = it },
+                                sideDrawerOpen = sideDrawerOpen,
+                                onToggleSideDrawer = { sideDrawerOpen = !sideDrawerOpen },
+                                onOpenSideDrawer = { sideDrawerOpen = true },
+                                onOpenPineStudio = {
+                                    pineOpenMode = PineStudioOpenMode.INPUTS_ONLY
+                                    activeDrawer = ActiveDrawer.PINE_STUDIO
+                                },
+                                onOpenDrawingObjectsList = { showDrawingObjectsDialog = true },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxWidth()
+                            )
+                        }
+
+                        if (!isTabletOrWide) {
+                            PhoneBottomSheetOverlay(
+                                visible = isBottomSheetDrawer,
+                                borderColor = palette.border,
+                                modifier = Modifier.align(Alignment.BottomCenter)
+                            ) {
+                                DrawerSheetContent(
+                                    activeDrawer = activeDrawer,
+                                    pineOpenMode = pineOpenMode,
+                                    vm = vm,
+                                    uiState = uiState,
+                                    watchlist = watchlist,
+                                    pineScripts = pineScripts,
+                                    alertRules = alertRules,
+                                    alertEvents = alertEvents,
+                                    apiConnections = apiConnections,
+                                    customProviders = customProviders,
+                                    lastPrice = lastPrice,
+                                    onOpenBrokersHub = {
+                                        vm.clearAuthTestResult()
+                                        activeDrawer = ActiveDrawer.BROKERS_HUB
+                                    },
+                                    onOpenPineManager = {
+                                        pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
+                                        activeDrawer = ActiveDrawer.PINE_STUDIO
+                                    },
+                                    onDismiss = { activeDrawer = ActiveDrawer.NONE }
+                                )
+                            }
+                        }
+                    }
+
+                    if (isTabletOrWide && isBottomSheetDrawer) {
+                        Box(
+                            modifier = Modifier
+                                .width(390.dp)
+                                .fillMaxHeight()
+                                .background(palette.surface)
+                                .border(1.dp, palette.border)
+                        ) {
+                            DrawerSheetContent(
+                                activeDrawer = activeDrawer,
+                                pineOpenMode = pineOpenMode,
+                                vm = vm,
+                                uiState = uiState,
+                                watchlist = watchlist,
+                                pineScripts = pineScripts,
+                                alertRules = alertRules,
+                                alertEvents = alertEvents,
+                                apiConnections = apiConnections,
+                                customProviders = customProviders,
+                                lastPrice = lastPrice,
+                                onOpenBrokersHub = {
+                                    vm.clearAuthTestResult()
+                                    activeDrawer = ActiveDrawer.BROKERS_HUB
+                                },
+                                onOpenPineManager = {
+                                    pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
+                                    activeDrawer = ActiveDrawer.PINE_STUDIO
+                                },
+                                onDismiss = { activeDrawer = ActiveDrawer.NONE }
+                            )
+                        }
+                    }
+                }
+            }
+
+            // Full-Screen Pine Studio v6 overlay (phone + tablet)
+            AnimatedVisibility(
+                visible = activeDrawer == ActiveDrawer.PINE_STUDIO,
+                enter = slideInVertically(initialOffsetY = { it / 4 }) + fadeIn(),
+                exit = slideOutVertically(targetOffsetY = { it / 4 }) + fadeOut(),
+                modifier = Modifier.fillMaxSize()
+            ) {
+                DrawerSheetContent(
+                    activeDrawer = ActiveDrawer.PINE_STUDIO,
+                    pineOpenMode = pineOpenMode,
+                    vm = vm,
+                    uiState = uiState,
+                    watchlist = watchlist,
+                    pineScripts = pineScripts,
+                    alertRules = alertRules,
+                    alertEvents = alertEvents,
+                    apiConnections = apiConnections,
+                    customProviders = customProviders,
+                    lastPrice = lastPrice,
+                    onOpenBrokersHub = {
+                        vm.clearAuthTestResult()
+                        activeDrawer = ActiveDrawer.BROKERS_HUB
+                    },
+                    onOpenPineManager = {
+                        pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
+                        activeDrawer = ActiveDrawer.PINE_STUDIO
+                    },
+                    onDismiss = { activeDrawer = ActiveDrawer.NONE }
+                )
+            }
+
+            val editingDrawing = remember(uiState.editingDrawingNoteId, drawings) {
+                drawings.firstOrNull { it.id == uiState.editingDrawingNoteId }
+            }
+            val editingCoordsDrawing = remember(uiState.editingDrawingCoordsId, drawings) {
+                drawings.firstOrNull { it.id == uiState.editingDrawingCoordsId }
+            }
+            if (uiState.pendingNoteAnchor != null) {
+                DrawingNoteDialog(
+                    initialText = "",
+                    onConfirm = { vm.confirmTextNote(it) },
+                    onDismiss = { vm.dismissTextNote() }
+                )
+            } else if (editingDrawing != null) {
+                DrawingNoteDialog(
+                    initialText = editingDrawing.labelText,
+                    onConfirm = { vm.confirmEditDrawingNote(it) },
+                    onDismiss = { vm.dismissEditDrawingNote() }
+                )
+            } else if (editingCoordsDrawing != null) {
+                DrawingCoordinatesDialog(
+                    drawing = editingCoordsDrawing,
+                    minTick = uiState.activeSymbolMeta.minTick,
+                    onConfirm = { p1, p2, p3 -> vm.confirmEditDrawingCoords(p1, p2, p3) },
+                    onDismiss = { vm.dismissEditDrawingCoords() }
+                )
+            } else if (showDrawingObjectsDialog) {
+                DrawingObjectsListDialog(
+                    drawings = drawings,
+                    selectedDrawingId = uiState.selectedDrawingId,
+                    minTick = uiState.activeSymbolMeta.minTick,
+                    onSelect = { id -> vm.selectDrawing(id) },
+                    onToggleLock = { id -> vm.toggleDrawingLockById(id) },
+                    onDelete = { id -> vm.deleteDrawingById(id) },
+                    onDismiss = { showDrawingObjectsDialog = false }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ChartViewportSection(
+    vm: TerminalViewModel,
+    uiState: TerminalUiState,
+    hasSubpaneModel: Boolean,
+    chartAppearance: ChartAppearanceConfig,
+    drawablesSnapshotLayer: GraphicsLayer,
+    isCapturingSnapshot: Boolean,
+    drawings: List<ChartDrawingEntity>,
+    selectedDrawing: ChartDrawingEntity?,
+    activeMarketAlerts: List<AlertRuleEntity>,
+    activeMarketIndicatorAlerts: List<AlertRuleEntity>,
+    pineScripts: List<PineScriptEntity>,
+    drawingToolbarExpanded: Boolean,
+    onToggleDrawingToolbarExpanded: () -> Unit,
+    onSetDrawingToolbarExpanded: (Boolean) -> Unit,
+    sideDrawerOpen: Boolean,
+    onToggleSideDrawer: () -> Unit,
+    onOpenSideDrawer: () -> Unit,
+    onOpenPineStudio: () -> Unit,
+    onOpenDrawingObjectsList: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    val clipboardManager = LocalClipboardManager.current
+    val viewportSnapshotState = vm.viewportState.collectAsStateWithLifecycle()
+
+    val pineErrorPairs = remember(uiState.indicatorModels) {
+        uiState.indicatorModels.flatMap { model ->
+            model.diagnostics
+                .filter { it.severity == DiagnosticSeverity.ERROR }
+                .map { diag -> "${model.scriptTitle} [L${diag.line}]: ${diag.message}" }
+        }
+    }
+    val pineErrorText = remember(pineErrorPairs) {
+        pineErrorPairs.joinToString(separator = "\n")
+    }
+    var dismissedErrorSignature by remember { mutableStateOf<String?>(null) }
+
+    BoxWithConstraints(modifier = modifier) {
+        val subpaneReserveDp by remember(hasSubpaneModel, maxHeight) {
+            derivedStateOf {
+                val vp = viewportSnapshotState.value
+                if (hasSubpaneModel && vp.showSubpane) {
+                    (maxHeight * vp.subpaneHeightFraction + 30.dp)
+                } else {
+                    32.dp
+                }
+            }
+        }
+
+        MultiPaneChartCanvas(
+            candles = uiState.visibleCandles,
+            indicators = uiState.indicatorModels,
+            minTick = uiState.activeSymbolMeta.minTick,
+            timeframe = uiState.prefs.activeTimeframe,
+            viewportSnapshotState = viewportSnapshotState,
+            onViewportChange = { vm.updateViewport(it) },
+            onSubpaneFractionCommitted = { vm.setSubpaneHeightFraction(it) },
+            onLoadMoreHistory = { vm.loadOlderHistoryIfNeeded() },
+            isReplayPickingCut = uiState.replay.isPickingCut,
+            onReplayBarPicked = { vm.setReplayCutIndex(it) },
+            onCancelReplayPick = { vm.exitReplay() },
+            appearance = chartAppearance,
+            drawings = drawings,
+            activeDrawingTool = uiState.activeDrawingTool,
+            drawingColorHex = uiState.prefs.drawingColorHex,
+            drawingLineStyle = uiState.drawingLineStyle,
+            selectedDrawingId = uiState.selectedDrawingId,
+            onSelectDrawing = { vm.selectDrawing(it) },
+            onDrawingCreated = { vm.onDrawingCreated(it) },
+            onDrawingUpdated = { id, t1, p1, t2, p2, p3 ->
+                vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3)
+            },
+            priceAlerts = activeMarketAlerts,
+            indicatorAlerts = activeMarketIndicatorAlerts,
+            onMovePriceAlert = { ruleId, newPrice ->
+                vm.updateAlertRulePrice(ruleId, newPrice)
+            },
+            onCreateAlertAtPrice = { p ->
+                vm.addQuickPriceAlertAt(p)
+            },
+            onCreateAlertAtPriceWithCondition = { cond, p ->
+                vm.addQuickPriceAlertAt(p, cond)
+            },
+            onCreateIndicatorAlert = { sid, title, cond, thresh ->
+                vm.addIndicatorAlert(sid, title, cond, thresh)
+            },
+            hiddenIndicatorIds = uiState.hiddenIndicatorIds,
+            subpaneOrder = uiState.subpaneOrder,
+            onToggleIndicatorVisibility = { vm.toggleIndicatorVisibility(it) },
+            onMoveSubpaneIndicator = { id, delta -> vm.moveSubpaneIndicator(id, delta) },
+            onOpenIndicatorSettings = { scriptId ->
+                vm.selectStudioScript(scriptId)
+                onOpenPineStudio()
+            },
+            onRemoveIndicator = { vm.removeIndicatorFromChart(it) },
+            chartType = uiState.prefs.chartType,
+            isCapturingSnapshot = isCapturingSnapshot,
+            modifier = Modifier.drawWithContent {
+                drawablesSnapshotLayer.record {
+                    this@drawWithContent.drawContent()
+                }
+                drawLayer(drawablesSnapshotLayer)
+            }
+        )
+
+        if (!isCapturingSnapshot) {
+        ChartDrawingToolbarOverlay(
+            isExpanded = drawingToolbarExpanded,
+            activeTool = uiState.activeDrawingTool,
+            favoriteToolNames = uiState.prefs.favoriteDrawingTools,
+            drawingColorHex = uiState.prefs.drawingColorHex,
+            drawingLineStyle = uiState.drawingLineStyle,
+            selectedDrawingId = uiState.selectedDrawingId,
+            drawingCount = drawings.size,
+            canUndo = uiState.canUndoDrawing,
+            canRedo = uiState.canRedoDrawing,
+            continuousMode = uiState.continuousDrawingMode,
+            onToggleExpanded = onToggleDrawingToolbarExpanded,
+            onSelectTool = {
+                vm.setDrawingTool(it)
+                if (it != DrawingToolType.NONE) {
+                    onSetDrawingToolbarExpanded(false)
+                }
+            },
+            onSelectColor = { vm.setDrawingColor(it) },
+            onCycleLineStyle = { vm.cycleDrawingLineStyle() },
+            onUndo = { vm.undoDrawing() },
+            onRedo = { vm.redoDrawing() },
+            onToggleContinuousMode = { vm.toggleContinuousDrawingMode() },
+            onDeleteSelected = { vm.deleteSelectedDrawing() },
+            onClearAll = { vm.clearMarketDrawings() },
+            onOpenSideDrawer = onOpenSideDrawer,
+            onOpenObjectsList = onOpenDrawingObjectsList,
+            modifier = Modifier
+                .align(Alignment.BottomStart)
+                .padding(
+                    start = 8.dp,
+                    end = 74.dp,
+                    bottom = subpaneReserveDp + 6.dp
+                )
+        )
+
+        if (selectedDrawing != null && uiState.activeDrawingTool == DrawingToolType.NONE) {
+            DrawingQuickEditBar(
+                drawing = selectedDrawing,
+                onChangeColor = { vm.updateSelectedDrawingColor(it) },
+                onCycleLineStyle = { vm.cycleSelectedDrawingLineStyle() },
+                onCycleStrokeWidth = { vm.cycleSelectedDrawingStrokeWidth() },
+                onEditLabel = { vm.requestEditDrawingNote(selectedDrawing.id) },
+                onEditCoords = { vm.requestEditDrawingCoords(selectedDrawing.id) },
+                onToggleLock = { vm.toggleSelectedDrawingLock() },
+                onDuplicate = { vm.duplicateSelectedDrawing() },
+                onDelete = { vm.deleteSelectedDrawing() },
+                onDismissSelection = { vm.selectDrawing(null) },
+                onNudge = { dBars, dTicks -> vm.nudgeSelectedDrawing(dBars, dTicks) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(
+                        start = 10.dp,
+                        end = 72.dp,
+                        bottom = subpaneReserveDp + 48.dp
+                    )
+            )
+        }
+
+        if (uiState.activeDrawingTool != DrawingToolType.NONE) {
+            DrawingPlacementBanner(
+                activeTool = uiState.activeDrawingTool,
+                magnetEnabled = uiState.prefs.crosshairMagnet,
+                continuousMode = uiState.continuousDrawingMode,
+                onToggleMagnet = { vm.setCrosshairMagnet(!uiState.prefs.crosshairMagnet) },
+                onToggleContinuous = { vm.toggleContinuousDrawingMode() },
+                onCancel = { vm.setDrawingTool(DrawingToolType.NONE) },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp, start = 12.dp, end = 12.dp)
+            )
+        }
+
+        if (pineErrorPairs.isNotEmpty() && pineErrorText != dismissedErrorSignature) {
+            val topPad = if (uiState.activeDrawingTool != DrawingToolType.NONE) 52.dp else 8.dp
+            Surface(
+                color = palette.cardElevated.copy(alpha = 0.96f),
+                shape = RoundedCornerShape(10.dp),
+                tonalElevation = 6.dp,
+                modifier = Modifier
+                    .testTag("pine_runtime_error_banner")
+                    .align(Alignment.TopCenter)
+                    .padding(top = topPad, start = 12.dp, end = 12.dp)
+                    .border(1.dp, palette.bear, RoundedCornerShape(10.dp))
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        Icons.Default.Warning,
+                        contentDescription = null,
+                        tint = palette.bear,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = pineErrorPairs.first() + if (pineErrorPairs.size > 1) " (+${pineErrorPairs.size - 1})" else "",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textPrimary,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(Modifier.width(6.dp))
+                    Surface(
+                        color = palette.bear.copy(alpha = 0.22f),
+                        shape = RoundedCornerShape(7.dp),
+                        modifier = Modifier
+                            .testTag("copy_pine_error_button")
+                            .clickable {
+                                clipboardManager.setText(AnnotatedString(pineErrorText))
+                                vm.showToast(strings.pineErrorCopiedMsg)
+                            }
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Default.ContentCopy,
+                                contentDescription = strings.pineErrorCopyBtn,
+                                tint = palette.bear,
+                                modifier = Modifier.size(13.dp)
+                            )
+                            Spacer(Modifier.width(4.dp))
+                            Text(
+                                text = strings.pineErrorCopyBtn,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.bear,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Spacer(Modifier.width(4.dp))
+                    Icon(
+                        Icons.Default.Close,
+                        contentDescription = "Dismiss",
+                        tint = palette.textSecondary,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .clickable { dismissedErrorSignature = pineErrorText }
+                            .padding(2.dp)
+                    )
+                }
+            }
+        }
+
+        ChartSideDrawer(
+            isOpen = sideDrawerOpen,
+            activeTool = uiState.activeDrawingTool,
+            favoriteDrawingTools = uiState.prefs.favoriteDrawingTools,
+            favoriteIndicatorIds = uiState.prefs.favoriteIndicatorIds,
+            pineScripts = pineScripts,
+            onToggleOpen = onToggleSideDrawer,
+            onSelectDrawingTool = {
+                vm.setDrawingTool(it)
+                onSetDrawingToolbarExpanded(false)
+            },
+            onToggleFavoriteDrawingTool = { vm.toggleFavoriteDrawingTool(it) },
+            onToggleCatalogIndicator = { vm.toggleCatalogIndicator(it) },
+            onToggleFavoriteIndicator = { vm.toggleFavoriteIndicator(it) },
+            onOpenIndicatorSettings = { scriptId ->
+                vm.selectStudioScript(scriptId)
+                onOpenPineStudio()
+            },
+            onToggleUserScriptActive = { vm.toggleScriptActive(it) },
+            modifier = Modifier.align(Alignment.CenterStart)
+        )
+
+        if (uiState.visibleCandles.isEmpty() && uiState.streamHealth == StreamHealth.LOADING) {
+            Column(
+                modifier = Modifier.align(Alignment.Center),
+                horizontalAlignment = Alignment.CenterHorizontally
+            ) {
+                CircularProgressIndicator(color = palette.accent, modifier = Modifier.size(34.dp))
+                Spacer(Modifier.size(10.dp))
+                Text(strings.loadingHistory, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+            }
+        }
+
+        if (uiState.replay.isActive) {
+            ReplayControlBar(
+                replay = uiState.replay,
+                onStepForward = { vm.stepReplayForward() },
+                onTogglePlay = { vm.toggleReplayPlay() },
+                onCycleSpeed = { vm.cycleReplaySpeed() },
+                onExitReplay = { vm.exitReplay() },
+                onStepBackward = { vm.stepReplayBackward() },
+                onJumpToBar = { vm.jumpReplayToIndex(it) },
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = subpaneReserveDp + 10.dp)
+            )
+        }
+
+        uiState.latestAlertBanner?.let { ev ->
+            Surface(
+                color = palette.accent,
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .padding(top = 8.dp, start = 12.dp, end = 12.dp)
+                    .clickable { vm.dismissAlertBanner() }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Default.Notifications, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "${ev.symbol}: ${ev.title} — ${ev.message}",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.onAccent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+        } // end if (!isCapturingSnapshot) overlays
+    }
+}
+
+@Composable
+private fun DrawerSheetContent(
+    activeDrawer: ActiveDrawer,
+    pineOpenMode: PineStudioOpenMode,
+    vm: TerminalViewModel,
+    uiState: TerminalUiState,
+    watchlist: List<WatchlistEntity>,
+    pineScripts: List<PineScriptEntity>,
+    alertRules: List<AlertRuleEntity>,
+    alertEvents: List<AlertEventEntity>,
+    apiConnections: List<ApiConnectionEntity>,
+    customProviders: List<CustomProviderEntity>,
+    lastPrice: Double?,
+    onOpenBrokersHub: () -> Unit,
+    onOpenPineManager: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    when (activeDrawer) {
+        ActiveDrawer.WATCHLIST -> WatchlistSheet(
+            watchlist = watchlist,
+            customProviders = customProviders,
+            apiConnections = apiConnections,
+            remoteCatalog = uiState.remoteCatalogSymbols,
+            isLoadingCatalog = uiState.isLoadingCatalog,
+            hiddenProviderIds = uiState.prefs.hiddenProviderIds,
+            activeProviderId = uiState.activeSymbolMeta.providerId,
+            activeSymbol = uiState.activeSymbolMeta.symbol,
+            onSelectMarket = { pid, sym -> vm.selectMarket(pid, sym) },
+            onToggleFavorite = { vm.toggleFavorite(it) },
+            onAddCustomSymbol = { pid, sym -> vm.addCustomSymbol(pid, sym) },
+            onSelectRemoteSymbol = { vm.openRemoteSymbol(it) },
+            onRefreshCatalog = { vm.refreshRemoteCatalogs(true) },
+            onOpenBrokersHub = onOpenBrokersHub,
+            onDismiss = onDismiss,
+            onDeleteSymbol = { vm.removeWatchlistSymbol(it) }
+        )
+        ActiveDrawer.PINE_STUDIO -> PineStudioSheet(
+            scripts = pineScripts,
+            selectedScriptId = uiState.selectedStudioScriptId,
+            openMode = pineOpenMode,
+            getInputsForScript = { vm.getInputsForScript(it) },
+            onSelectScript = { vm.selectStudioScript(it) },
+            onToggleScriptActive = { vm.toggleScriptActive(it) },
+            onUpdateInput = { script, key, v -> vm.updateScriptInput(script, key, v) },
+            onResetInputs = { vm.resetScriptInputs(it) },
+            onCreateUserPineScript = { name, code -> vm.createUserPineScript(name, code) },
+            onUpdateUserPineAndExit = { script, title, code -> vm.updateUserPineScriptAndApply(script, title, code) },
+            onDuplicateScript = { vm.duplicateScript(it) },
+            onDeleteCustomScript = { vm.deleteCustomScript(it) },
+            onNotifyMessage = { msg -> vm.showToast(msg) },
+            onDismiss = onDismiss
+        )
+        ActiveDrawer.ALERTS -> AlertsSheet(
+            symbolMeta = uiState.activeSymbolMeta,
+            lastPrice = lastPrice,
+            webhookUrl = uiState.prefs.webhookUrl,
+            rules = alertRules,
+            events = alertEvents,
+            indicatorModels = uiState.indicatorModels,
+            onAddPriceAlert = { cond, p -> vm.addPriceAlert(cond, p) },
+            onAddIndicatorAlert = { sid, title, cond, thresh -> vm.addIndicatorAlert(sid, title, cond, thresh) },
+            onToggleRule = { vm.toggleAlertRule(it) },
+            onDeleteRule = { vm.deleteAlertRule(it) },
+            onSaveWebhook = { vm.setWebhookUrl(it) },
+            onTestWebhook = { vm.testWebhook(it) },
+            onDismiss = onDismiss,
+            onUpdateRule = { rule, cond, price -> vm.updateAlertRule(rule, cond, price) },
+            onClearEvents = { vm.clearAlertEvents() },
+            alertSoundEnabled = uiState.prefs.alertSoundEnabled,
+            alertVibrateEnabled = uiState.prefs.alertVibrateEnabled,
+            onSetAlertSound = { vm.setAlertSoundEnabled(it) },
+            onSetAlertVibrate = { vm.setAlertVibrateEnabled(it) }
+        )
+        ActiveDrawer.SETTINGS -> SettingsSheet(
+            prefs = uiState.prefs,
+            customProviders = customProviders,
+            cachedCandleCount = uiState.cachedCandleCount,
+            configuredConnectionCount = apiConnections.count { it.encryptedPayload.isNotBlank() },
+            onSetLanguage = { vm.setLanguage(it) },
+            onSetFullScreenImmersive = { vm.setFullScreenImmersive(it) },
+            onSetPreferPolling = { vm.setPreferRestPolling(it) },
+            onSetShowGrid = { vm.setShowGrid(it) },
+            onSetShowVolume = { vm.setShowVolume(it) },
+            onSetShowCountdown = { vm.setShowCountdown(it) },
+            onSetShowLegendHud = { vm.setShowLegendHud(it) },
+            onSetCrosshairMagnet = { vm.setCrosshairMagnet(it) },
+            onSetCandleColors = { bull, bear -> vm.setCandleColors(bull, bear) },
+            onApplyThemePreset = { vm.applyThemePreset(it) },
+            onSetDarkMode = { vm.setDarkMode(it) },
+            onSetAccentColor = { vm.setAccentColor(it) },
+            onSetChartBgColor = { vm.setChartBgColor(it) },
+            onSetProviderHidden = { pid, hidden -> vm.setProviderHidden(pid, hidden) },
+            onSetHistoryTargetBars = { vm.setHistoryTargetBars(it) },
+            onOpenBrokersHub = onOpenBrokersHub,
+            onClearCandleCache = { vm.clearCandleCache() },
+            onClearAllDrawings = { vm.clearAllDrawings() },
+            onDismiss = onDismiss,
+            onExportBackupJson = { cb -> vm.exportLocalBackupJson(cb) },
+            onImportBackupJson = { json -> vm.importLocalBackupJson(json) },
+            onNotifyMessage = { vm.showToast(it) },
+            onOpenPineManager = onOpenPineManager
+        )
+        ActiveDrawer.BROKERS_HUB -> BrokerConnectionsSheet(
+            connections = apiConnections,
+            customProviders = customProviders,
+            isTestingConnection = uiState.isTestingConnection,
+            lastTestResult = uiState.lastAuthTestResult,
+            onSaveCredentials = { pid, creds, env -> vm.saveProviderCredentials(pid, creds, env) },
+            onTestCredentials = { pid, creds, env, custom -> vm.testProviderConnection(pid, creds, env, custom) },
+            onDeleteCredentials = { vm.deleteProviderCredentials(it) },
+            onSaveCustomProvider = { spec, creds -> vm.saveCustomProvider(spec, creds) },
+            onDeleteCustomProvider = { vm.deleteCustomProvider(it) },
+            onOpenProviderSymbol = { pid, sym -> vm.addCustomSymbol(pid, sym) },
+            onDismiss = onDismiss,
+            onEnablePublicProvider = { vm.enablePublicProvider(it) }
+        )
+        ActiveDrawer.NONE -> Unit
+    }
+}
+
+@Composable
+private fun TerminalBottomBar(
+    activeDrawer: ActiveDrawer,
+    fullScreenImmersive: Boolean,
+    onSelectChart: () -> Unit,
+    onSelectSettings: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    val itemColors = NavigationBarItemDefaults.colors(
+        selectedIconColor = palette.accent,
+        selectedTextColor = palette.accent,
+        indicatorColor = palette.accentDim,
+        unselectedIconColor = palette.textSecondary,
+        unselectedTextColor = palette.textSecondary
+    )
+
+    NavigationBar(
+        containerColor = palette.surface,
+        windowInsets = if (fullScreenImmersive) WindowInsets(0, 0, 0, 0) else WindowInsets.navigationBars
+    ) {
+        NavigationBarItem(
+            selected = activeDrawer == ActiveDrawer.NONE,
+            onClick = onSelectChart,
+            icon = {
+                Icon(
+                    if (activeDrawer == ActiveDrawer.NONE) Icons.Filled.CandlestickChart else Icons.Outlined.CandlestickChart,
+                    contentDescription = strings.navChart
+                )
+            },
+            label = { Text(strings.navChart, style = MaterialTheme.typography.labelSmall) },
+            colors = itemColors,
+            modifier = Modifier.testTag("nav_chart")
+        )
+        NavigationBarItem(
+            selected = activeDrawer == ActiveDrawer.SETTINGS || activeDrawer == ActiveDrawer.BROKERS_HUB || activeDrawer == ActiveDrawer.PINE_STUDIO,
+            onClick = onSelectSettings,
+            icon = {
+                Icon(
+                    if (activeDrawer == ActiveDrawer.SETTINGS || activeDrawer == ActiveDrawer.BROKERS_HUB || activeDrawer == ActiveDrawer.PINE_STUDIO) Icons.Filled.Settings else Icons.Outlined.Settings,
+                    contentDescription = strings.navSettings
+                )
+            },
+            label = { Text(strings.navSettings, style = MaterialTheme.typography.labelSmall) },
+            colors = itemColors,
+            modifier = Modifier.testTag("nav_settings")
+        )
+    }
+}
+
+@Composable
+private fun TerminalNavRail(
+    activeDrawer: ActiveDrawer,
+    onSelectChart: () -> Unit,
+    onSelectSettings: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    val itemColors = NavigationRailItemDefaults.colors(
+        selectedIconColor = palette.accent,
+        selectedTextColor = palette.accent,
+        indicatorColor = palette.accentDim,
+        unselectedIconColor = palette.textSecondary,
+        unselectedTextColor = palette.textSecondary
+    )
+    NavigationRail(
+        containerColor = palette.surface,
+        modifier = Modifier.fillMaxHeight()
+    ) {
+        NavigationRailItem(
+            selected = activeDrawer == ActiveDrawer.NONE,
+            onClick = onSelectChart,
+            icon = { Icon(Icons.Filled.CandlestickChart, contentDescription = strings.navChart) },
+            label = { Text(strings.navChart, style = MaterialTheme.typography.labelSmall) },
+            colors = itemColors
+        )
+        NavigationRailItem(
+            selected = activeDrawer == ActiveDrawer.SETTINGS || activeDrawer == ActiveDrawer.BROKERS_HUB || activeDrawer == ActiveDrawer.PINE_STUDIO,
+            onClick = onSelectSettings,
+            icon = { Icon(Icons.Filled.Settings, contentDescription = strings.navSettings) },
+            label = { Text(strings.navSettings, style = MaterialTheme.typography.labelSmall) },
+            colors = itemColors
+        )
+    }
+}
+
+@Composable
+private fun PhoneBottomSheetOverlay(
+    visible: Boolean,
+    borderColor: Color,
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit
+) {
+    AnimatedVisibility(
+        visible = visible,
+        enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+        exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+        modifier = modifier
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .border(1.dp, borderColor, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+        ) {
+            content()
+        }
+    }
+}

@@ -1,0 +1,1394 @@
+//@version=6
+// © rangfern
+// Mew Evo — Fusión de Mew + ORB Evo v4
+// · Mew completo (EMA, setups, dashboard) → no-índices, SOLO en 1m / 5m / 15m
+// · Divergencias Mew                      → no-índices, cualquier TF (como en Mew original)
+// · RSI + niveles + fills                 → universal, siempre visible
+// · ORB Evo completo                      → solo índices, force_overlay
+// · EMA 200 1H                            → solo índices
+// · Oro (XAU/GOLD/ORO)                    → siempre tratado como NO-índice
+indicator("Mew Evo", shorttitle="Mew Evo", overlay=false, format=format.price, max_lines_count=500, max_labels_count=500, max_boxes_count=500)
+
+// ═══════════════════════════════════════════════════════════════════════════
+// INPUTS · MEW
+// ═══════════════════════════════════════════════════════════════════════════
+groupLogic = "MEW · Cálculo"
+emaLength1m = input.int(15, "EMA 1m", minval=1, group=groupLogic)
+emaLength5m = input.int(12, "EMA 5m", minval=1, group=groupLogic)
+emaLength15m = input.int(9, "EMA 15m", minval=1, group=groupLogic)
+rsiLength = input.int(14, "Periodo RSI", minval=1, group=groupLogic)
+rsiOB = input.float(70.0, "RSI sobrecompra", minval=0.0, maxval=100.0, step=0.1, group=groupLogic)
+rsiMid = input.float(50.0, "RSI nivel medio", minval=0.0, maxval=100.0, step=0.1, group=groupLogic)
+rsiOS = input.float(30.0, "RSI sobreventa", minval=0.0, maxval=100.0, step=0.1, group=groupLogic)
+lbL = input.int(5, "Pivote barras izquierda", minval=1, group=groupLogic)
+lbR = input.int(3, "Pivote barras derecha", minval=1, group=groupLogic)
+tp1R = input.float(1.0, "Distancia TP1 (R)", minval=0.1, step=0.1, group=groupLogic)
+tp2R = input.float(2.0, "Distancia TP2 (R)", minval=0.1, step=0.1, group=groupLogic)
+
+groupEMA = "MEW · Visual · EMA"
+showEMA = input.bool(true, "Mostrar EMA", group=groupEMA)
+emaColor = input.color(color.blue, "Color EMA", group=groupEMA)
+emaWidth = input.int(2, "Grosor EMA", minval=1, maxval=5, group=groupEMA)
+
+groupRSI = "MEW · Visual · RSI"
+showRSI = input.bool(true, "Mostrar RSI", group=groupRSI)
+rsiColor = input.color(#2962FF, "Color RSI", group=groupRSI)
+rsiWidth = input.int(2, "Grosor RSI", minval=1, maxval=5, group=groupRSI)
+rsiObTintColor = input.color(color.new(color.green, 40), "Tinte RSI · sobrecompra", group=groupRSI)
+rsiOsTintColor = input.color(color.new(color.red, 40), "Tinte RSI · sobreventa", group=groupRSI)
+showRsiLevels = input.bool(true, "Mostrar niveles RSI", group=groupRSI)
+rsiObColor = input.color(color.gray, "Color nivel sobrecompra", group=groupRSI)
+rsiMidColor = input.color(color.gray, "Color nivel medio", group=groupRSI)
+rsiOsColor = input.color(color.gray, "Color nivel sobreventa", group=groupRSI)
+rsiLevelWidth = input.int(1, "Grosor niveles RSI", minval=1, maxval=5, group=groupRSI)
+showRsiFill = input.bool(true, "Mostrar relleno OB/OS", group=groupRSI)
+rsiObFillTop = input.color(color.new(color.green, 0), "OB color superior", group=groupRSI)
+rsiObFillBottom = input.color(color.new(color.green, 100), "OB color inferior", group=groupRSI)
+rsiOsFillTop = input.color(color.new(color.red, 100), "OS color superior", group=groupRSI)
+rsiOsFillBottom = input.color(color.new(color.red, 0), "OS color inferior", group=groupRSI)
+
+groupDiv = "MEW · Visual · Divergencias"
+showDivLines = input.bool(true, "Mostrar líneas de divergencia", group=groupDiv)
+bullHqColor = input.color(#93ff00, "LONG HQ", group=groupDiv)
+bullNormalColor = input.color(color.new(#93ff00, 55), "LONG Normal", group=groupDiv)
+bearHqColor = input.color(#e91e63, "SHORT HQ", group=groupDiv)
+bearNormalColor = input.color(color.new(#e91e63, 55), "SHORT Normal", group=groupDiv)
+divNormalWidth = input.int(1, "Grosor Normal", minval=1, maxval=5, group=groupDiv)
+divHqWidth = input.int(2, "Grosor HQ", minval=1, maxval=5, group=groupDiv)
+
+groupBoxes = "MEW · Visual · Zonas LONG / SHORT"
+showTradeBoxes = input.bool(true, "Mostrar zonas riesgo/beneficio", group=groupBoxes)
+longProfitBg = input.color(color.new(color.green, 88), "LONG beneficio · relleno", group=groupBoxes)
+longProfitBorder = input.color(color.new(color.green, 65), "LONG beneficio · borde", group=groupBoxes)
+longRiskBg = input.color(color.new(color.red, 86), "LONG riesgo · relleno", group=groupBoxes)
+longRiskBorder = input.color(color.new(color.red, 60), "LONG riesgo · borde", group=groupBoxes)
+shortProfitBg = input.color(color.new(color.green, 88), "SHORT beneficio · relleno", group=groupBoxes)
+shortProfitBorder = input.color(color.new(color.green, 65), "SHORT beneficio · borde", group=groupBoxes)
+shortRiskBg = input.color(color.new(color.red, 86), "SHORT riesgo · relleno", group=groupBoxes)
+shortRiskBorder = input.color(color.new(color.red, 60), "SHORT riesgo · borde", group=groupBoxes)
+
+groupLines = "MEW · Visual · Entry / SL / TP"
+showTradeLines = input.bool(true, "Mostrar líneas de operación", group=groupLines)
+entryLineColor = input.color(color.white, "Entry · color", group=groupLines)
+entryLineWidth = input.int(2, "Entry · grosor", minval=1, maxval=5, group=groupLines)
+entryLineStyleInput = input.string("Sólida", "Entry · estilo", options=["Sólida", "Discontinua", "Punteada"], group=groupLines)
+slLineColor = input.color(color.red, "SL · color", group=groupLines)
+slLineWidth = input.int(2, "SL · grosor", minval=1, maxval=5, group=groupLines)
+slLineStyleInput = input.string("Sólida", "SL · estilo", options=["Sólida", "Discontinua", "Punteada"], group=groupLines)
+tp1LineColor = input.color(color.lime, "TP1 · color", group=groupLines)
+tp1LineWidth = input.int(2, "TP1 · grosor", minval=1, maxval=5, group=groupLines)
+tp1LineStyleInput = input.string("Sólida", "TP1 · estilo", options=["Sólida", "Discontinua", "Punteada"], group=groupLines)
+tp2LineColor = input.color(color.green, "TP2 · color", group=groupLines)
+tp2LineWidth = input.int(2, "TP2 · grosor", minval=1, maxval=5, group=groupLines)
+tp2LineStyleInput = input.string("Sólida", "TP2 · estilo", options=["Sólida", "Discontinua", "Punteada"], group=groupLines)
+
+groupLabels = "MEW · Visual · Etiquetas de precio"
+priceLabelPosition = input.string("Izquierda", "Posición", options=["Izquierda", "Derecha"], group=groupLabels)
+priceLabelSizeInput = input.string("Pequeña", "Tamaño", options=["Minúscula", "Pequeña", "Normal", "Grande"], group=groupLabels)
+showSetupInEntryLabel = input.bool(true, "Mostrar tipo de setup mientras Entry está pendiente", group=groupLabels)
+showEntryLabel = input.bool(true, "Mostrar Entry", group=groupLabels)
+entryLabelBg = input.color(color.gray, "Entry pendiente · fondo", group=groupLabels)
+entryFilledLabelBg = input.color(color.blue, "Entry ejecutada · fondo", group=groupLabels)
+entryLabelText = input.color(color.white, "Entry · texto", group=groupLabels)
+showSlLabel = input.bool(true, "Mostrar SL", group=groupLabels)
+slLabelBg = input.color(color.red, "SL · fondo", group=groupLabels)
+slLabelText = input.color(color.white, "SL · texto", group=groupLabels)
+showTp1Label = input.bool(true, "Mostrar TP1", group=groupLabels)
+tp1LabelBg = input.color(color.lime, "TP1 · fondo", group=groupLabels)
+tp1LabelText = input.color(color.black, "TP1 · texto", group=groupLabels)
+showTp2Label = input.bool(true, "Mostrar TP2", group=groupLabels)
+tp2LabelBg = input.color(color.green, "TP2 · fondo", group=groupLabels)
+tp2LabelText = input.color(color.white, "TP2 · texto", group=groupLabels)
+
+groupResults = "MEW · Visual · WIN / LOSE / NO ENTRY"
+showWinLabel = input.bool(true, "Mostrar WIN", group=groupResults)
+winLabelBg = input.color(color.lime, "WIN · fondo", group=groupResults)
+winLabelText = input.color(color.black, "WIN · texto", group=groupResults)
+showLoseLabel = input.bool(true, "Mostrar LOSE", group=groupResults)
+loseLabelBg = input.color(color.red, "LOSE · fondo", group=groupResults)
+loseLabelText = input.color(color.white, "LOSE · texto", group=groupResults)
+showNoEntryLabel = input.bool(true, "Mostrar NO ENTRY", group=groupResults)
+noEntryLabelBg = input.color(color.orange, "NO ENTRY · fondo", group=groupResults)
+noEntryLabelText = input.color(color.white, "NO ENTRY · texto", group=groupResults)
+resultLabelSizeInput = input.string("Normal", "Tamaño", options=["Minúscula", "Pequeña", "Normal", "Grande"], group=groupResults)
+
+groupHistory = "MEW · Historial de operaciones"
+historyMode = input.string("Automática", "Modo de historial", options=["Historial oculto", "Automática", "Historial"], group=groupHistory)
+showLatestHidden = input.bool(true, "Historial oculto · mostrar última/actual", group=groupHistory)
+
+groupDashboard = "MEW · Dashboard · Estadísticas"
+showDashboard = input.bool(true, "Mostrar Dashboard", group=groupDashboard)
+dashboardPositionInput = input.string("Superior derecha", "Posición", options=["Superior izquierda", "Superior centro", "Superior derecha", "Centro izquierda", "Centro", "Centro derecha", "Inferior izquierda", "Inferior centro", "Inferior derecha"], group=groupDashboard)
+dashboardSizeInput = input.string("Pequeño", "Tamaño", options=["Minúsculo", "Pequeño", "Normal", "Grande"], group=groupDashboard)
+dashboardBg = input.color(color.new(#111827, 10), "Fondo", group=groupDashboard)
+dashboardHeaderBg = input.color(color.new(#374151, 0), "Fondo cabecera", group=groupDashboard)
+dashboardHeaderText = input.color(color.white, "Texto cabecera", group=groupDashboard)
+dashboardWinColor = input.color(color.lime, "WIN", group=groupDashboard)
+dashboardLoseColor = input.color(color.red, "LOSE", group=groupDashboard)
+dashboardTp2Color = input.color(color.green, "TP2", group=groupDashboard)
+dashboardBorderColor = input.color(color.new(color.white, 65), "Borde", group=groupDashboard)
+dashboardBorderWidth = input.int(1, "Grosor borde", minval=0, maxval=5, group=groupDashboard)
+
+// ═══════════════════════════════════════════════════════════════════════════
+// INPUTS · ORB EVO
+// ═══════════════════════════════════════════════════════════════════════════
+orbTime = "ORB · 🕒 Ventana"
+useAutoSession = input.bool(true, "Calcular ventana automáticamente según índice", group=orbTime)
+hStart = input.int(8, "Hora inicio (manual)", minval=0, maxval=23, group=orbTime)
+mStart = input.int(30, "Minuto inicio (manual)", minval=0, maxval=59, group=orbTime)
+hEnd = input.int(10, "Hora fin (manual)", minval=0, maxval=23, group=orbTime)
+mEnd = input.int(0, "Minuto fin (manual)", minval=0, maxval=59, group=orbTime)
+tzManual = input.string("UTC-5", "Zona horaria (manual)", group=orbTime)
+
+orbBoxGroup = "ORB · 🎨 Visual"
+neutralBg = input.color(color.new(#2196F3, 85), "Caja neutral", group=orbBoxGroup)
+neutralBorder = input.color(#2196F3, "Borde neutral", group=orbBoxGroup)
+longBg = input.color(color.new(color.green, 82), "Caja LONG", group=orbBoxGroup)
+longBorder = input.color(color.green, "Borde LONG", group=orbBoxGroup)
+shortBg = input.color(color.new(color.red, 82), "Caja SHORT", group=orbBoxGroup)
+shortBorder = input.color(color.red, "Borde SHORT", group=orbBoxGroup)
+noBreakBg = input.color(color.new(color.yellow, 82), "Caja sin ruptura", group=orbBoxGroup)
+noBreakBorder = input.color(color.yellow, "Borde sin ruptura", group=orbBoxGroup)
+boxWidth = input.int(2, "Ancho borde", minval=1, maxval=4, group=orbBoxGroup)
+onlyToday = input.bool(true, "Mostrar solo caja actual", group=orbBoxGroup)
+
+orbFilters = "ORB · 🧬 ATR"
+atrLen = input.int(14, "ATR", minval=5, maxval=50, group=orbFilters)
+
+orbAmp = "ORB · 📏 Amplitud"
+ampFactor = input.float(1.0, "Factor de amplitud", minval=0.5, maxval=2.0, step=0.05, group=orbAmp)
+
+// ═══════════════════════════════════════════════════════════════════════════
+// HELPERS
+// ═══════════════════════════════════════════════════════════════════════════
+f_line_style(string styleName) =>
+    styleName == "Discontinua" ? line.style_dashed : styleName == "Punteada" ? line.style_dotted : line.style_solid
+
+f_label_size(string sizeName) =>
+    sizeName == "Minúscula" ? size.tiny : sizeName == "Normal" ? size.normal : sizeName == "Grande" ? size.large : size.small
+
+f_price_label_style(string side) =>
+    side == "Izquierda" ? label.style_label_right : label.style_label_left
+
+f_dashboard_position(string pos) =>
+    switch pos
+        "Superior izquierda" => position.top_left
+        "Superior centro" => position.top_center
+        "Superior derecha" => position.top_right
+        "Centro izquierda" => position.middle_left
+        "Centro" => position.middle_center
+        "Centro derecha" => position.middle_right
+        "Inferior izquierda" => position.bottom_left
+        "Inferior centro" => position.bottom_center
+        => position.bottom_right
+
+f_table_size(string sizeName) =>
+    sizeName == "Minúsculo" ? size.tiny : sizeName == "Normal" ? size.normal : sizeName == "Grande" ? size.large : size.small
+
+f_time(int h, int m) =>
+    str.tostring(h, "00") + str.tostring(m, "00")
+
+entryLineStyle = f_line_style(entryLineStyleInput)
+slLineStyle = f_line_style(slLineStyleInput)
+tp1LineStyle = f_line_style(tp1LineStyleInput)
+tp2LineStyle = f_line_style(tp2LineStyleInput)
+priceLabelSize = f_label_size(priceLabelSizeInput)
+resultLabelSize = f_label_size(resultLabelSizeInput)
+priceLabelsOnLeft = priceLabelPosition == "Izquierda"
+priceLabelStyle = f_price_label_style(priceLabelPosition)
+dashboardPosition = f_dashboard_position(dashboardPositionInput)
+dashboardTextSize = f_table_size(dashboardSizeInput)
+tradeVisualsEnabled = historyMode != "Historial oculto" or showLatestHidden
+keepFullHistory = historyMode == "Historial"
+
+// ═══════════════════════════════════════════════════════════════════════════
+// DETECCIÓN DE ACTIVO (índice vs no-índice)
+// ═══════════════════════════════════════════════════════════════════════════
+isCrypto = syminfo.type == "crypto"
+
+tickerL = str.lower(syminfo.ticker)
+rootL = str.lower(syminfo.root)
+descL = str.lower(syminfo.description)
+
+isSP = str.contains(tickerL,"spx") or str.contains(tickerL,"sp500") or str.contains(tickerL,"us500") or str.contains(tickerL,"spy") or rootL == "es" or str.contains(descL,"s&p 500") or str.contains(descL,"sp 500")
+isNQ = str.contains(tickerL,"ndx") or str.contains(tickerL,"nas100") or str.contains(tickerL,"us100") or str.contains(tickerL,"qqq") or rootL == "nq" or str.contains(descL,"nasdaq 100")
+isRTY = str.contains(tickerL,"rut") or str.contains(tickerL,"us2000") or str.contains(tickerL,"iwm") or rootL == "rty" or str.contains(descL,"russell 2000")
+isJP225 = str.contains(tickerL,"jp225") or str.contains(tickerL,"ni225") or str.contains(tickerL,"nkd") or rootL == "jp225" or rootL == "ni225" or rootL == "nkd" or str.contains(descL,"nikkei 225")
+isDAX = str.contains(tickerL,"dax") or str.contains(tickerL,"fdax") or rootL == "dax" or rootL == "fdax" or str.contains(descL,"dax")
+isFTSE = str.contains(tickerL,"ftse") or str.contains(tickerL,"uk100") or rootL == "ftse" or rootL == "z" or str.contains(descL,"ftse 100")
+isSX5E = str.contains(tickerL,"sx5e") or str.contains(tickerL,"stoxx50") or rootL == "sx5e" or str.contains(descL,"euro stoxx 50")
+isHSI = str.contains(tickerL,"hsi") or str.contains(tickerL,"hangseng") or rootL == "hsi" or str.contains(descL,"hang seng")
+isASX = str.contains(tickerL,"asx") or str.contains(tickerL,"aus200") or rootL == "ap" or str.contains(descL,"asx 200")
+
+// El oro NUNCA es un índice
+isGold = str.contains(tickerL,"xau") or str.contains(tickerL,"gold") or str.contains(tickerL,"oro") or str.contains(descL,"gold") or str.contains(descL,"oro") or rootL == "xauusd" or rootL == "gold" or rootL == "xau"
+
+allowed = not isCrypto and not isGold and (isSP or isNQ or isRTY or isJP225 or isDAX or isFTSE or isSX5E or isHSI or isASX)
+
+// ═══════════════════════════════════════════════════════════════════════════
+// TEMPORALIDAD + GATE MEW
+// ═══════════════════════════════════════════════════════════════════════════
+is1m = timeframe.isintraday and timeframe.multiplier == 1 and not timeframe.isseconds
+is5m = timeframe.isintraday and timeframe.multiplier == 5 and not timeframe.isseconds
+is15m = timeframe.isintraday and timeframe.multiplier == 15 and not timeframe.isseconds
+
+// Mew (EMA, setups, trades, dashboard) SOLO en 1m / 5m / 15m y SOLO en no-índices.
+// En TFs mayores se apaga por completo (las divergencias siguen por su propio gate,
+// como en Mew original, y el RSI sigue universal).
+isSupported = not allowed and (is1m or is5m or is15m)
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MEW · LÓGICA
+// ═══════════════════════════════════════════════════════════════════════════
+ema1m = ta.ema(close, emaLength1m)
+ema5m = ta.ema(close, emaLength5m)
+ema15m = ta.ema(close, emaLength15m)
+// 1m → 1m · 5m → 5m · 15m → 15m · cualquier otra TF → na (sin fallback)
+emaValue = is1m ? ema1m : is5m ? ema5m : is15m ? ema15m : na
+
+// 15m: 2 días. 1m: 240 min. 5m: 480 min. TFs mayores: sin expiración por tiempo.
+int maxChainMs = is15m ? 2 * 24 * 60 * 60000 : is1m ? 240 * 60000 : is5m ? 480 * 60000 : na
+
+plot(showEMA and isSupported ? emaValue : na, title="EMA Mew", color=emaColor, linewidth=emaWidth, force_overlay=true)
+
+// ── RSI: universal, visible siempre en cualquier activo y temporalidad
+rsiValue = ta.rsi(close, rsiLength)
+rsiTintColor = rsiValue >= rsiOB ? rsiObTintColor : rsiValue <= rsiOS ? rsiOsTintColor : rsiColor
+rsiPlot = plot(showRSI ? rsiValue : na, title="RSI", color=rsiTintColor, linewidth=rsiWidth)
+
+plot(showRsiLevels ? rsiOB : na, title="RSI OB", color=rsiObColor, linewidth=rsiLevelWidth, style=plot.style_circles)
+plot(showRsiLevels ? rsiMid : na, title="RSI MID", color=rsiMidColor, linewidth=rsiLevelWidth, style=plot.style_circles)
+plot(showRsiLevels ? rsiOS : na, title="RSI OS", color=rsiOsColor, linewidth=rsiLevelWidth, style=plot.style_circles)
+
+midHidden = plot(rsiMid, color=na, editable=false, display=display.none)
+fill(rsiPlot, midHidden, 100, rsiOB, top_color=showRsiFill ? rsiObFillTop : na, bottom_color=showRsiFill ? rsiObFillBottom : na, title="RSI OB Fill")
+fill(rsiPlot, midHidden, rsiOS, 0, top_color=showRsiFill ? rsiOsFillTop : na, bottom_color=showRsiFill ? rsiOsFillBottom : na, title="RSI OS Fill")
+
+priceWindow = lbL + lbR + 1
+lowPeak = ta.pivotlow(rsiValue, lbL, lbR)
+highPeak = ta.pivothigh(rsiValue, lbL, lbR)
+lowPeakFound = barstate.isconfirmed and not na(lowPeak)
+highPeakFound = barstate.isconfirmed and not na(highPeak)
+
+// CORRECCIÓN: Usar el precio exacto de la vela del pivote
+priceLowAtPeak = low[lbR]
+priceHighAtPeak = high[lbR]
+
+// CORRECCIÓN: El SL se inicializa exactamente en el pivote
+lowFromPeakBeforeCurrent = low[lbR]
+highFromPeakBeforeCurrent = high[lbR]
+
+var float prevLowRsi = na
+var float prevLowPrice = na
+var int prevLowBar = na
+var bool bullTouched50 = false
+
+var float prevHighRsi = na
+var float prevHighPrice = na
+var int prevHighBar = na
+var bool bearTouched50 = false
+
+// Variables para validar que el pivote sea el mínimo/máximo del tramo
+var float minSincePrevLow = na
+var float maxSincePrevHigh = na
+
+// Estas cadenas conservan la clasificación visual original del RSI.
+var int bullChainCount = 0
+var bool bullChainHQ = false
+var int bullChainLastBar = na
+var int bearChainCount = 0
+var bool bearChainHQ = false
+var int bearChainLastBar = na
+
+// Las cadenas de entradas tienen su propio pico 1.
+var float bullAnchorRsi = na
+var float bullAnchorPrice = na
+var int bullAnchorTime = na
+var int bullEntryPeakCount = 0
+var bool bullAnchorTouched50 = false
+var bool bullEntryHQ = false
+
+var float bearAnchorRsi = na
+var float bearAnchorPrice = na
+var int bearAnchorTime = na
+var int bearEntryPeakCount = 0
+var bool bearAnchorTouched50 = false
+var bool bearEntryHQ = false
+
+var int setupDir = 0
+var string setupType = ""
+var int setupCount = 0
+var float setupSL = na
+var int setupPeakBar = na
+
+var int orderState = 0
+var int tradeDir = 0
+var float tradeEntry = na
+var float tradeSL = na
+var float tradeTP1 = na
+var float tradeTP2 = na
+var int tradeSignalBar = na
+var int tradeFillBar = na
+
+var box profitBox = na
+var box riskBox = na
+var line entryLine = na
+var line slLine = na
+var line tp1Line = na
+var line tp2Line = na
+var label entryLabel = na
+var label slLabel = na
+var label tp1Label = na
+var label tp2Label = na
+var label resultLabel = na
+
+// Variables para Back-dating (entradas históricas)
+var int histEntryBar = na
+var float histEntryPrice = na
+var float histEntrySL = na
+var int histShortEntryBar = na
+var float histShortEntryPrice = na
+var float histShortEntrySL = na
+
+var int winCount = 0
+var int loseCount = 0
+var int noEntryCount = 0
+var int openedCount = 0
+var int tp2Count = 0
+
+// Solo se guardan WIN cuyo TP2 todavía no se ha resuelto.
+var array<int> tp2TrackDir = array.new_int()
+var array<float> tp2TrackTarget = array.new_float()
+var array<float> tp2TrackStop = array.new_float()
+var array<int> tp2TrackStartBar = array.new_int()
+
+var int firstLoadedTime = time
+var int lastCalculatedTime = na
+var int calculatedBars = 0
+var table statsTable = table.new(position.top_right, 2, 5)
+
+if barstate.isconfirmed
+    lastCalculatedTime := time_close
+    calculatedBars += 1
+
+if barstate.isconfirmed and not na(rsiValue[lbR])
+    // Actualizar mínimos y máximos del tramo
+    if not na(prevLowBar)
+        minSincePrevLow := math.min(minSincePrevLow, low)
+    if not na(prevHighBar)
+        maxSincePrevHigh := math.max(maxSincePrevHigh, high)
+
+    if not na(prevLowRsi) and rsiValue[lbR] >= rsiMid
+        bullTouched50 := true
+    if not na(prevHighRsi) and rsiValue[lbR] <= rsiMid
+        bearTouched50 := true
+
+    if isSupported
+        if not na(bullAnchorRsi) and rsiValue[lbR] >= rsiMid
+            bullAnchorTouched50 := true
+        if not na(bearAnchorRsi) and rsiValue[lbR] <= rsiMid
+            bearAnchorTouched50 := true
+
+// El extremo se actualiza hasta la vela actual (incluyendo la mecha de la vela de entrada)
+if barstate.isconfirmed and orderState == 0 and not na(setupSL)
+    if setupDir == 1
+        setupSL := math.min(setupSL, low)
+    else if setupDir == -1
+        setupSL := math.max(setupSL, high)
+
+if lowPeakFound
+    float currentRsi = rsiValue[lbR]
+    float currentPrice = priceLowAtPeak
+    int currentBar = bar_index - lbR
+    int currentTime = time[lbR]
+
+    if currentRsi <= rsiOS
+        // Validar que el precio actual sea el mínimo del tramo
+        bool isLowestInSwing = na(minSincePrevLow[lbR]) or currentPrice <= minSincePrevLow[lbR]
+        bool normalBull = not na(prevLowRsi) and prevLowRsi <= rsiOS and currentRsi > prevLowRsi and currentPrice < prevLowPrice and isLowestInSwing
+        bool hqBull = normalBull and bullTouched50
+
+        // El dibujo no depende de la temporalidad ni de los filtros de entradas.
+        if normalBull
+            bool continuesChain = bullChainCount >= 2 and not na(bullChainLastBar) and bullChainLastBar == prevLowBar
+            if continuesChain
+                bullChainCount += 1
+            else
+                bullChainCount := 2
+                bullChainHQ := false
+
+            bullChainHQ := bullChainHQ or hqBull
+            bullChainLastBar := currentBar
+            color divColor = bullChainHQ ? bullHqColor : bullNormalColor
+
+            // Divergencias visibles en todo lo que NO sea índice (incluye oro, acciones, cripto, forex…)
+            if showDivLines and not allowed
+                line.new(prevLowBar, prevLowRsi, currentBar, currentRsi, xloc=xloc.bar_index, color=divColor, width=bullChainHQ ? divHqWidth : divNormalWidth)
+        else
+            bullChainCount := 0
+            bullChainHQ := false
+            bullChainLastBar := na
+
+        if isSupported
+            bool sweptBull = not na(prevLowRsi) and currentRsi < prevLowRsi
+            bool expiredBull = not na(bullAnchorTime) and not na(maxChainMs) and currentTime - bullAnchorTime >= maxChainMs
+            bool restartBull = na(bullAnchorRsi) or sweptBull or expiredBull
+
+            if restartBull
+                if orderState == 0 and setupDir == 1
+                    setupDir := 0
+                    setupType := ""
+                    setupCount := 0
+                    setupSL := na
+                    setupPeakBar := na
+
+                bullAnchorRsi := currentRsi
+                bullAnchorPrice := currentPrice
+                bullAnchorTime := currentTime
+                bullEntryPeakCount := 1
+                bullAnchorTouched50 := false
+                bullEntryHQ := false
+            else
+                bullEntryPeakCount += 1
+                bool insideWindow = na(maxChainMs) or currentTime - bullAnchorTime < maxChainMs
+                bool validBull = bullEntryPeakCount >= 2 and insideWindow and currentRsi > bullAnchorRsi and currentPrice < bullAnchorPrice and isLowestInSwing
+
+                if validBull
+                    bullEntryHQ := bullEntryHQ or bullAnchorTouched50
+                    if orderState == 0
+                        setupDir := 1
+                        setupType := bullEntryHQ ? "HQ" : "NORMAL"
+                        setupCount := bullEntryPeakCount
+                        setupSL := lowFromPeakBeforeCurrent
+                        setupPeakBar := currentBar
+                        
+                        // Invalidar setup bajista anterior (evitar entradas zombis)
+                        bearAnchorRsi := na
+                        bearAnchorPrice := na
+                        bearAnchorTime := na
+                        bearEntryPeakCount := 0
+                        bearAnchorTouched50 := false
+                        bearEntryHQ := false
+
+                        // Back-dating: buscar cruce de EMA en las velas ciegas (lbR - 1)
+                        for i = 1 to lbR - 1
+                            if close[i] > emaValue[i] and close[i+1] <= emaValue[i+1]
+                                histEntryBar := bar_index - i
+                                histEntryPrice := emaValue[i]
+                                // Calcular el SL exacto (mínimo entre la vela del cruce y el pivote)
+                                float sl = low[lbR]
+                                for k = i to lbR
+                                    sl := math.min(sl, low[k])
+                                histEntrySL := sl
+                                break
+
+        prevLowRsi := currentRsi
+        prevLowPrice := currentPrice
+        prevLowBar := currentBar
+        minSincePrevLow := currentPrice // Inicializar mínimo del tramo
+        bullTouched50 := false
+
+if highPeakFound
+    float currentRsi = rsiValue[lbR]
+    float currentPrice = priceHighAtPeak
+    int currentBar = bar_index - lbR
+    int currentTime = time[lbR]
+
+    if currentRsi >= rsiOB
+        // Validar que el precio actual sea el máximo del tramo
+        bool isHighestInSwing = na(maxSincePrevHigh[lbR]) or currentPrice >= maxSincePrevHigh[lbR]
+        bool normalBear = not na(prevHighRsi) and prevHighRsi >= rsiOB and currentRsi < prevHighRsi and currentPrice > prevHighPrice and isHighestInSwing
+        bool hqBear = normalBear and bearTouched50
+
+        if normalBear
+            bool continuesChain = bearChainCount >= 2 and not na(bearChainLastBar) and bearChainLastBar == prevHighBar
+            if continuesChain
+                bearChainCount += 1
+            else
+                bearChainCount := 2
+                bearChainHQ := false
+
+            bearChainHQ := bearChainHQ or hqBear
+            bearChainLastBar := currentBar
+            color divColor = bearChainHQ ? bearHqColor : bearNormalColor
+
+            // Divergencias visibles en todo lo que NO sea índice (incluye oro, acciones, cripto, forex…)
+            if showDivLines and not allowed
+                line.new(prevHighBar, prevHighRsi, currentBar, currentRsi, xloc=xloc.bar_index, color=divColor, width=bearChainHQ ? divHqWidth : divNormalWidth)
+        else
+            bearChainCount := 0
+            bearChainHQ := false
+            bearChainLastBar := na
+
+        if isSupported
+            bool sweptBear = not na(prevHighRsi) and currentRsi > prevHighRsi
+            bool expiredBear = not na(bearAnchorTime) and not na(maxChainMs) and currentTime - bearAnchorTime >= maxChainMs
+            bool restartBear = na(bearAnchorRsi) or sweptBear or expiredBear
+
+            if restartBear
+                if orderState == 0 and setupDir == -1
+                    setupDir := 0
+                    setupType := ""
+                    setupCount := 0
+                    setupSL := na
+                    setupPeakBar := na
+
+                bearAnchorRsi := currentRsi
+                bearAnchorPrice := currentPrice
+                bearAnchorTime := currentTime
+                bearEntryPeakCount := 1
+                bearAnchorTouched50 := false
+                bearEntryHQ := false
+            else
+                bearEntryPeakCount += 1
+                bool insideWindow = na(maxChainMs) or currentTime - bearAnchorTime < maxChainMs
+                bool validBear = bearEntryPeakCount >= 2 and insideWindow and currentRsi < bearAnchorRsi and currentPrice > bearAnchorPrice and isHighestInSwing
+
+                if validBear
+                    bearEntryHQ := bearEntryHQ or bearAnchorTouched50
+                    if orderState == 0
+                        setupDir := -1
+                        setupType := bearEntryHQ ? "HQ" : "NORMAL"
+                        setupCount := bearEntryPeakCount
+                        setupSL := highFromPeakBeforeCurrent
+                        setupPeakBar := currentBar
+
+                        // Invalidar setup alcista anterior (evitar entradas zombis)
+                        bullAnchorRsi := na
+                        bullAnchorPrice := na
+                        bullAnchorTime := na
+                        bullEntryPeakCount := 0
+                        bullAnchorTouched50 := false
+                        bullEntryHQ := false
+
+                        // Back-dating: buscar cruce de EMA en las velas ciegas (lbR - 1)
+                        for i = 1 to lbR - 1
+                            if close[i] < emaValue[i] and close[i+1] >= emaValue[i+1]
+                                histShortEntryBar := bar_index - i
+                                histShortEntryPrice := emaValue[i]
+                                // Calcular el SL exacto (máximo entre la vela del cruce y el pivote)
+                                float sl = high[lbR]
+                                for k = i to lbR
+                                    sl := math.max(sl, high[k])
+                                histShortEntrySL := sl
+                                break
+
+        prevHighRsi := currentRsi
+        prevHighPrice := currentPrice
+        prevHighBar := currentBar
+        maxSincePrevHigh := currentPrice // Inicializar máximo del tramo
+        bearTouched50 := false
+
+// ── EJECUCIÓN DE ENTRADAS HISTÓRICAS (BACK-DATING) ──
+if orderState == 0 and setupDir == 1 and not na(histEntryBar)
+    float risk = histEntryPrice - histEntrySL
+    if risk > syminfo.mintick
+        if not keepFullHistory
+            if not na(profitBox)
+                box.delete(profitBox)
+            if not na(riskBox)
+                box.delete(riskBox)
+            if not na(entryLine)
+                line.delete(entryLine)
+            if not na(slLine)
+                line.delete(slLine)
+            if not na(tp1Line)
+                line.delete(tp1Line)
+            if not na(tp2Line)
+                line.delete(tp2Line)
+            if not na(entryLabel)
+                label.delete(entryLabel)
+            if not na(slLabel)
+                label.delete(slLabel)
+            if not na(tp1Label)
+                label.delete(tp1Label)
+            if not na(tp2Label)
+                label.delete(tp2Label)
+            if not na(resultLabel)
+                label.delete(resultLabel)
+
+        resultLabel := na
+        tradeDir := 1
+        tradeEntry := histEntryPrice
+        tradeSL := histEntrySL
+        tradeTP1 := tradeEntry + risk * tp1R
+        tradeTP2 := tradeEntry + risk * tp2R
+        tradeSignalBar := histEntryBar
+        tradeFillBar := histEntryBar
+        orderState := 2
+
+        int rightBar = bar_index + 1
+        int priceLabelBar = priceLabelsOnLeft ? histEntryBar : rightBar
+        string countText = setupCount > 2 ? " " + str.tostring(setupCount) + "x" : ""
+        string pendingEntryText = "ENTRY " + str.tostring(tradeEntry, format.mintick) + (showSetupInEntryLabel ? "\n" + setupType + countText : "")
+
+        if tradeVisualsEnabled and showTradeBoxes
+            profitBox := box.new(histEntryBar, tradeTP2, rightBar, tradeEntry, xloc=xloc.bar_index, border_color=longProfitBorder, bgcolor=longProfitBg, force_overlay=true)
+            riskBox := box.new(histEntryBar, tradeEntry, rightBar, tradeSL, xloc=xloc.bar_index, border_color=longRiskBorder, bgcolor=longRiskBg, force_overlay=true)
+        
+        if tradeVisualsEnabled and showTradeLines
+            entryLine := line.new(histEntryBar, tradeEntry, rightBar, tradeEntry, xloc=xloc.bar_index, color=entryLineColor, width=entryLineWidth, style=entryLineStyle, force_overlay=true)
+            slLine := line.new(histEntryBar, tradeSL, rightBar, tradeSL, xloc=xloc.bar_index, color=slLineColor, width=slLineWidth, style=slLineStyle, force_overlay=true)
+            tp1Line := line.new(histEntryBar, tradeTP1, rightBar, tradeTP1, xloc=xloc.bar_index, color=tp1LineColor, width=tp1LineWidth, style=tp1LineStyle, force_overlay=true)
+            tp2Line := line.new(histEntryBar, tradeTP2, rightBar, tradeTP2, xloc=xloc.bar_index, color=tp2LineColor, width=tp2LineWidth, style=tp2LineStyle, force_overlay=true)
+
+        entryLabel := tradeVisualsEnabled and showEntryLabel ? label.new(priceLabelBar, tradeEntry, pendingEntryText, xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=entryFilledLabelBg, textcolor=entryLabelText, size=priceLabelSize, force_overlay=true) : na
+        slLabel := tradeVisualsEnabled and showSlLabel ? label.new(priceLabelBar, tradeSL, "SL " + str.tostring(tradeSL, format.mintick), xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=slLabelBg, textcolor=slLabelText, size=priceLabelSize, force_overlay=true) : na
+        tp1Label := tradeVisualsEnabled and showTp1Label ? label.new(priceLabelBar, tradeTP1, "TP1 " + str.tostring(tradeTP1, format.mintick), xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=tp1LabelBg, textcolor=tp1LabelText, size=priceLabelSize, force_overlay=true) : na
+        tp2Label := tradeVisualsEnabled and showTp2Label ? label.new(priceLabelBar, tradeTP2, "TP2 " + str.tostring(tradeTP2, format.mintick), xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=tp2LabelBg, textcolor=tp2LabelText, size=priceLabelSize, force_overlay=true) : na
+
+        // Simular resultado en el pasado
+        for k = (bar_index - histEntryBar) - 1 to 1
+            if low[k] <= tradeSL
+                int endBar = bar_index - k
+                if not na(profitBox)
+                    box.set_right(profitBox, endBar)
+                if not na(riskBox)
+                    box.set_right(riskBox, endBar)
+                if not na(entryLine)
+                    line.set_x2(entryLine, endBar)
+                if not na(slLine)
+                    line.set_x2(slLine, endBar)
+                if not na(tp1Line)
+                    line.set_x2(tp1Line, endBar)
+                if not na(tp2Line)
+                    line.set_x2(tp2Line, endBar)
+                loseCount += 1
+                if tradeVisualsEnabled and showLoseLabel
+                    resultLabel := label.new(endBar, tradeSL, "LOSE", xloc=xloc.bar_index, yloc=yloc.price, style=label.style_label_left, color=loseLabelBg, textcolor=loseLabelText, size=resultLabelSize, force_overlay=true)
+                orderState := 0
+                tradeDir := 0
+                break
+            if high[k] >= tradeTP1
+                int endBar = bar_index - k
+                if not na(profitBox)
+                    box.set_right(profitBox, endBar)
+                if not na(riskBox)
+                    box.set_right(riskBox, endBar)
+                if not na(entryLine)
+                    line.set_x2(entryLine, endBar)
+                if not na(slLine)
+                    line.set_x2(slLine, endBar)
+                if not na(tp1Line)
+                    line.set_x2(tp1Line, endBar)
+                if not na(tp2Line)
+                    line.set_x2(tp2Line, endBar)
+                winCount += 1
+                if tradeVisualsEnabled and showWinLabel
+                    resultLabel := label.new(endBar, tradeTP1, "WIN", xloc=xloc.bar_index, yloc=yloc.price, style=label.style_label_left, color=winLabelBg, textcolor=winLabelText, size=resultLabelSize, force_overlay=true)
+                orderState := 0
+                tradeDir := 0
+                break
+        
+        setupDir := 0
+        setupType := ""
+        setupCount := 0
+        setupSL := na
+        setupPeakBar := na
+        histEntryBar := na
+        histEntryPrice := na
+        histEntrySL := na
+
+if orderState == 0 and setupDir == -1 and not na(histShortEntryBar)
+    float risk = histShortEntrySL - histShortEntryPrice
+    if risk > syminfo.mintick
+        if not keepFullHistory
+            if not na(profitBox)
+                box.delete(profitBox)
+            if not na(riskBox)
+                box.delete(riskBox)
+            if not na(entryLine)
+                line.delete(entryLine)
+            if not na(slLine)
+                line.delete(slLine)
+            if not na(tp1Line)
+                line.delete(tp1Line)
+            if not na(tp2Line)
+                line.delete(tp2Line)
+            if not na(entryLabel)
+                label.delete(entryLabel)
+            if not na(slLabel)
+                label.delete(slLabel)
+            if not na(tp1Label)
+                label.delete(tp1Label)
+            if not na(tp2Label)
+                label.delete(tp2Label)
+            if not na(resultLabel)
+                label.delete(resultLabel)
+
+        resultLabel := na
+        tradeDir := -1
+        tradeEntry := histShortEntryPrice
+        tradeSL := histShortEntrySL
+        tradeTP1 := tradeEntry - risk * tp1R
+        tradeTP2 := tradeEntry - risk * tp2R
+        tradeSignalBar := histShortEntryBar
+        tradeFillBar := histShortEntryBar
+        orderState := 2
+
+        int rightBar = bar_index + 1
+        int priceLabelBar = priceLabelsOnLeft ? histShortEntryBar : rightBar
+        string countText = setupCount > 2 ? " " + str.tostring(setupCount) + "x" : ""
+        string pendingEntryText = "ENTRY " + str.tostring(tradeEntry, format.mintick) + (showSetupInEntryLabel ? "\n" + setupType + countText : "")
+
+        if tradeVisualsEnabled and showTradeBoxes
+            profitBox := box.new(histShortEntryBar, tradeEntry, rightBar, tradeTP2, xloc=xloc.bar_index, border_color=shortProfitBorder, bgcolor=shortProfitBg, force_overlay=true)
+            riskBox := box.new(histShortEntryBar, tradeSL, rightBar, tradeEntry, xloc=xloc.bar_index, border_color=shortRiskBorder, bgcolor=shortRiskBg, force_overlay=true)
+        
+        if tradeVisualsEnabled and showTradeLines
+            entryLine := line.new(histShortEntryBar, tradeEntry, rightBar, tradeEntry, xloc=xloc.bar_index, color=entryLineColor, width=entryLineWidth, style=entryLineStyle, force_overlay=true)
+            slLine := line.new(histShortEntryBar, tradeSL, rightBar, tradeSL, xloc=xloc.bar_index, color=slLineColor, width=slLineWidth, style=slLineStyle, force_overlay=true)
+            tp1Line := line.new(histShortEntryBar, tradeTP1, rightBar, tradeTP1, xloc=xloc.bar_index, color=tp1LineColor, width=tp1LineWidth, style=tp1LineStyle, force_overlay=true)
+            tp2Line := line.new(histShortEntryBar, tradeTP2, rightBar, tradeTP2, xloc=xloc.bar_index, color=tp2LineColor, width=tp2LineWidth, style=tp2LineStyle, force_overlay=true)
+
+        entryLabel := tradeVisualsEnabled and showEntryLabel ? label.new(priceLabelBar, tradeEntry, pendingEntryText, xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=entryFilledLabelBg, textcolor=entryLabelText, size=priceLabelSize, force_overlay=true) : na
+        slLabel := tradeVisualsEnabled and showSlLabel ? label.new(priceLabelBar, tradeSL, "SL " + str.tostring(tradeSL, format.mintick), xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=slLabelBg, textcolor=slLabelText, size=priceLabelSize, force_overlay=true) : na
+        tp1Label := tradeVisualsEnabled and showTp1Label ? label.new(priceLabelBar, tradeTP1, "TP1 " + str.tostring(tradeTP1, format.mintick), xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=tp1LabelBg, textcolor=tp1LabelText, size=priceLabelSize, force_overlay=true) : na
+        tp2Label := tradeVisualsEnabled and showTp2Label ? label.new(priceLabelBar, tradeTP2, "TP2 " + str.tostring(tradeTP2, format.mintick), xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=tp2LabelBg, textcolor=tp2LabelText, size=priceLabelSize, force_overlay=true) : na
+
+        // Simular resultado en el pasado
+        for k = (bar_index - histShortEntryBar) - 1 to 1
+            if high[k] >= tradeSL
+                int endBar = bar_index - k
+                if not na(profitBox)
+                    box.set_right(profitBox, endBar)
+                if not na(riskBox)
+                    box.set_right(riskBox, endBar)
+                if not na(entryLine)
+                    line.set_x2(entryLine, endBar)
+                if not na(slLine)
+                    line.set_x2(slLine, endBar)
+                if not na(tp1Line)
+                    line.set_x2(tp1Line, endBar)
+                if not na(tp2Line)
+                    line.set_x2(tp2Line, endBar)
+                loseCount += 1
+                if tradeVisualsEnabled and showLoseLabel
+                    resultLabel := label.new(endBar, tradeSL, "LOSE", xloc=xloc.bar_index, yloc=yloc.price, style=label.style_label_left, color=loseLabelBg, textcolor=loseLabelText, size=resultLabelSize, force_overlay=true)
+                orderState := 0
+                tradeDir := 0
+                break
+            if low[k] <= tradeTP1
+                int endBar = bar_index - k
+                if not na(profitBox)
+                    box.set_right(profitBox, endBar)
+                if not na(riskBox)
+                    box.set_right(riskBox, endBar)
+                if not na(entryLine)
+                    line.set_x2(entryLine, endBar)
+                if not na(slLine)
+                    line.set_x2(slLine, endBar)
+                if not na(tp1Line)
+                    line.set_x2(tp1Line, endBar)
+                if not na(tp2Line)
+                    line.set_x2(tp2Line, endBar)
+                winCount += 1
+                if tradeVisualsEnabled and showWinLabel
+                    resultLabel := label.new(endBar, tradeTP1, "WIN", xloc=xloc.bar_index, yloc=yloc.price, style=label.style_label_left, color=winLabelBg, textcolor=winLabelText, size=resultLabelSize, force_overlay=true)
+                orderState := 0
+                tradeDir := 0
+                break
+                
+        setupDir := 0
+        setupType := ""
+        setupCount := 0
+        setupSL := na
+        setupPeakBar := na
+        histShortEntryBar := na
+        histShortEntryPrice := na
+        histShortEntrySL := na
+
+// ── EJECUCIÓN DE ENTRADAS EN TIEMPO REAL (CRUCES ACTUALES) ──
+longCross = isSupported and barstate.isconfirmed and ta.crossover(close, emaValue)
+shortCross = isSupported and barstate.isconfirmed and ta.crossunder(close, emaValue)
+
+if orderState == 0 and setupDir == 1 and not na(setupPeakBar) and bar_index > setupPeakBar and longCross
+    // Calcular el SL exacto (mínimo entre la vela actual y el pivote)
+    float rtSL = low[lbR]
+    for k = 0 to lbR
+        rtSL := math.min(rtSL, low[k])
+    float risk = emaValue - rtSL
+
+    if risk > syminfo.mintick
+        if not keepFullHistory
+            if not na(profitBox)
+                box.delete(profitBox)
+            if not na(riskBox)
+                box.delete(riskBox)
+            if not na(entryLine)
+                line.delete(entryLine)
+            if not na(slLine)
+                line.delete(slLine)
+            if not na(tp1Line)
+                line.delete(tp1Line)
+            if not na(tp2Line)
+                line.delete(tp2Line)
+            if not na(entryLabel)
+                label.delete(entryLabel)
+            if not na(slLabel)
+                label.delete(slLabel)
+            if not na(tp1Label)
+                label.delete(tp1Label)
+            if not na(tp2Label)
+                label.delete(tp2Label)
+            if not na(resultLabel)
+                label.delete(resultLabel)
+
+        resultLabel := na
+        tradeDir := 1
+        tradeEntry := emaValue
+        tradeSL := rtSL
+        tradeTP1 := tradeEntry + risk * tp1R
+        tradeTP2 := tradeEntry + risk * tp2R
+        tradeSignalBar := bar_index
+        tradeFillBar := na
+        orderState := 1
+
+        int rightBar = bar_index + 1
+        int priceLabelBar = priceLabelsOnLeft ? bar_index : rightBar
+        string countText = setupCount > 2 ? " " + str.tostring(setupCount) + "x" : ""
+        string pendingEntryText = "ENTRY " + str.tostring(tradeEntry, format.mintick) + (showSetupInEntryLabel ? "\n" + setupType + countText : "")
+
+        if tradeVisualsEnabled and showTradeBoxes
+            profitBox := box.new(bar_index, tradeTP2, rightBar, tradeEntry, xloc=xloc.bar_index, border_color=longProfitBorder, bgcolor=longProfitBg, force_overlay=true)
+            riskBox := box.new(bar_index, tradeEntry, rightBar, tradeSL, xloc=xloc.bar_index, border_color=longRiskBorder, bgcolor=longRiskBg, force_overlay=true)
+        else
+            profitBox := na
+            riskBox := na
+
+        if tradeVisualsEnabled and showTradeLines
+            entryLine := line.new(bar_index, tradeEntry, rightBar, tradeEntry, xloc=xloc.bar_index, color=entryLineColor, width=entryLineWidth, style=entryLineStyle, force_overlay=true)
+            slLine := line.new(bar_index, tradeSL, rightBar, tradeSL, xloc=xloc.bar_index, color=slLineColor, width=slLineWidth, style=slLineStyle, force_overlay=true)
+            tp1Line := line.new(bar_index, tradeTP1, rightBar, tradeTP1, xloc=xloc.bar_index, color=tp1LineColor, width=tp1LineWidth, style=tp1LineStyle, force_overlay=true)
+            tp2Line := line.new(bar_index, tradeTP2, rightBar, tradeTP2, xloc=xloc.bar_index, color=tp2LineColor, width=tp2LineWidth, style=tp2LineStyle, force_overlay=true)
+        else
+            entryLine := na
+            slLine := na
+            tp1Line := na
+            tp2Line := na
+
+        entryLabel := tradeVisualsEnabled and showEntryLabel ? label.new(priceLabelBar, tradeEntry, pendingEntryText, xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=entryLabelBg, textcolor=entryLabelText, size=priceLabelSize, force_overlay=true) : na
+        slLabel := tradeVisualsEnabled and showSlLabel ? label.new(priceLabelBar, tradeSL, "SL " + str.tostring(tradeSL, format.mintick), xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=slLabelBg, textcolor=slLabelText, size=priceLabelSize, force_overlay=true) : na
+        tp1Label := tradeVisualsEnabled and showTp1Label ? label.new(priceLabelBar, tradeTP1, "TP1 " + str.tostring(tradeTP1, format.mintick), xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=tp1LabelBg, textcolor=tp1LabelText, size=priceLabelSize, force_overlay=true) : na
+        tp2Label := tradeVisualsEnabled and showTp2Label ? label.new(priceLabelBar, tradeTP2, "TP2 " + str.tostring(tradeTP2, format.mintick), xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=tp2LabelBg, textcolor=tp2LabelText, size=priceLabelSize, force_overlay=true) : na
+
+        setupDir := 0
+        setupType := ""
+        setupCount := 0
+        setupSL := na
+        setupPeakBar := na
+
+if orderState == 0 and setupDir == -1 and not na(setupPeakBar) and bar_index > setupPeakBar and shortCross
+    // Calcular el SL exacto (máximo entre la vela actual y el pivote)
+    float rtSL = high[lbR]
+    for k = 0 to lbR
+        rtSL := math.max(rtSL, high[k])
+    float risk = rtSL - emaValue
+
+    if risk > syminfo.mintick
+        if not keepFullHistory
+            if not na(profitBox)
+                box.delete(profitBox)
+            if not na(riskBox)
+                box.delete(riskBox)
+            if not na(entryLine)
+                line.delete(entryLine)
+            if not na(slLine)
+                line.delete(slLine)
+            if not na(tp1Line)
+                line.delete(tp1Line)
+            if not na(tp2Line)
+                line.delete(tp2Line)
+            if not na(entryLabel)
+                label.delete(entryLabel)
+            if not na(slLabel)
+                label.delete(slLabel)
+            if not na(tp1Label)
+                label.delete(tp1Label)
+            if not na(tp2Label)
+                label.delete(tp2Label)
+            if not na(resultLabel)
+                label.delete(resultLabel)
+
+        resultLabel := na
+        tradeDir := -1
+        tradeEntry := emaValue
+        tradeSL := rtSL
+        tradeTP1 := tradeEntry - risk * tp1R
+        tradeTP2 := tradeEntry - risk * tp2R
+        tradeSignalBar := bar_index
+        tradeFillBar := na
+        orderState := 1
+
+        int rightBar = bar_index + 1
+        int priceLabelBar = priceLabelsOnLeft ? bar_index : rightBar
+        string countText = setupCount > 2 ? " " + str.tostring(setupCount) + "x" : ""
+        string pendingEntryText = "ENTRY " + str.tostring(tradeEntry, format.mintick) + (showSetupInEntryLabel ? "\n" + setupType + countText : "")
+
+        if tradeVisualsEnabled and showTradeBoxes
+            profitBox := box.new(bar_index, tradeEntry, rightBar, tradeTP2, xloc=xloc.bar_index, border_color=shortProfitBorder, bgcolor=shortProfitBg, force_overlay=true)
+            riskBox := box.new(bar_index, tradeSL, rightBar, tradeEntry, xloc=xloc.bar_index, border_color=shortRiskBorder, bgcolor=shortRiskBg, force_overlay=true)
+        else
+            profitBox := na
+            riskBox := na
+
+        if tradeVisualsEnabled and showTradeLines
+            entryLine := line.new(bar_index, tradeEntry, rightBar, tradeEntry, xloc=xloc.bar_index, color=entryLineColor, width=entryLineWidth, style=entryLineStyle, force_overlay=true)
+            slLine := line.new(bar_index, tradeSL, rightBar, tradeSL, xloc=xloc.bar_index, color=slLineColor, width=slLineWidth, style=slLineStyle, force_overlay=true)
+            tp1Line := line.new(bar_index, tradeTP1, rightBar, tradeTP1, xloc=xloc.bar_index, color=tp1LineColor, width=tp1LineWidth, style=tp1LineStyle, force_overlay=true)
+            tp2Line := line.new(bar_index, tradeTP2, rightBar, tradeTP2, xloc=xloc.bar_index, color=tp2LineColor, width=tp2LineWidth, style=tp2LineStyle, force_overlay=true)
+        else
+            entryLine := na
+            slLine := na
+            tp1Line := na
+            tp2Line := na
+
+        entryLabel := tradeVisualsEnabled and showEntryLabel ? label.new(priceLabelBar, tradeEntry, pendingEntryText, xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=entryLabelBg, textcolor=entryLabelText, size=priceLabelSize, force_overlay=true) : na
+        slLabel := tradeVisualsEnabled and showSlLabel ? label.new(priceLabelBar, tradeSL, "SL " + str.tostring(tradeSL, format.mintick), xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=slLabelBg, textcolor=slLabelText, size=priceLabelSize, force_overlay=true) : na
+        tp1Label := tradeVisualsEnabled and showTp1Label ? label.new(priceLabelBar, tradeTP1, "TP1 " + str.tostring(tradeTP1, format.mintick), xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=tp1LabelBg, textcolor=tp1LabelText, size=priceLabelSize, force_overlay=true) : na
+        tp2Label := tradeVisualsEnabled and showTp2Label ? label.new(priceLabelBar, tradeTP2, "TP2 " + str.tostring(tradeTP2, format.mintick), xloc=xloc.bar_index, yloc=yloc.price, style=priceLabelStyle, color=tp2LabelBg, textcolor=tp2LabelText, size=priceLabelSize, force_overlay=true) : na
+
+        setupDir := 0
+        setupType := ""
+        setupCount := 0
+        setupSL := na
+        setupPeakBar := na
+
+if orderState != 0
+    int rightBar = bar_index + 1
+
+    if not na(profitBox)
+        box.set_right(profitBox, rightBar)
+    if not na(riskBox)
+        box.set_right(riskBox, rightBar)
+    if not na(entryLine)
+        line.set_x2(entryLine, rightBar)
+    if not na(slLine)
+        line.set_x2(slLine, rightBar)
+    if not na(tp1Line)
+        line.set_x2(tp1Line, rightBar)
+    if not na(tp2Line)
+        line.set_x2(tp2Line, rightBar)
+
+    if not priceLabelsOnLeft
+        if not na(entryLabel)
+            label.set_x(entryLabel, rightBar)
+        if not na(slLabel)
+            label.set_x(slLabel, rightBar)
+        if not na(tp1Label)
+            label.set_x(tp1Label, rightBar)
+        if not na(tp2Label)
+            label.set_x(tp2Label, rightBar)
+
+if barstate.isconfirmed and orderState == 1 and bar_index > tradeSignalBar
+    bool filled = tradeDir == 1 ? low <= tradeEntry : high >= tradeEntry
+    bool reachedTP1 = tradeDir == 1 ? high >= tradeTP1 : low <= tradeTP1
+
+    if filled
+        orderState := 2
+        tradeFillBar := bar_index
+        openedCount += 1
+
+        if not na(entryLabel)
+            label.set_text(entryLabel, "ENTRY " + str.tostring(tradeEntry, format.mintick))
+            label.set_color(entryLabel, entryFilledLabelBg)
+            label.set_textcolor(entryLabel, entryLabelText)
+
+    else if reachedTP1
+        int endBar = bar_index
+
+        if not na(profitBox)
+            box.set_right(profitBox, endBar)
+        if not na(riskBox)
+            box.set_right(riskBox, endBar)
+        if not na(entryLine)
+            line.set_x2(entryLine, endBar)
+        if not na(slLine)
+            line.set_x2(slLine, endBar)
+        if not na(tp1Line)
+            line.set_x2(tp1Line, endBar)
+        if not na(tp2Line)
+            line.set_x2(tp2Line, endBar)
+
+        noEntryCount += 1
+
+        if tradeVisualsEnabled and showNoEntryLabel
+            resultLabel := label.new(endBar, tradeTP1, "NO ENTRY", xloc=xloc.bar_index, yloc=yloc.price, style=label.style_label_left, color=noEntryLabelBg, textcolor=noEntryLabelText, size=resultLabelSize, force_overlay=true)
+
+        orderState := 0
+        tradeDir := 0
+
+// Se conserva la regla original: la vela del fill no decide el resultado.
+if barstate.isconfirmed and orderState == 2 and not na(tradeFillBar) and bar_index > tradeFillBar
+    bool hitSL = tradeDir == 1 ? low <= tradeSL : high >= tradeSL
+    bool hitTP1 = tradeDir == 1 ? high >= tradeTP1 : low <= tradeTP1
+
+    if hitSL
+        int endBar = bar_index
+
+        if not na(profitBox)
+            box.set_right(profitBox, endBar)
+        if not na(riskBox)
+            box.set_right(riskBox, endBar)
+        if not na(entryLine)
+            line.set_x2(entryLine, endBar)
+        if not na(slLine)
+            line.set_x2(slLine, endBar)
+        if not na(tp1Line)
+            line.set_x2(tp1Line, endBar)
+        if not na(tp2Line)
+            line.set_x2(tp2Line, endBar)
+
+        loseCount += 1
+
+        if tradeVisualsEnabled and showLoseLabel
+            resultLabel := label.new(endBar, tradeSL, "LOSE", xloc=xloc.bar_index, yloc=yloc.price, style=label.style_label_left, color=loseLabelBg, textcolor=loseLabelText, size=resultLabelSize, force_overlay=true)
+
+        orderState := 0
+        tradeDir := 0
+
+    else if hitTP1
+        int endBar = bar_index
+
+        if not na(profitBox)
+            box.set_right(profitBox, endBar)
+        if not na(riskBox)
+            box.set_right(riskBox, endBar)
+        if not na(entryLine)
+            line.set_x2(entryLine, endBar)
+        if not na(slLine)
+            line.set_x2(slLine, endBar)
+        if not na(tp1Line)
+            line.set_x2(tp1Line, endBar)
+        if not na(tp2Line)
+            line.set_x2(tp2Line, endBar)
+
+        winCount += 1
+
+        if tradeVisualsEnabled and showWinLabel
+            resultLabel := label.new(endBar, tradeTP1, "WIN", xloc=xloc.bar_index, yloc=yloc.price, style=label.style_label_left, color=winLabelBg, textcolor=winLabelText, size=resultLabelSize, force_overlay=true)
+
+        bool hitTP2Now = tradeDir == 1 ? high >= tradeTP2 : low <= tradeTP2
+        if hitTP2Now
+            tp2Count += 1
+        else
+            array.push(tp2TrackDir, tradeDir)
+            array.push(tp2TrackTarget, tradeTP2)
+            array.push(tp2TrackStop, tradeSL)
+            array.push(tp2TrackStartBar, bar_index)
+
+        orderState := 0
+        tradeDir := 0
+
+// TP2 es informativo: mantiene el SL original y elimina trackers resueltos.
+if barstate.isconfirmed
+    int trackerIndex = array.size(tp2TrackDir) - 1
+
+    while trackerIndex >= 0
+        if bar_index > array.get(tp2TrackStartBar, trackerIndex)
+            int trackedDir = array.get(tp2TrackDir, trackerIndex)
+            float trackedTarget = array.get(tp2TrackTarget, trackerIndex)
+            float trackedStop = array.get(tp2TrackStop, trackerIndex)
+            bool trackedHitStop = trackedDir == 1 ? low <= trackedStop : high >= trackedStop
+            bool trackedHitTp2 = trackedDir == 1 ? high >= trackedTarget : low <= trackedTarget
+
+            if trackedHitStop or trackedHitTp2
+                if not trackedHitStop and trackedHitTp2
+                    tp2Count += 1
+
+                array.remove(tp2TrackDir, trackerIndex)
+                array.remove(tp2TrackTarget, trackerIndex)
+                array.remove(tp2TrackStop, trackerIndex)
+                array.remove(tp2TrackStartBar, trackerIndex)
+
+        trackerIndex -= 1
+
+// ═══════════════════════════════════════════════════════════════════════════
+// MEW · DASHBOARD (WIN / LOSE / TP2 / WIN RATE)
+// ═══════════════════════════════════════════════════════════════════════════
+if barstate.islast
+    table.set_position(statsTable, dashboardPosition)
+    table.set_bgcolor(statsTable, dashboardBg)
+    table.set_frame_color(statsTable, dashboardBorderColor)
+    table.set_frame_width(statsTable, dashboardBorderWidth)
+    table.set_border_color(statsTable, dashboardBorderColor)
+    table.set_border_width(statsTable, dashboardBorderWidth)
+
+    if showDashboard and isSupported
+        int closedCount = winCount + loseCount
+        string winRateText = closedCount > 0 ? str.tostring(100.0 * winCount / closedCount, "#.##") + "%" : "—"
+
+        table.cell(statsTable, 0, 0, "RESULTADO", bgcolor=dashboardHeaderBg, text_color=dashboardHeaderText, text_size=dashboardTextSize)
+        table.cell(statsTable, 1, 0, "TOTAL", bgcolor=dashboardHeaderBg, text_color=dashboardHeaderText, text_size=dashboardTextSize)
+
+        table.cell(statsTable, 0, 1, "WIN", bgcolor=dashboardBg, text_color=dashboardWinColor, text_size=dashboardTextSize)
+        table.cell(statsTable, 1, 1, str.tostring(winCount), bgcolor=dashboardBg, text_color=dashboardWinColor, text_size=dashboardTextSize)
+
+        table.cell(statsTable, 0, 2, "LOSE", bgcolor=dashboardBg, text_color=dashboardLoseColor, text_size=dashboardTextSize)
+        table.cell(statsTable, 1, 2, str.tostring(loseCount), bgcolor=dashboardBg, text_color=dashboardLoseColor, text_size=dashboardTextSize)
+
+        table.cell(statsTable, 0, 3, "TP2", bgcolor=dashboardBg, text_color=dashboardTp2Color, text_size=dashboardTextSize)
+        table.cell(statsTable, 1, 3, str.tostring(tp2Count), bgcolor=dashboardBg, text_color=dashboardTp2Color, text_size=dashboardTextSize)
+
+        table.cell(statsTable, 0, 4, "WIN RATE", bgcolor=dashboardBg, text_color=dashboardHeaderText, text_size=dashboardTextSize)
+        table.cell(statsTable, 1, 4, winRateText, bgcolor=dashboardBg, text_color=dashboardHeaderText, text_size=dashboardTextSize)
+    else
+        table.clear(statsTable, 0, 0, 1, 4)
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ORB EVO · LÓGICA (solo índices, dibujos con force_overlay=true)
+// ═══════════════════════════════════════════════════════════════════════════
+const int ORB_TIMEOUT_MIN = 120
+const int ORB_TIMEOUT_MS = ORB_TIMEOUT_MIN * 60 * 1000
+const int EMA200_LEN = 200
+
+// Umbrales base por índice (sin factor)
+float baseMinAmp = 0.25
+float baseMaxAmp = 0.90
+if isSP
+    baseMinAmp := 0.25
+    baseMaxAmp := 0.90
+else if isNQ
+    baseMinAmp := 0.35
+    baseMaxAmp := 1.00
+else if isRTY
+    baseMinAmp := 0.40
+    baseMaxAmp := 1.20
+else if isDAX
+    baseMinAmp := 0.30
+    baseMaxAmp := 1.05
+else if isFTSE
+    baseMinAmp := 0.20
+    baseMaxAmp := 0.70
+else if isSX5E
+    baseMinAmp := 0.30
+    baseMaxAmp := 1.00
+else if isJP225
+    baseMinAmp := 0.35
+    baseMaxAmp := 1.15
+else if isHSI
+    baseMinAmp := 0.35
+    baseMaxAmp := 1.10
+else if isASX
+    baseMinAmp := 0.25
+    baseMaxAmp := 0.90
+
+float minAmp = baseMinAmp * ampFactor
+float maxAmp = baseMaxAmp * ampFactor
+
+f_autoSession() =>
+    int    openH = 9
+    int    openM = 30
+    string tz    = syminfo.timezone
+
+    if isSP or isNQ or isRTY
+        openH := 9
+        openM := 30
+        tz    := "America/New_York"
+    else if isJP225
+        openH := 9
+        openM := 0
+        tz    := "Asia/Tokyo"
+    else if isDAX
+        openH := 9
+        openM := 0
+        tz    := "Europe/Berlin"
+    else if isFTSE
+        openH := 8
+        openM := 0
+        tz    := "Europe/London"
+    else if isSX5E
+        openH := 9
+        openM := 0
+        tz    := "Europe/Berlin"
+    else if isHSI
+        openH := 9
+        openM := 30
+        tz    := "Asia/Hong_Kong"
+    else if isASX
+        openH := 10
+        openM := 0
+        tz    := "Australia/Sydney"
+
+    int startTotal = openH * 60 + openM - 60
+    int endTotal   = openH * 60 + openM + 30
+
+    int sH = math.floor(startTotal / 60)
+    int sM = startTotal % 60
+    int eH = math.floor(endTotal / 60)
+    int eM = endTotal % 60
+
+    [sH, sM, eH, eM, tz]
+
+[sH, sM, eH, eM, tzAuto] = f_autoSession()
+int    finalHStart = useAutoSession ? sH : hStart
+int    finalMStart = useAutoSession ? sM : mStart
+int    finalHEnd   = useAutoSession ? eH : hEnd
+int    finalMEnd   = useAutoSession ? eM : mEnd
+string finalTz     = useAutoSession ? tzAuto : tzManual
+
+// ── Datos confirmados
+atr = ta.atr(atrLen)
+ema200_1h = request.security(syminfo.tickerid, "60", ta.ema(close, EMA200_LEN), lookahead=barmerge.lookahead_off)
+// EMA 200 1H solo se dibuja en índices (allowed)
+plot(allowed ? ema200_1h : na, title="EMA 200 1H", color=#2962FF, linewidth=2, editable=true, force_overlay=true)
+
+// ── Estado ORB
+sessionStr = f_time(finalHStart, finalMStart) + "-" + f_time(finalHEnd, finalMEnd)
+inORB  = not na(time(timeframe.period, sessionStr, finalTz))
+newORB = inORB and not inORB[1]
+endORB = not inORB and inORB[1]
+
+var float orbHi = na
+var float orbLo = na
+var int orbStartBar = na
+var int orbEndBar = na
+var int orbEndTime = na
+var box orbBox = na
+var label ampLabel = na
+
+// 0 WAIT, 1 LONG, -1 SHORT, 2 NO BREAK
+var int sessionResult = 0
+var bool breakoutRecorded = false
+var int breakoutDir = 0
+var int breakoutBar = na
+
+if newORB and allowed
+    orbHi := high
+    orbLo := low
+    orbStartBar := bar_index
+    orbEndBar := na
+    orbEndTime := na
+    sessionResult := 0
+    breakoutRecorded := false
+    breakoutDir := 0
+    breakoutBar := na
+    if onlyToday
+        box.delete(orbBox)
+        label.delete(ampLabel)
+    orbBox := box.new(bar_index, orbHi, bar_index, orbLo, border_color=neutralBorder,
+         border_width=boxWidth, bgcolor=neutralBg, force_overlay=true)
+
+if inORB and allowed and not newORB
+    orbHi := math.max(orbHi, high)
+    orbLo := math.min(orbLo, low)
+    box.set_top(orbBox, orbHi)
+    box.set_bottom(orbBox, orbLo)
+    box.set_right(orbBox, bar_index)
+
+if endORB and allowed
+    orbEndBar := bar_index - 1
+    orbEndTime := time
+    float amp = orbLo != 0 ? (orbHi-orbLo)/orbLo*100.0 : na
+    if not na(amp) and (amp < minAmp or amp > maxAmp)
+        ampLabel := label.new(orbEndBar, orbHi,
+             amp < minAmp ? "ORB BAJO " + str.tostring(amp,"0.00")+"%" : "ORB ALTO " + str.tostring(amp,"0.00")+"%",
+             style=label.style_label_lower_left, color=color.new(color.orange,20), textcolor=color.white, size=size.small, force_overlay=true)
+
+// ── Breakout después del ORB
+orbReady     = allowed and not inORB and not na(orbEndTime) and not na(orbHi) and not na(orbLo)
+elapsedMin   = orbReady ? (time - orbEndTime) / 60000.0 : na
+withinWindow = orbReady and elapsedMin >= 0 and elapsedMin <= ORB_TIMEOUT_MIN
+
+validBreakUp = withinWindow and barstate.isconfirmed and not breakoutRecorded and close > orbHi
+validBreakDn = withinWindow and barstate.isconfirmed and not breakoutRecorded and close < orbLo
+
+if validBreakUp or validBreakDn
+    breakoutRecorded := true
+    breakoutDir := validBreakUp ? 1 : -1
+    breakoutBar := bar_index
+    sessionResult := breakoutDir
+    box.set_bgcolor(orbBox, breakoutDir == 1 ? longBg : shortBg)
+    box.set_border_color(orbBox, breakoutDir == 1 ? longBorder : shortBorder)
+
+// 120 minutos sin ruptura. Una vez amarillo, queda bloqueado.
+if orbReady and sessionResult == 0 and not breakoutRecorded and elapsedMin > ORB_TIMEOUT_MIN
+    sessionResult := 2
+    box.set_bgcolor(orbBox, noBreakBg)
+    box.set_border_color(orbBox, noBreakBorder)
+
+// ── Rango válido (para PendingTrade)
+orbSize = not na(orbHi) and not na(orbLo) ? orbHi-orbLo : na
+ampPct  = not na(orbLo) and orbLo != 0 ? (orbHi-orbLo)/orbLo*100.0 : na
+rangeValid = not na(ampPct) and ampPct >= minAmp and ampPct <= maxAmp
+
+// ── Resultado teórico 1:1 — etiquetas WIN/LOSE
+type PendingTrade
+    float hi
+    float lo
+    float size
+    int dir
+    int breakoutBar
+    int boxStartBar
+    int boxEndBar
+    bool resolved
+
+var array<PendingTrade> pendingTrades = array.new<PendingTrade>()
+
+if (validBreakUp or validBreakDn) and rangeValid
+    PendingTrade newTrade = PendingTrade.new(orbHi, orbLo, orbSize, validBreakUp ? 1 : -1, bar_index, orbStartBar, orbEndBar, false)
+    array.push(pendingTrades, newTrade)
+
+if array.size(pendingTrades) > 0
+    for i = 0 to array.size(pendingTrades) - 1
+        PendingTrade tr = array.get(pendingTrades, i)
+        if not tr.resolved and bar_index > tr.breakoutBar
+            float target = tr.dir == 1 ? tr.hi + tr.size : tr.lo - tr.size
+            float stop   = tr.dir == 1 ? tr.lo : tr.hi
+            bool targetTouched = tr.dir == 1 ? high >= target : low <= target
+            bool stopTouched   = tr.dir == 1 ? low <= stop : high >= stop
+            int result = targetTouched ? 1 : stopTouched ? -1 : 0
+            if result != 0
+                int labelX = int(math.round((tr.boxStartBar + tr.boxEndBar) / 2.0))
+                float labelY = tr.hi + math.max(atr * 0.12, syminfo.mintick * 10)
+                label.new(labelX, labelY, result == 1 ? "WIN" : "LOSE", style=label.style_label_down, color=result == 1 ? color.rgb(72, 122, 99) : color.rgb(139, 82, 86), textcolor=color.rgb(238, 242, 244), size=size.small, force_overlay=true)
+                tr.resolved := true
+                array.set(pendingTrades, i, tr)
+
+if array.size(pendingTrades) > 100
+    int j = array.size(pendingTrades) - 1
+    while j >= 0 and array.size(pendingTrades) > 80
+        PendingTrade oldTrade = array.get(pendingTrades, j)
+        if oldTrade.resolved
+            array.remove(pendingTrades, j)
+        j -= 1
+
+// ── Extensiones 0.5x / 1.0x — se borran a los 120 minutos
+var line extUp05Line = na
+var line extUp10Line = na
+var line extDn05Line = na
+var line extDn10Line = na
+var int extExpireTime = na
+
+if endORB and allowed and not na(orbEndTime) and not na(orbHi) and not na(orbLo)
+    line.delete(extUp05Line)
+    line.delete(extUp10Line)
+    line.delete(extDn05Line)
+    line.delete(extDn10Line)
+
+    float extSize = orbHi - orbLo
+    extExpireTime := orbEndTime + ORB_TIMEOUT_MS
+
+    extUp05Line := line.new(orbEndTime, orbHi + extSize * 0.5, extExpireTime, orbHi + extSize * 0.5, xloc=xloc.bar_time, extend=extend.none, color=color.new(color.green, 35), style=line.style_dashed, width=1, force_overlay=true)
+    extUp10Line := line.new(orbEndTime, orbHi + extSize,     extExpireTime, orbHi + extSize,     xloc=xloc.bar_time, extend=extend.none, color=color.new(color.red, 35),   style=line.style_dashed, width=1, force_overlay=true)
+    extDn05Line := line.new(orbEndTime, orbLo - extSize * 0.5, extExpireTime, orbLo - extSize * 0.5, xloc=xloc.bar_time, extend=extend.none, color=color.new(color.green, 35), style=line.style_dashed, width=1, force_overlay=true)
+    extDn10Line := line.new(orbEndTime, orbLo - extSize,     extExpireTime, orbLo - extSize,     xloc=xloc.bar_time, extend=extend.none, color=color.new(color.red, 35),   style=line.style_dashed, width=1, force_overlay=true)
+
+if not na(extExpireTime) and time >= extExpireTime
+    line.delete(extUp05Line)
+    line.delete(extUp10Line)
+    line.delete(extDn05Line)
+    line.delete(extDn10Line)
+    extUp05Line := na
+    extUp10Line := na
+    extDn05Line := na
+    extDn10Line := na
+    extExpireTime := na
+
+// ═══════════════════════════════════════════════════════════════════════════
+// ALERTS
+// ═══════════════════════════════════════════════════════════════════════════
+alertcondition(validBreakUp, "Mew Evo — ORB LONG breakout", "Mew Evo · ORB: cierre confirmado sobre ORB High.")
+alertcondition(validBreakDn, "Mew Evo — ORB SHORT breakout", "Mew Evo · ORB: cierre confirmado bajo ORB Low.")
+
+// Fin.
