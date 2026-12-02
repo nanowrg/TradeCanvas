@@ -292,9 +292,11 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("settings_tab_1").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("theme_preset_MIDNIGHT_GOLD").performScrollTo().performClick()
+        composeRule.onNodeWithTag("chart_bg_swatch_1").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_candle_theme_card").performScrollTo()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("bull_color_swatch_2").performScrollTo().performClick()
         composeRule.onNodeWithTag("bear_color_swatch_3").performScrollTo().performClick()
-        composeRule.onNodeWithTag("chart_bg_swatch_1").performScrollTo().performClick()
         composeRule.onNodeWithTag("close_settings_button").performClick()
         composeRule.waitForIdle()
 
@@ -304,9 +306,13 @@ class MainActivityAuditTest {
                 it.layoutInfo.isPlaced && it.boundsInRoot.width > 0f
             }
         }
+        val vm = androidx.lifecycle.ViewModelProvider(composeRule.activity)[com.example.viewmodel.TerminalViewModel::class.java]
+        val sessionFile = java.io.File(
+            vm.getApplication<android.app.Application>().filesDir,
+            "degenview_local_session.json"
+        )
+        sessionFile.delete()
         composeRule.onNodeWithTag("save_session_button").assertIsDisplayed().performClick()
-        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
-        val sessionFile = java.io.File(ctx.filesDir, "degenview_local_session.json")
         val deadline = System.currentTimeMillis() + 5_000L
         while (!sessionFile.exists() && System.currentTimeMillis() < deadline) {
             Thread.sleep(25L)

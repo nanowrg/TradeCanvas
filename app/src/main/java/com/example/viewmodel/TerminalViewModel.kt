@@ -62,7 +62,10 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import java.util.UUID
 
@@ -196,27 +199,46 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private val redoStack = ArrayDeque<DrawingUndoAction>()
 
     private var initialSessionPrefsRestored = false
+    private val prefsWriteMutex = Mutex()
+    private val pendingPrefsWrites = AtomicInteger(0)
+
+    private fun launchPrefsWrite(block: suspend () -> Unit) {
+        pendingPrefsWrites.incrementAndGet()
+        viewModelScope.launch {
+            prefsWriteMutex.withLock {
+                try {
+                    block()
+                } finally {
+                    pendingPrefsWrites.decrementAndGet()
+                }
+            }
+        }
+    }
 
     init {
         viewModelScope.launch {
             prefsStore.prefsFlow.collectLatest { prefs ->
-                if (_uiState.value.fullCandles.isEmpty()) {
-                    _viewportState.update { vp ->
-                        if (vp.subpaneHeightFraction == prefs.subpaneHeightFraction) vp
-                        else vp.copy(subpaneHeightFraction = prefs.subpaneHeightFraction)
+                if (!initialSessionPrefsRestored) {
+                    initialSessionPrefsRestored = true
+                    if (_uiState.value.fullCandles.isEmpty() && pendingPrefsWrites.get() == 0) {
+                        _viewportState.update { vp ->
+                            if (vp.subpaneHeightFraction == prefs.subpaneHeightFraction) vp
+                            else vp.copy(subpaneHeightFraction = prefs.subpaneHeightFraction)
+                        }
                     }
-                }
-                _uiState.update { state ->
-                    if (!initialSessionPrefsRestored) {
-                        initialSessionPrefsRestored = true
-                        state.copy(
-                            prefs = prefs,
-                            hiddenIndicatorIds = prefs.hiddenIndicatorIds,
-                            subpaneOrder = prefs.subpaneOrder
-                        )
-                    } else {
-                        state.copy(prefs = prefs)
+                    _uiState.update { state ->
+                        if (pendingPrefsWrites.get() == 0) {
+                            state.copy(
+                                prefs = prefs,
+                                hiddenIndicatorIds = prefs.hiddenIndicatorIds,
+                                subpaneOrder = prefs.subpaneOrder
+                            )
+                        } else {
+                            state
+                        }
                     }
+                } else if (pendingPrefsWrites.get() == 0) {
+                    _uiState.update { state -> state.copy(prefs = prefs) }
                 }
             }
         }
@@ -1882,7 +1904,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 hasUnsavedSessionChanges = true
             )
         }
-        viewModelScope.launch {
+        launchPrefsWrite {
             prefsStore.setCandleColors(bullHex, bearHex)
         }
     }
@@ -1925,7 +1947,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 hasUnsavedSessionChanges = true
             )
         }
-        viewModelScope.launch {
+        launchPrefsWrite {
             prefsStore.applyThemePreset(
                 presetId = preset.id,
                 isDarkMode = preset.isDark,
@@ -1964,7 +1986,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 hasUnsavedSessionChanges = true
             )
         }
-        viewModelScope.launch {
+        launchPrefsWrite {
             prefsStore.setCustomThemeColors(
                 isDarkMode = isDark,
                 accentHex = nextAccent,
@@ -1985,7 +2007,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 hasUnsavedSessionChanges = true
             )
         }
-        viewModelScope.launch {
+        launchPrefsWrite {
             prefsStore.setCustomThemeColors(accentHex = hex)
         }
     }
@@ -2006,7 +2028,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 hasUnsavedSessionChanges = true
             )
         }
-        viewModelScope.launch {
+        launchPrefsWrite {
             prefsStore.setCustomThemeColors(
                 isDarkMode = !isLightBg,
                 bgHex = hex,
@@ -2020,7 +2042,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val clamped = fraction.coerceIn(0.14f, 0.68f)
         _viewportState.update { it.copy(subpaneHeightFraction = clamped) }
         _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
-        viewModelScope.launch {
+        launchPrefsWrite {
             prefsStore.setSubpaneHeightFraction(clamped)
         }
     }
@@ -2054,13 +2076,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 sessionFile.writeText(json)
                 true
             }.getOrDefault(false)
-            runCatching {
-                prefsStore.saveSessionState(
-                    hiddenIndicatorIds = state.hiddenIndicatorIds,
-                    subpaneOrder = state.subpaneOrder,
-                    subpaneHeightFraction = vpFraction,
-                    currentPrefs = prefsSnapshot
-                )
+            prefsWriteMutex.withLock {
+                runCatching {
+                    prefsStore.saveSessionState(
+                        hiddenIndicatorIds = state.hiddenIndicatorIds,
+                        subpaneOrder = state.subpaneOrder,
+                        subpaneHeightFraction = vpFraction,
+                        currentPrefs = prefsSnapshot
+                    )
+                }
             }
             if (fileSaved) {
                 val msg = com.example.i18n.stringsFor(prefsSnapshot.language).sessionSavedMsg

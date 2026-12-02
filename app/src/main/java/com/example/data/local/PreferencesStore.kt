@@ -34,6 +34,9 @@ private fun getOrCreateDataStore(context: Context): DataStore<Preferences> {
     }
 }
 
+private val Context.dataStore: DataStore<Preferences>
+    get() = getOrCreateDataStore(this)
+
 val DEFAULT_FAVORITE_DRAWING_TOOLS: Set<String> = setOf(
     "HORIZONTAL_LINE",
     "TREND_LINE",

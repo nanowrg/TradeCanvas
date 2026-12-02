@@ -1451,6 +1451,7 @@ fun SettingsSheet(
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .testTag("settings_candle_theme_card")
                                 .clip(RoundedCornerShape(10.dp))
                                 .background(palette.card)
                                 .padding(12.dp)
