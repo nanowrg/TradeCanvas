@@ -100,7 +100,11 @@ data class AppPrefs(
     // Indicator legend visibility & subpane order persistence
     val hiddenIndicatorIds: Set<String> = emptySet(),
     val subpaneOrder: List<String> = emptyList(),
-    val favoriteTimeframes: Set<String> = DEFAULT_FAVORITE_TIMEFRAMES
+    val favoriteTimeframes: Set<String> = DEFAULT_FAVORITE_TIMEFRAMES,
+    // Module 2 (UI Overhaul): Watermark & Y-axis scale preferences
+    val showWatermark: Boolean = true,
+    val priceScaleMode: String = "LINEAR",
+    val invertPriceAxis: Boolean = false
 ) {
     val activeExchange: ExchangeId
         get() = ExchangeId.fromId(activeProviderId)
@@ -142,6 +146,9 @@ class PreferencesStore(private val context: Context) {
         val HIDDEN_INDICATOR_IDS = stringSetPreferencesKey("hidden_indicator_ids")
         val SUBPANE_ORDER = stringPreferencesKey("subpane_order")
         val FAVORITE_TIMEFRAMES = stringSetPreferencesKey("favorite_timeframes")
+        val SHOW_WATERMARK = booleanPreferencesKey("show_watermark")
+        val PRICE_SCALE_MODE = stringPreferencesKey("price_scale_mode")
+        val INVERT_PRICE_AXIS = booleanPreferencesKey("invert_price_axis")
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -189,7 +196,10 @@ class PreferencesStore(private val context: Context) {
                 ?.filter { it.isNotEmpty() }
                 ?: emptyList(),
             favoriteTimeframes = (p[Keys.FAVORITE_TIMEFRAMES] ?: DEFAULT_FAVORITE_TIMEFRAMES)
-                .ifEmpty { setOf(Timeframe.M5.code) }
+                .ifEmpty { setOf(Timeframe.M5.code) },
+            showWatermark = p[Keys.SHOW_WATERMARK] ?: true,
+            priceScaleMode = p[Keys.PRICE_SCALE_MODE] ?: "LINEAR",
+            invertPriceAxis = p[Keys.INVERT_PRICE_AXIS] ?: false
         )
     }
 
@@ -234,6 +244,18 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setCrosshairMagnet(magnet: Boolean) {
         context.dataStore.edit { it[Keys.CROSSHAIR_MAGNET] = magnet }
+    }
+
+    suspend fun setShowWatermark(show: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_WATERMARK] = show }
+    }
+
+    suspend fun setPriceScaleMode(mode: String) {
+        context.dataStore.edit { it[Keys.PRICE_SCALE_MODE] = mode }
+    }
+
+    suspend fun setInvertPriceAxis(inverted: Boolean) {
+        context.dataStore.edit { it[Keys.INVERT_PRICE_AXIS] = inverted }
     }
 
     suspend fun setCandleColors(bullHex: Long, bearHex: Long) {
@@ -290,6 +312,9 @@ class PreferencesStore(private val context: Context) {
             if (currentPrefs.favoriteTimeframes.isNotEmpty()) {
                 it[Keys.FAVORITE_TIMEFRAMES] = currentPrefs.favoriteTimeframes
             }
+            it[Keys.SHOW_WATERMARK] = currentPrefs.showWatermark
+            it[Keys.PRICE_SCALE_MODE] = currentPrefs.priceScaleMode
+            it[Keys.INVERT_PRICE_AXIS] = currentPrefs.invertPriceAxis
         }
     }
 
@@ -431,6 +456,9 @@ class PreferencesStore(private val context: Context) {
             if (restored.favoriteTimeframes.isNotEmpty()) {
                 it[Keys.FAVORITE_TIMEFRAMES] = restored.favoriteTimeframes
             }
+            it[Keys.SHOW_WATERMARK] = restored.showWatermark
+            it[Keys.PRICE_SCALE_MODE] = restored.priceScaleMode
+            it[Keys.INVERT_PRICE_AXIS] = restored.invertPriceAxis
         }
     }
 }

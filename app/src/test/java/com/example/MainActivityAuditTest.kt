@@ -1,6 +1,8 @@
 package com.example
 
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -391,5 +393,161 @@ class MainActivityAuditTest {
         val parsed = LocalBackupManager.parseBackupJson(exported)
         assertNotNull(parsed)
         assertEquals(setOf("1m", "15m", "4h"), parsed!!.prefs.favoriteTimeframes)
+    }
+
+    @Test
+    fun module2ChartProTools_scalesAxisGesturesRulerGoToDateAndWatermark() {
+        val tf = Timeframe.M15
+        val base = 1_700_000_000_000L
+        val candles = (0 until 120).map { i ->
+            val p = 100.0 + i * 2.0
+            Candle(base + i * tf.ms, p, p + 4.0, p - 3.0, p + 1.0, 10.0, true)
+        }
+
+        // 1. ChartGeometry LOG, PERCENT, and INVERTED math roundtrip
+        val logGeo = com.example.ui.chart.ChartGeometry.compute(
+            candles = candles,
+            viewport = com.example.ui.chart.ChartViewportState(
+                scaleMode = com.example.ui.chart.PriceScaleMode.LOG,
+                invertPriceAxis = false
+            ),
+            plotLeft = 0f,
+            plotRight = 700f,
+            mainTop = 10f,
+            mainBottom = 510f,
+            subTop = 510f,
+            subBottom = 510f
+        )
+        val y200Log = logGeo.priceToMainY(200.0)
+        assertEquals(200.0, logGeo.mainYToPrice(y200Log), 1e-3)
+
+        val invPctGeo = com.example.ui.chart.ChartGeometry.compute(
+            candles = candles,
+            viewport = com.example.ui.chart.ChartViewportState(
+                scaleMode = com.example.ui.chart.PriceScaleMode.PERCENT,
+                invertPriceAxis = true
+            ),
+            plotLeft = 0f,
+            plotRight = 700f,
+            mainTop = 10f,
+            mainBottom = 510f,
+            subTop = 510f,
+            subBottom = 510f
+        )
+        assertTrue(invPctGeo.priceToMainY(150.0) < invPctGeo.priceToMainY(300.0))
+        val pctLabel = invPctGeo.formatAxisPrice(invPctGeo.percentBasePrice * 1.1, 0.01)
+        assertTrue("Expected positive percent string, got $pctLabel", pctLabel.startsWith("+10.00%"))
+
+        // 2. Backup roundtrip for showWatermark, priceScaleMode, invertPriceAxis
+        val mod2Prefs = com.example.data.local.AppPrefs(
+            showWatermark = false,
+            priceScaleMode = "LOG",
+            invertPriceAxis = true
+        )
+        val exported = LocalBackupManager.exportToJson(
+            prefs = mod2Prefs,
+            pineScripts = emptyList(),
+            watchlist = emptyList(),
+            customProviders = emptyList(),
+            alertRules = emptyList(),
+            drawings = emptyList()
+        )
+        val parsed = LocalBackupManager.parseBackupJson(exported)
+        assertNotNull(parsed)
+        assertFalse(parsed!!.prefs.showWatermark)
+        assertEquals("LOG", parsed.prefs.priceScaleMode)
+        assertTrue(parsed.prefs.invertPriceAxis)
+
+        // 3. Standalone MultiPaneChartCanvas: Scale pills, Ruler, Go-to-Date & Double-tap Axis Resets
+        var vpState by mutableStateOf(com.example.ui.chart.ChartViewportState())
+        var drawingCreatedCount = 0
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                MultiPaneChartCanvas(
+                                    candles = candles,
+                                    indicators = emptyList(),
+                                    minTick = 0.01,
+                                    timeframe = tf,
+                                    viewport = vpState,
+                                    onViewportChange = { vpState = it },
+                                    isReplayPickingCut = false,
+                                    onReplayBarPicked = {},
+                                    activeDrawingTool = DrawingToolType.NONE,
+                                    onDrawingCreated = { drawingCreatedCount++ },
+                                    symbolLabel = "BTC/USDT"
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Scale pills: LOG, %, INV
+        composeRule.onNodeWithTag("scale_mode_log").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(com.example.ui.chart.PriceScaleMode.LOG, vpState.scaleMode)
+
+        composeRule.onNodeWithTag("scale_mode_percent").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(com.example.ui.chart.PriceScaleMode.PERCENT, vpState.scaleMode)
+
+        composeRule.onNodeWithTag("scale_mode_invert").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertTrue(vpState.invertPriceAxis)
+
+        // Ruler: activate -> drag/tap -> badge visible without persisting drawings -> close
+        composeRule.onNodeWithTag("chart_ruler_toggle").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * 0.25f, height * 0.65f))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * 0.65f, height * 0.35f))
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, drawingCreatedCount)
+        composeRule.onNodeWithTag("ruler_close_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_measurement_badge").assertDoesNotExist()
+
+        // Go to Date dialog: preset start + Apply shifts rightOffsetBars left
+        composeRule.onNodeWithTag("go_to_date_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("go_to_date_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("go_to_date_preset_start").performClick()
+        composeRule.onNodeWithTag("go_to_date_confirm_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("go_to_date_dialog").assertDoesNotExist()
+        assertTrue("Expected jump to earlier date to shift rightOffsetBars negative, got ${vpState.rightOffsetBars}", vpState.rightOffsetBars < -5f)
+
+        // Double-tap Y-axis resets autoFit=true without resetting rightOffsetBars
+        val savedRightOffset = -24f
+        vpState = vpState.copy(autoFit = false, rightOffsetBars = savedRightOffset, barSpacingPx = 22f)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            doubleClick(androidx.compose.ui.geometry.Offset(right - 12f, centerY))
+        }
+        composeRule.waitForIdle()
+        assertTrue(vpState.autoFit)
+        assertEquals(savedRightOffset, vpState.rightOffsetBars, 0.01f)
+
+        // Double-tap X-axis resets barSpacingPx=14f & rightOffsetBars=8f while leaving autoFit=false untouched
+        vpState = vpState.copy(autoFit = false, barSpacingPx = 26f, rightOffsetBars = -20f)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            doubleClick(androidx.compose.ui.geometry.Offset(centerX, bottom - 6f))
+        }
+        composeRule.waitForIdle()
+        assertFalse(vpState.autoFit)
+        assertEquals(14f, vpState.barSpacingPx, 0.01f)
+        assertEquals(8f, vpState.rightOffsetBars, 0.01f)
     }
 }

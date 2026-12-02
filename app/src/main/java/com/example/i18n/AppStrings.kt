@@ -345,6 +345,26 @@ sealed interface AppStrings {
     val nextSymbolDesc: String
     val allTimeframesDesc: String
     val pinTimeframeDesc: String
+    // Module 2 (UI Overhaul): Scale modes (LOG/%/INV/AUTO), Ruler, Go to Date, Watermark
+    val scaleAutoLabel: String
+    val scaleLogLabel: String
+    val scalePercentLabel: String
+    val scaleInvertLabel: String
+    val rulerToolDesc: String
+    val rulerPickP1Hint: String
+    val rulerPickP2Hint: String
+    val rulerClearBtn: String
+    val rulerBarsLabel: String
+    val goToDateDesc: String
+    val goToDateTitle: String
+    val goToDateInputLabel: String
+    val goToDateRangeHint: String
+    val goToDateApplyBtn: String
+    val goToDateInvalidMsg: String
+    val goToDateStartBtn: String
+    val goToDateMidBtn: String
+    val goToDateEndBtn: String
+    val showWatermarkLabel: String
 }
 
 object SpanishStrings : AppStrings {
@@ -656,6 +676,25 @@ object SpanishStrings : AppStrings {
     override val nextSymbolDesc = "Siguiente símbolo"
     override val allTimeframesDesc = "Todas las temporalidades"
     override val pinTimeframeDesc = "Fijar temporalidad"
+    override val scaleAutoLabel = "AUTO"
+    override val scaleLogLabel = "LOG"
+    override val scalePercentLabel = "%"
+    override val scaleInvertLabel = "INV"
+    override val rulerToolDesc = "Regla de medición"
+    override val rulerPickP1Hint = "Regla: toca o arrastra para medir"
+    override val rulerPickP2Hint = "Toca el segundo punto"
+    override val rulerClearBtn = "Limpiar regla"
+    override val rulerBarsLabel = "velas"
+    override val goToDateDesc = "Ir a fecha"
+    override val goToDateTitle = "Ir a fecha y hora"
+    override val goToDateInputLabel = "Fecha (AAAA-MM-DD HH:mm)"
+    override val goToDateRangeHint = "Disponible"
+    override val goToDateApplyBtn = "Ir"
+    override val goToDateInvalidMsg = "Usa formato AAAA-MM-DD o AAAA-MM-DD HH:mm"
+    override val goToDateStartBtn = "Inicio"
+    override val goToDateMidBtn = "Centro"
+    override val goToDateEndBtn = "Reciente"
+    override val showWatermarkLabel = "Mostrar marca de agua del par"
 }
 
 object EnglishStrings : AppStrings {
@@ -967,6 +1006,25 @@ object EnglishStrings : AppStrings {
     override val nextSymbolDesc = "Next symbol"
     override val allTimeframesDesc = "All timeframes"
     override val pinTimeframeDesc = "Pin timeframe"
+    override val scaleAutoLabel = "AUTO"
+    override val scaleLogLabel = "LOG"
+    override val scalePercentLabel = "%"
+    override val scaleInvertLabel = "INV"
+    override val rulerToolDesc = "Measurement ruler"
+    override val rulerPickP1Hint = "Ruler: tap or drag to measure"
+    override val rulerPickP2Hint = "Tap second point"
+    override val rulerClearBtn = "Clear ruler"
+    override val rulerBarsLabel = "bars"
+    override val goToDateDesc = "Go to date"
+    override val goToDateTitle = "Go to Date & Time"
+    override val goToDateInputLabel = "Date (YYYY-MM-DD HH:mm)"
+    override val goToDateRangeHint = "Available"
+    override val goToDateApplyBtn = "Jump"
+    override val goToDateInvalidMsg = "Use YYYY-MM-DD or YYYY-MM-DD HH:mm"
+    override val goToDateStartBtn = "Start"
+    override val goToDateMidBtn = "Middle"
+    override val goToDateEndBtn = "Latest"
+    override val showWatermarkLabel = "Show chart symbol watermark"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

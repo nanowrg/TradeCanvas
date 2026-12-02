@@ -135,6 +135,7 @@ data class ChartAppearanceConfig(
     val showCountdown: Boolean = true,
     val showLegendHud: Boolean = true,
     val crosshairMagnet: Boolean = true,
+    val showWatermark: Boolean = true,
     val bullColorHex: Long = 0xFF00E676L,
     val bearColorHex: Long = 0xFFFF3B69L,
     val bgColorHex: Long = 0xFF131722L,

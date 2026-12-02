@@ -931,7 +931,8 @@ fun SettingsSheet(
     onExportBackupJson: ((String) -> Unit) -> Unit = {},
     onImportBackupJson: (String) -> Unit = {},
     onNotifyMessage: (String) -> Unit = {},
-    onOpenPineManager: () -> Unit = {}
+    onOpenPineManager: () -> Unit = {},
+    onSetShowWatermark: (Boolean) -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -1561,6 +1562,13 @@ fun SettingsSheet(
                         SettingsToggleRow(strings.showVolumeLabel, null, prefs.showVolume, onSetShowVolume)
                         SettingsToggleRow(strings.showCountdownLabel, null, prefs.showCountdown, onSetShowCountdown)
                         SettingsToggleRow(strings.showHudLabel, null, prefs.showLegendHud, onSetShowLegendHud)
+                        SettingsToggleRow(
+                            title = strings.showWatermarkLabel,
+                            subtitle = null,
+                            checked = prefs.showWatermark,
+                            onCheckedChange = onSetShowWatermark,
+                            modifier = Modifier.testTag("settings_watermark_toggle")
+                        )
                         SettingsToggleRow(strings.crosshairMagnetLabel, null, prefs.crosshairMagnet, onSetCrosshairMagnet)
                     }
                 }
@@ -1574,11 +1582,12 @@ private fun SettingsToggleRow(
     title: String,
     subtitle: String?,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    modifier: Modifier = Modifier
 ) {
     val palette = LocalDegenColors.current
     Row(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(palette.card)

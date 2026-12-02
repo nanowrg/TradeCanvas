@@ -54,7 +54,10 @@ object LocalBackupManager {
             "favoriteIndicatorIds" to prefs.favoriteIndicatorIds.toList(),
             "hiddenIndicatorIds" to prefs.hiddenIndicatorIds.toList(),
             "subpaneOrder" to prefs.subpaneOrder,
-            "favoriteTimeframes" to prefs.favoriteTimeframes.toList()
+            "favoriteTimeframes" to prefs.favoriteTimeframes.toList(),
+            "showWatermark" to prefs.showWatermark,
+            "priceScaleMode" to prefs.priceScaleMode,
+            "invertPriceAxis" to prefs.invertPriceAxis
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -208,7 +211,10 @@ object LocalBackupManager {
                     hiddenIndicatorIds = pObj.optStringSet("hiddenIndicatorIds") ?: fallbackPrefs.hiddenIndicatorIds,
                     subpaneOrder = pObj.optStringList("subpaneOrder") ?: fallbackPrefs.subpaneOrder,
                     favoriteTimeframes = pObj.optStringSet("favoriteTimeframes")
-                        ?.takeIf { it.isNotEmpty() } ?: fallbackPrefs.favoriteTimeframes
+                        ?.takeIf { it.isNotEmpty() } ?: fallbackPrefs.favoriteTimeframes,
+                    showWatermark = pObj.optBoolean("showWatermark", fallbackPrefs.showWatermark),
+                    priceScaleMode = pObj.optString("priceScaleMode", fallbackPrefs.priceScaleMode),
+                    invertPriceAxis = pObj.optBoolean("invertPriceAxis", fallbackPrefs.invertPriceAxis)
                 )
             } else fallbackPrefs
 

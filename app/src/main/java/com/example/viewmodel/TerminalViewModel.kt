@@ -43,6 +43,7 @@ import com.example.ui.chart.DrawingAnchorDragState
 import com.example.ui.chart.DrawingLineStyle
 import com.example.ui.chart.DrawingMath
 import com.example.ui.chart.DrawingToolType
+import com.example.ui.chart.PriceScaleMode
 import com.example.ui.theme.DegenThemePresets
 import com.example.ui.theme.ThemePresetSpec
 import kotlinx.coroutines.Dispatchers
@@ -223,9 +224,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 if (!initialSessionPrefsRestored) {
                     initialSessionPrefsRestored = true
                     if (_uiState.value.fullCandles.isEmpty() && pendingPrefsWrites.get() == 0) {
+                        val prefScale = PriceScaleMode.fromCode(prefs.priceScaleMode)
                         _viewportState.update { vp ->
-                            if (vp.subpaneHeightFraction == prefs.subpaneHeightFraction) vp
-                            else vp.copy(subpaneHeightFraction = prefs.subpaneHeightFraction)
+                            vp.copy(
+                                subpaneHeightFraction = prefs.subpaneHeightFraction,
+                                scaleMode = prefScale,
+                                invertPriceAxis = prefs.invertPriceAxis
+                            )
                         }
                     }
                     _uiState.update { state ->
@@ -270,9 +275,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     replayPlayJob?.cancel()
                     val curShowSubpane = _viewportState.value.showSubpane
                     val curSubFrac = _uiState.value.prefs.subpaneHeightFraction
+                    val curScaleMode = _viewportState.value.scaleMode
+                    val curInverted = _viewportState.value.invertPriceAxis
                     _viewportState.value = ChartViewportState(
                         showSubpane = curShowSubpane,
-                        subpaneHeightFraction = curSubFrac
+                        subpaneHeightFraction = curSubFrac,
+                        scaleMode = curScaleMode,
+                        invertPriceAxis = curInverted
                     )
                     _uiState.update {
                         it.copy(
@@ -663,7 +672,25 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateViewport(vp: ChartViewportState) {
+        val prev = _viewportState.value
         _viewportState.value = vp
+        val scaleChanged = prev.scaleMode != vp.scaleMode
+        val invertChanged = prev.invertPriceAxis != vp.invertPriceAxis
+        if (scaleChanged || invertChanged) {
+            _uiState.update {
+                it.copy(
+                    prefs = it.prefs.copy(
+                        priceScaleMode = vp.scaleMode.code,
+                        invertPriceAxis = vp.invertPriceAxis
+                    ),
+                    hasUnsavedSessionChanges = true
+                )
+            }
+            launchPrefsWrite {
+                if (scaleChanged) prefsStore.setPriceScaleMode(vp.scaleMode.code)
+                if (invertChanged) prefsStore.setInvertPriceAxis(vp.invertPriceAxis)
+            }
+        }
     }
 
     fun toggleFavorite(item: WatchlistEntity) {
@@ -1941,6 +1968,18 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
         viewModelScope.launch {
             prefsStore.setCrosshairMagnet(magnet)
+        }
+    }
+
+    fun setShowWatermark(show: Boolean) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(showWatermark = show),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.setShowWatermark(show)
         }
     }
 

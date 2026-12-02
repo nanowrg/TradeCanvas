@@ -290,6 +290,7 @@ private fun DegenViewApp(
             showCountdown = uiState.prefs.showCountdown,
             showLegendHud = uiState.prefs.showLegendHud,
             crosshairMagnet = uiState.prefs.crosshairMagnet,
+            showWatermark = uiState.prefs.showWatermark,
             bullColorHex = uiState.prefs.bullCandleColorHex,
             bearColorHex = uiState.prefs.bearCandleColorHex,
             bgColorHex = uiState.prefs.chartBgColorHex,
@@ -707,6 +708,7 @@ private fun ChartViewportSection(
             onRemoveIndicator = { vm.removeIndicatorFromChart(it) },
             chartType = uiState.prefs.chartType,
             isCapturingSnapshot = isCapturingSnapshot,
+            symbolLabel = uiState.activeSymbolMeta.displayName,
             modifier = Modifier.drawWithContent {
                 drawablesSnapshotLayer.record {
                     this@drawWithContent.drawContent()
@@ -1061,6 +1063,7 @@ private fun DrawerSheetContent(
             onSetShowCountdown = { vm.setShowCountdown(it) },
             onSetShowLegendHud = { vm.setShowLegendHud(it) },
             onSetCrosshairMagnet = { vm.setCrosshairMagnet(it) },
+            onSetShowWatermark = { vm.setShowWatermark(it) },
             onSetCandleColors = { bull, bear -> vm.setCandleColors(bull, bear) },
             onApplyThemePreset = { vm.applyThemePreset(it) },
             onSetDarkMode = { vm.setDarkMode(it) },

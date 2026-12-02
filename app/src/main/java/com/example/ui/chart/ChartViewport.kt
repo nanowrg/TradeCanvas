@@ -1,9 +1,25 @@
 package com.example.ui.chart
 
+import com.example.engine.pine.PineTechnicalLib
 import com.example.model.Candle
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.exp
+import kotlin.math.ln
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+
+enum class PriceScaleMode(val code: String) {
+    LINEAR("LINEAR"),
+    LOG("LOG"),
+    PERCENT("PERCENT");
+
+    companion object {
+        fun fromCode(raw: String): PriceScaleMode =
+            entries.firstOrNull { it.code.equals(raw, ignoreCase = true) } ?: LINEAR
+    }
+}
 
 data class ChartViewportState(
     val rightOffsetBars: Float = 8f,    // empty space to the right of the latest bar, or pan shift
@@ -14,7 +30,9 @@ data class ChartViewportState(
     val lockedMaxPrice: Double? = null, // pinned Y-axis top while panning/scaling manually
     val autoFit: Boolean = true,
     val showSubpane: Boolean = true,
-    val subpaneHeightFraction: Float = 0.28f
+    val subpaneHeightFraction: Float = 0.28f,
+    val scaleMode: PriceScaleMode = PriceScaleMode.LINEAR,
+    val invertPriceAxis: Boolean = false
 )
 
 data class SubpaneGroupInput(
@@ -69,7 +87,10 @@ class ChartGeometry(
     val maxPrice: Double,
     val subMinVal: Double = 0.0,
     val subMaxVal: Double = 100.0,
-    val subIsZeroBased: Boolean = false
+    val subIsZeroBased: Boolean = false,
+    val scaleMode: PriceScaleMode = PriceScaleMode.LINEAR,
+    val isInverted: Boolean = false,
+    val percentBasePrice: Double = 1.0
 ) {
     val plotWidth: Float get() = max(1f, plotRight - plotLeft)
     val mainHeight: Float get() = max(1f, mainBottom - mainTop)
@@ -89,15 +110,50 @@ class ChartGeometry(
     }
 
     fun priceToMainY(price: Double): Float {
-        val span = max(1e-9, maxPrice - minPrice)
-        val norm = (price - minPrice) / span
-        return mainBottom - (norm.toFloat() * mainHeight)
+        val norm = if (scaleMode == PriceScaleMode.LOG && minPrice > 0.0 && maxPrice > minPrice) {
+            val logMin = ln(minPrice)
+            val logMax = ln(maxPrice)
+            val logSpan = max(1e-9, logMax - logMin)
+            (ln(max(1e-9, price)) - logMin) / logSpan
+        } else {
+            val span = max(1e-9, maxPrice - minPrice)
+            (price - minPrice) / span
+        }
+        return if (isInverted) {
+            mainTop + (norm.toFloat() * mainHeight)
+        } else {
+            mainBottom - (norm.toFloat() * mainHeight)
+        }
     }
 
     fun mainYToPrice(y: Float): Double {
-        val span = max(1e-9, maxPrice - minPrice)
-        val norm = ((mainBottom - y) / mainHeight).toDouble()
-        return minPrice + norm * span
+        val norm = if (isInverted) {
+            ((y - mainTop) / mainHeight).toDouble()
+        } else {
+            ((mainBottom - y) / mainHeight).toDouble()
+        }
+        return if (scaleMode == PriceScaleMode.LOG && minPrice > 0.0 && maxPrice > minPrice) {
+            val logMin = ln(minPrice)
+            val logMax = ln(maxPrice)
+            exp(logMin + norm * (logMax - logMin))
+        } else {
+            val span = max(1e-9, maxPrice - minPrice)
+            minPrice + norm * span
+        }
+    }
+
+    fun priceToPercent(price: Double): Double {
+        return if (abs(percentBasePrice) > 1e-12) ((price - percentBasePrice) / percentBasePrice) * 100.0 else 0.0
+    }
+
+    fun formatAxisPrice(price: Double, minTick: Double): String {
+        return if (scaleMode == PriceScaleMode.PERCENT) {
+            val pct = priceToPercent(price)
+            val sign = if (pct > 0.0005) "+" else ""
+            "$sign${"%.2f".format(Locale.US, pct)}%"
+        } else {
+            PineTechnicalLib.formatPrice(price, minTick)
+        }
     }
 
     fun valueToSubY(value: Double): Float {
@@ -109,7 +165,12 @@ class ChartGeometry(
     fun rsiToSubY(rsiVal: Double): Float = valueToSubY(rsiVal)
 
     fun pricePerPx(): Double {
-        return max(1e-9, maxPrice - minPrice) / mainHeight.toDouble()
+        return if (scaleMode == PriceScaleMode.LOG && minPrice > 0.0 && maxPrice > minPrice) {
+            val midY = (mainTop + mainBottom) * 0.5f
+            max(1e-9, abs(mainYToPrice(midY - 1f) - mainYToPrice(midY)))
+        } else {
+            max(1e-9, maxPrice - minPrice) / mainHeight.toDouble()
+        }
     }
 
     fun visibleRange(): IntRange {
@@ -284,6 +345,13 @@ class ChartGeometry(
             val leftIdx = ((rightEdgeBar - plotW / spacing).toInt() - 1).coerceIn(0, max(0, n - 1))
             val rightIdx = (rightEdgeBar.toInt() + 1).coerceIn(0, max(0, n - 1))
 
+            val visFirstIdx = ((rightEdgeBar - plotW / spacing).toInt()).coerceIn(0, max(0, n - 1))
+            val percentBase = if (n > 0) {
+                candles[visFirstIdx].open.takeIf { it > 0.0 }
+                    ?: candles[visFirstIdx].close.takeIf { it > 0.0 }
+                    ?: 1.0
+            } else 1.0
+
             val finalMinPrice: Double
             val finalMaxPrice: Double
             val pinnedMin = viewport.lockedMinPrice
@@ -295,8 +363,14 @@ class ChartGeometry(
                 pinnedMax.isFinite() &&
                 pinnedMax > pinnedMin
             ) {
-                finalMinPrice = pinnedMin
-                finalMaxPrice = pinnedMax
+                if (viewport.scaleMode == PriceScaleMode.LOG && pinnedMin <= 0.0) {
+                    val safeMin = 1e-6
+                    finalMinPrice = safeMin
+                    finalMaxPrice = max(safeMin * 1.0001, pinnedMax)
+                } else {
+                    finalMinPrice = pinnedMin
+                    finalMaxPrice = pinnedMax
+                }
             } else {
                 var lo = Double.POSITIVE_INFINITY
                 var hi = Double.NEGATIVE_INFINITY
@@ -318,15 +392,30 @@ class ChartGeometry(
                     hi = if (n > 0) candles.last().high * 1.01 else 100.0
                 }
 
-                val rawSpan = max(1e-8, hi - lo)
-                val paddedLo = lo - rawSpan * 0.08
-                val paddedHi = hi + rawSpan * 0.08
-                val priceOffset = if (viewport.autoFit) 0.0 else viewport.manualPriceOffset
-                val priceScale = if (viewport.autoFit) 1f else viewport.manualPriceScale.coerceIn(0.2f, 5f)
-                val mid = (paddedLo + paddedHi) / 2.0 + priceOffset
-                val halfSpan = ((paddedHi - paddedLo) / 2.0) / priceScale
-                finalMinPrice = mid - halfSpan
-                finalMaxPrice = mid + halfSpan
+                if (viewport.scaleMode == PriceScaleMode.LOG) {
+                    val safeLo = max(1e-9, lo)
+                    val safeHi = max(safeLo * 1.0001, hi)
+                    val logLo = ln(safeLo)
+                    val logHi = ln(safeHi)
+                    val logSpan = max(1e-6, logHi - logLo)
+                    val paddedLogLo = logLo - logSpan * 0.08
+                    val paddedLogHi = logHi + logSpan * 0.08
+                    val priceScale = if (viewport.autoFit) 1f else viewport.manualPriceScale.coerceIn(0.2f, 5f)
+                    val logMid = (paddedLogLo + paddedLogHi) * 0.5
+                    val logHalf = ((paddedLogHi - paddedLogLo) * 0.5) / priceScale
+                    finalMinPrice = exp(logMid - logHalf)
+                    finalMaxPrice = exp(logMid + logHalf)
+                } else {
+                    val rawSpan = max(1e-8, hi - lo)
+                    val paddedLo = lo - rawSpan * 0.08
+                    val paddedHi = hi + rawSpan * 0.08
+                    val priceOffset = if (viewport.autoFit) 0.0 else viewport.manualPriceOffset
+                    val priceScale = if (viewport.autoFit) 1f else viewport.manualPriceScale.coerceIn(0.2f, 5f)
+                    val mid = (paddedLo + paddedHi) / 2.0 + priceOffset
+                    val halfSpan = ((paddedHi - paddedLo) / 2.0) / priceScale
+                    finalMinPrice = mid - halfSpan
+                    finalMaxPrice = mid + halfSpan
+                }
             }
 
             val subRange = computeSubRange(subpaneValues, n, leftIdx, rightIdx)
@@ -345,7 +434,10 @@ class ChartGeometry(
                 maxPrice = finalMaxPrice,
                 subMinVal = subRange.minVal,
                 subMaxVal = subRange.maxVal,
-                subIsZeroBased = subRange.isZeroBased
+                subIsZeroBased = subRange.isZeroBased,
+                scaleMode = viewport.scaleMode,
+                isInverted = viewport.invertPriceAxis,
+                percentBasePrice = percentBase
             )
         }
     }
