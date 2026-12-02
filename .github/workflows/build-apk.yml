@@ -29,8 +29,8 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.android-release
-          key: release-keystore-v2-${{ github.repository }}
-      - name: Prepare keystores
+          key: release-keystore-v3-${{ github.repository }}
+      - name: Prepare keystores and signing config
         run: |
           set -euo pipefail
           if [ ! -f debug.keystore ]; then
@@ -41,19 +41,53 @@ jobs:
           fi
           mkdir -p ~/.android-release
           eval "$(python3 - << 'EOF'
-          import pathlib, re, shlex
+          import os, pathlib, re, shlex
 
-          text = pathlib.Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          app_gradle = pathlib.Path("app/build.gradle.kts")
+          text = app_gradle.read_text(encoding="utf-8") if app_gradle.exists() else ""
           idx = text.find("my-upload-key.jks")
-          section = text[max(0, idx - 250): idx + 650] if idx != -1 else text
+          section = text[max(0, idx - 300): idx + 700] if idx != -1 else text
 
-          def get_val(key, default):
+          def get_literal(key, default):
               m = re.search(rf'{key}\s*=\s*"([^"]+)"', section)
               return m.group(1) if m else default
 
-          store_pass = get_val("storePassword", "android123")
-          key_alias = get_val("keyAlias", "releasekey")
-          key_pass = get_val("keyPassword", store_pass)
+          store_pass = get_literal("storePassword", "android123")
+          key_alias = get_literal("keyAlias", "releasekey")
+          key_pass = get_literal("keyPassword", store_pass)
+
+          gh_env = os.environ.get("GITHUB_ENV")
+          if gh_env:
+              with open(gh_env, "a", encoding="utf-8") as f:
+                  for env_var in set(re.findall(r'System\.getenv\(\s*"([^"]+)"\s*\)', text)):
+                      val = key_alias if "ALIAS" in env_var.upper() else store_pass
+                      f.write(f"{env_var}={val}\n")
+
+          props = set(re.findall(r'(?:findProperty|gradleProperty|property)\(\s*"([^"]+)"\s*\)', text))
+          if props:
+              gp = pathlib.Path("gradle.properties")
+              existing = gp.read_text(encoding="utf-8") if gp.exists() else ""
+              with open(gp, "a", encoding="utf-8") as f:
+                  f.write("\n")
+                  for p in props:
+                      if f"{p}=" not in existing:
+                          val = key_alias if "alias" in p.lower() else store_pass
+                          f.write(f"{p}={val}\n")
+
+          for prop_file in set(re.findall(r'"([^"]+\.properties)"', text)):
+              pf = pathlib.Path(prop_file)
+              if not pf.exists():
+                  keys = set(re.findall(r'(?:getProperty|\[\s*)"([^"]+)"', text))
+                  lines = [
+                      "storeFile=my-upload-key.jks",
+                      f"storePassword={store_pass}",
+                      f"keyAlias={key_alias}",
+                      f"keyPassword={key_pass}",
+                  ]
+                  for k in keys:
+                      if k not in {"storeFile", "storePassword", "keyAlias", "keyPassword"}:
+                          lines.append(f"{k}={key_alias if 'alias' in k.lower() else store_pass}")
+                  pf.write_text("\n".join(lines) + "\n", encoding="utf-8")
 
           print(f"STORE_PASS={shlex.quote(store_pass)}")
           print(f"KEY_ALIAS={shlex.quote(key_alias)}")
@@ -74,8 +108,44 @@ jobs:
               -dname "CN=Degenview Release,O=Degenview,C=CR"
           fi
           cp ~/.android-release/my-upload-key.jks ./my-upload-key.jks
+          if [ -d app ]; then
+            cp ~/.android-release/my-upload-key.jks ./app/my-upload-key.jks
+          fi
+          cat << 'EOF' > /tmp/fix-signing.init.gradle.kts
+          allprojects {
+              afterEvaluate {
+                  extensions.findByName("android")?.let { androidExt ->
+                      try {
+                          val signingConfigs = androidExt.javaClass.getMethod("getSigningConfigs").invoke(androidExt)
+                          val releaseConfig = signingConfigs.javaClass.getMethod("findByName", String::class.java).invoke(signingConfigs, "release")
+                          if (releaseConfig != null) {
+                              val cls = releaseConfig.javaClass
+                              val sp = cls.getMethod("getStorePassword").invoke(releaseConfig) as? String
+                              val ka = cls.getMethod("getKeyAlias").invoke(releaseConfig) as? String
+                              val kp = cls.getMethod("getKeyPassword").invoke(releaseConfig) as? String
+                              val sf = cls.getMethod("getStoreFile").invoke(releaseConfig) as? java.io.File
+                              if (sp.isNullOrBlank()) {
+                                  cls.getMethod("setStorePassword", String::class.java).invoke(releaseConfig, "android123")
+                              }
+                              if (ka.isNullOrBlank()) {
+                                  cls.getMethod("setKeyAlias", String::class.java).invoke(releaseConfig, "releasekey")
+                              }
+                              if (kp.isNullOrBlank()) {
+                                  cls.getMethod("setKeyPassword", String::class.java).invoke(releaseConfig, "android123")
+                              }
+                              if (sf == null || !sf.exists()) {
+                                  cls.getMethod("setStoreFile", java.io.File::class.java).invoke(releaseConfig, rootProject.file("my-upload-key.jks"))
+                              }
+                          }
+                      } catch (e: Throwable) {
+                          println("Signing init fallback info: ${e.message}")
+                      }
+                  }
+              }
+          }
+          EOF
       - name: Build release APK
-        run: gradle assembleRelease --no-daemon
+        run: gradle assembleRelease --init-script /tmp/fix-signing.init.gradle.kts --no-daemon
       - name: Verify and stage release APK
         run: |
           set -euo pipefail
