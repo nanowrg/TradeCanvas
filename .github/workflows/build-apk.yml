@@ -29,7 +29,7 @@ jobs:
         uses: actions/cache@v4
         with:
           path: ~/.android-release
-          key: release-keystore-v1-${{ github.repository }}
+          key: release-keystore-v2-${{ github.repository }}
       - name: Prepare keystores
         run: |
           set -euo pipefail
@@ -40,30 +40,52 @@ jobs:
               -dname "CN=Android Debug,O=Android,C=US"
           fi
           mkdir -p ~/.android-release
+          eval "$(python3 - << 'EOF'
+          import pathlib, re, shlex
+
+          text = pathlib.Path("app/build.gradle.kts").read_text(encoding="utf-8")
+          idx = text.find("my-upload-key.jks")
+          section = text[max(0, idx - 250): idx + 650] if idx != -1 else text
+
+          def get_val(key, default):
+              m = re.search(rf'{key}\s*=\s*"([^"]+)"', section)
+              return m.group(1) if m else default
+
+          store_pass = get_val("storePassword", "android123")
+          key_alias = get_val("keyAlias", "releasekey")
+          key_pass = get_val("keyPassword", store_pass)
+
+          print(f"STORE_PASS={shlex.quote(store_pass)}")
+          print(f"KEY_ALIAS={shlex.quote(key_alias)}")
+          print(f"KEY_PASS={shlex.quote(key_pass)}")
+          EOF
+          )"
           if [ -n "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" ]; then
-            echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > ~/.android-release/release.keystore
-          elif [ ! -f ~/.android-release/release.keystore ]; then
-            keytool -genkeypair -noprompt -keystore ~/.android-release/release.keystore \
-              -storepass android123 -alias releasekey -keypass android123 \
+            echo "${{ secrets.RELEASE_KEYSTORE_BASE64 }}" | base64 -d > ~/.android-release/my-upload-key.jks
+          elif [ -f ~/.android-release/my-upload-key.jks ]; then
+            if ! keytool -list -keystore ~/.android-release/my-upload-key.jks -storepass "$STORE_PASS" -alias "$KEY_ALIAS" >/dev/null 2>&1; then
+              rm -f ~/.android-release/my-upload-key.jks
+            fi
+          fi
+          if [ ! -f ~/.android-release/my-upload-key.jks ]; then
+            keytool -genkeypair -noprompt -keystore ~/.android-release/my-upload-key.jks \
+              -storepass "$STORE_PASS" -alias "$KEY_ALIAS" -keypass "$KEY_PASS" \
               -keyalg RSA -keysize 2048 -validity 10000 \
               -dname "CN=Degenview Release,O=Degenview,C=CR"
           fi
+          cp ~/.android-release/my-upload-key.jks ./my-upload-key.jks
       - name: Build release APK
         run: gradle assembleRelease --no-daemon
-      - name: Align, sign and verify release APK
+      - name: Verify and stage release APK
         run: |
           set -euo pipefail
-          RAW_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" ! -name "Degenview-release.apk" | head -n 1)
-          if [ -z "$RAW_APK" ]; then
-            echo "No release APK found" >&2
+          SIGNED_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" ! -name "*-unsigned.apk" ! -name "Degenview-release.apk" | head -n 1)
+          if [ -z "$SIGNED_APK" ]; then
+            echo "No signed release APK found" >&2
             exit 1
           fi
+          cp "$SIGNED_APK" app/build/outputs/apk/release/Degenview-release.apk
           BUILD_TOOLS=$(ls /usr/local/lib/android/sdk/build-tools | sort -V | tail -n 1)
-          /usr/local/lib/android/sdk/build-tools/$BUILD_TOOLS/zipalign -f -p 4 "$RAW_APK" "${RAW_APK}.aligned"
-          /usr/local/lib/android/sdk/build-tools/$BUILD_TOOLS/apksigner sign \
-            --ks ~/.android-release/release.keystore --ks-key-alias releasekey \
-            --ks-pass pass:android123 --key-pass pass:android123 \
-            --out app/build/outputs/apk/release/Degenview-release.apk "${RAW_APK}.aligned"
           /usr/local/lib/android/sdk/build-tools/$BUILD_TOOLS/apksigner verify --verbose app/build/outputs/apk/release/Degenview-release.apk
       - uses: softprops/action-gh-release@v2
         with:
