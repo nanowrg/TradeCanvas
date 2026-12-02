@@ -334,4 +334,62 @@ class MainActivityAuditTest {
             runCatching { composeRule.onNodeWithTag("save_session_button").assertDoesNotExist(); true }.getOrDefault(false)
         }
     }
+
+    @Test
+    fun module1UiOverhaul_fxZenFavoriteTimeframesAndSymbolCycle() {
+        composeRule.waitForIdle()
+
+        // 1. Direct 'fx' Indicators button opens Side Drawer straight to Indicators tab
+        composeRule.onNodeWithTag("top_indicators_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("side_drawer_tab_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("close_side_drawer_button").performClick()
+        composeRule.waitForIdle()
+
+        // 2. Favorite timeframes pinning: 1m unpinned initially, pin it via picker star
+        composeRule.onNodeWithTag("tf_chip_1m").assertDoesNotExist()
+        composeRule.onNodeWithTag("timeframe_picker_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tf_star_1m").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("tf_chip_1m").assertIsDisplayed()
+
+        // 3. Symbol cycling prev/next when watchlist has multiple items
+        composeRule.waitUntil(timeoutMillis = 3_000L) {
+            runCatching {
+                composeRule.onNodeWithTag("next_symbol_button").assertIsDisplayed()
+                true
+            }.getOrDefault(false)
+        }
+        composeRule.onNodeWithTag("next_symbol_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("prev_symbol_button").performClick()
+        composeRule.waitForIdle()
+
+        // 4. Zen fullscreen mode hides TopTerminalBar & shows exit_zen_mode_button, then restores
+        composeRule.onNodeWithTag("zen_mode_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("exit_zen_mode_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_indicators_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_settings").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("exit_zen_mode_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("top_indicators_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_settings").assertIsDisplayed()
+
+        // 5. favoriteTimeframes backup roundtrip
+        val prefs = com.example.data.local.AppPrefs(favoriteTimeframes = setOf("1m", "15m", "4h"))
+        val exported = LocalBackupManager.exportToJson(
+            prefs = prefs,
+            pineScripts = emptyList(),
+            watchlist = emptyList(),
+            customProviders = emptyList(),
+            alertRules = emptyList(),
+            drawings = emptyList()
+        )
+        val parsed = LocalBackupManager.parseBackupJson(exported)
+        assertNotNull(parsed)
+        assertEquals(setOf("1m", "15m", "4h"), parsed!!.prefs.favoriteTimeframes)
+    }
 }

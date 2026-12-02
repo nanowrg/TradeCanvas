@@ -55,6 +55,14 @@ val DEFAULT_FAVORITE_INDICATORS: Set<String> = setOf(
     "cat_supertrend"
 )
 
+val DEFAULT_FAVORITE_TIMEFRAMES: Set<String> = setOf(
+    "5m",
+    "15m",
+    "1h",
+    "4h",
+    "1d"
+)
+
 data class AppPrefs(
     val language: AppLanguage = AppLanguage.ES,
     val activeProviderId: String = ExchangeId.BITGET_FUTURES.id,
@@ -91,7 +99,8 @@ data class AppPrefs(
     val favoriteIndicatorIds: Set<String> = DEFAULT_FAVORITE_INDICATORS,
     // Indicator legend visibility & subpane order persistence
     val hiddenIndicatorIds: Set<String> = emptySet(),
-    val subpaneOrder: List<String> = emptyList()
+    val subpaneOrder: List<String> = emptyList(),
+    val favoriteTimeframes: Set<String> = DEFAULT_FAVORITE_TIMEFRAMES
 ) {
     val activeExchange: ExchangeId
         get() = ExchangeId.fromId(activeProviderId)
@@ -132,6 +141,7 @@ class PreferencesStore(private val context: Context) {
         val FAVORITE_INDICATOR_IDS = stringSetPreferencesKey("favorite_indicator_ids")
         val HIDDEN_INDICATOR_IDS = stringSetPreferencesKey("hidden_indicator_ids")
         val SUBPANE_ORDER = stringPreferencesKey("subpane_order")
+        val FAVORITE_TIMEFRAMES = stringSetPreferencesKey("favorite_timeframes")
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -177,7 +187,9 @@ class PreferencesStore(private val context: Context) {
                 ?.split("|")
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
-                ?: emptyList()
+                ?: emptyList(),
+            favoriteTimeframes = (p[Keys.FAVORITE_TIMEFRAMES] ?: DEFAULT_FAVORITE_TIMEFRAMES)
+                .ifEmpty { setOf(Timeframe.M5.code) }
         )
     }
 
@@ -275,6 +287,9 @@ class PreferencesStore(private val context: Context) {
             it[Keys.SUBPANE_HEIGHT_FRACTION] = subpaneHeightFraction.coerceIn(0.14f, 0.68f)
             it[Keys.HIDDEN_INDICATOR_IDS] = hiddenIndicatorIds
             it[Keys.SUBPANE_ORDER] = subpaneOrder.joinToString("|")
+            if (currentPrefs.favoriteTimeframes.isNotEmpty()) {
+                it[Keys.FAVORITE_TIMEFRAMES] = currentPrefs.favoriteTimeframes
+            }
         }
     }
 
@@ -371,6 +386,16 @@ class PreferencesStore(private val context: Context) {
         }
     }
 
+    suspend fun toggleFavoriteTimeframe(tfCode: String) {
+        context.dataStore.edit { prefs ->
+            val current = (prefs[Keys.FAVORITE_TIMEFRAMES] ?: DEFAULT_FAVORITE_TIMEFRAMES).toMutableSet()
+            if (!current.add(tfCode) && current.size > 1) {
+                current.remove(tfCode)
+            }
+            prefs[Keys.FAVORITE_TIMEFRAMES] = current
+        }
+    }
+
     suspend fun restoreFromBackup(restored: AppPrefs) {
         context.dataStore.edit {
             it[Keys.LANGUAGE] = restored.language.code
@@ -403,6 +428,9 @@ class PreferencesStore(private val context: Context) {
             it[Keys.FAVORITE_INDICATOR_IDS] = restored.favoriteIndicatorIds
             it[Keys.HIDDEN_INDICATOR_IDS] = restored.hiddenIndicatorIds
             it[Keys.SUBPANE_ORDER] = restored.subpaneOrder.joinToString("|")
+            if (restored.favoriteTimeframes.isNotEmpty()) {
+                it[Keys.FAVORITE_TIMEFRAMES] = restored.favoriteTimeframes
+            }
         }
     }
 }

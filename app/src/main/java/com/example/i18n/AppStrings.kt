@@ -337,6 +337,14 @@ sealed interface AppStrings {
     val saveSessionBtnDesc: String
     val sessionSavedMsg: String
     val toggleSubpanesLabel: String
+    // Module 1 (UI Overhaul): Top bar fx, Zen mode, symbol cycling & favorite timeframes
+    val indicatorsBtnDesc: String
+    val zenModeEnterDesc: String
+    val zenModeExitDesc: String
+    val prevSymbolDesc: String
+    val nextSymbolDesc: String
+    val allTimeframesDesc: String
+    val pinTimeframeDesc: String
 }
 
 object SpanishStrings : AppStrings {
@@ -641,6 +649,13 @@ object SpanishStrings : AppStrings {
     override val saveSessionBtnDesc = "Guardar sesión en local"
     override val sessionSavedMsg = "Sesión y configuración guardadas en local"
     override val toggleSubpanesLabel = "Panel inferior"
+    override val indicatorsBtnDesc = "Indicadores (fx)"
+    override val zenModeEnterDesc = "Pantalla completa"
+    override val zenModeExitDesc = "Salir pantalla completa"
+    override val prevSymbolDesc = "Símbolo anterior"
+    override val nextSymbolDesc = "Siguiente símbolo"
+    override val allTimeframesDesc = "Todas las temporalidades"
+    override val pinTimeframeDesc = "Fijar temporalidad"
 }
 
 object EnglishStrings : AppStrings {
@@ -945,6 +960,13 @@ object EnglishStrings : AppStrings {
     override val saveSessionBtnDesc = "Save local session"
     override val sessionSavedMsg = "Session & settings saved locally"
     override val toggleSubpanesLabel = "Bottom pane"
+    override val indicatorsBtnDesc = "Indicators (fx)"
+    override val zenModeEnterDesc = "Fullscreen Zen"
+    override val zenModeExitDesc = "Exit fullscreen"
+    override val prevSymbolDesc = "Previous symbol"
+    override val nextSymbolDesc = "Next symbol"
+    override val allTimeframesDesc = "All timeframes"
+    override val pinTimeframeDesc = "Pin timeframe"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

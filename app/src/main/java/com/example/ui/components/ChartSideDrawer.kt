@@ -81,11 +81,12 @@ fun ChartSideDrawer(
     onToggleFavoriteIndicator: (String) -> Unit,
     onOpenIndicatorSettings: (String) -> Unit,
     onToggleUserScriptActive: (PineScriptEntity) -> Unit = {},
+    selectedTab: Int = 0,
+    onSelectTab: (Int) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
-    var selectedTab by remember { mutableIntStateOf(0) } // 0 = Tools, 1 = Indicators
     var favOnly by remember { mutableStateOf(false) }
     var toolCategory by remember { mutableIntStateOf(0) } // 0=All, 1=Lines, 2=Fib&Channel, 3=Shapes&Pos
     var search by remember { mutableStateOf("") }
@@ -150,7 +151,7 @@ fun ChartSideDrawer(
                                     .clip(RoundedCornerShape(8.dp))
                                     .background(if (sel) palette.accentDim else palette.card)
                                     .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                    .clickable { selectedTab = idx }
+                                    .clickable { onSelectTab(idx) }
                                     .padding(vertical = 7.dp, horizontal = 4.dp)
                             ) {
                                 Text(

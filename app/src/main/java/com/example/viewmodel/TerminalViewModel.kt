@@ -131,7 +131,9 @@ data class TerminalUiState(
     val remoteCatalogSymbols: List<RemoteSymbolEntry> = emptyList(),
     val isLoadingCatalog: Boolean = false,
     // Module 5: Local Session Save state
-    val hasUnsavedSessionChanges: Boolean = false
+    val hasUnsavedSessionChanges: Boolean = false,
+    // Module 1 (UI Overhaul): Zen fullscreen chart state
+    val isZenMode: Boolean = false
 )
 
 private sealed interface DrawingUndoAction {
@@ -612,6 +614,51 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             prefsStore.setTimeframe(tf)
             _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun toggleFavoriteTimeframe(tf: Timeframe) {
+        _uiState.update { state ->
+            val current = state.prefs.favoriteTimeframes.toMutableSet()
+            if (!current.add(tf.code) && current.size > 1) {
+                current.remove(tf.code)
+            }
+            state.copy(
+                prefs = state.prefs.copy(favoriteTimeframes = current),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.toggleFavoriteTimeframe(tf.code)
+        }
+    }
+
+    fun toggleZenMode() {
+        _uiState.update { it.copy(isZenMode = !it.isZenMode) }
+    }
+
+    fun setZenMode(enabled: Boolean) {
+        _uiState.update { it.copy(isZenMode = enabled) }
+    }
+
+    fun cycleWatchlistSymbol(delta: Int) {
+        if (delta == 0) return
+        val items = watchlist.value
+            .sortedWith(compareByDescending<WatchlistEntity> { it.isFavorite }.thenBy { it.sortOrder }.thenBy { it.symbol })
+        if (items.size <= 1) return
+        val curProvider = _uiState.value.prefs.activeProviderId
+        val curSymbol = _uiState.value.activeSymbolMeta.symbol
+        val curIdx = items.indexOfFirst {
+            it.exchange == curProvider && it.symbol.equals(curSymbol, ignoreCase = true)
+        }
+        val targetIdx = if (curIdx < 0) {
+            if (delta > 0) 0 else items.lastIndex
+        } else {
+            ((curIdx + delta) % items.size + items.size) % items.size
+        }
+        val next = items[targetIdx]
+        if (next.exchange != curProvider || !next.symbol.equals(curSymbol, ignoreCase = true)) {
+            selectMarket(next.exchange, next.symbol)
         }
     }
 

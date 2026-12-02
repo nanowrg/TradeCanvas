@@ -53,7 +53,8 @@ object LocalBackupManager {
             "favoriteDrawingTools" to prefs.favoriteDrawingTools.toList(),
             "favoriteIndicatorIds" to prefs.favoriteIndicatorIds.toList(),
             "hiddenIndicatorIds" to prefs.hiddenIndicatorIds.toList(),
-            "subpaneOrder" to prefs.subpaneOrder
+            "subpaneOrder" to prefs.subpaneOrder,
+            "favoriteTimeframes" to prefs.favoriteTimeframes.toList()
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -205,7 +206,9 @@ object LocalBackupManager {
                         ?.takeIf { it.isNotEmpty() } ?: fallbackPrefs.favoriteDrawingTools,
                     favoriteIndicatorIds = pObj.optStringSet("favoriteIndicatorIds") ?: fallbackPrefs.favoriteIndicatorIds,
                     hiddenIndicatorIds = pObj.optStringSet("hiddenIndicatorIds") ?: fallbackPrefs.hiddenIndicatorIds,
-                    subpaneOrder = pObj.optStringList("subpaneOrder") ?: fallbackPrefs.subpaneOrder
+                    subpaneOrder = pObj.optStringList("subpaneOrder") ?: fallbackPrefs.subpaneOrder,
+                    favoriteTimeframes = pObj.optStringSet("favoriteTimeframes")
+                        ?.takeIf { it.isNotEmpty() } ?: fallbackPrefs.favoriteTimeframes
                 )
             } else fallbackPrefs
 

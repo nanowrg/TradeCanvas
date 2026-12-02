@@ -2,11 +2,14 @@ package com.example
 
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.animation.slideInVertically
 import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
@@ -21,6 +24,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
@@ -31,6 +35,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CandlestickChart
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.FullscreenExit
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Warning
@@ -57,6 +62,7 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -143,9 +149,9 @@ class MainActivity : ComponentActivity() {
             val vm: TerminalViewModel = viewModel()
             val uiState by vm.uiState.collectAsStateWithLifecycle()
 
-            LaunchedEffect(uiState.prefs.fullScreenImmersive, uiState.prefs.isDarkMode) {
+            LaunchedEffect(uiState.prefs.fullScreenImmersive, uiState.isZenMode, uiState.prefs.isDarkMode) {
                 applySystemBarMode(
-                    fullScreenImmersive = uiState.prefs.fullScreenImmersive,
+                    fullScreenImmersive = uiState.prefs.fullScreenImmersive || uiState.isZenMode,
                     isDarkMode = uiState.prefs.isDarkMode
                 )
             }
@@ -209,8 +215,13 @@ private fun DegenViewApp(
     var drawingToolbarExpanded by remember { mutableStateOf(false) }
     var showDrawingObjectsDialog by remember { mutableStateOf(false) }
     var sideDrawerOpen by remember { mutableStateOf(false) }
+    var sideDrawerTab by remember { mutableIntStateOf(0) }
     var isCapturingSnapshot by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    BackHandler(enabled = uiState.isZenMode) {
+        vm.setZenMode(false)
+    }
 
     suspend fun captureAndSaveSnapshot() {
         isCapturingSnapshot = true
@@ -297,19 +308,32 @@ private fun DegenViewApp(
                 .fillMaxSize()
                 .background(palette.bgVoid)
         ) {
+            val rootMaxHeight = maxHeight
+            val isCompactHeight = rootMaxHeight < 520.dp
+            val isLandscape = maxWidth > rootMaxHeight
+            val useSideNavRail = maxWidth >= 600.dp || (isLandscape && isCompactHeight)
             val isTabletOrWide = maxWidth >= 720.dp
+            val compactSingleTopRow = isLandscape && isCompactHeight
+            val showChromeBars = !uiState.isZenMode
             val isBottomSheetDrawer = activeDrawer != ActiveDrawer.NONE && activeDrawer != ActiveDrawer.PINE_STUDIO
+            val activeIndicatorCount = remember(uiState.indicatorModels, uiState.hiddenIndicatorIds) {
+                uiState.indicatorModels.count { it.scriptId !in uiState.hiddenIndicatorIds }
+            }
 
             Scaffold(
                 containerColor = palette.bgVoid,
-                contentWindowInsets = if (uiState.prefs.fullScreenImmersive) {
+                contentWindowInsets = if (uiState.prefs.fullScreenImmersive || uiState.isZenMode) {
                     WindowInsets(0, 0, 0, 0)
                 } else {
                     WindowInsets.safeDrawing
                 },
                 snackbarHost = { SnackbarHost(snackbarHostState) },
                 bottomBar = {
-                    if (!isTabletOrWide) {
+                    AnimatedVisibility(
+                        visible = !useSideNavRail && showChromeBars,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
                         TerminalBottomBar(
                             activeDrawer = activeDrawer,
                             fullScreenImmersive = uiState.prefs.fullScreenImmersive,
@@ -326,9 +350,10 @@ private fun DegenViewApp(
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    if (isTabletOrWide) {
+                    AnimatedVisibility(visible = useSideNavRail && showChromeBars) {
                         TerminalNavRail(
                             activeDrawer = activeDrawer,
+                            compact = isCompactHeight,
                             onSelectChart = { activeDrawer = ActiveDrawer.NONE },
                             onSelectSettings = {
                                 activeDrawer = if (activeDrawer == ActiveDrawer.SETTINGS) ActiveDrawer.NONE else ActiveDrawer.SETTINGS
@@ -343,40 +368,68 @@ private fun DegenViewApp(
                             .fillMaxHeight()
                     ) {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            TopTerminalBar(
-                                symbolMeta = uiState.activeSymbolMeta,
-                                timeframe = uiState.prefs.activeTimeframe,
-                                candles = uiState.visibleCandles,
-                                streamHealth = uiState.streamHealth,
-                                isReplayActive = uiState.replay.isActive,
-                                onOpenWatchlist = {
-                                    activeDrawer = ActiveDrawer.WATCHLIST
-                                    vm.refreshRemoteCatalogs(false)
-                                },
-                                onSelectTimeframe = { vm.selectTimeframe(it) },
-                                isLoadingOlderHistory = uiState.isLoadingOlderHistory,
-                                onRetryStream = { vm.retryMarketStream() },
-                                chartType = uiState.prefs.chartType,
-                                onSelectChartType = { vm.setChartType(it) },
-                                onCaptureSnapshot = {
-                                    coroutineScope.launch { captureAndSaveSnapshot() }
-                                },
-                                hasUnsavedChanges = uiState.hasUnsavedSessionChanges,
-                                onSaveSession = { vm.saveLocalSession() },
-                                isReplayPicking = uiState.replay.isPickingCut,
-                                onToggleReplay = {
-                                    activeDrawer = ActiveDrawer.NONE
-                                    if (uiState.replay.isActive || uiState.replay.isPickingCut) {
-                                        vm.exitReplay()
-                                    } else {
-                                        vm.startReplayPickMode()
-                                    }
-                                },
-                                activeAlertCount = alertRules.count { it.enabled },
-                                onOpenAlerts = {
-                                    activeDrawer = if (activeDrawer == ActiveDrawer.ALERTS) ActiveDrawer.NONE else ActiveDrawer.ALERTS
-                                }
-                            )
+                            AnimatedVisibility(
+                                visible = showChromeBars,
+                                enter = expandVertically() + fadeIn(),
+                                exit = shrinkVertically() + fadeOut()
+                            ) {
+                                TopTerminalBar(
+                                    symbolMeta = uiState.activeSymbolMeta,
+                                    timeframe = uiState.prefs.activeTimeframe,
+                                    candles = uiState.visibleCandles,
+                                    streamHealth = uiState.streamHealth,
+                                    isReplayActive = uiState.replay.isActive,
+                                    onOpenWatchlist = {
+                                        activeDrawer = ActiveDrawer.WATCHLIST
+                                        vm.refreshRemoteCatalogs(false)
+                                    },
+                                    onSelectTimeframe = { vm.selectTimeframe(it) },
+                                    isLoadingOlderHistory = uiState.isLoadingOlderHistory,
+                                    onRetryStream = { vm.retryMarketStream() },
+                                    chartType = uiState.prefs.chartType,
+                                    onSelectChartType = { vm.setChartType(it) },
+                                    onCaptureSnapshot = {
+                                        coroutineScope.launch { captureAndSaveSnapshot() }
+                                    },
+                                    hasUnsavedChanges = uiState.hasUnsavedSessionChanges,
+                                    onSaveSession = { vm.saveLocalSession() },
+                                    isReplayPicking = uiState.replay.isPickingCut,
+                                    onToggleReplay = {
+                                        activeDrawer = ActiveDrawer.NONE
+                                        if (uiState.replay.isActive || uiState.replay.isPickingCut) {
+                                            vm.exitReplay()
+                                        } else {
+                                            vm.startReplayPickMode()
+                                        }
+                                    },
+                                    activeAlertCount = alertRules.count { it.enabled },
+                                    onOpenAlerts = {
+                                        activeDrawer = if (activeDrawer == ActiveDrawer.ALERTS) ActiveDrawer.NONE else ActiveDrawer.ALERTS
+                                    },
+                                    activeIndicatorCount = activeIndicatorCount,
+                                    isIndicatorsDrawerOpen = sideDrawerOpen && sideDrawerTab == 1,
+                                    onToggleIndicators = {
+                                        activeDrawer = ActiveDrawer.NONE
+                                        if (sideDrawerOpen && sideDrawerTab == 1) {
+                                            sideDrawerOpen = false
+                                        } else {
+                                            sideDrawerTab = 1
+                                            sideDrawerOpen = true
+                                        }
+                                    },
+                                    favoriteTimeframes = uiState.prefs.favoriteTimeframes,
+                                    onToggleFavoriteTimeframe = { vm.toggleFavoriteTimeframe(it) },
+                                    canCycleSymbols = watchlist.size > 1,
+                                    onPrevSymbol = { vm.cycleWatchlistSymbol(-1) },
+                                    onNextSymbol = { vm.cycleWatchlistSymbol(1) },
+                                    isZenMode = uiState.isZenMode,
+                                    onToggleZenMode = {
+                                        activeDrawer = ActiveDrawer.NONE
+                                        vm.toggleZenMode()
+                                    },
+                                    compactSingleRow = compactSingleTopRow
+                                )
+                            }
 
                             ChartViewportSection(
                                 vm = vm,
@@ -394,8 +447,13 @@ private fun DegenViewApp(
                                 onToggleDrawingToolbarExpanded = { drawingToolbarExpanded = !drawingToolbarExpanded },
                                 onSetDrawingToolbarExpanded = { drawingToolbarExpanded = it },
                                 sideDrawerOpen = sideDrawerOpen,
+                                sideDrawerTab = sideDrawerTab,
+                                onSelectSideDrawerTab = { sideDrawerTab = it },
                                 onToggleSideDrawer = { sideDrawerOpen = !sideDrawerOpen },
-                                onOpenSideDrawer = { sideDrawerOpen = true },
+                                onOpenSideDrawer = {
+                                    sideDrawerTab = 0
+                                    sideDrawerOpen = true
+                                },
                                 onOpenPineStudio = {
                                     pineOpenMode = PineStudioOpenMode.INPUTS_ONLY
                                     activeDrawer = ActiveDrawer.PINE_STUDIO
@@ -411,7 +469,9 @@ private fun DegenViewApp(
                             PhoneBottomSheetOverlay(
                                 visible = isBottomSheetDrawer,
                                 borderColor = palette.border,
-                                modifier = Modifier.align(Alignment.BottomCenter)
+                                modifier = Modifier
+                                    .align(Alignment.BottomCenter)
+                                    .heightIn(max = rootMaxHeight * 0.90f)
                             ) {
                                 DrawerSheetContent(
                                     activeDrawer = activeDrawer,
@@ -562,6 +622,8 @@ private fun ChartViewportSection(
     onToggleDrawingToolbarExpanded: () -> Unit,
     onSetDrawingToolbarExpanded: (Boolean) -> Unit,
     sideDrawerOpen: Boolean,
+    sideDrawerTab: Int,
+    onSelectSideDrawerTab: (Int) -> Unit,
     onToggleSideDrawer: () -> Unit,
     onOpenSideDrawer: () -> Unit,
     onOpenPineStudio: () -> Unit,
@@ -821,8 +883,43 @@ private fun ChartViewportSection(
                 onOpenPineStudio()
             },
             onToggleUserScriptActive = { vm.toggleScriptActive(it) },
+            selectedTab = sideDrawerTab,
+            onSelectTab = onSelectSideDrawerTab,
             modifier = Modifier.align(Alignment.CenterStart)
         )
+
+        if (uiState.isZenMode) {
+            Surface(
+                color = palette.surface.copy(alpha = 0.88f),
+                shape = RoundedCornerShape(10.dp),
+                tonalElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 66.dp)
+                    .testTag("exit_zen_mode_button")
+                    .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                    .clickable { vm.setZenMode(false) }
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "${uiState.activeSymbolMeta.displayName} · ${uiState.prefs.activeTimeframe.label}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Icon(
+                        imageVector = Icons.Default.FullscreenExit,
+                        contentDescription = strings.zenModeExitDesc,
+                        tint = palette.accent,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
+            }
+        }
 
         if (uiState.visibleCandles.isEmpty() && uiState.streamHealth == StreamHealth.LOADING) {
             Column(
@@ -1051,6 +1148,7 @@ private fun TerminalBottomBar(
 @Composable
 private fun TerminalNavRail(
     activeDrawer: ActiveDrawer,
+    compact: Boolean = false,
     onSelectChart: () -> Unit,
     onSelectSettings: () -> Unit
 ) {
@@ -1065,21 +1163,29 @@ private fun TerminalNavRail(
     )
     NavigationRail(
         containerColor = palette.surface,
-        modifier = Modifier.fillMaxHeight()
+        modifier = Modifier
+            .fillMaxHeight()
+            .then(if (compact) Modifier.width(56.dp) else Modifier)
     ) {
         NavigationRailItem(
             selected = activeDrawer == ActiveDrawer.NONE,
             onClick = onSelectChart,
             icon = { Icon(Icons.Filled.CandlestickChart, contentDescription = strings.navChart) },
-            label = { Text(strings.navChart, style = MaterialTheme.typography.labelSmall) },
-            colors = itemColors
+            label = if (compact) null else {
+                { Text(strings.navChart, style = MaterialTheme.typography.labelSmall) }
+            },
+            colors = itemColors,
+            modifier = Modifier.testTag("nav_chart")
         )
         NavigationRailItem(
             selected = activeDrawer == ActiveDrawer.SETTINGS || activeDrawer == ActiveDrawer.BROKERS_HUB || activeDrawer == ActiveDrawer.PINE_STUDIO,
             onClick = onSelectSettings,
             icon = { Icon(Icons.Filled.Settings, contentDescription = strings.navSettings) },
-            label = { Text(strings.navSettings, style = MaterialTheme.typography.labelSmall) },
-            colors = itemColors
+            label = if (compact) null else {
+                { Text(strings.navSettings, style = MaterialTheme.typography.labelSmall) }
+            },
+            colors = itemColors,
+            modifier = Modifier.testTag("nav_settings")
         )
     }
 }
