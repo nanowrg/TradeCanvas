@@ -57,7 +57,9 @@ object LocalBackupManager {
             "favoriteTimeframes" to prefs.favoriteTimeframes.toList(),
             "showWatermark" to prefs.showWatermark,
             "priceScaleMode" to prefs.priceScaleMode,
-            "invertPriceAxis" to prefs.invertPriceAxis
+            "invertPriceAxis" to prefs.invertPriceAxis,
+            "hideAllDrawings" to prefs.hideAllDrawings,
+            "lockAllDrawings" to prefs.lockAllDrawings
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -214,7 +216,9 @@ object LocalBackupManager {
                         ?.takeIf { it.isNotEmpty() } ?: fallbackPrefs.favoriteTimeframes,
                     showWatermark = pObj.optBoolean("showWatermark", fallbackPrefs.showWatermark),
                     priceScaleMode = pObj.optString("priceScaleMode", fallbackPrefs.priceScaleMode),
-                    invertPriceAxis = pObj.optBoolean("invertPriceAxis", fallbackPrefs.invertPriceAxis)
+                    invertPriceAxis = pObj.optBoolean("invertPriceAxis", fallbackPrefs.invertPriceAxis),
+                    hideAllDrawings = pObj.optBoolean("hideAllDrawings", fallbackPrefs.hideAllDrawings),
+                    lockAllDrawings = pObj.optBoolean("lockAllDrawings", fallbackPrefs.lockAllDrawings)
                 )
             } else fallbackPrefs
 

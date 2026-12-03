@@ -22,6 +22,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
@@ -36,11 +37,14 @@ import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -53,6 +57,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -607,8 +612,19 @@ private fun PineEditPickerScreen(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
-    val userScripts = remember(scripts) { scripts.filter { !it.isBuiltIn } }
-    val builtInScripts = remember(scripts) { scripts.filter { it.isBuiltIn } }
+    var searchQuery by remember { mutableStateOf("") }
+    var customOnly by remember { mutableStateOf(false) }
+    val userScripts = remember(scripts, searchQuery) {
+        val q = searchQuery.trim()
+        scripts.filter { !it.isBuiltIn && (q.isEmpty() || it.title.contains(q, true)) }
+    }
+    val builtInScripts = remember(scripts, searchQuery, customOnly) {
+        if (customOnly) emptyList()
+        else {
+            val q = searchQuery.trim()
+            scripts.filter { it.isBuiltIn && (q.isEmpty() || it.title.contains(q, true)) }
+        }
+    }
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -633,11 +649,58 @@ private fun PineEditPickerScreen(
             }
         }
 
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text(strings.pineEditSearchHint, style = MaterialTheme.typography.bodySmall, color = palette.textMuted) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp)) },
+                trailingIcon = if (searchQuery.isNotEmpty()) {
+                    {
+                        IconButton(
+                            onClick = { searchQuery = "" },
+                            modifier = Modifier.size(28.dp).testTag("pine_edit_search_clear")
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(14.dp))
+                        }
+                    }
+                } else null,
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = palette.border,
+                    focusedContainerColor = palette.surface,
+                    unfocusedContainerColor = palette.surface,
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("pine_edit_search_input")
+            )
+            FilterChip(
+                selected = customOnly,
+                onClick = { customOnly = !customOnly },
+                label = { Text(strings.pineFilterCustomOnly, style = MaterialTheme.typography.labelSmall) },
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = palette.accentDim,
+                    selectedLabelColor = palette.accent
+                ),
+                modifier = Modifier.testTag("pine_edit_custom_only_chip")
+            )
+        }
+
         LazyColumn(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
-                .padding(14.dp),
+                .padding(horizontal = 14.dp, vertical = 6.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
             if (userScripts.isNotEmpty()) {
@@ -1050,44 +1113,256 @@ private fun PineInputRow(
         }
         is PineInputType.IntInput -> {
             val intVal = value.toIntOrNull() ?: def.defaultValue.toIntOrNull() ?: 0
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(def.title, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary, modifier = Modifier.weight(1f))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = { onChange((intVal - t.step).coerceIn(t.min, t.max).toString()) }) {
-                        Text("-", color = palette.textPrimary)
+            val coarseStep = t.step * 10
+            val showCoarse = (t.max - t.min) >= coarseStep
+            var isEditingText by remember(def.key) { mutableStateOf(false) }
+            var draftText by remember(def.key, value) { mutableStateOf(intVal.toString()) }
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(def.title, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary, modifier = Modifier.weight(1f))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (showCoarse) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .testTag("pine_input_coarse_dec_${def.key}")
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                    .clickable { onChange((intVal - coarseStep).coerceIn(t.min, t.max).toString()) }
+                                    .padding(horizontal = 7.dp, vertical = 6.dp)
+                            ) {
+                                Text("-${coarseStep}", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .testTag("pine_input_dec_${def.key}")
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.card)
+                                .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                .clickable { onChange((intVal - t.step).coerceIn(t.min, t.max).toString()) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("-", style = MaterialTheme.typography.labelLarge, color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .testTag("pine_input_val_${def.key}")
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.accentDim)
+                                .border(1.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                .clickable {
+                                    draftText = intVal.toString()
+                                    isEditingText = !isEditingText
+                                }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        ) {
+                            Text(intVal.toString(), style = MaterialTheme.typography.labelLarge, color = palette.accent, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .testTag("pine_input_inc_${def.key}")
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.card)
+                                .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                .clickable { onChange((intVal + t.step).coerceIn(t.min, t.max).toString()) }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("+", style = MaterialTheme.typography.labelLarge, color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        if (showCoarse) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .testTag("pine_input_coarse_inc_${def.key}")
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                    .clickable { onChange((intVal + coarseStep).coerceIn(t.min, t.max).toString()) }
+                                    .padding(horizontal = 7.dp, vertical = 6.dp)
+                            ) {
+                                Text("+${coarseStep}", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
-                    Text(intVal.toString(), style = MaterialTheme.typography.labelLarge, color = palette.accent)
-                    OutlinedButton(onClick = { onChange((intVal + t.step).coerceIn(t.min, t.max).toString()) }) {
-                        Text("+", color = palette.textPrimary)
+                }
+                if (isEditingText) {
+                    val strings = LocalStrings.current
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = draftText,
+                            onValueChange = { draftText = it },
+                            label = { Text("${strings.pineEditValueHint} (${t.min}..${t.max})", style = MaterialTheme.typography.labelSmall) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = palette.accent,
+                                unfocusedBorderColor = palette.border,
+                                focusedTextColor = palette.textPrimary,
+                                unfocusedTextColor = palette.textPrimary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("pine_input_edit_field_${def.key}")
+                        )
+                        Button(
+                            onClick = {
+                                draftText.trim().toIntOrNull()?.let { parsed ->
+                                    onChange(parsed.coerceIn(t.min, t.max).toString())
+                                }
+                                isEditingText = false
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                            modifier = Modifier.testTag("pine_input_edit_apply_${def.key}")
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = "Apply", modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }
         }
         is PineInputType.FloatInput -> {
             val fVal = value.toDoubleOrNull() ?: def.defaultValue.toDoubleOrNull() ?: 0.0
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Text(def.title, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary, modifier = Modifier.weight(1f))
-                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    OutlinedButton(onClick = {
-                        val next = (fVal - t.step).coerceIn(t.min, t.max)
-                        onChange(String.format(Locale.US, "%.2f", next))
-                    }) {
-                        Text("-", color = palette.textPrimary)
+            val coarseStep = t.step * 5.0
+            val showCoarse = (t.max - t.min) >= coarseStep * 2.0
+            var isEditingText by remember(def.key) { mutableStateOf(false) }
+            var draftText by remember(def.key, value) { mutableStateOf(String.format(Locale.US, "%.2f", fVal)) }
+            Column(modifier = Modifier.fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(def.title, style = MaterialTheme.typography.bodyMedium, color = palette.textPrimary, modifier = Modifier.weight(1f))
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        if (showCoarse) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .testTag("pine_input_coarse_dec_${def.key}")
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        val next = (fVal - coarseStep).coerceIn(t.min, t.max)
+                                        onChange(String.format(Locale.US, "%.2f", next))
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                            ) {
+                                Text("-5x", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .testTag("pine_input_dec_${def.key}")
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.card)
+                                .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                .clickable {
+                                    val next = (fVal - t.step).coerceIn(t.min, t.max)
+                                    onChange(String.format(Locale.US, "%.2f", next))
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("-", style = MaterialTheme.typography.labelLarge, color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .testTag("pine_input_val_${def.key}")
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.accentDim)
+                                .border(1.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                .clickable {
+                                    draftText = String.format(Locale.US, "%.2f", fVal)
+                                    isEditingText = !isEditingText
+                                }
+                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                        ) {
+                            Text(String.format(Locale.US, "%.2f", fVal), style = MaterialTheme.typography.labelLarge, color = palette.accent, fontWeight = FontWeight.Bold)
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .testTag("pine_input_inc_${def.key}")
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.card)
+                                .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                .clickable {
+                                    val next = (fVal + t.step).coerceIn(t.min, t.max)
+                                    onChange(String.format(Locale.US, "%.2f", next))
+                                }
+                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                        ) {
+                            Text("+", style = MaterialTheme.typography.labelLarge, color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                        }
+                        if (showCoarse) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .testTag("pine_input_coarse_inc_${def.key}")
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                    .clickable {
+                                        val next = (fVal + coarseStep).coerceIn(t.min, t.max)
+                                        onChange(String.format(Locale.US, "%.2f", next))
+                                    }
+                                    .padding(horizontal = 6.dp, vertical = 6.dp)
+                            ) {
+                                Text("+5x", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary, fontWeight = FontWeight.SemiBold)
+                            }
+                        }
                     }
-                    Text(String.format(Locale.US, "%.2f", fVal), style = MaterialTheme.typography.labelLarge, color = palette.accent)
-                    OutlinedButton(onClick = {
-                        val next = (fVal + t.step).coerceIn(t.min, t.max)
-                        onChange(String.format(Locale.US, "%.2f", next))
-                    }) {
-                        Text("+", color = palette.textPrimary)
+                }
+                if (isEditingText) {
+                    val strings = LocalStrings.current
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedTextField(
+                            value = draftText,
+                            onValueChange = { draftText = it },
+                            label = { Text(strings.pineEditValueHint, style = MaterialTheme.typography.labelSmall) },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = palette.accent,
+                                unfocusedBorderColor = palette.border,
+                                focusedTextColor = palette.textPrimary,
+                                unfocusedTextColor = palette.textPrimary
+                            ),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("pine_input_edit_field_${def.key}")
+                        )
+                        Button(
+                            onClick = {
+                                draftText.trim().replace(',', '.').toDoubleOrNull()?.let { parsed ->
+                                    onChange(String.format(Locale.US, "%.2f", parsed.coerceIn(t.min, t.max)))
+                                }
+                                isEditingText = false
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                            modifier = Modifier.testTag("pine_input_edit_apply_${def.key}")
+                        ) {
+                            Icon(Icons.Default.Check, contentDescription = "Apply", modifier = Modifier.size(16.dp))
+                        }
                     }
                 }
             }

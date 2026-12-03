@@ -55,22 +55,46 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.filled.SwapVert
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.sp
 import com.example.data.local.ApiConnectionEntity
 import com.example.data.local.CustomProviderEntity
 import com.example.data.local.WatchlistEntity
+import com.example.data.network.MarketTickerQuote
 import com.example.data.network.ProviderCatalog
 import com.example.data.network.RemoteSymbolEntry
 import com.example.data.network.SymbolCatalogService
+import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.LocalStrings
 import com.example.model.AssetClass
 import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.TimeoutYellow
+import java.util.Locale
 
 sealed interface WatchlistFilterMode {
     data object All : WatchlistFilterMode
     data object Favorites : WatchlistFilterMode
     data class Provider(val providerId: String) : WatchlistFilterMode
+}
+
+enum class WatchlistSortMode {
+    SAVED_ORDER,
+    SYMBOL_AZ,
+    CHANGE_DESC,
+    CHANGE_ASC,
+    VOLUME_DESC
+}
+
+private fun formatCompactQuoteVolume(vol: Double?): String {
+    if (vol == null || !vol.isFinite() || vol <= 0.0) return "—"
+    return when {
+        vol >= 1_000_000_000.0 -> String.format(Locale.US, "$%.2fB", vol / 1_000_000_000.0)
+        vol >= 1_000_000.0 -> String.format(Locale.US, "$%.1fM", vol / 1_000_000.0)
+        vol >= 1_000.0 -> String.format(Locale.US, "$%.1fK", vol / 1_000.0)
+        else -> String.format(Locale.US, "$%.0f", vol)
+    }
 }
 
 @Composable
@@ -79,7 +103,9 @@ fun WatchlistSheet(
     customProviders: List<CustomProviderEntity>,
     apiConnections: List<ApiConnectionEntity> = emptyList(),
     remoteCatalog: List<RemoteSymbolEntry> = emptyList(),
+    tickerQuotes: Map<String, MarketTickerQuote> = emptyMap(),
     isLoadingCatalog: Boolean = false,
+    isLoadingTickers: Boolean = false,
     hiddenProviderIds: Set<String> = emptySet(),
     activeProviderId: String,
     activeSymbol: String,
@@ -119,6 +145,8 @@ fun WatchlistSheet(
     var query by remember { mutableStateOf("") }
     // Single mutually-exclusive filter state: Favorites OR All OR a single Provider.
     var filterMode by remember(enabledProviderIds) { mutableStateOf<WatchlistFilterMode>(WatchlistFilterMode.All) }
+    var assetFilter by remember { mutableStateOf<AssetClass?>(null) }
+    var sortMode by remember { mutableStateOf(WatchlistSortMode.SAVED_ORDER) }
     var customTargetProviderId by remember(activeProviderId, allProviderSpecs) {
         mutableStateOf(
             if (activeProviderId in enabledProviderIds) activeProviderId
@@ -131,7 +159,12 @@ fun WatchlistSheet(
         else -> customTargetProviderId
     }
 
-    val filtered = remember(watchlist, query, filterMode, enabledProviderIds, customProviders) {
+    val activeWatchlistItem = remember(watchlist, activeProviderId, activeSymbol) {
+        watchlist.firstOrNull { it.exchange == activeProviderId && it.symbol.equals(activeSymbol, ignoreCase = true) }
+    }
+    val activeQuote = tickerQuotes[SymbolCatalogService.tickerKey(activeProviderId, activeSymbol)]
+
+    val filtered = remember(watchlist, query, filterMode, assetFilter, sortMode, tickerQuotes, enabledProviderIds, customProviders) {
         val q = query.trim()
         val matching = watchlist.filter { item ->
             val visibleProvider = item.exchange in enabledProviderIds
@@ -140,6 +173,7 @@ fun WatchlistSheet(
                 WatchlistFilterMode.Favorites -> item.isFavorite
                 is WatchlistFilterMode.Provider -> item.exchange == mode.providerId
             }
+            val matchAsset = assetFilter == null || item.assetClass.equals(assetFilter?.name, ignoreCase = true)
             val shortName = ProviderCatalog.shortNameFor(item.exchange, customProviders)
             val matchQ = SymbolCatalogService.matchesMarketQuery(
                 query = q,
@@ -148,10 +182,9 @@ fun WatchlistSheet(
                 description = item.description,
                 providerShortName = shortName
             )
-            visibleProvider && matchFilter && matchQ
+            visibleProvider && matchFilter && matchAsset && matchQ
         }
-        if (q.isEmpty()) matching
-        else {
+        val baseOrdered = if (q.isEmpty()) matching else {
             val qUpper = q.uppercase()
             matching.sortedWith(
                 compareBy<WatchlistEntity>(
@@ -162,9 +195,22 @@ fun WatchlistSheet(
                 )
             )
         }
+        when (sortMode) {
+            WatchlistSortMode.SAVED_ORDER -> baseOrdered
+            WatchlistSortMode.SYMBOL_AZ -> baseOrdered.sortedBy { it.symbol }
+            WatchlistSortMode.CHANGE_DESC -> baseOrdered.sortedByDescending {
+                tickerQuotes[SymbolCatalogService.tickerKey(it.exchange, it.symbol)]?.change24hPct ?: Double.NEGATIVE_INFINITY
+            }
+            WatchlistSortMode.CHANGE_ASC -> baseOrdered.sortedBy {
+                tickerQuotes[SymbolCatalogService.tickerKey(it.exchange, it.symbol)]?.change24hPct ?: Double.POSITIVE_INFINITY
+            }
+            WatchlistSortMode.VOLUME_DESC -> baseOrdered.sortedByDescending {
+                tickerQuotes[SymbolCatalogService.tickerKey(it.exchange, it.symbol)]?.volume24hQuote ?: -1.0
+            }
+        }
     }
 
-    val filteredRemote = remember(remoteCatalog, watchlist, query, filterMode, enabledProviderIds) {
+    val filteredRemote = remember(remoteCatalog, watchlist, query, filterMode, assetFilter, sortMode, tickerQuotes, enabledProviderIds) {
         if (filterMode is WatchlistFilterMode.Favorites) {
             emptyList()
         } else {
@@ -179,6 +225,7 @@ fun WatchlistSheet(
             for (entry in remoteCatalog) {
                 if (entry.providerId !in enabledProviderIds) continue
                 if (targetPid != null && entry.providerId != targetPid) continue
+                if (assetFilter != null && entry.assetClass != assetFilter) continue
                 if ("${entry.providerId}|${entry.symbol.uppercase()}" in savedKeys) continue
                 val hit = SymbolCatalogService.matchesMarketQuery(
                     query = q,
@@ -191,7 +238,7 @@ fun WatchlistSheet(
                 if (!hit) continue
                 matched.add(entry)
             }
-            val ordered = if (qUpper.isNotEmpty()) {
+            val qOrdered = if (qUpper.isNotEmpty()) {
                 matched.sortedWith(
                     compareBy<RemoteSymbolEntry>(
                         { if (it.symbol.uppercase().startsWith(qUpper) || it.baseAsset.uppercase().startsWith(qUpper)) 0 else 1 },
@@ -200,7 +247,20 @@ fun WatchlistSheet(
                     )
                 )
             } else matched
-            if (ordered.size > limit) ordered.subList(0, limit) else ordered
+            val sorted = when (sortMode) {
+                WatchlistSortMode.SAVED_ORDER -> qOrdered
+                WatchlistSortMode.SYMBOL_AZ -> qOrdered.sortedBy { it.symbol }
+                WatchlistSortMode.CHANGE_DESC -> qOrdered.sortedByDescending {
+                    tickerQuotes[SymbolCatalogService.tickerKey(it.providerId, it.symbol)]?.change24hPct ?: Double.NEGATIVE_INFINITY
+                }
+                WatchlistSortMode.CHANGE_ASC -> qOrdered.sortedBy {
+                    tickerQuotes[SymbolCatalogService.tickerKey(it.providerId, it.symbol)]?.change24hPct ?: Double.POSITIVE_INFINITY
+                }
+                WatchlistSortMode.VOLUME_DESC -> qOrdered.sortedByDescending {
+                    tickerQuotes[SymbolCatalogService.tickerKey(it.providerId, it.symbol)]?.volume24hQuote ?: -1.0
+                }
+            }
+            if (sorted.size > limit) sorted.subList(0, limit) else sorted
         }
     }
 
@@ -296,7 +356,113 @@ fun WatchlistSheet(
                     .testTag("watchlist_search_input")
             )
 
-            Spacer(Modifier.height(8.dp))
+            if (activeQuote != null || activeWatchlistItem != null) {
+                Spacer(Modifier.height(6.dp))
+                val activeShort = ProviderCatalog.shortNameFor(activeProviderId, customProviders)
+                val activeTick = activeWatchlistItem?.minTick ?: 0.01
+                val isPos = (activeQuote?.change24hPct ?: 0.0) >= 0.0
+                val chgColor = if (isPos) palette.bull else palette.bear
+                Surface(
+                    color = palette.card,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .border(1.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(10.dp))
+                        .testTag("watchlist_active_market_card")
+                ) {
+                    Column(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (activeWatchlistItem != null) {
+                                    IconButton(
+                                        onClick = { onToggleFavorite(activeWatchlistItem) },
+                                        modifier = Modifier.size(26.dp).testTag("watchlist_active_fav_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (activeWatchlistItem.isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                            contentDescription = "Favorite active symbol",
+                                            tint = if (activeWatchlistItem.isFavorite) palette.accent else palette.textMuted,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    }
+                                }
+                                Text(
+                                    text = activeWatchlistItem?.displayName ?: activeSymbol,
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = activeShort,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = palette.textSecondary,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(palette.surface)
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                            if (activeQuote != null) {
+                                val sign = if (activeQuote.change24hPct >= 0.0) "+" else ""
+                                Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Text(
+                                        text = PineTechnicalLib.formatPrice(activeQuote.lastPrice, activeTick),
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = chgColor,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Text(
+                                        text = "$sign${"%.2f".format(Locale.US, activeQuote.change24hPct)}%",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                        color = chgColor,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(5.dp))
+                                            .background(chgColor.copy(alpha = 0.14f))
+                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                    )
+                                }
+                            }
+                        }
+                        if (activeQuote != null && (activeQuote.high24h != null || activeQuote.low24h != null || activeQuote.volume24hQuote != null)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                activeQuote.high24h?.let { h ->
+                                    Text(
+                                        text = "${strings.high24hLabel}: ${PineTechnicalLib.formatPrice(h, activeTick)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = palette.textSecondary
+                                    )
+                                }
+                                activeQuote.low24h?.let { l ->
+                                    Text(
+                                        text = "${strings.low24hLabel}: ${PineTechnicalLib.formatPrice(l, activeTick)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = palette.textSecondary
+                                    )
+                                }
+                                activeQuote.volume24hQuote?.let { v ->
+                                    Text(
+                                        text = "${strings.vol24hLabel}: ${formatCompactQuoteVolume(v)}",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = palette.accent
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
 
             // Mutually-exclusive single-selection filter strip
             Row(
@@ -354,7 +520,91 @@ fun WatchlistSheet(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(4.dp))
+
+            // Asset Class + Sort strip (kept separate so Exchange/Favorites stays single-select)
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    val assetLabel = when (assetFilter) {
+                        null -> strings.assetAllLabel
+                        AssetClass.CRYPTO -> strings.assetCrypto
+                        AssetClass.GOLD -> strings.assetGold
+                        AssetClass.INDEX -> strings.assetIndex
+                        AssetClass.STOCK -> strings.assetStock
+                    }
+                    Box(
+                        modifier = Modifier
+                            .testTag("watchlist_asset_filter_chip")
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(if (assetFilter != null) palette.accentDim else palette.card)
+                            .border(1.dp, if (assetFilter != null) palette.accent else palette.border, RoundedCornerShape(6.dp))
+                            .clickable {
+                                assetFilter = when (assetFilter) {
+                                    null -> AssetClass.CRYPTO
+                                    AssetClass.CRYPTO -> AssetClass.GOLD
+                                    AssetClass.GOLD -> AssetClass.INDEX
+                                    AssetClass.INDEX -> AssetClass.STOCK
+                                    AssetClass.STOCK -> null
+                                }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 4.dp)
+                    ) {
+                        Text(
+                            text = assetLabel,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                            color = if (assetFilter != null) palette.accent else palette.textSecondary,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    if (isLoadingTickers) {
+                        CircularProgressIndicator(modifier = Modifier.size(11.dp), strokeWidth = 1.5.dp, color = palette.accent)
+                    }
+                }
+
+                val sortLabel = when (sortMode) {
+                    WatchlistSortMode.SAVED_ORDER -> strings.sortOrderLabel
+                    WatchlistSortMode.SYMBOL_AZ -> strings.sortSymbolLabel
+                    WatchlistSortMode.CHANGE_DESC -> strings.sortChangeDescLabel
+                    WatchlistSortMode.CHANGE_ASC -> strings.sortChangeAscLabel
+                    WatchlistSortMode.VOLUME_DESC -> strings.sortVolumeDescLabel
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .testTag("watchlist_sort_chip")
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (sortMode != WatchlistSortMode.SAVED_ORDER) palette.accentDim else palette.card)
+                        .border(1.dp, if (sortMode != WatchlistSortMode.SAVED_ORDER) palette.accent else palette.border, RoundedCornerShape(6.dp))
+                        .clickable {
+                            val entries = WatchlistSortMode.entries
+                            sortMode = entries[(sortMode.ordinal + 1) % entries.size]
+                        }
+                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.SwapVert,
+                        contentDescription = sortLabel,
+                        tint = if (sortMode != WatchlistSortMode.SAVED_ORDER) palette.accent else palette.textSecondary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = sortLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = if (sortMode != WatchlistSortMode.SAVED_ORDER) palette.accent else palette.textSecondary,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                }
+            }
+
+            Spacer(Modifier.height(6.dp))
             HorizontalDivider(color = palette.border)
 
             LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
@@ -419,9 +669,24 @@ fun WatchlistSheet(
                     }
                 }
 
+                if (filtered.isNotEmpty()) {
+                    item(key = "watchlist_saved_header") {
+                        Text(
+                            text = "${strings.watchlistSavedSection} (${filtered.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.accent,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .padding(top = 6.dp, bottom = 2.dp, start = 4.dp)
+                                .testTag("watchlist_saved_section_header")
+                        )
+                    }
+                }
+
                 items(filtered, key = { "${it.exchange}_${it.symbol}" }) { item ->
                     val shortName = ProviderCatalog.shortNameFor(item.exchange, customProviders)
                     val isSelected = item.exchange == activeProviderId && item.symbol == activeSymbol
+                    val quote = tickerQuotes[SymbolCatalogService.tickerKey(item.exchange, item.symbol)]
                     val assetCls = runCatching { AssetClass.valueOf(item.assetClass) }.getOrDefault(AssetClass.CRYPTO)
                     val (tagLabel, tagColor) = when (assetCls) {
                         AssetClass.CRYPTO -> strings.assetCrypto to palette.accent
@@ -440,48 +705,88 @@ fun WatchlistSheet(
                                 onSelectMarket(item.exchange, item.symbol)
                                 onDismiss()
                             }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                            .padding(horizontal = 6.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         IconButton(
                             onClick = { onToggleFavorite(item) },
-                            modifier = Modifier.size(40.dp)
+                            modifier = Modifier.size(36.dp)
                         ) {
                             Icon(
                                 imageVector = if (item.isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
                                 contentDescription = "Toggle favorite",
-                                tint = if (item.isFavorite) palette.accent else palette.textMuted
+                                tint = if (item.isFavorite) palette.accent else palette.textMuted,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(item.displayName, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    item.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.width(5.dp))
                                 Text(
                                     text = shortName,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                                     color = palette.textSecondary,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(4.dp))
                                         .background(palette.card)
-                                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                             }
-                            Text(item.description, style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
+                            Text(
+                                item.description,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                color = palette.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(5.dp))
-                                .border(1.dp, tagColor.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(tagLabel, style = MaterialTheme.typography.labelSmall, color = tagColor)
+                        if (quote != null) {
+                            val chgColor = if (quote.change24hPct >= 0.0) palette.bull else palette.bear
+                            val sign = if (quote.change24hPct >= 0.0) "+" else ""
+                            Column(
+                                horizontalAlignment = Alignment.End,
+                                modifier = Modifier.padding(end = 6.dp)
+                            ) {
+                                Text(
+                                    text = PineTechnicalLib.formatPrice(quote.lastPrice, item.minTick),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "$sign${"%.2f".format(Locale.US, quote.change24hPct)}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                    color = chgColor,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(chgColor.copy(alpha = 0.14f))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .padding(end = 4.dp)
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .border(1.dp, tagColor.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(tagLabel, style = MaterialTheme.typography.labelSmall, color = tagColor)
+                            }
                         }
                         if (watchlist.size > 1) {
                             IconButton(
                                 onClick = { onDeleteSymbol(item) },
                                 modifier = Modifier
-                                    .size(36.dp)
+                                    .size(34.dp)
                                     .testTag("delete_watchlist_${item.exchange}_${item.symbol}")
                             ) {
                                 Icon(
@@ -496,7 +801,22 @@ fun WatchlistSheet(
                     HorizontalDivider(color = palette.border.copy(alpha = 0.4f))
                 }
 
+                if (filteredRemote.isNotEmpty()) {
+                    item(key = "watchlist_catalog_header") {
+                        Text(
+                            text = "${strings.watchlistCatalogSection} (${filteredRemote.size})",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textSecondary,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .padding(top = 8.dp, bottom = 2.dp, start = 4.dp)
+                                .testTag("watchlist_catalog_section_header")
+                        )
+                    }
+                }
+
                 items(filteredRemote, key = { "remote_${it.providerId}_${it.symbol}" }) { entry ->
+                    val quote = tickerQuotes[SymbolCatalogService.tickerKey(entry.providerId, entry.symbol)]
                     val (tagLabel, tagColor) = when (entry.assetClass) {
                         AssetClass.CRYPTO -> strings.assetCrypto to palette.accent
                         AssetClass.GOLD -> strings.assetGold to TimeoutYellow
@@ -512,7 +832,7 @@ fun WatchlistSheet(
                                 onSelectRemoteSymbol(entry)
                                 onDismiss()
                             }
-                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                            .padding(horizontal = 8.dp, vertical = 9.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
@@ -521,30 +841,65 @@ fun WatchlistSheet(
                             tint = palette.accent,
                             modifier = Modifier.size(20.dp).padding(start = 2.dp)
                         )
-                        Spacer(Modifier.width(12.dp))
+                        Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
-                                Text(entry.displayName, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                                Spacer(Modifier.width(6.dp))
+                                Text(
+                                    entry.displayName,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.width(5.dp))
                                 Text(
                                     text = entry.providerShortName,
-                                    style = MaterialTheme.typography.labelSmall,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
                                     color = palette.textSecondary,
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(4.dp))
                                         .background(palette.card)
-                                        .padding(horizontal = 5.dp, vertical = 2.dp)
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
                                 )
                             }
-                            Text(entry.description, style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
+                            Text(
+                                entry.description,
+                                style = MaterialTheme.typography.bodySmall.copy(fontSize = 11.sp),
+                                color = palette.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(5.dp))
-                                .border(1.dp, tagColor.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
-                        ) {
-                            Text(tagLabel, style = MaterialTheme.typography.labelSmall, color = tagColor)
+                        if (quote != null) {
+                            val chgColor = if (quote.change24hPct >= 0.0) palette.bull else palette.bear
+                            val sign = if (quote.change24hPct >= 0.0) "+" else ""
+                            Column(horizontalAlignment = Alignment.End) {
+                                Text(
+                                    text = PineTechnicalLib.formatPrice(quote.lastPrice, entry.minTick),
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = "$sign${"%.2f".format(Locale.US, quote.change24hPct)}%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                    color = chgColor,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(chgColor.copy(alpha = 0.14f))
+                                        .padding(horizontal = 4.dp, vertical = 1.dp)
+                                )
+                            }
+                        } else {
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(5.dp))
+                                    .border(1.dp, tagColor.copy(alpha = 0.5f), RoundedCornerShape(5.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(tagLabel, style = MaterialTheme.typography.labelSmall, color = tagColor)
+                            }
                         }
                     }
                     HorizontalDivider(color = palette.border.copy(alpha = 0.25f))

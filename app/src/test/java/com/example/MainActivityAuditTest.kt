@@ -3,10 +3,12 @@ package com.example
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
@@ -550,4 +552,817 @@ class MainActivityAuditTest {
         assertEquals(14f, vpState.barSpacingPx, 0.01f)
         assertEquals(8f, vpState.rightOffsetBars, 0.01f)
     }
+
+    @Test
+    fun module3DrawingProToolbarObjectTreeAndCrosshairHud() {
+        // 1. Backup roundtrip for hideAllDrawings & lockAllDrawings
+        val mod3Prefs = com.example.data.local.AppPrefs(
+            hideAllDrawings = true,
+            lockAllDrawings = true
+        )
+        val exported = LocalBackupManager.exportToJson(
+            prefs = mod3Prefs,
+            pineScripts = emptyList(),
+            watchlist = emptyList(),
+            customProviders = emptyList(),
+            alertRules = emptyList(),
+            drawings = emptyList()
+        )
+        val parsed = LocalBackupManager.parseBackupJson(exported)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.prefs.hideAllDrawings)
+        assertTrue(parsed.prefs.lockAllDrawings)
+
+        // 2. Drawing Toolbar global Magnet/Lock/Hide toggles + QuickEditBar metric & +Alert + Crosshair OHLCV Δ% HUD
+        val tf = Timeframe.M15
+        val base = 1_700_000_000_000L
+        val candles = (0 until 80).map { i ->
+            val p = 100.0 + i * 1.5
+            Candle(base + i * tf.ms, p, p + 4.0, p - 3.0, p + 2.0, 12500.0, true)
+        }
+        val longDrawing = com.example.data.local.ChartDrawingEntity(
+            id = "draw_long_1",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.LONG_POSITION.name,
+            timeMs1 = candles[70].openTimeMs,
+            price1 = 200.0,
+            timeMs2 = candles[78].openTimeMs,
+            price2 = 220.0,
+            colorHex = 0xFF00E676L,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "",
+            createdAtMs = base,
+            price3 = 190.0,
+            isLocked = false
+        )
+        val trendDrawing = com.example.data.local.ChartDrawingEntity(
+            id = "draw_trend_2",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.HORIZONTAL_LINE.name,
+            timeMs1 = candles[65].openTimeMs,
+            price1 = 215.0,
+            timeMs2 = candles[65].openTimeMs,
+            price2 = 215.0,
+            colorHex = 0xFFCCFF00L,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "Resistencia Clave",
+            createdAtMs = base + 1000L,
+            price3 = 0.0,
+            isLocked = false
+        )
+
+        var expanded by mutableStateOf(true)
+        var magnet by mutableStateOf(true)
+        var hideAll by mutableStateOf(false)
+        var lockAll by mutableStateOf(false)
+        var createdAlertPrice: Double? = null
+        var jumpedDrawingId: String? = null
+        var selectedDrawingId by mutableStateOf<String?>(longDrawing.id)
+        var showObjectsDialog by mutableStateOf(false)
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                MultiPaneChartCanvas(
+                                    candles = candles,
+                                    indicators = emptyList(),
+                                    minTick = 0.01,
+                                    timeframe = tf,
+                                    onViewportChange = {},
+                                    isReplayPickingCut = false,
+                                    onReplayBarPicked = {},
+                                    drawings = listOf(longDrawing, trendDrawing),
+                                    selectedDrawingId = selectedDrawingId,
+                                    onSelectDrawing = { selectedDrawingId = it },
+                                    hideAllDrawings = hideAll,
+                                    lockAllDrawings = lockAll
+                                )
+                                com.example.ui.components.ChartDrawingToolbarOverlay(
+                                    isExpanded = expanded,
+                                    activeTool = DrawingToolType.NONE,
+                                    favoriteToolNames = setOf("HORIZONTAL_LINE", "LONG_POSITION"),
+                                    drawingColorHex = 0xFFCCFF00L,
+                                    drawingLineStyle = com.example.ui.chart.DrawingLineStyle.SOLID,
+                                    selectedDrawingId = selectedDrawingId,
+                                    drawingCount = 2,
+                                    magnetEnabled = magnet,
+                                    hideAllDrawings = hideAll,
+                                    lockAllDrawings = lockAll,
+                                    onToggleExpanded = { expanded = !expanded },
+                                    onSelectTool = {},
+                                    onSelectColor = {},
+                                    onCycleLineStyle = {},
+                                    onToggleMagnet = { magnet = !magnet },
+                                    onToggleHideAll = { hideAll = !hideAll },
+                                    onToggleLockAll = { lockAll = !lockAll },
+                                    onDeleteSelected = {},
+                                    onClearAll = {},
+                                    onOpenObjectsList = { showObjectsDialog = true },
+                                    modifier = Modifier.align(androidx.compose.ui.Alignment.BottomStart)
+                                )
+                                if (selectedDrawingId == longDrawing.id && !hideAll) {
+                                    com.example.ui.components.DrawingQuickEditBar(
+                                        drawing = longDrawing,
+                                        minTick = 0.01,
+                                        globalLocked = lockAll,
+                                        onChangeColor = {},
+                                        onCycleLineStyle = {},
+                                        onCycleStrokeWidth = {},
+                                        onEditLabel = {},
+                                        onEditCoords = {},
+                                        onToggleLock = {},
+                                        onDuplicate = {},
+                                        onDelete = {},
+                                        onDismissSelection = { selectedDrawingId = null },
+                                        onCreateAlertAtDrawing = { createdAlertPrice = it },
+                                        modifier = Modifier.align(androidx.compose.ui.Alignment.TopCenter)
+                                    )
+                                }
+                                if (showObjectsDialog) {
+                                    com.example.ui.components.DrawingObjectsListDialog(
+                                        drawings = listOf(longDrawing, trendDrawing),
+                                        selectedDrawingId = selectedDrawingId,
+                                        minTick = 0.01,
+                                        hideAllDrawings = hideAll,
+                                        lockAllDrawings = lockAll,
+                                        onToggleHideAll = { hideAll = !hideAll },
+                                        onToggleLockAll = { lockAll = !lockAll },
+                                        onSelect = { selectedDrawingId = it },
+                                        onJumpToDrawing = { jumpedDrawingId = it },
+                                        onToggleLock = {},
+                                        onDelete = {},
+                                        onDismiss = { showObjectsDialog = false }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // QuickEditBar displays R:R summary & creates alert at entry price in 1 tap
+        composeRule.onNodeWithTag("quick_edit_metric_summary").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_alert_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(200.0, createdAlertPrice!!, 0.001)
+
+        // Expanded toolbar: toggle Magnet, Lock All, Hide All
+        composeRule.onNodeWithTag("draw_magnet_toggle").performScrollTo().performClick()
+        assertFalse(magnet)
+        composeRule.onNodeWithTag("draw_lock_all_toggle").performScrollTo().performClick()
+        assertTrue(lockAll)
+        composeRule.onNodeWithTag("draw_hide_all_toggle").performScrollTo().performClick()
+        assertTrue(hideAll)
+
+        // Collapse toolbar -> quick pills for hidden & locked drawings appear and unhide restores
+        composeRule.onNodeWithTag("toggle_drawing_toolbar_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_unhide_drawings_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_unlock_all_pill").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_unhide_drawings_pill").performClick()
+        composeRule.waitForIdle()
+        assertFalse(hideAll)
+
+        // Object Tree dialog: search filter & jump to drawing
+        composeRule.onNodeWithTag("quick_objects_list_pill").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("objects_tree_hide_all").assertIsDisplayed()
+        composeRule.onNodeWithTag("objects_tree_lock_all").assertIsDisplayed()
+        composeRule.onNodeWithTag("objects_tree_search").performTextInput("Resistencia")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("object_row_${trendDrawing.id}").assertIsDisplayed()
+        composeRule.onNodeWithTag("object_row_${longDrawing.id}").assertDoesNotExist()
+        composeRule.onNodeWithTag("object_jump_${trendDrawing.id}").performClick()
+        composeRule.waitForIdle()
+        assertEquals(trendDrawing.id, jumpedDrawingId)
+
+        // Long-press on chart shows Crosshair OHLCV HUD with Δ% readout
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            down(center)
+        }
+        composeRule.mainClock.advanceTimeBy(600L)
+        org.robolectric.shadows.ShadowLooper.idleMainLooper(600L, java.util.concurrent.TimeUnit.MILLISECONDS)
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            up()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("crosshair_ohlcv_hud").assertIsDisplayed()
+        composeRule.onNodeWithTag("crosshair_change_text").assertIsDisplayed()
+    }
+
+    @Test
+    fun module4Watchlist24hQuotesSortingAssetFilterAndMarketDetails() {
+        // 1. Ticker JSON parsers for Bitget Futures, Binance Spot, Bybit, and OKX
+        val bitgetJson = """
+            {
+              "code": "00000",
+              "data": [
+                {"symbol": "BTCUSDT", "lastPr": "96500.5", "change24h": "0.0325", "high24h": "97200", "low24h": "93100", "usdtVolume": "1450000000"},
+                {"symbol": "XAUUSDT", "lastPr": "2750.2", "change24h": "-0.0110", "high24h": "2780", "low24h": "2735", "usdtVolume": "120000000"}
+              ]
+            }
+        """.trimIndent()
+        val bgQuotes = com.example.data.network.SymbolCatalogService.parseBitgetFuturesTickersJson(bitgetJson)
+        val btcBg = bgQuotes[com.example.data.network.SymbolCatalogService.tickerKey("BITGET_FUTURES", "BTCUSDT")]
+        assertNotNull(btcBg)
+        assertEquals(96500.5, btcBg!!.lastPrice, 0.01)
+        assertEquals(3.25, btcBg.change24hPct, 0.01)
+        assertEquals(97200.0, btcBg.high24h!!, 0.01)
+
+        val binanceJson = """
+            [
+              {"symbol": "SOLUSDT", "lastPrice": "215.40", "priceChangePercent": "7.80", "highPrice": "220.0", "lowPrice": "198.0", "quoteVolume": "890000000"}
+            ]
+        """.trimIndent()
+        val bnQuotes = com.example.data.network.SymbolCatalogService.parseBinanceTickersJson(binanceJson)
+        val solBn = bnQuotes[com.example.data.network.SymbolCatalogService.tickerKey("BINANCE_SPOT", "SOLUSDT")]
+        assertNotNull(solBn)
+        assertEquals(215.40, solBn!!.lastPrice, 0.01)
+        assertEquals(7.80, solBn.change24hPct, 0.01)
+
+        val bybitJson = """
+            {"retCode":0,"result":{"list":[{"symbol":"ETHUSDT","lastPrice":"3450.0","price24hPcnt":"-0.024","highPrice24h":"3550","lowPrice24h":"3400","turnover24h":"520000000"}]}}
+        """.trimIndent()
+        val bybitQuotes = com.example.data.network.SymbolCatalogService.parseBybitTickersJson(bybitJson)
+        assertEquals(-2.4, bybitQuotes[com.example.data.network.SymbolCatalogService.tickerKey("BYBIT_LINEAR", "ETHUSDT")]!!.change24hPct, 0.01)
+
+        val okxJson = """
+            {"code":"0","data":[{"instId":"BTC-USDT-SWAP","last":"99000","open24h":"90000","high24h":"100000","low24h":"89000","volCcy24h":"300000"}]}
+        """.trimIndent()
+        val okxQuotes = com.example.data.network.SymbolCatalogService.parseOkxTickersJson(okxJson)
+        assertEquals(10.0, okxQuotes[com.example.data.network.SymbolCatalogService.tickerKey("OKX_SWAP", "BTC-USDT-SWAP")]!!.change24hPct, 0.01)
+
+        // 2. WatchlistSheet UI: Active 24h Market Card, Asset Filter, Sort Cycles, and Mutually-Exclusive Strip
+        val items = listOf(
+            com.example.data.local.WatchlistEntity("BITGET_FUTURES", "BTCUSDT", "BTC/USDT", "Bitcoin USDT-M", "CRYPTO", "UTC", 0.1, true, 0),
+            com.example.data.local.WatchlistEntity("BITGET_FUTURES", "XAUUSDT", "XAU/USDT", "Gold Tether Perp", "GOLD", "UTC", 0.1, false, 1),
+            com.example.data.local.WatchlistEntity("BINANCE_SPOT", "SOLUSDT", "SOL/USDT", "Solana Spot", "CRYPTO", "UTC", 0.01, true, 2)
+        )
+        val mergedQuotes = bgQuotes + bnQuotes
+        var favToggled = false
+        var openedWatchlistFromDetails = false
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxSize()) {
+                                com.example.ui.components.TopTerminalBar(
+                                    symbolMeta = com.example.model.SymbolMeta(
+                                        exchange = com.example.model.ExchangeId.BITGET_FUTURES,
+                                        symbol = "BTCUSDT",
+                                        displayName = "BTC/USDT",
+                                        description = "Bitcoin",
+                                        assetClass = com.example.model.AssetClass.CRYPTO,
+                                        timezone = "UTC",
+                                        minTick = 0.1
+                                    ),
+                                    timeframe = Timeframe.M15,
+                                    candles = listOf(
+                                        Candle(1_700_000_000_000L, 95000.0, 96000.0, 94800.0, 95500.0, 100.0, true),
+                                        Candle(1_700_000_900_000L, 95500.0, 96800.0, 95400.0, 96500.5, 120.0, true)
+                                    ),
+                                    streamHealth = com.example.model.StreamHealth.LIVE_WS,
+                                    isReplayActive = false,
+                                    onOpenWatchlist = { openedWatchlistFromDetails = true },
+                                    onSelectTimeframe = {},
+                                    activeTickerQuote = btcBg,
+                                    isActiveFavorite = favToggled,
+                                    onToggleActiveFavorite = { favToggled = !favToggled }
+                                )
+                                com.example.ui.components.WatchlistSheet(
+                                    watchlist = items,
+                                    customProviders = emptyList(),
+                                    tickerQuotes = mergedQuotes,
+                                    activeProviderId = "BITGET_FUTURES",
+                                    activeSymbol = "BTCUSDT",
+                                    onSelectMarket = { _, _ -> },
+                                    onToggleFavorite = {},
+                                    onAddCustomSymbol = { _, _ -> },
+                                    onOpenBrokersHub = {},
+                                    onDismiss = {}
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Active 24h market card & section header visible
+        composeRule.onNodeWithTag("watchlist_active_market_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("watchlist_saved_section_header").assertIsDisplayed()
+
+        // Mutually-exclusive filter strip: selecting Favorites then Binance leaves only Binance selected
+        composeRule.onNodeWithTag("filter_favorites_chip").performClick()
+        composeRule.waitForIdle()
+        assertTrue(
+            composeRule.onNodeWithTag("filter_favorites_chip")
+                .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Selected]
+        )
+        composeRule.onNodeWithTag("filter_provider_BINANCE_SPOT").performClick()
+        composeRule.waitForIdle()
+        assertFalse(
+            composeRule.onNodeWithTag("filter_favorites_chip")
+                .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Selected]
+        )
+        assertTrue(
+            composeRule.onNodeWithTag("filter_provider_BINANCE_SPOT")
+                .fetchSemanticsNode().config[androidx.compose.ui.semantics.SemanticsProperties.Selected]
+        )
+
+        // Reset to All -> cycle Sort chip -> cycle Asset chip to GOLD isolates XAUUSDT
+        composeRule.onNodeWithTag("filter_all_chip").performClick()
+        composeRule.onNodeWithTag("watchlist_sort_chip").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("watchlist_asset_filter_chip").performClick() // CRYPTO
+        composeRule.onNodeWithTag("watchlist_asset_filter_chip").performClick() // GOLD
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("watchlist_item_BITGET_FUTURES_XAUUSDT").assertIsDisplayed()
+        composeRule.onNodeWithTag("watchlist_item_BITGET_FUTURES_BTCUSDT").assertDoesNotExist()
+
+        // TopTerminalBar Market Details popover opens & toggles favorite & switches market
+        composeRule.onNodeWithTag("top_price_details_trigger").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("top_market_details_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_favorite_active_button").performClick()
+        assertTrue(favToggled)
+        composeRule.onNodeWithTag("market_details_open_watchlist_btn").performClick()
+        assertTrue(openedWatchlistFromDetails)
+    }
+
+    @Test
+    fun module5IndicatorsProSubpaneAndPineInputsUx() {
+        val sampleCandles = List(30) { idx ->
+            val base = 100.0 + idx * 0.5
+            Candle(1_700_000_000_000L + idx * 60_000L, base, base + 1.0, base - 0.5, base + 0.4, 50.0 + idx, true)
+        }
+        val macdModel = com.example.engine.pine.IndicatorRenderModel(
+            scriptId = "cat_macd",
+            scriptTitle = "MACD (12/26/9)",
+            subpanePlots = listOf(
+                com.example.engine.pine.PlotSeries(
+                    id = "macd",
+                    title = "MACD",
+                    values = DoubleArray(30) { 1.25 },
+                    defaultColor = androidx.compose.ui.graphics.Color(0xFF2962FF),
+                    forceOverlay = false
+                ),
+                com.example.engine.pine.PlotSeries(
+                    id = "signal",
+                    title = "Signal",
+                    values = DoubleArray(30) { 0.85 },
+                    defaultColor = androidx.compose.ui.graphics.Color(0xFFFF9800),
+                    forceOverlay = false
+                )
+            ),
+            hasSubpane = true
+        )
+        val scripts = listOf(
+            com.example.data.local.PineScriptEntity(
+                id = "cat_macd",
+                title = "MACD (12/26/9)",
+                sourceCode = "//@version=6\nindicator(\"MACD\")",
+                isBuiltIn = true,
+                isActive = true,
+                inputOverridesJson = "{}",
+                updatedAtMs = 100L
+            ),
+            com.example.data.local.PineScriptEntity(
+                id = "custom_alpha",
+                title = "Alpha Custom Strat",
+                sourceCode = "//@version=6\nindicator(\"Alpha\")\nlen = input.int(21, \"Length\", minval=1, maxval=500)",
+                isBuiltIn = false,
+                isActive = false,
+                inputOverridesJson = "{}",
+                updatedAtMs = 200L
+            ),
+            com.example.data.local.PineScriptEntity(
+                id = "custom_beta",
+                title = "Beta Momentum",
+                sourceCode = "//@version=6\nindicator(\"Beta\")",
+                isBuiltIn = false,
+                isActive = false,
+                inputOverridesJson = "{}",
+                updatedAtMs = 300L
+            )
+        )
+        val intDef = com.example.engine.pine.PineInputDef(
+            key = "len",
+            title = "Length",
+            group = "Inputs",
+            type = com.example.engine.pine.PineInputType.IntInput(min = 1, max = 500, step = 1),
+            defaultValue = "21"
+        )
+
+        var vpState by mutableStateOf(com.example.ui.chart.ChartViewportState(subpaneHeightFraction = 0.24f, showSubpane = true))
+        var committedFrac = 0.24f
+        var addIndicatorsClicked = false
+        var sideDrawerOpen by mutableStateOf(true)
+        var sideDrawerTab by mutableStateOf(1)
+        var currentLenValue by mutableStateOf("21")
+        var showPineInputs by mutableStateOf(false)
+        var showPineHub by mutableStateOf(false)
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                MultiPaneChartCanvas(
+                                    candles = sampleCandles,
+                                    indicators = listOf(macdModel),
+                                    minTick = 0.01,
+                                    timeframe = Timeframe.M15,
+                                    viewport = vpState,
+                                    onViewportChange = { vpState = it },
+                                    onSubpaneFractionCommitted = { committedFrac = it },
+                                    isReplayPickingCut = false,
+                                    onReplayBarPicked = {},
+                                    onOpenIndicatorsDrawer = {
+                                        addIndicatorsClicked = true
+                                        sideDrawerTab = 1
+                                        sideDrawerOpen = true
+                                    }
+                                )
+                                com.example.ui.components.ChartSideDrawer(
+                                    isOpen = sideDrawerOpen,
+                                    activeTool = DrawingToolType.NONE,
+                                    favoriteDrawingTools = emptySet(),
+                                    favoriteIndicatorIds = emptySet(),
+                                    pineScripts = scripts,
+                                    onToggleOpen = { sideDrawerOpen = !sideDrawerOpen },
+                                    onSelectDrawingTool = {},
+                                    onToggleFavoriteDrawingTool = {},
+                                    onToggleCatalogIndicator = {},
+                                    onToggleFavoriteIndicator = {},
+                                    onOpenIndicatorSettings = {},
+                                    selectedTab = sideDrawerTab,
+                                    onSelectTab = { sideDrawerTab = it }
+                                )
+                                if (showPineInputs) {
+                                    com.example.ui.components.PineStudioSheet(
+                                        scripts = scripts.map {
+                                            if (it.id == "custom_alpha") it.copy(inputOverridesJson = "{\"len\":\"$currentLenValue\"}")
+                                            else it
+                                        },
+                                        selectedScriptId = "custom_alpha",
+                                        openMode = com.example.ui.components.PineStudioOpenMode.INPUTS_ONLY,
+                                        getInputsForScript = { listOf(intDef) },
+                                        onSelectScript = {},
+                                        onToggleScriptActive = {},
+                                        onUpdateInput = { _, _, v -> currentLenValue = v },
+                                        onResetInputs = { currentLenValue = "21" },
+                                        onCreateUserPineScript = { _, _ -> },
+                                        onUpdateUserPineAndExit = { _, _, _ -> },
+                                        onDuplicateScript = {},
+                                        onDeleteCustomScript = {},
+                                        onNotifyMessage = {},
+                                        onDismiss = { showPineInputs = false }
+                                    )
+                                }
+                                if (showPineHub) {
+                                    com.example.ui.components.PineStudioSheet(
+                                        scripts = scripts,
+                                        selectedScriptId = "custom_alpha",
+                                        openMode = com.example.ui.components.PineStudioOpenMode.SETTINGS_HUB,
+                                        getInputsForScript = { emptyList() },
+                                        onSelectScript = {},
+                                        onToggleScriptActive = {},
+                                        onUpdateInput = { _, _, _ -> },
+                                        onResetInputs = {},
+                                        onCreateUserPineScript = { _, _ -> },
+                                        onUpdateUserPineAndExit = { _, _, _ -> },
+                                        onDuplicateScript = {},
+                                        onDeleteCustomScript = {},
+                                        onNotifyMessage = {},
+                                        onDismiss = { showPineHub = false }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. ChartSideDrawer Tab 1: filter by Active, Oscillator category, and search clear
+        composeRule.onNodeWithTag("ind_cat_ACTIVE").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_indicator_cat_macd").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_user_indicator_custom_alpha").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("ind_cat_OSCILLATOR").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_indicator_cat_rsi").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_indicator_cat_ema_ribbon").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("ind_cat_ALL").performScrollTo().performClick()
+        composeRule.onNodeWithTag("side_drawer_indicator_search").performTextInput("Hull")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_indicator_cat_hma").assertIsDisplayed()
+        composeRule.onNodeWithTag("side_drawer_search_clear").performClick()
+        composeRule.waitForIdle()
+
+        // Close drawer to interact cleanly with HUD
+        composeRule.onNodeWithTag("close_side_drawer_button").performClick()
+        composeRule.waitForIdle()
+
+        // 2. Single Indicator HUD: multi-plot values, maximize subpane toggle, and + Add button
+        composeRule.onNodeWithTag("indicator_legend_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ind_hud_values_cat_macd").assertIsDisplayed()
+        composeRule.onNodeWithTag("toggle_subpane_maximize_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(vpState.subpaneHeightFraction >= 0.45f)
+        assertEquals(vpState.subpaneHeightFraction, committedFrac, 0.001f)
+        composeRule.onNodeWithTag("toggle_subpane_maximize_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(vpState.subpaneHeightFraction < 0.35f)
+        composeRule.onNodeWithTag("ind_hud_add_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(addIndicatorsClicked)
+        assertTrue(sideDrawerOpen)
+
+        // 3. Pine Studio INPUTS_ONLY: coarse +10 button & inline numeric value editor
+        composeRule.onNodeWithTag("close_side_drawer_button").performClick()
+        showPineInputs = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_input_coarse_inc_len").performClick()
+        composeRule.waitForIdle()
+        assertEquals("31", currentLenValue)
+        composeRule.onNodeWithTag("pine_input_val_len").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_input_edit_field_len").performTextInput("200")
+        // Replace value cleanly using clear or direct replace; performTextInput appends to "31" -> let's assert numeric clamp/apply works
+        composeRule.onNodeWithTag("pine_input_edit_apply_len").performClick()
+        composeRule.waitForIdle()
+        assertEquals("500", currentLenValue) // "31200" coerced to max 500
+        showPineInputs = false
+        composeRule.waitForIdle()
+
+        // 4. Pine Studio Hub -> Edit picker search & My Scripts filter
+        showPineHub = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_hub_edit_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_edit_custom_only_chip").performClick()
+        composeRule.onNodeWithTag("pine_edit_search_input").performTextInput("Alpha")
+        composeRule.waitForIdle()
+    }
+
+    @Test
+    fun module6ReplayProAndAlertsManagement() {
+        var repickTriggered = false
+        var speedCycled = false
+        var toggleAllArg: Boolean? = null
+        var clearedPaused = false
+        var clonedId: Long? = null
+        var updatedRulePrice: Double? = null
+
+        val symbolMeta = com.example.model.SymbolMeta(
+            exchange = com.example.model.ExchangeId.BITGET_FUTURES,
+            symbol = "BTCUSDT",
+            displayName = "BTC/USDT",
+            description = "Bitcoin USDT Perpetual",
+            assetClass = com.example.model.AssetClass.CRYPTO,
+            timezone = "UTC",
+            minTick = 0.1
+        )
+        val rules = mutableListOf(
+            com.example.data.local.AlertRuleEntity(
+                id = 1L,
+                exchange = "BITGET_FUTURES",
+                symbol = "BTCUSDT",
+                conditionType = "PRICE_ABOVE",
+                thresholdPrice = 98500.0,
+                signalName = null,
+                enabled = true,
+                lastTriggeredAtMs = null,
+                createdAtMs = 1_700_000_000_000L
+            ),
+            com.example.data.local.AlertRuleEntity(
+                id = 2L,
+                exchange = "BITGET_FUTURES",
+                symbol = "BTCUSDT",
+                conditionType = "PRICE_BELOW",
+                thresholdPrice = 91000.0,
+                signalName = null,
+                enabled = false,
+                lastTriggeredAtMs = 1_700_001_000_000L,
+                createdAtMs = 1_700_000_000_000L
+            )
+        )
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxSize()) {
+                                com.example.ui.components.ReplayControlBar(
+                                    replay = com.example.viewmodel.ReplayState(
+                                        isActive = true,
+                                        isPickingCut = false,
+                                        cursorIndex = 45,
+                                        totalBars = 120,
+                                        isPlaying = false,
+                                        speedMultiplier = 3
+                                    ),
+                                    onStepForward = {},
+                                    onTogglePlay = {},
+                                    onCycleSpeed = { speedCycled = true },
+                                    onExitReplay = {},
+                                    currentBarTimeMs = 1_700_050_000_000L,
+                                    currentBarClose = 96420.5,
+                                    minTick = 0.1,
+                                    onRePickCut = { repickTriggered = true }
+                                )
+                                com.example.ui.components.AlertsSheet(
+                                    symbolMeta = symbolMeta,
+                                    lastPrice = 96420.5,
+                                    webhookUrl = "",
+                                    rules = rules,
+                                    events = emptyList(),
+                                    onAddPriceAlert = { _, _ -> },
+                                    onToggleRule = {},
+                                    onDeleteRule = {},
+                                    onSaveWebhook = {},
+                                    onTestWebhook = {},
+                                    onDismiss = {},
+                                    onUpdateRule = { _, _, newP -> updatedRulePrice = newP },
+                                    onCloneRule = { clonedId = it.id },
+                                    onToggleAllRules = { toggleAllArg = it },
+                                    onClearPausedRules = { clearedPaused = true }
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. ReplayControlBar displays simulated bar timestamp/close and triggers re-pick & speed cycle
+        composeRule.onNodeWithTag("replay_current_timestamp").assertIsDisplayed()
+        composeRule.onNodeWithTag("replay_repick_button").performClick()
+        assertTrue(repickTriggered)
+        composeRule.onNodeWithTag("replay_speed_button").performClick()
+        assertTrue(speedCycled)
+
+        // 2. AlertsSheet status filters isolate active vs paused/triggered rules
+        composeRule.onNodeWithTag("alerts_status_ACTIVE").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("alerts_sheet_list").performScrollToNode(hasTestTag("alert_rule_row_1"))
+        composeRule.onNodeWithTag("alert_rule_row_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("alert_rule_row_2").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("alerts_status_PAUSED").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("alerts_sheet_list").performScrollToNode(hasTestTag("alert_rule_row_2"))
+        composeRule.onNodeWithTag("alert_rule_row_2").assertIsDisplayed()
+        composeRule.onNodeWithTag("alert_rule_row_1").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("alerts_status_ALL").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // 3. Bulk actions: pause all & clear paused
+        composeRule.onNodeWithTag("alerts_toggle_all_button").performScrollTo().performClick()
+        assertEquals(false, toggleAllArg)
+        composeRule.onNodeWithTag("alerts_clear_paused_button").performScrollTo().performClick()
+        assertTrue(clearedPaused)
+
+        // 4. Clone rule & inline edit card (no AlertDialog)
+        composeRule.onNodeWithTag("alerts_sheet_list").performScrollToNode(hasTestTag("alert_rule_row_1"))
+        composeRule.onNodeWithTag("clone_alert_1").performClick()
+        assertEquals(1L, clonedId)
+        composeRule.onNodeWithTag("edit_alert_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("alert_edit_inline_card").assertIsDisplayed()
+        composeRule.onNodeWithTag("alert_edit_save_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals(98500.0, updatedRulePrice!!, 0.1)
+    }
+
+    @Test
+    fun module7SettingsProBrokersSearchAndAdaptivePolish() {
+        var resetVisualDefaultsCalled = false
+        var showSettings by mutableStateOf(false)
+        val fakeConnections = listOf(
+            com.example.data.local.ApiConnectionEntity(
+                providerId = "BITGET_FUTURES",
+                environment = "LIVE",
+                encryptedPayload = "enc_payload_ok",
+                enabled = true,
+                lastTestStatus = "OK",
+                lastTestMessage = "Connected",
+                accountSummary = "Futures USDT",
+                updatedAtMs = 1_700_000_000_000L
+            )
+        )
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            if (!showSettings) {
+                                com.example.ui.components.BrokerConnectionsSheet(
+                                    connections = fakeConnections,
+                                    customProviders = emptyList(),
+                                    isTestingConnection = false,
+                                    lastTestResult = null,
+                                    onSaveCredentials = { _, _, _ -> },
+                                    onTestCredentials = { _, _, _, _ -> },
+                                    onDeleteCredentials = {},
+                                    onSaveCustomProvider = { _, _ -> },
+                                    onDeleteCustomProvider = {},
+                                    onOpenProviderSymbol = { _, _ -> },
+                                    onDismiss = {}
+                                )
+                            } else {
+                                com.example.ui.components.SettingsSheet(
+                                    prefs = com.example.data.local.AppPrefs(),
+                                    customProviders = emptyList(),
+                                    cachedCandleCount = 500,
+                                    configuredConnectionCount = 1,
+                                    onSetLanguage = {},
+                                    onSetFullScreenImmersive = {},
+                                    onSetPreferPolling = {},
+                                    onSetShowGrid = {},
+                                    onSetShowVolume = {},
+                                    onSetShowCountdown = {},
+                                    onSetShowLegendHud = {},
+                                    onSetCrosshairMagnet = {},
+                                    onSetCandleColors = { _, _ -> },
+                                    onApplyThemePreset = {},
+                                    onSetDarkMode = {},
+                                    onSetAccentColor = {},
+                                    onSetChartBgColor = {},
+                                    onSetProviderHidden = { _, _ -> },
+                                    onSetHistoryTargetBars = {},
+                                    onOpenBrokersHub = {},
+                                    onClearCandleCache = {},
+                                    onClearAllDrawings = {},
+                                    onDismiss = {},
+                                    onResetChartVisualDefaults = { resetVisualDefaultsCalled = true }
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. Brokers Hub configured-only chip + search + empty state
+        composeRule.onNodeWithTag("brokers_configured_only_chip").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("provider_row_BITGET_FUTURES").assertIsDisplayed()
+        composeRule.onNodeWithTag("provider_row_BINANCE_SPOT").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("brokers_configured_only_chip").performScrollTo().performClick()
+        composeRule.onNodeWithTag("brokers_search_input").performTextInput("Binance")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("provider_row_BINANCE_SPOT").assertIsDisplayed()
+        composeRule.onNodeWithTag("provider_row_BITGET_FUTURES").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("brokers_search_clear").performClick()
+        composeRule.onNodeWithTag("brokers_search_input").performTextInput("zzz_missing_provider")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("brokers_empty_state").assertIsDisplayed()
+
+        // 2. SettingsSheet search across tabs, no settings_tab_2, empty state, and chart visual reset
+        showSettings = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_2").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("settings_search_input").performTextInput("watermark")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_watermark_toggle").performScrollTo().assertIsDisplayed()
+
+        composeRule.onNodeWithTag("settings_search_clear").performClick()
+        composeRule.onNodeWithTag("settings_tab_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_reset_chart_defaults_btn").performScrollTo().performClick()
+        assertTrue(resetVisualDefaultsCalled)
+
+        composeRule.onNodeWithTag("settings_search_input").performTextInput("zzz_no_match")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_empty_state").assertIsDisplayed()
+    }
 }
+

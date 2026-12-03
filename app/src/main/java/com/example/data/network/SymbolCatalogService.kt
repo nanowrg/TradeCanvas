@@ -17,6 +17,17 @@ import org.json.JSONObject
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.pow
 
+data class MarketTickerQuote(
+    val providerId: String,
+    val symbol: String,
+    val lastPrice: Double,
+    val change24hPct: Double,
+    val high24h: Double? = null,
+    val low24h: Double? = null,
+    val volume24hQuote: Double? = null,
+    val updatedAtMs: Long = System.currentTimeMillis()
+)
+
 data class RemoteSymbolEntry(
     val providerId: String,
     val providerShortName: String,
@@ -67,8 +78,126 @@ class SymbolCatalogService(
         val items: List<RemoteSymbolEntry>
     )
 
+    private data class CachedTickerMap(
+        val fetchedAtMs: Long,
+        val quotes: Map<String, MarketTickerQuote>
+    )
+
     private val cache = ConcurrentHashMap<String, CachedList>()
     private val mutexes = ConcurrentHashMap<String, Mutex>()
+    private val tickerCache = ConcurrentHashMap<String, CachedTickerMap>()
+    private val tickerMutexes = ConcurrentHashMap<String, Mutex>()
+
+    suspend fun getTickersForProviders(
+        providerIds: Set<String>,
+        forceRefresh: Boolean = false
+    ): Map<String, MarketTickerQuote> = withContext(Dispatchers.IO) {
+        val supported = providerIds.filter { it in SUPPORTED_TICKER_PROVIDERS }
+        if (supported.isEmpty()) return@withContext emptyMap()
+
+        val maps = coroutineScope {
+            supported.map { pid ->
+                async {
+                    runCatching { loadProviderTickers(pid, forceRefresh) }
+                        .getOrDefault(emptyMap())
+                }
+            }.awaitAll()
+        }
+        val merged = LinkedHashMap<String, MarketTickerQuote>(256)
+        for (m in maps) {
+            merged.putAll(m)
+        }
+        merged
+    }
+
+    private suspend fun loadProviderTickers(
+        providerId: String,
+        forceRefresh: Boolean
+    ): Map<String, MarketTickerQuote> {
+        val now = System.currentTimeMillis()
+        val existing = tickerCache[providerId]
+        if (!forceRefresh && existing != null && (now - existing.fetchedAtMs) < TICKER_TTL_MS && existing.quotes.isNotEmpty()) {
+            return existing.quotes
+        }
+        val lock = tickerMutexes.getOrPut(providerId) { Mutex() }
+        return lock.withLock {
+            val recheck = tickerCache[providerId]
+            if (!forceRefresh && recheck != null && (System.currentTimeMillis() - recheck.fetchedAtMs) < TICKER_TTL_MS && recheck.quotes.isNotEmpty()) {
+                return@withLock recheck.quotes
+            }
+            val fetched = when (providerId) {
+                ExchangeId.BITGET_FUTURES.id -> fetchBitgetFuturesTickers()
+                ExchangeId.BINANCE_SPOT.id -> fetchBinanceSpotTickers()
+                ExchangeId.BYBIT_LINEAR.id -> fetchBybitLinearTickers()
+                ExchangeId.OKX_SWAP.id -> fetchOkxSwapTickers()
+                else -> emptyMap()
+            }
+            if (fetched.isNotEmpty()) {
+                tickerCache[providerId] = CachedTickerMap(System.currentTimeMillis(), fetched)
+                fetched
+            } else {
+                recheck?.quotes ?: emptyMap()
+            }
+        }
+    }
+
+    private fun fetchBitgetFuturesTickers(): Map<String, MarketTickerQuote> {
+        val req = Request.Builder()
+            .url("https://api.bitget.com/api/v2/mix/market/tickers?productType=USDT-FUTURES")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        return NetworkClient.httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyMap()
+            parseBitgetFuturesTickersJson(resp.body?.string().orEmpty())
+        }
+    }
+
+    private fun fetchBinanceSpotTickers(): Map<String, MarketTickerQuote> {
+        val hosts = listOf(
+            "https://api.binance.com/api/v3/ticker/24hr",
+            "https://data-api.binance.vision/api/v3/ticker/24hr"
+        )
+        for (url in hosts) {
+            val req = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            val parsed = runCatching {
+                NetworkClient.httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) emptyMap()
+                    else parseBinanceTickersJson(resp.body?.string().orEmpty())
+                }
+            }.getOrDefault(emptyMap())
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return emptyMap()
+    }
+
+    private fun fetchBybitLinearTickers(): Map<String, MarketTickerQuote> {
+        val req = Request.Builder()
+            .url("https://api.bybit.com/v5/market/tickers?category=linear")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        return NetworkClient.httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyMap()
+            parseBybitTickersJson(resp.body?.string().orEmpty())
+        }
+    }
+
+    private fun fetchOkxSwapTickers(): Map<String, MarketTickerQuote> {
+        val req = Request.Builder()
+            .url("https://www.okx.com/api/v5/market/tickers?instType=SWAP")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        return NetworkClient.httpClient.newCall(req).execute().use { resp ->
+            if (!resp.isSuccessful) return emptyMap()
+            parseOkxTickersJson(resp.body?.string().orEmpty())
+        }
+    }
 
     suspend fun getCatalogForProviders(
         providerIds: Set<String>,
@@ -197,6 +326,17 @@ class SymbolCatalogService(
 
     companion object {
         private const val CACHE_TTL_MS = 10 * 60 * 1000L
+        private const val TICKER_TTL_MS = 20_000L
+
+        fun tickerKey(providerId: String, symbol: String): String =
+            "${providerId.uppercase()}|${symbol.uppercase()}"
+
+        val SUPPORTED_TICKER_PROVIDERS: Set<String> = setOf(
+            ExchangeId.BITGET_FUTURES.id,
+            ExchangeId.BINANCE_SPOT.id,
+            ExchangeId.BYBIT_LINEAR.id,
+            ExchangeId.OKX_SWAP.id
+        )
 
         val SUPPORTED_CATALOG_PROVIDERS: Set<String> = setOf(
             ExchangeId.BITGET_FUTURES.id,
@@ -532,6 +672,122 @@ class SymbolCatalogService(
                 )
             }
             return out.sortedBy { it.symbol }
+        }
+
+        fun parseBitgetFuturesTickersJson(raw: String): Map<String, MarketTickerQuote> {
+            if (!raw.trimStart().startsWith("{")) return emptyMap()
+            val arr = JSONObject(raw).optJSONArray("data") ?: return emptyMap()
+            val now = System.currentTimeMillis()
+            val out = LinkedHashMap<String, MarketTickerQuote>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val sym = obj.optString("symbol").uppercase().trim()
+                val last = obj.optString("lastPr").toDoubleOrNull()?.takeIf { it > 0.0 } ?: continue
+                // Bitget change24h is fractional (e.g., "0.025" == +2.50%)
+                val chgPct = (obj.optString("change24h").toDoubleOrNull() ?: 0.0) * 100.0
+                val high = obj.optString("high24h").toDoubleOrNull()?.takeIf { it > 0.0 }
+                val low = obj.optString("low24h").toDoubleOrNull()?.takeIf { it > 0.0 }
+                val vol = obj.optString("usdtVolume").toDoubleOrNull()?.takeIf { it >= 0.0 }
+                    ?: obj.optString("quoteVolume").toDoubleOrNull()?.takeIf { it >= 0.0 }
+                val pid = ExchangeId.BITGET_FUTURES.id
+                out[tickerKey(pid, sym)] = MarketTickerQuote(
+                    providerId = pid,
+                    symbol = sym,
+                    lastPrice = last,
+                    change24hPct = chgPct,
+                    high24h = high,
+                    low24h = low,
+                    volume24hQuote = vol,
+                    updatedAtMs = now
+                )
+            }
+            return out
+        }
+
+        fun parseBinanceTickersJson(raw: String): Map<String, MarketTickerQuote> {
+            val trimmed = raw.trimStart()
+            if (!trimmed.startsWith("[")) return emptyMap()
+            val arr = JSONArray(trimmed)
+            val now = System.currentTimeMillis()
+            val out = LinkedHashMap<String, MarketTickerQuote>(arr.length())
+            val pid = ExchangeId.BINANCE_SPOT.id
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val sym = obj.optString("symbol").uppercase().trim()
+                val last = obj.optString("lastPrice").toDoubleOrNull()?.takeIf { it > 0.0 } ?: continue
+                val chgPct = obj.optString("priceChangePercent").toDoubleOrNull() ?: 0.0
+                val high = obj.optString("highPrice").toDoubleOrNull()?.takeIf { it > 0.0 }
+                val low = obj.optString("lowPrice").toDoubleOrNull()?.takeIf { it > 0.0 }
+                val vol = obj.optString("quoteVolume").toDoubleOrNull()?.takeIf { it >= 0.0 }
+                out[tickerKey(pid, sym)] = MarketTickerQuote(
+                    providerId = pid,
+                    symbol = sym,
+                    lastPrice = last,
+                    change24hPct = chgPct,
+                    high24h = high,
+                    low24h = low,
+                    volume24hQuote = vol,
+                    updatedAtMs = now
+                )
+            }
+            return out
+        }
+
+        fun parseBybitTickersJson(raw: String): Map<String, MarketTickerQuote> {
+            if (!raw.trimStart().startsWith("{")) return emptyMap()
+            val arr = JSONObject(raw).optJSONObject("result")?.optJSONArray("list") ?: return emptyMap()
+            val now = System.currentTimeMillis()
+            val out = LinkedHashMap<String, MarketTickerQuote>(arr.length())
+            val pid = ExchangeId.BYBIT_LINEAR.id
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val sym = obj.optString("symbol").uppercase().trim()
+                val last = obj.optString("lastPrice").toDoubleOrNull()?.takeIf { it > 0.0 } ?: continue
+                val chgPct = (obj.optString("price24hPcnt").toDoubleOrNull() ?: 0.0) * 100.0
+                val high = obj.optString("highPrice24h").toDoubleOrNull()?.takeIf { it > 0.0 }
+                val low = obj.optString("lowPrice24h").toDoubleOrNull()?.takeIf { it > 0.0 }
+                val vol = obj.optString("turnover24h").toDoubleOrNull()?.takeIf { it >= 0.0 }
+                out[tickerKey(pid, sym)] = MarketTickerQuote(
+                    providerId = pid,
+                    symbol = sym,
+                    lastPrice = last,
+                    change24hPct = chgPct,
+                    high24h = high,
+                    low24h = low,
+                    volume24hQuote = vol,
+                    updatedAtMs = now
+                )
+            }
+            return out
+        }
+
+        fun parseOkxTickersJson(raw: String): Map<String, MarketTickerQuote> {
+            if (!raw.trimStart().startsWith("{")) return emptyMap()
+            val arr = JSONObject(raw).optJSONArray("data") ?: return emptyMap()
+            val now = System.currentTimeMillis()
+            val out = LinkedHashMap<String, MarketTickerQuote>(arr.length())
+            val pid = ExchangeId.OKX_SWAP.id
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                val sym = obj.optString("instId").uppercase().trim()
+                val last = obj.optString("last").toDoubleOrNull()?.takeIf { it > 0.0 } ?: continue
+                val open24h = obj.optString("open24h").toDoubleOrNull()?.takeIf { it > 0.0 }
+                val chgPct = if (open24h != null) ((last - open24h) / open24h) * 100.0 else 0.0
+                val high = obj.optString("high24h").toDoubleOrNull()?.takeIf { it > 0.0 }
+                val low = obj.optString("low24h").toDoubleOrNull()?.takeIf { it > 0.0 }
+                val vol = obj.optString("volCcy24h").toDoubleOrNull()?.takeIf { it >= 0.0 }
+                out[tickerKey(pid, sym)] = MarketTickerQuote(
+                    providerId = pid,
+                    symbol = sym,
+                    lastPrice = last,
+                    change24hPct = chgPct,
+                    high24h = high,
+                    low24h = low,
+                    volume24hQuote = vol,
+                    updatedAtMs = now
+                )
+            }
+            return out
         }
     }
 }

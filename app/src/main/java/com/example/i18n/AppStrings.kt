@@ -365,6 +365,60 @@ sealed interface AppStrings {
     val goToDateMidBtn: String
     val goToDateEndBtn: String
     val showWatermarkLabel: String
+    // Module 3 (UI Overhaul): Global Drawing Hide/Lock, Object Tree Pro & Quick Alert
+    val drawHideAllDesc: String
+    val drawShowAllDesc: String
+    val drawLockAllDesc: String
+    val drawUnlockAllDesc: String
+    val drawObjectsSearchHint: String
+    val drawLocateOnChartDesc: String
+    val drawAddAlertHere: String
+    val drawHiddenBadge: String
+    // Module 4 (UI Overhaul): Watchlist Pro 24h quotes, sort modes, asset filter & Market Details popover
+    val sortOrderLabel: String
+    val sortSymbolLabel: String
+    val sortChangeDescLabel: String
+    val sortChangeAscLabel: String
+    val sortVolumeDescLabel: String
+    val assetAllLabel: String
+    val high24hLabel: String
+    val low24hLabel: String
+    val vol24hLabel: String
+    val change24hLabel: String
+    val minTickLabel: String
+    val watchlistSavedSection: String
+    val watchlistCatalogSection: String
+    val marketDetailsTitle: String
+    val openMarketsAction: String
+    // Module 5 (UI Overhaul): Indicators Pro filters, HUD add/maximize & Pine Studio UX
+    val indCatActive: String
+    val indAddMoreBtn: String
+    val subpaneMaximizeDesc: String
+    val subpaneRestoreDesc: String
+    val pineEditSearchHint: String
+    val pineFilterCustomOnly: String
+    val pineEditValueHint: String
+    val indNoMatchesHint: String
+    // Module 6 (UI Overhaul): Bar Replay Pro & Alerts Management
+    val replayRepickDesc: String
+    val alertsStatusAll: String
+    val alertsStatusActive: String
+    val alertsStatusPaused: String
+    val alertsPauseAllBtn: String
+    val alertsEnableAllBtn: String
+    val alertsClearPausedBtn: String
+    val alertStatusActiveBadge: String
+    val alertStatusTriggeredBadge: String
+    val alertStatusPausedBadge: String
+    val alertCloneDesc: String
+    // Module 7 (UI Overhaul): Brokers Hub Pro search/filter & Settings Pro search/reset
+    val brokersSearchHint: String
+    val brokersConfiguredOnly: String
+    val brokersNoMatchesHint: String
+    val settingsSearchHint: String
+    val settingsResetChartDefaults: String
+    val settingsChartDefaultsResetMsg: String
+    val settingsNoMatchesHint: String
 }
 
 object SpanishStrings : AppStrings {
@@ -695,6 +749,55 @@ object SpanishStrings : AppStrings {
     override val goToDateMidBtn = "Centro"
     override val goToDateEndBtn = "Reciente"
     override val showWatermarkLabel = "Mostrar marca de agua del par"
+    override val drawHideAllDesc = "Ocultar dibujos"
+    override val drawShowAllDesc = "Mostrar dibujos"
+    override val drawLockAllDesc = "Bloquear todos"
+    override val drawUnlockAllDesc = "Desbloquear todos"
+    override val drawObjectsSearchHint = "Buscar dibujo, nota o precio…"
+    override val drawLocateOnChartDesc = "Centrar en gráfico"
+    override val drawAddAlertHere = "+ Alerta"
+    override val drawHiddenBadge = "Dibujos ocultos"
+    override val sortOrderLabel = "Orden"
+    override val sortSymbolLabel = "A–Z"
+    override val sortChangeDescLabel = "% 24h ↓"
+    override val sortChangeAscLabel = "% 24h ↑"
+    override val sortVolumeDescLabel = "Vol ↓"
+    override val assetAllLabel = "Todos"
+    override val high24hLabel = "Máx 24h"
+    override val low24hLabel = "Mín 24h"
+    override val vol24hLabel = "Vol 24h"
+    override val change24hLabel = "Cambio 24h"
+    override val minTickLabel = "Tick mín"
+    override val watchlistSavedSection = "Watchlist"
+    override val watchlistCatalogSection = "Catálogo de mercado"
+    override val marketDetailsTitle = "Detalles del par"
+    override val openMarketsAction = "Cambiar mercado"
+    override val indCatActive = "Activos"
+    override val indAddMoreBtn = "+ Añadir"
+    override val subpaneMaximizeDesc = "Expandir panel"
+    override val subpaneRestoreDesc = "Tamaño normal"
+    override val pineEditSearchHint = "Buscar script…"
+    override val pineFilterCustomOnly = "Solo míos"
+    override val pineEditValueHint = "Valor"
+    override val indNoMatchesHint = "Sin indicadores con este filtro"
+    override val replayRepickDesc = "Elegir otro corte"
+    override val alertsStatusAll = "Todas"
+    override val alertsStatusActive = "Activas"
+    override val alertsStatusPaused = "Pausadas"
+    override val alertsPauseAllBtn = "Pausar todas"
+    override val alertsEnableAllBtn = "Activar todas"
+    override val alertsClearPausedBtn = "Limpiar pausadas"
+    override val alertStatusActiveBadge = "ACTIVA"
+    override val alertStatusTriggeredBadge = "DISPARADA"
+    override val alertStatusPausedBadge = "PAUSADA"
+    override val alertCloneDesc = "Clonar alerta"
+    override val brokersSearchHint = "Buscar exchange, broker o API…"
+    override val brokersConfiguredOnly = "Conectados"
+    override val brokersNoMatchesHint = "No hay proveedores que coincidan con el filtro."
+    override val settingsSearchHint = "Filtrar ajustes…"
+    override val settingsResetChartDefaults = "Restaurar defaults visuales del gráfico"
+    override val settingsChartDefaultsResetMsg = "Apariencia del gráfico restaurada"
+    override val settingsNoMatchesHint = "Sin ajustes que coincidan con la búsqueda."
 }
 
 object EnglishStrings : AppStrings {
@@ -1025,6 +1128,55 @@ object EnglishStrings : AppStrings {
     override val goToDateMidBtn = "Middle"
     override val goToDateEndBtn = "Latest"
     override val showWatermarkLabel = "Show chart symbol watermark"
+    override val drawHideAllDesc = "Hide drawings"
+    override val drawShowAllDesc = "Show drawings"
+    override val drawLockAllDesc = "Lock all"
+    override val drawUnlockAllDesc = "Unlock all"
+    override val drawObjectsSearchHint = "Search drawing, note or price…"
+    override val drawLocateOnChartDesc = "Center on chart"
+    override val drawAddAlertHere = "+ Alert"
+    override val drawHiddenBadge = "Drawings hidden"
+    override val sortOrderLabel = "Order"
+    override val sortSymbolLabel = "A–Z"
+    override val sortChangeDescLabel = "% 24h ↓"
+    override val sortChangeAscLabel = "% 24h ↑"
+    override val sortVolumeDescLabel = "Vol ↓"
+    override val assetAllLabel = "All Types"
+    override val high24hLabel = "24h High"
+    override val low24hLabel = "24h Low"
+    override val vol24hLabel = "24h Vol"
+    override val change24hLabel = "24h Change"
+    override val minTickLabel = "Min Tick"
+    override val watchlistSavedSection = "Watchlist"
+    override val watchlistCatalogSection = "Market Catalog"
+    override val marketDetailsTitle = "Market Details"
+    override val openMarketsAction = "Switch Market"
+    override val indCatActive = "Active"
+    override val indAddMoreBtn = "+ Add"
+    override val subpaneMaximizeDesc = "Expand pane"
+    override val subpaneRestoreDesc = "Restore size"
+    override val pineEditSearchHint = "Search script…"
+    override val pineFilterCustomOnly = "My scripts"
+    override val pineEditValueHint = "Value"
+    override val indNoMatchesHint = "No matching indicators"
+    override val replayRepickDesc = "Jump to bar"
+    override val alertsStatusAll = "All"
+    override val alertsStatusActive = "Active"
+    override val alertsStatusPaused = "Paused"
+    override val alertsPauseAllBtn = "Pause all"
+    override val alertsEnableAllBtn = "Enable all"
+    override val alertsClearPausedBtn = "Clear paused"
+    override val alertStatusActiveBadge = "ACTIVE"
+    override val alertStatusTriggeredBadge = "TRIGGERED"
+    override val alertStatusPausedBadge = "PAUSED"
+    override val alertCloneDesc = "Clone alert"
+    override val brokersSearchHint = "Search exchange, broker or API…"
+    override val brokersConfiguredOnly = "Configured"
+    override val brokersNoMatchesHint = "No providers match the current filter."
+    override val settingsSearchHint = "Filter settings…"
+    override val settingsResetChartDefaults = "Reset chart visual defaults"
+    override val settingsChartDefaultsResetMsg = "Chart visual defaults restored"
+    override val settingsNoMatchesHint = "No settings match your search."
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

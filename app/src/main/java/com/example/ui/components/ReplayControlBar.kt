@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.ContentCut
 import androidx.compose.material.icons.filled.Pause
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.SkipNext
@@ -30,15 +31,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.LocalStrings
 import com.example.ui.theme.LocalDegenColors
 import com.example.viewmodel.ReplayState
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import kotlin.math.roundToInt
 
 @Composable
@@ -50,35 +57,61 @@ fun ReplayControlBar(
     onExitReplay: () -> Unit,
     modifier: Modifier = Modifier,
     onStepBackward: () -> Unit = {},
-    onJumpToBar: (Int) -> Unit = {}
+    onJumpToBar: (Int) -> Unit = {},
+    currentBarTimeMs: Long? = null,
+    currentBarClose: Double? = null,
+    minTick: Double = 0.01,
+    onRePickCut: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     val minBar = 30.coerceAtMost((replay.totalBars - 1).coerceAtLeast(0))
     val maxBar = (replay.totalBars - 1).coerceAtLeast(minBar)
+    val dateFormatter = remember { SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()) }
+    val formattedTime = remember(currentBarTimeMs) {
+        currentBarTimeMs?.let { dateFormatter.format(Date(it)) }
+    }
+    val formattedClose = remember(currentBarClose, minTick) {
+        currentBarClose?.let { PineTechnicalLib.formatPrice(it, minTick) }
+    }
 
     Surface(
         color = palette.surface.copy(alpha = 0.96f),
         shape = RoundedCornerShape(14.dp),
         tonalElevation = 6.dp,
         modifier = modifier
-            .widthIn(max = 500.dp)
+            .widthIn(max = 520.dp)
             .border(1.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(14.dp))
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-            verticalArrangement = Arrangement.spacedBy(2.dp)
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
             Row(
+                modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
                 Text(
                     text = "${strings.replayBarLabel} ${replay.cursorIndex + 1}/${replay.totalBars}",
                     style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Bold,
                     color = palette.accent
                 )
+                if (formattedTime != null || formattedClose != null) {
+                    Text(
+                        text = listOfNotNull(formattedTime, formattedClose).joinToString("  ·  "),
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = palette.textSecondary,
+                        modifier = Modifier.testTag("replay_current_timestamp")
+                    )
+                }
+            }
 
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
+            ) {
                 val canStepBack = replay.cursorIndex > minBar
                 Box(
                     contentAlignment = Alignment.Center,
@@ -103,7 +136,7 @@ fun ReplayControlBar(
                     modifier = Modifier
                         .testTag("replay_play_pause_button")
                         .minimumInteractiveComponentSize()
-                        .size(42.dp)
+                        .size(40.dp)
                         .clip(RoundedCornerShape(8.dp))
                         .background(palette.accent)
                 ) {
@@ -142,6 +175,24 @@ fun ReplayControlBar(
                         .clickable { onCycleSpeed() }
                         .padding(horizontal = 9.dp, vertical = 9.dp)
                 )
+
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .testTag("replay_repick_button")
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.card)
+                        .clickable { onRePickCut() }
+                        .padding(horizontal = 8.dp, vertical = 9.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.ContentCut,
+                        contentDescription = strings.replayRepickDesc,
+                        tint = palette.textPrimary,
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
 
                 IconButton(
                     onClick = onExitReplay,

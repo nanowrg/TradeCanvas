@@ -30,6 +30,7 @@ import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Key
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.Button
@@ -98,6 +99,8 @@ fun BrokerConnectionsSheet(
     var activeTab by remember { mutableIntStateOf(0) } // 0 = Built-in Exchanges/Brokers, 1 = Custom API Engine
     var editingProvider by remember { mutableStateOf<ProviderSpec?>(null) }
     var categoryFilter by remember { mutableStateOf<ProviderCategory?>(null) }
+    var searchQuery by remember { mutableStateOf("") }
+    var configuredOnly by remember { mutableStateOf(false) }
 
     val allSpecs = remember(customProviders) {
         ProviderCatalog.builtInProviders + customProviders.mapNotNull {
@@ -190,7 +193,33 @@ fun BrokerConnectionsSheet(
                     modifier = Modifier.weight(1f, fill = false)
                 )
             } else if (activeTab == 0) {
-                // Category filter chips
+                OutlinedTextField(
+                    value = searchQuery,
+                    onValueChange = { searchQuery = it },
+                    placeholder = { Text(strings.brokersSearchHint, style = MaterialTheme.typography.bodySmall, color = palette.textMuted) },
+                    leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp)) },
+                    trailingIcon = if (searchQuery.isNotBlank()) {
+                        {
+                            IconButton(onClick = { searchQuery = "" }, modifier = Modifier.testTag("brokers_search_clear")) {
+                                Icon(Icons.Default.Close, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                            }
+                        }
+                    } else null,
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.border,
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("brokers_search_input")
+                )
+
+                Spacer(Modifier.height(6.dp))
+
+                // Category & Configured filter chips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -198,9 +227,19 @@ fun BrokerConnectionsSheet(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     FilterChip(
-                        selected = categoryFilter == null,
-                        onClick = { categoryFilter = null },
+                        selected = categoryFilter == null && !configuredOnly,
+                        onClick = {
+                            categoryFilter = null
+                            configuredOnly = false
+                        },
                         label = { Text(strings.allExchanges) },
+                        colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accentDim, selectedLabelColor = palette.accent)
+                    )
+                    FilterChip(
+                        selected = configuredOnly,
+                        onClick = { configuredOnly = !configuredOnly },
+                        label = { Text(strings.brokersConfiguredOnly) },
+                        modifier = Modifier.testTag("brokers_configured_only_chip"),
                         colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accentDim, selectedLabelColor = palette.accent)
                     )
                     listOf(
@@ -220,9 +259,35 @@ fun BrokerConnectionsSheet(
 
                 Spacer(Modifier.height(8.dp))
 
-                val shown = allSpecs.filter { categoryFilter == null || it.category == categoryFilter }
+                val q = searchQuery.trim()
+                val shown = allSpecs.filter { spec ->
+                    val catOk = categoryFilter == null || spec.category == categoryFilter
+                    val conn = connMap[spec.providerId]
+                    val hasCreds = conn != null && conn.encryptedPayload.isNotBlank()
+                    val confOk = !configuredOnly || hasCreds
+                    val qOk = q.isBlank() ||
+                        spec.displayName.contains(q, ignoreCase = true) ||
+                        spec.providerId.contains(q, ignoreCase = true) ||
+                        spec.authDescriptionEs.contains(q, ignoreCase = true) ||
+                        spec.authDescriptionEn.contains(q, ignoreCase = true)
+                    catOk && confOk && qOk
+                }
+                if (shown.isEmpty()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("brokers_empty_state")
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.card)
+                            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(strings.brokersNoMatchesHint, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                    }
+                } else {
                 LazyColumn(
-                    modifier = Modifier.weight(1f, fill = false),
+                    modifier = Modifier.weight(1f, fill = false).testTag("brokers_list"),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(shown, key = { it.providerId }) { spec ->
@@ -272,6 +337,7 @@ fun BrokerConnectionsSheet(
                             }
                         }
                     }
+                }
                 }
             } else {
                 CustomApiBuilderTab(

@@ -17,6 +17,7 @@ import com.example.data.local.WatchlistEntity
 import com.example.data.network.AuthTestResult
 import com.example.data.network.ExchangeAuthTester
 import com.example.data.network.MarketDataRepository
+import com.example.data.network.MarketTickerQuote
 import com.example.data.network.ProviderCatalog
 import com.example.data.network.RemoteSymbolEntry
 import com.example.data.network.SymbolCatalogService
@@ -38,6 +39,7 @@ import com.example.model.ExchangeId
 import com.example.model.StreamHealth
 import com.example.model.SymbolMeta
 import com.example.model.Timeframe
+import com.example.ui.chart.ChartGeometry
 import com.example.ui.chart.ChartViewportState
 import com.example.ui.chart.DrawingAnchorDragState
 import com.example.ui.chart.DrawingLineStyle
@@ -131,6 +133,9 @@ data class TerminalUiState(
     // Module 1: Remote Pair Catalogs
     val remoteCatalogSymbols: List<RemoteSymbolEntry> = emptyList(),
     val isLoadingCatalog: Boolean = false,
+    // Module 4 (UI Overhaul): Live 24h Watchlist & Market Details Ticker Quotes
+    val watchlistTickers: Map<String, MarketTickerQuote> = emptyMap(),
+    val isLoadingTickers: Boolean = false,
     // Module 5: Local Session Save state
     val hasUnsavedSessionChanges: Boolean = false,
     // Module 1 (UI Overhaul): Zen fullscreen chart state
@@ -460,13 +465,25 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 }
                 prevLastBarOpenMs = newLast
 
-                _uiState.update {
-                    it.copy(
+                _uiState.update { state ->
+                    val activeKey = SymbolCatalogService.tickerKey(providerId, meta.symbol)
+                    val derivedQuote = if (visible.isNotEmpty() && !replay.isActive) {
+                        buildCandleFallbackQuote(providerId, meta.symbol, visible, timeframe, state.watchlistTickers[activeKey])
+                    } else {
+                        null
+                    }
+                    val updatedTickers = if (derivedQuote != null) {
+                        state.watchlistTickers + (activeKey to derivedQuote)
+                    } else {
+                        state.watchlistTickers
+                    }
+                    state.copy(
                         fullCandles = mergedCandles,
                         visibleCandles = visible,
                         h1Candles = update.h1Candles,
                         streamHealth = update.health,
                         streamError = update.errorMessage,
+                        watchlistTickers = updatedTickers,
                         replay = if (replay.isActive) replay.copy(totalBars = mergedCandles.size) else replay
                     )
                 }
@@ -699,6 +716,35 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun toggleActiveSymbolFavorite() {
+        val state = _uiState.value
+        val pid = state.prefs.activeProviderId
+        val sym = state.activeSymbolMeta.symbol
+        val existing = watchlist.value.firstOrNull {
+            it.exchange == pid && it.symbol.equals(sym, ignoreCase = true)
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            if (existing != null) {
+                db.watchlistDao().setFavorite(existing.exchange, existing.symbol, !existing.isFavorite)
+            } else {
+                val meta = state.activeSymbolMeta
+                db.watchlistDao().upsert(
+                    WatchlistEntity(
+                        exchange = pid,
+                        symbol = sym,
+                        displayName = meta.displayName,
+                        description = meta.description,
+                        assetClass = meta.assetClass.name,
+                        timezone = meta.timezone,
+                        minTick = meta.minTick,
+                        isFavorite = true,
+                        sortOrder = 0
+                    )
+                )
+            }
+        }
+    }
+
     fun removeWatchlistSymbol(item: WatchlistEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             db.watchlistDao().deleteSymbol(item.exchange, item.symbol)
@@ -789,7 +835,28 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     activeProviderId = prefs.activeProviderId
                 )
             }
+            launch { loadTickersForSet(enabledIds, forceRefresh = forceRefresh) }
             loadCatalogForSet(enabledIds, forceRefresh = forceRefresh)
+        }
+    }
+
+    fun refreshWatchlistTickers(forceRefresh: Boolean = false) {
+        viewModelScope.launch {
+            val prefs = _uiState.value.prefs
+            val conns = apiConnections.value
+            val customs = customProviders.value
+            val allIds = (ProviderCatalog.builtInProviders.map { it.providerId } +
+                customs.map { it.providerId }).toSet()
+            val enabledIds = allIds.filterTo(LinkedHashSet()) { pid ->
+                ProviderCatalog.isProviderEnabledForSearch(
+                    providerId = pid,
+                    apiConnections = conns,
+                    customProviders = customs,
+                    hiddenProviderIds = prefs.hiddenProviderIds,
+                    activeProviderId = prefs.activeProviderId
+                )
+            }
+            loadTickersForSet(enabledIds, forceRefresh = forceRefresh)
         }
     }
 
@@ -799,6 +866,63 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             catalogService.getCatalogForProviders(enabledIds, forceRefresh)
         }.getOrDefault(emptyList())
         _uiState.update { it.copy(remoteCatalogSymbols = entries, isLoadingCatalog = false) }
+    }
+
+    private suspend fun loadTickersForSet(enabledIds: Set<String>, forceRefresh: Boolean) {
+        _uiState.update { it.copy(isLoadingTickers = true) }
+        val fetched = runCatching {
+            catalogService.getTickersForProviders(enabledIds, forceRefresh)
+        }.getOrDefault(emptyMap())
+        _uiState.update { state ->
+            val merged = LinkedHashMap(state.watchlistTickers)
+            merged.putAll(fetched)
+            state.copy(watchlistTickers = merged, isLoadingTickers = false)
+        }
+    }
+
+    private fun buildCandleFallbackQuote(
+        providerId: String,
+        symbol: String,
+        candles: List<Candle>,
+        timeframe: Timeframe,
+        existingQuote: MarketTickerQuote?
+    ): MarketTickerQuote? {
+        val latest = candles.lastOrNull() ?: return existingQuote
+        val cutoffMs = latest.openTimeMs - 24L * 3600_000L
+        val window24h = if (timeframe.ms >= 24L * 3600_000L) {
+            candles.takeLast(2)
+        } else {
+            candles.filter { it.openTimeMs >= cutoffMs }.ifEmpty { candles.takeLast(2) }
+        }
+        val refPrice = if (timeframe.ms >= 24L * 3600_000L) {
+            candles.getOrNull(candles.size - 2)?.close ?: latest.open
+        } else {
+            candles.lastOrNull { it.openTimeMs <= cutoffMs }?.close ?: window24h.first().open
+        }
+        val candleChgPct = if (refPrice > 0.0) ((latest.close - refPrice) / refPrice) * 100.0 else 0.0
+        val candleHigh = window24h.maxOfOrNull { it.high }
+        val candleLow = window24h.minOfOrNull { it.low }
+        val candleVolQuote = window24h.sumOf { it.volume * it.close }
+
+        val freshRestWindow = existingQuote != null &&
+            (System.currentTimeMillis() - existingQuote.updatedAtMs) < 90_000L &&
+            existingQuote.high24h != null
+        return if (freshRestWindow && existingQuote != null) {
+            existingQuote.copy(
+                lastPrice = latest.close,
+                updatedAtMs = System.currentTimeMillis()
+            )
+        } else {
+            MarketTickerQuote(
+                providerId = providerId,
+                symbol = symbol,
+                lastPrice = latest.close,
+                change24hPct = candleChgPct,
+                high24h = candleHigh,
+                low24h = candleLow,
+                volume24hQuote = candleVolQuote.takeIf { it > 0.0 }
+            )
+        }
     }
 
     fun setChartType(type: ChartType) {
@@ -889,11 +1013,77 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setDrawingTool(tool: DrawingToolType) {
+        if (tool != DrawingToolType.NONE && _uiState.value.prefs.hideAllDrawings) {
+            setHideAllDrawings(false)
+        }
         _uiState.update { it.copy(activeDrawingTool = tool, selectedDrawingId = null) }
     }
 
     fun selectDrawing(id: String?) {
         _uiState.update { it.copy(selectedDrawingId = id) }
+    }
+
+    fun setHideAllDrawings(hidden: Boolean) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(hideAllDrawings = hidden),
+                selectedDrawingId = if (hidden) null else it.selectedDrawingId,
+                activeDrawingTool = if (hidden) DrawingToolType.NONE else it.activeDrawingTool,
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.setHideAllDrawings(hidden)
+        }
+    }
+
+    fun toggleHideAllDrawings() {
+        setHideAllDrawings(!_uiState.value.prefs.hideAllDrawings)
+    }
+
+    fun setLockAllDrawings(locked: Boolean) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(lockAllDrawings = locked),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.setLockAllDrawings(locked)
+        }
+    }
+
+    fun toggleLockAllDrawings() {
+        setLockAllDrawings(!_uiState.value.prefs.lockAllDrawings)
+    }
+
+    fun jumpToDrawing(drawingId: String) {
+        val drawing = currentDrawings.value.firstOrNull { it.id == drawingId } ?: return
+        val state = _uiState.value
+        if (state.prefs.hideAllDrawings) {
+            setHideAllDrawings(false)
+        }
+        val candles = state.visibleCandles
+        if (candles.isNotEmpty()) {
+            val tfMs = state.prefs.activeTimeframe.ms
+            val tool = DrawingToolType.fromName(drawing.toolType)
+            val targetMs = if (tool.isSinglePoint) drawing.timeMs1 else (drawing.timeMs1 + drawing.timeMs2) / 2L
+            val targetBarF = DrawingMath.timeToBarFloat(candles, targetMs, tfMs)
+            val curVp = _viewportState.value
+            val spacing = curVp.barSpacingPx.coerceIn(3f, 64f)
+            val estPlotWidth = 900f
+            val visibleHalfBars = (estPlotWidth / spacing) * 0.5f
+            val desiredRightEdgeBar = targetBarF + visibleHalfBars
+            val rawOffset = desiredRightEdgeBar - (candles.size - 1).toFloat()
+            val clamped = ChartGeometry.clampRightOffset(
+                rightOffset = rawOffset,
+                totalBars = candles.size,
+                plotWidth = estPlotWidth,
+                barSpacingPx = spacing
+            )
+            _viewportState.update { it.copy(rightOffsetBars = clamped) }
+        }
+        _uiState.update { it.copy(selectedDrawingId = drawingId, activeDrawingTool = DrawingToolType.NONE) }
     }
 
     fun cycleDrawingLineStyle() {
@@ -1007,6 +1197,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateDrawingAnchors(id: String, t1: Long, p1: Double, t2: Long, p2: Double, p3: Double) {
+        if (_uiState.value.prefs.lockAllDrawings) return
         val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
         if (existing.isLocked) return
         val updatedLabel = if (DrawingToolType.fromName(existing.toolType).isFreehand) {
@@ -1031,6 +1222,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun nudgeSelectedDrawing(deltaBars: Int, deltaTicks: Int) {
+        if (_uiState.value.prefs.lockAllDrawings) return
         val id = _uiState.value.selectedDrawingId ?: return
         val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
         if (existing.isLocked) return
@@ -1093,6 +1285,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun confirmEditDrawingCoords(p1: Double, p2: Double?, p3: Double?) {
         val id = _uiState.value.editingDrawingCoordsId ?: return
         _uiState.update { it.copy(editingDrawingCoordsId = null) }
+        if (_uiState.value.prefs.lockAllDrawings) return
         val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
         if (existing.isLocked) return
         val updated = existing.copy(
@@ -1655,9 +1848,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun startReplayPickMode() {
         val full = _uiState.value.fullCandles
         if (full.isEmpty()) return
+        replayPlayJob?.cancel()
         _uiState.update {
             it.copy(
-                replay = it.replay.copy(isPickingCut = true, totalBars = full.size)
+                visibleCandles = full,
+                replay = it.replay.copy(
+                    isPickingCut = true,
+                    isPlaying = false,
+                    totalBars = full.size
+                )
             )
         }
     }
@@ -1764,7 +1963,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun cycleReplaySpeed() {
         val nextSpeed = when (_uiState.value.replay.speedMultiplier) {
             1 -> 2
-            2 -> 5
+            2 -> 3
+            3 -> 5
             5 -> 10
             else -> 1
         }
@@ -1881,6 +2081,40 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun deleteAlertRule(id: Long) {
         viewModelScope.launch {
             alertDispatcher.deleteRule(id)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun setAllAlertRulesEnabled(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val rules = db.alertDao().getAllRules()
+            rules.filter { it.enabled != enabled }.forEach { rule ->
+                db.alertDao().upsertRule(rule.copy(enabled = enabled))
+            }
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun clearPausedAlertRules() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val paused = db.alertDao().getAllRules().filter { !it.enabled }
+            paused.forEach { db.alertDao().deleteRule(it.id) }
+            if (paused.isNotEmpty()) {
+                _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+            }
+        }
+    }
+
+    fun cloneAlertRule(rule: AlertRuleEntity) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.alertDao().upsertRule(
+                rule.copy(
+                    id = 0,
+                    enabled = true,
+                    lastTriggeredAtMs = null,
+                    createdAtMs = System.currentTimeMillis()
+                )
+            )
             _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
         }
     }
@@ -2120,6 +2354,45 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 bgHex = hex,
                 surfaceHex = surfaceHex,
                 gridHex = gridHex
+            )
+        }
+    }
+
+    fun resetChartVisualDefaults() {
+        val def = DegenThemePresets.presets.first()
+        val msg = com.example.i18n.stringsFor(_uiState.value.prefs.language).settingsChartDefaultsResetMsg
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(
+                    themePresetId = def.id,
+                    isDarkMode = def.isDark,
+                    accentColorHex = def.accentHex,
+                    chartBgColorHex = def.bgHex,
+                    chartSurfaceColorHex = def.surfaceHex,
+                    gridColorHex = def.gridHex,
+                    bullCandleColorHex = def.bullHex,
+                    bearCandleColorHex = def.bearHex,
+                    showGrid = true,
+                    showVolume = true,
+                    showCountdown = true,
+                    showLegendHud = true,
+                    showWatermark = true,
+                    crosshairMagnet = true
+                ),
+                hasUnsavedSessionChanges = true,
+                toastMessage = msg
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.resetChartVisualDefaults(
+                presetId = def.id,
+                isDarkMode = def.isDark,
+                accentHex = def.accentHex,
+                bgHex = def.bgHex,
+                surfaceHex = def.surfaceHex,
+                gridHex = def.gridHex,
+                bullHex = def.bullHex,
+                bearHex = def.bearHex
             )
         }
     }

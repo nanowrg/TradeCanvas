@@ -60,6 +60,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.DEFAULT_FAVORITE_TIMEFRAMES
+import com.example.data.network.MarketTickerQuote
 import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.AppStrings
 import com.example.i18n.LocalStrings
@@ -106,7 +107,11 @@ fun TopTerminalBar(
     onNextSymbol: () -> Unit = {},
     isZenMode: Boolean = false,
     onToggleZenMode: () -> Unit = {},
-    compactSingleRow: Boolean = false
+    compactSingleRow: Boolean = false,
+    // Module 4 (UI Overhaul): 24h Ticker Quote + Quick Favorite + Market Details popover
+    activeTickerQuote: MarketTickerQuote? = null,
+    isActiveFavorite: Boolean = false,
+    onToggleActiveFavorite: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
@@ -115,10 +120,11 @@ fun TopTerminalBar(
 
     val lastCandle = candles.lastOrNull()
     val prevClose = if (candles.size >= 2) candles[candles.size - 2].close else lastCandle?.open
-    val lastPrice = lastCandle?.close
-    val pctDelta = if (lastPrice != null && prevClose != null && prevClose != 0.0) {
-        ((lastPrice - prevClose) / prevClose) * 100.0
+    val lastPrice = activeTickerQuote?.lastPrice ?: lastCandle?.close
+    val candleDeltaPct = if (lastCandle != null && prevClose != null && prevClose != 0.0) {
+        ((lastCandle.close - prevClose) / prevClose) * 100.0
     } else null
+    val pctDelta = activeTickerQuote?.change24hPct ?: candleDeltaPct
 
     val displayedTimeframes = remember(favoriteTimeframes, timeframe) {
         val pinned = Timeframe.entries.filter { it.code in favoriteTimeframes || it == timeframe }
@@ -149,8 +155,13 @@ fun TopTerminalBar(
                     )
 
                     LivePriceCluster(
+                        symbolMeta = symbolMeta,
                         lastPrice = lastPrice,
                         pctDelta = pctDelta,
+                        activeTickerQuote = activeTickerQuote,
+                        isActiveFavorite = isActiveFavorite,
+                        onToggleActiveFavorite = onToggleActiveFavorite,
+                        onOpenWatchlist = onOpenWatchlist,
                         minTick = symbolMeta.minTick,
                         streamHealth = streamHealth,
                         isReplayActive = isReplayActive,
@@ -223,8 +234,13 @@ fun TopTerminalBar(
                             horizontalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             LivePriceCluster(
+                                symbolMeta = symbolMeta,
                                 lastPrice = lastPrice,
                                 pctDelta = pctDelta,
+                                activeTickerQuote = activeTickerQuote,
+                                isActiveFavorite = isActiveFavorite,
+                                onToggleActiveFavorite = onToggleActiveFavorite,
+                                onOpenWatchlist = onOpenWatchlist,
                                 minTick = symbolMeta.minTick,
                                 streamHealth = streamHealth,
                                 isReplayActive = isReplayActive,
@@ -432,10 +448,25 @@ private fun TickerSelectorCluster(
     }
 }
 
+private fun formatCompactMarketVol(vol: Double?): String {
+    if (vol == null || !vol.isFinite() || vol <= 0.0) return "—"
+    return when {
+        vol >= 1_000_000_000.0 -> String.format(Locale.US, "$%.2fB", vol / 1_000_000_000.0)
+        vol >= 1_000_000.0 -> String.format(Locale.US, "$%.1fM", vol / 1_000_000.0)
+        vol >= 1_000.0 -> String.format(Locale.US, "$%.1fK", vol / 1_000.0)
+        else -> String.format(Locale.US, "$%.0f", vol)
+    }
+}
+
 @Composable
 private fun LivePriceCluster(
+    symbolMeta: SymbolMeta,
     lastPrice: Double?,
     pctDelta: Double?,
+    activeTickerQuote: MarketTickerQuote?,
+    isActiveFavorite: Boolean,
+    onToggleActiveFavorite: () -> Unit,
+    onOpenWatchlist: () -> Unit,
     minTick: Double,
     streamHealth: StreamHealth,
     isReplayActive: Boolean,
@@ -445,6 +476,8 @@ private fun LivePriceCluster(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    var detailsMenuOpen by remember { mutableStateOf(false) }
+
     val (dotColor, badgeText) = when {
         isReplayActive -> palette.accent to strings.replayBadge
         streamHealth == StreamHealth.LIVE_WS -> palette.bull to strings.liveWs
@@ -456,69 +489,38 @@ private fun LivePriceCluster(
     val canReconnect = !isReplayActive &&
         (streamHealth == StreamHealth.ERROR || streamHealth == StreamHealth.CACHED_OFFLINE)
 
-    if (inline) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Text(
-                text = lastPrice?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—",
-                style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp),
-                color = if ((pctDelta ?: 0.0) >= 0.0) palette.bull else palette.bear,
-                fontWeight = FontWeight.Bold,
-                maxLines = 1
-            )
-            if (pctDelta != null) {
-                val sign = if (pctDelta >= 0.0) "+" else ""
-                Text(
-                    text = "$sign${"%.2f".format(Locale.US, pctDelta)}%",
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                    color = if (pctDelta >= 0.0) palette.bull else palette.bear,
-                    maxLines = 1
-                )
-            }
-            if (isLoadingOlderHistory) {
-                CircularProgressIndicator(
-                    modifier = Modifier
-                        .size(10.dp)
-                        .testTag("history_backfill_spinner"),
-                    strokeWidth = 1.5.dp,
-                    color = palette.accent
-                )
-            }
-            StreamStatusChip(
-                dotColor = dotColor,
-                badgeText = badgeText,
-                canReconnect = canReconnect,
-                onRetryStream = onRetryStream
-            )
-        }
-    } else {
-        Column(horizontalAlignment = Alignment.End) {
+    Box {
+        if (inline) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                if (pctDelta != null) {
-                    val sign = if (pctDelta >= 0.0) "+" else ""
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier
+                        .testTag("top_price_details_trigger")
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { detailsMenuOpen = true }
+                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                ) {
                     Text(
-                        text = "$sign${"%.2f".format(Locale.US, pctDelta)}%",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                        color = if (pctDelta >= 0.0) palette.bull else palette.bear
+                        text = lastPrice?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—",
+                        style = MaterialTheme.typography.labelLarge.copy(fontSize = 13.5.sp),
+                        color = if ((pctDelta ?: 0.0) >= 0.0) palette.bull else palette.bear,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
+                    if (pctDelta != null) {
+                        val sign = if (pctDelta >= 0.0) "+" else ""
+                        Text(
+                            text = "$sign${"%.2f".format(Locale.US, pctDelta)}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                            color = if (pctDelta >= 0.0) palette.bull else palette.bear,
+                            maxLines = 1
+                        )
+                    }
                 }
-                Text(
-                    text = lastPrice?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—",
-                    style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
-                    color = if ((pctDelta ?: 0.0) >= 0.0) palette.bull else palette.bear,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1
-                )
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(4.dp)
-            ) {
                 if (isLoadingOlderHistory) {
                     CircularProgressIndicator(
                         modifier = Modifier
@@ -535,6 +537,152 @@ private fun LivePriceCluster(
                     onRetryStream = onRetryStream
                 )
             }
+        } else {
+            Column(horizontalAlignment = Alignment.End) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .testTag("top_price_details_trigger")
+                        .clip(RoundedCornerShape(6.dp))
+                        .clickable { detailsMenuOpen = true }
+                        .padding(horizontal = 3.dp, vertical = 1.dp)
+                ) {
+                    if (pctDelta != null) {
+                        val sign = if (pctDelta >= 0.0) "+" else ""
+                        Text(
+                            text = "$sign${"%.2f".format(Locale.US, pctDelta)}%",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                            color = if (pctDelta >= 0.0) palette.bull else palette.bear
+                        )
+                    }
+                    Text(
+                        text = lastPrice?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—",
+                        style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                        color = if ((pctDelta ?: 0.0) >= 0.0) palette.bull else palette.bear,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    if (isLoadingOlderHistory) {
+                        CircularProgressIndicator(
+                            modifier = Modifier
+                                .size(10.dp)
+                                .testTag("history_backfill_spinner"),
+                            strokeWidth = 1.5.dp,
+                            color = palette.accent
+                        )
+                    }
+                    StreamStatusChip(
+                        dotColor = dotColor,
+                        badgeText = badgeText,
+                        canReconnect = canReconnect,
+                        onRetryStream = onRetryStream
+                    )
+                }
+            }
+        }
+
+        DropdownMenu(
+            expanded = detailsMenuOpen,
+            onDismissRequest = { detailsMenuOpen = false },
+            modifier = Modifier
+                .background(palette.surface)
+                .testTag("top_market_details_card")
+        ) {
+            Column(
+                modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column {
+                        Text(
+                            text = symbolMeta.displayName,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = palette.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = "${symbolMeta.providerShortName} · ${symbolMeta.timezone}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textMuted
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    IconButton(
+                        onClick = onToggleActiveFavorite,
+                        modifier = Modifier.size(30.dp).testTag("top_favorite_active_button")
+                    ) {
+                        Icon(
+                            imageVector = if (isActiveFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
+                            contentDescription = strings.favoritesOnly,
+                            tint = if (isActiveFavorite) palette.accent else palette.textMuted,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = palette.border)
+                if (pctDelta != null) {
+                    val sign = if (pctDelta >= 0.0) "+" else ""
+                    val col = if (pctDelta >= 0.0) palette.bull else palette.bear
+                    Text(
+                        text = "${strings.change24hLabel}: $sign${"%.2f".format(Locale.US, pctDelta)}%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = col,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                activeTickerQuote?.high24h?.let { h ->
+                    Text(
+                        text = "${strings.high24hLabel}: ${PineTechnicalLib.formatPrice(h, minTick)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary
+                    )
+                }
+                activeTickerQuote?.low24h?.let { l ->
+                    Text(
+                        text = "${strings.low24hLabel}: ${PineTechnicalLib.formatPrice(l, minTick)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary
+                    )
+                }
+                activeTickerQuote?.volume24hQuote?.let { v ->
+                    Text(
+                        text = "${strings.vol24hLabel}: ${formatCompactMarketVol(v)}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.accent
+                    )
+                }
+                Text(
+                    text = "${strings.minTickLabel}: $minTick",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textMuted
+                )
+            }
+            HorizontalDivider(color = palette.border)
+            DropdownMenuItem(
+                text = {
+                    Text(
+                        text = strings.openMarketsAction,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                },
+                onClick = {
+                    detailsMenuOpen = false
+                    onOpenWatchlist()
+                },
+                modifier = Modifier.testTag("market_details_open_watchlist_btn")
+            )
         }
     }
 }

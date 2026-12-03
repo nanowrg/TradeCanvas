@@ -41,6 +41,7 @@ import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
+import androidx.compose.material.icons.filled.CloseFullscreen
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.DragIndicator
 import androidx.compose.material.icons.filled.ExpandLess
@@ -49,6 +50,7 @@ import androidx.compose.material.icons.filled.FastRewind
 import androidx.compose.material.icons.filled.FitScreen
 import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.filled.Layers
+import androidx.compose.material.icons.filled.OpenInFull
 import androidx.compose.material.icons.filled.Straighten
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
@@ -104,12 +106,16 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -225,9 +231,12 @@ fun MultiPaneChartCanvas(
     onMoveSubpaneIndicator: (String, Int) -> Unit = { _, _ -> },
     onOpenIndicatorSettings: (String) -> Unit = {},
     onRemoveIndicator: (String) -> Unit = {},
+    onOpenIndicatorsDrawer: () -> Unit = {},
     chartType: ChartType = ChartType.CANDLES,
     isCapturingSnapshot: Boolean = false,
     symbolLabel: String = "",
+    hideAllDrawings: Boolean = false,
+    lockAllDrawings: Boolean = false,
     modifier: Modifier = Modifier,
     viewportSnapshotState: State<ChartViewportState>? = null
 ) {
@@ -415,6 +424,8 @@ fun MultiPaneChartCanvas(
     val latestOrderedSubpaneModels by rememberUpdatedState(orderedSubpaneModels)
     val latestSubpaneGroupInputs by rememberUpdatedState(subpaneGroupInputs)
     val latestIsRulerActive by rememberUpdatedState(isRulerActive)
+    val latestHideAllDrawings by rememberUpdatedState(hideAllDrawings)
+    val latestLockAllDrawings by rememberUpdatedState(lockAllDrawings)
 
     fun applyCrosshairAt(
         offset: Offset,
@@ -640,8 +651,9 @@ fun MultiPaneChartCanvas(
                             val maxPaneBottom = if (latestShowSubpane) layout.subBottom else layout.mainBottom
                             when {
                                 latestShowSubpane && abs(offset.y - dividerCenterY) <= 36f -> {
-                                    latestOnViewportChange(vp.copy(subpaneHeightFraction = 0.28f))
-                                    latestOnSubpaneFractionCommitted(0.28f)
+                                    val nextFrac = if (vp.subpaneHeightFraction >= 0.42f) 0.26f else 0.50f
+                                    latestOnViewportChange(vp.copy(subpaneHeightFraction = nextFrac))
+                                    latestOnSubpaneFractionCommitted(nextFrac)
                                 }
                                 offset.x > layout.plotRight -> {
                                     // Double-tap Y-axis: reset ONLY price auto-fit
@@ -769,14 +781,18 @@ fun MultiPaneChartCanvas(
                                 )
                             } else if (latestActiveTool == DrawingToolType.NONE) {
                                 clearCrosshair()
-                                val hit = DrawingMath.hitTestDrawings(
-                                    drawings = latestDrawings,
-                                    touch = offset,
-                                    candles = c,
-                                    geo = geo,
-                                    timeframeMs = latestTimeframe.ms,
-                                    minTick = latestMinTick
-                                )
+                                val hit = if (latestHideAllDrawings) {
+                                    null
+                                } else {
+                                    DrawingMath.hitTestDrawings(
+                                        drawings = latestDrawings,
+                                        touch = offset,
+                                        candles = c,
+                                        geo = geo,
+                                        timeframeMs = latestTimeframe.ms,
+                                        minTick = latestMinTick
+                                    )
+                                }
                                 latestOnSelectDrawing(hit?.drawingId)
                             }
                         },
@@ -907,7 +923,7 @@ fun MultiPaneChartCanvas(
                         var origBar1 = 0f
                         var origBar2 = 0f
                         var anchorDragStarted = false
-                        if (!isDividerDrag && !isTimeAxisDrag && !isRulerCandidate && latestActiveTool == DrawingToolType.NONE && latestSelectedDrawingId != null && !isAxisDrag && latestCandles.isNotEmpty()) {
+                        if (!isDividerDrag && !isTimeAxisDrag && !isRulerCandidate && !latestHideAllDrawings && !latestLockAllDrawings && latestActiveTool == DrawingToolType.NONE && latestSelectedDrawingId != null && !isAxisDrag && latestCandles.isNotEmpty()) {
                             val selectedEntity = latestDrawings.firstOrNull { it.id == latestSelectedDrawingId }
                             if (selectedEntity != null && !selectedEntity.isLocked) {
                                 val hit = DrawingMath.hitTestDrawings(
@@ -1788,8 +1804,8 @@ fun MultiPaneChartCanvas(
 
                 // User interactive chart drawings
                 drawUserDrawings(
-                    drawings = drawings,
-                    liveOverrideDrawing = liveEditedDrawing,
+                    drawings = if (hideAllDrawings) emptyList() else drawings,
+                    liveOverrideDrawing = if (hideAllDrawings) null else liveEditedDrawing,
                     draftDrawing = liveAimPreview,
                     draftColorHex = drawingColorHex,
                     draftStrokeWidth = drawingStrokeWidth,
@@ -2530,38 +2546,91 @@ fun MultiPaneChartCanvas(
 
                     if (legendExpanded && indicators.isNotEmpty()) {
                         Spacer(Modifier.size(4.dp))
-                        if (hasSubpane) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            if (hasSubpane) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier
+                                        .testTag("toggle_subpane_from_legend")
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(palette.card.copy(alpha = 0.8f))
+                                        .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                                        .clickable {
+                                            val cur = viewportSnapshotState?.value ?: viewport
+                                            onViewportChange(cur.copy(showSubpane = !cur.showSubpane))
+                                        }
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = strings.toggleSubpanesLabel,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
+                                        color = if (viewportShowSubpane) palette.accent else palette.textSecondary
+                                    )
+                                    Icon(
+                                        imageVector = if (viewportShowSubpane) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                                        contentDescription = strings.toggleSubpanesLabel,
+                                        tint = if (viewportShowSubpane) palette.accent else palette.textSecondary,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                }
+                                if (viewportShowSubpane) {
+                                    val isSubpaneExpanded = subpaneFractionUi >= 0.42f
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier
+                                            .testTag("toggle_subpane_maximize_button")
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(if (isSubpaneExpanded) palette.accentDim else palette.card.copy(alpha = 0.8f))
+                                            .border(
+                                                1.dp,
+                                                if (isSubpaneExpanded) palette.accent else palette.border.copy(alpha = 0.65f),
+                                                RoundedCornerShape(6.dp)
+                                            )
+                                            .clickable {
+                                                val cur = viewportSnapshotState?.value ?: viewport
+                                                val nextFrac = if (cur.subpaneHeightFraction >= 0.42f) 0.26f else 0.50f
+                                                onViewportChange(cur.copy(subpaneHeightFraction = nextFrac))
+                                                onSubpaneFractionCommitted(nextFrac)
+                                            }
+                                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isSubpaneExpanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+                                            contentDescription = if (isSubpaneExpanded) strings.subpaneRestoreDesc else strings.subpaneMaximizeDesc,
+                                            tint = if (isSubpaneExpanded) palette.accent else palette.textSecondary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                    }
+                                }
+                            }
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 modifier = Modifier
-                                    .testTag("toggle_subpane_from_legend")
+                                    .testTag("ind_hud_add_button")
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(palette.card.copy(alpha = 0.8f))
-                                    .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
-                                    .clickable {
-                                        val cur = viewportSnapshotState?.value ?: viewport
-                                        onViewportChange(cur.copy(showSubpane = !cur.showSubpane))
-                                    }
+                                    .background(palette.accentDim)
+                                    .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                                    .clickable { onOpenIndicatorsDrawer() }
                                     .padding(horizontal = 7.dp, vertical = 3.dp)
                             ) {
                                 Text(
-                                    text = strings.toggleSubpanesLabel,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
-                                    color = if (viewportShowSubpane) palette.accent else palette.textSecondary
-                                )
-                                Icon(
-                                    imageVector = if (viewportShowSubpane) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
-                                    contentDescription = strings.toggleSubpanesLabel,
-                                    tint = if (viewportShowSubpane) palette.accent else palette.textSecondary,
-                                    modifier = Modifier.size(13.dp)
+                                    text = strings.indAddMoreBtn,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                    color = palette.accent
                                 )
                             }
-                            Spacer(Modifier.size(4.dp))
                         }
+                        Spacer(Modifier.size(4.dp))
                         indicators.forEach { model ->
                             val isHidden = model.scriptId in hiddenIndicatorIds
-                            val primaryPlot = (model.overlayPlots + model.subpanePlots).firstOrNull { it.visible }
+                            val allVisiblePlots = (model.overlayPlots + model.subpanePlots).filter { it.visible }
+                            val primaryPlot = allVisiblePlots.firstOrNull()
                             val latestVal = primaryPlot?.values?.lastOrNull { !it.isNaN() }
                             val valLabel = latestVal?.let {
                                 if (primaryPlot in model.overlayPlots) PineTechnicalLib.formatPrice(it, minTick)
@@ -2575,11 +2644,39 @@ fun MultiPaneChartCanvas(
                                 horizontalArrangement = Arrangement.spacedBy(3.dp),
                                 modifier = Modifier.padding(vertical = 2.dp)
                             ) {
-                                Text(
-                                    text = if (valLabel != null && !isHidden) "${model.scriptTitle}: $valLabel" else model.scriptTitle,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = if (isHidden) palette.textSecondary.copy(alpha = 0.55f) else (primaryPlot?.defaultColor ?: palette.textPrimary)
-                                )
+                                Column(modifier = Modifier.widthIn(max = 210.dp)) {
+                                    Text(
+                                        text = if (allVisiblePlots.size <= 1 && valLabel != null && !isHidden) "${model.scriptTitle}: $valLabel" else model.scriptTitle,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                        color = if (isHidden) palette.textSecondary.copy(alpha = 0.55f) else (primaryPlot?.defaultColor ?: palette.textPrimary),
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    if (!isHidden && allVisiblePlots.size > 1) {
+                                        val multiPlotText = buildAnnotatedString {
+                                            allVisiblePlots.take(3).forEachIndexed { idx, plot ->
+                                                val v = plot.values.lastOrNull { !it.isNaN() }
+                                                val formatted = v?.let {
+                                                    if (plot in model.overlayPlots) PineTechnicalLib.formatPrice(it, minTick)
+                                                    else formatSubAxisVal(it)
+                                                } ?: "—"
+                                                if (idx > 0) {
+                                                    withStyle(SpanStyle(color = palette.textSecondary)) { append(" · ") }
+                                                }
+                                                withStyle(SpanStyle(color = plot.defaultColor, fontWeight = FontWeight.Medium)) {
+                                                    append("${plot.title} $formatted")
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = multiPlotText,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.testTag("ind_hud_values_${model.scriptId}")
+                                        )
+                                    }
+                                }
                                 if (orderedSubpaneModels.size > 1 && subIdx > 0) {
                                     Box(
                                         contentAlignment = Alignment.Center,
@@ -2730,21 +2827,43 @@ fun MultiPaneChartCanvas(
                         )
                     }
                 }
+                val prevClose = if (idx > 0) renderCandles[idx - 1].close else c.open
+                val changeAbs = c.close - prevClose
+                val changePct = if (abs(prevClose) > 1e-12) (changeAbs / prevClose) * 100.0 else 0.0
+                val changeSign = if (changeAbs >= 0.0) "+" else ""
+                val changeColor = if (changeAbs >= 0.0) palette.bull else palette.bear
+                val changeLabel = "$changeSign${PineTechnicalLib.formatPrice(changeAbs, minTick)} ($changeSign${"%.2f".format(Locale.US, changePct)}%)"
+                val volLabel = formatCompactVolume(c.volume)
+
                 Surface(
                     color = palette.surface.copy(alpha = 0.94f),
                     shape = RoundedCornerShape(8.dp),
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(start = 8.dp, top = 8.dp)
+                        .testTag("crosshair_ohlcv_hud")
                         .border(1.dp, palette.border, RoundedCornerShape(8.dp))
                 ) {
                     Column(modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
-                        Text(sdfCrosshair.format(Date(c.openTimeMs)), style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(sdfCrosshair.format(Date(c.openTimeMs)), style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                            Text(
+                                text = changeLabel,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = changeColor,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier.testTag("crosshair_change_text")
+                            )
+                        }
                         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                             Text("O ${PineTechnicalLib.formatPrice(c.open, minTick)}", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                             Text("H ${PineTechnicalLib.formatPrice(c.high, minTick)}", style = MaterialTheme.typography.labelSmall, color = palette.bull)
                             Text("L ${PineTechnicalLib.formatPrice(c.low, minTick)}", style = MaterialTheme.typography.labelSmall, color = palette.bear)
                             Text("C ${PineTechnicalLib.formatPrice(c.close, minTick)}", style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
+                            Text("V $volLabel", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                         }
                         if (orderedSubpaneModels.isNotEmpty()) {
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -3164,6 +3283,17 @@ fun MultiPaneChartCanvas(
                 onDismiss = { showGoToDateDialog = false }
             )
         }
+    }
+}
+
+private fun formatCompactVolume(volume: Double): String {
+    val v = abs(volume)
+    return when {
+        v >= 1_000_000_000.0 -> "${"%.2f".format(Locale.US, volume / 1_000_000_000.0)}B"
+        v >= 1_000_000.0 -> "${"%.2f".format(Locale.US, volume / 1_000_000.0)}M"
+        v >= 1_000.0 -> "${"%.1f".format(Locale.US, volume / 1_000.0)}K"
+        v >= 10.0 -> "${"%.1f".format(Locale.US, volume)}"
+        else -> "${"%.3f".format(Locale.US, volume)}"
     }
 }
 

@@ -104,7 +104,10 @@ data class AppPrefs(
     // Module 2 (UI Overhaul): Watermark & Y-axis scale preferences
     val showWatermark: Boolean = true,
     val priceScaleMode: String = "LINEAR",
-    val invertPriceAxis: Boolean = false
+    val invertPriceAxis: Boolean = false,
+    // Module 3 (UI Overhaul): Global Drawing visibility & lock
+    val hideAllDrawings: Boolean = false,
+    val lockAllDrawings: Boolean = false
 ) {
     val activeExchange: ExchangeId
         get() = ExchangeId.fromId(activeProviderId)
@@ -149,6 +152,8 @@ class PreferencesStore(private val context: Context) {
         val SHOW_WATERMARK = booleanPreferencesKey("show_watermark")
         val PRICE_SCALE_MODE = stringPreferencesKey("price_scale_mode")
         val INVERT_PRICE_AXIS = booleanPreferencesKey("invert_price_axis")
+        val HIDE_ALL_DRAWINGS = booleanPreferencesKey("hide_all_drawings")
+        val LOCK_ALL_DRAWINGS = booleanPreferencesKey("lock_all_drawings")
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -199,7 +204,9 @@ class PreferencesStore(private val context: Context) {
                 .ifEmpty { setOf(Timeframe.M5.code) },
             showWatermark = p[Keys.SHOW_WATERMARK] ?: true,
             priceScaleMode = p[Keys.PRICE_SCALE_MODE] ?: "LINEAR",
-            invertPriceAxis = p[Keys.INVERT_PRICE_AXIS] ?: false
+            invertPriceAxis = p[Keys.INVERT_PRICE_AXIS] ?: false,
+            hideAllDrawings = p[Keys.HIDE_ALL_DRAWINGS] ?: false,
+            lockAllDrawings = p[Keys.LOCK_ALL_DRAWINGS] ?: false
         )
     }
 
@@ -256,6 +263,14 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setInvertPriceAxis(inverted: Boolean) {
         context.dataStore.edit { it[Keys.INVERT_PRICE_AXIS] = inverted }
+    }
+
+    suspend fun setHideAllDrawings(hidden: Boolean) {
+        context.dataStore.edit { it[Keys.HIDE_ALL_DRAWINGS] = hidden }
+    }
+
+    suspend fun setLockAllDrawings(locked: Boolean) {
+        context.dataStore.edit { it[Keys.LOCK_ALL_DRAWINGS] = locked }
     }
 
     suspend fun setCandleColors(bullHex: Long, bearHex: Long) {
@@ -315,6 +330,8 @@ class PreferencesStore(private val context: Context) {
             it[Keys.SHOW_WATERMARK] = currentPrefs.showWatermark
             it[Keys.PRICE_SCALE_MODE] = currentPrefs.priceScaleMode
             it[Keys.INVERT_PRICE_AXIS] = currentPrefs.invertPriceAxis
+            it[Keys.HIDE_ALL_DRAWINGS] = currentPrefs.hideAllDrawings
+            it[Keys.LOCK_ALL_DRAWINGS] = currentPrefs.lockAllDrawings
         }
     }
 
@@ -374,6 +391,34 @@ class PreferencesStore(private val context: Context) {
             if (bgHex != null) it[Keys.CHART_BG_COLOR] = bgHex
             if (surfaceHex != null) it[Keys.CHART_SURFACE_COLOR] = surfaceHex
             if (gridHex != null) it[Keys.GRID_COLOR] = gridHex
+        }
+    }
+
+    suspend fun resetChartVisualDefaults(
+        presetId: String,
+        isDarkMode: Boolean,
+        accentHex: Long,
+        bgHex: Long,
+        surfaceHex: Long,
+        gridHex: Long,
+        bullHex: Long,
+        bearHex: Long
+    ) {
+        context.dataStore.edit {
+            it[Keys.THEME_PRESET_ID] = presetId
+            it[Keys.IS_DARK_MODE] = isDarkMode
+            it[Keys.ACCENT_COLOR] = accentHex
+            it[Keys.CHART_BG_COLOR] = bgHex
+            it[Keys.CHART_SURFACE_COLOR] = surfaceHex
+            it[Keys.GRID_COLOR] = gridHex
+            it[Keys.BULL_COLOR] = bullHex
+            it[Keys.BEAR_COLOR] = bearHex
+            it[Keys.SHOW_GRID] = true
+            it[Keys.SHOW_VOLUME] = true
+            it[Keys.SHOW_COUNTDOWN] = true
+            it[Keys.SHOW_LEGEND_HUD] = true
+            it[Keys.SHOW_WATERMARK] = true
+            it[Keys.CROSSHAIR_MAGNET] = true
         }
     }
 
@@ -459,6 +504,8 @@ class PreferencesStore(private val context: Context) {
             it[Keys.SHOW_WATERMARK] = restored.showWatermark
             it[Keys.PRICE_SCALE_MODE] = restored.priceScaleMode
             it[Keys.INVERT_PRICE_AXIS] = restored.invertPriceAxis
+            it[Keys.HIDE_ALL_DRAWINGS] = restored.hideAllDrawings
+            it[Keys.LOCK_ALL_DRAWINGS] = restored.lockAllDrawings
         }
     }
 }

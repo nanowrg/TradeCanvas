@@ -43,6 +43,8 @@ import androidx.compose.material.icons.filled.Edit
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.NotificationsActive
+import androidx.compose.material.icons.filled.RestartAlt
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -125,7 +127,10 @@ fun AlertsSheet(
     alertSoundEnabled: Boolean = true,
     alertVibrateEnabled: Boolean = true,
     onSetAlertSound: (Boolean) -> Unit = {},
-    onSetAlertVibrate: (Boolean) -> Unit = {}
+    onSetAlertVibrate: (Boolean) -> Unit = {},
+    onCloneRule: (AlertRuleEntity) -> Unit = {},
+    onToggleAllRules: (Boolean) -> Unit = {},
+    onClearPausedRules: () -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -200,9 +205,10 @@ fun AlertsSheet(
     }
     var webhookInput by remember(webhookUrl) { mutableStateOf(webhookUrl) }
     var onlyCurrentSymbol by remember { mutableStateOf(true) }
+    var ruleStatusFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Active, 2=Paused
     var editingRule by remember { mutableStateOf<AlertRuleEntity?>(null) }
 
-    val displayedRules = remember(rules, onlyCurrentSymbol, symbolMeta.providerId, symbolMeta.symbol) {
+    val scopedRules = remember(rules, onlyCurrentSymbol, symbolMeta.providerId, symbolMeta.symbol) {
         if (!onlyCurrentSymbol) {
             rules
         } else {
@@ -212,7 +218,16 @@ fun AlertsSheet(
             }
         }
     }
+    val displayedRules = remember(scopedRules, ruleStatusFilter) {
+        when (ruleStatusFilter) {
+            1 -> scopedRules.filter { it.enabled }
+            2 -> scopedRules.filter { !it.enabled }
+            else -> scopedRules
+        }
+    }
+    val timeFmt = remember { java.text.SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
 
+    Box(modifier = Modifier.fillMaxWidth()) {
     Surface(
         color = palette.surface,
         shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
@@ -696,6 +711,59 @@ fun AlertsSheet(
                 )
             }
 
+            if (rules.isNotEmpty()) {
+                val activeCount = scopedRules.count { it.enabled }
+                val pausedCount = scopedRules.count { !it.enabled }
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    listOf(
+                        0 to "${strings.alertsStatusAll} (${scopedRules.size})",
+                        1 to "${strings.alertsStatusActive} ($activeCount)",
+                        2 to "${strings.alertsStatusPaused} ($pausedCount)"
+                    ).forEach { (idx, lbl) ->
+                        val tag = when (idx) {
+                            1 -> "alerts_status_ACTIVE"
+                            2 -> "alerts_status_PAUSED"
+                            else -> "alerts_status_ALL"
+                        }
+                        FilterChip(
+                            selected = ruleStatusFilter == idx,
+                            onClick = { ruleStatusFilter = idx },
+                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = palette.accentDim,
+                                selectedLabelColor = palette.accent
+                            ),
+                            modifier = Modifier.testTag(tag)
+                        )
+                    }
+                    val anyActiveTotal = rules.any { it.enabled }
+                    OutlinedButton(
+                        onClick = { onToggleAllRules(!anyActiveTotal) },
+                        modifier = Modifier.testTag("alerts_toggle_all_button")
+                    ) {
+                        Text(
+                            text = if (anyActiveTotal) strings.alertsPauseAllBtn else strings.alertsEnableAllBtn,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.accent
+                        )
+                    }
+                    if (rules.any { !it.enabled }) {
+                        TextButton(
+                            onClick = onClearPausedRules,
+                            modifier = Modifier.testTag("alerts_clear_paused_button")
+                        ) {
+                            Text(strings.alertsClearPausedBtn, style = MaterialTheme.typography.labelSmall, color = palette.bear)
+                        }
+                    }
+                }
+            }
+
                         HorizontalDivider(color = palette.border)
                     }
                 }
@@ -719,9 +787,20 @@ fun AlertsSheet(
                     } else {
                         "${r.thresholdPrice ?: r.signalName}"
                     }
+                    val statusText = when {
+                        r.enabled -> strings.alertStatusActiveBadge
+                        r.lastTriggeredAtMs != null -> strings.alertStatusTriggeredBadge
+                        else -> strings.alertStatusPausedBadge
+                    }
+                    val statusColor = when {
+                        r.enabled -> palette.bull
+                        r.lastTriggeredAtMs != null -> WarnOrange
+                        else -> palette.textMuted
+                    }
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .testTag("alert_rule_row_${r.id}")
                             .clip(RoundedCornerShape(8.dp))
                             .background(palette.card)
                             .padding(horizontal = 10.dp, vertical = 6.dp),
@@ -730,7 +809,7 @@ fun AlertsSheet(
                         Column(modifier = Modifier.weight(1f)) {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                horizontalArrangement = Arrangement.spacedBy(5.dp)
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -745,25 +824,48 @@ fun AlertsSheet(
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(4.dp))
+                                        .background(statusColor.copy(alpha = 0.16f))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                ) {
+                                    Text(
+                                        text = statusText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = statusColor,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
                                 Text("${r.symbol} • $condLabel", style = MaterialTheme.typography.labelMedium, color = palette.textPrimary)
                             }
-                            Text(targetDesc, style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                            val trigNote = r.lastTriggeredAtMs?.let { " · ${timeFmt.format(java.util.Date(it))}" } ?: ""
+                            Text("$targetDesc$trigNote", style = MaterialTheme.typography.labelSmall, color = palette.accent)
                         }
                         if (r.thresholdPrice != null) {
                             IconButton(
                                 onClick = { editingRule = r },
-                                modifier = Modifier.testTag("edit_alert_${r.id}")
+                                modifier = Modifier.size(34.dp).testTag("edit_alert_${r.id}")
                             ) {
-                                Icon(Icons.Default.Edit, contentDescription = strings.editAlertTitle, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Default.Edit, contentDescription = strings.editAlertTitle, tint = palette.textSecondary, modifier = Modifier.size(17.dp))
                             }
+                        }
+                        IconButton(
+                            onClick = { onCloneRule(r) },
+                            modifier = Modifier.size(34.dp).testTag("clone_alert_${r.id}")
+                        ) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = strings.alertCloneDesc, tint = InfoBlue, modifier = Modifier.size(16.dp))
                         }
                         Switch(
                             checked = r.enabled,
                             onCheckedChange = { onToggleRule(r) },
                             colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
                         )
-                        IconButton(onClick = { onDeleteRule(r.id) }) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete alert", tint = palette.bear, modifier = Modifier.size(18.dp))
+                        IconButton(
+                            onClick = { onDeleteRule(r.id) },
+                            modifier = Modifier.size(34.dp).testTag("delete_alert_${r.id}")
+                        ) {
+                            Icon(Icons.Default.Delete, contentDescription = "Delete alert", tint = palette.bear, modifier = Modifier.size(17.dp))
                         }
                     }
                 }
@@ -816,6 +918,7 @@ fun AlertsSheet(
     }
 
     editingRule?.let { ruleToEdit ->
+        BackHandler { editingRule = null }
         val isIndRule = AlertDispatcher.isIndicatorCondition(ruleToEdit.conditionType)
         var editCond by remember(ruleToEdit.id) { mutableStateOf(ruleToEdit.conditionType) }
         var editPrice by remember(ruleToEdit.id) {
@@ -839,14 +942,34 @@ fun AlertsSheet(
                 "PRICE_CROSS" to strings.alertConditionCross
             )
         }
-        AlertDialog(
-            onDismissRequest = { editingRule = null },
-            containerColor = palette.surface,
-            title = {
-                Text("${strings.editAlertTitle} • ${ruleToEdit.symbol}", color = palette.textPrimary, style = MaterialTheme.typography.titleSmall)
-            },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .matchParentSize()
+                .background(Color.Black.copy(alpha = 0.58f))
+                .clickable(onClick = { editingRule = null })
+                .padding(16.dp)
+        ) {
+            Surface(
+                color = palette.surface,
+                shape = RoundedCornerShape(14.dp),
+                tonalElevation = 8.dp,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("alert_edit_inline_card")
+                    .border(1.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(14.dp))
+                    .clickable(enabled = false, onClick = {})
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        "${strings.editAlertTitle} • ${ruleToEdit.symbol}",
+                        color = palette.textPrimary,
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold
+                    )
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                         condOptions.forEach { (code, lbl) ->
                             val sel = editCond == code
@@ -876,30 +999,35 @@ fun AlertsSheet(
                             focusedTextColor = palette.textPrimary,
                             unfocusedTextColor = palette.textPrimary
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        modifier = Modifier.fillMaxWidth().testTag("alert_edit_price_input")
                     )
-                }
-            },
-            confirmButton = {
-                Button(
-                    onClick = {
-                        val p = editPrice.replace(',', '.').toDoubleOrNull()
-                        if (p != null && (isIndRule || p > 0.0)) {
-                            onUpdateRule(ruleToEdit, editCond, p)
-                            editingRule = null
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.End,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        TextButton(onClick = { editingRule = null }) {
+                            Text("✕", color = palette.textSecondary)
                         }
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent)
-                ) {
-                    Text(strings.drawSaveCoords, fontWeight = FontWeight.Bold)
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { editingRule = null }) {
-                    Text("✕", color = palette.textSecondary)
+                        Spacer(Modifier.width(8.dp))
+                        Button(
+                            onClick = {
+                                val p = editPrice.replace(',', '.').toDoubleOrNull()
+                                if (p != null && (isIndRule || p > 0.0)) {
+                                    onUpdateRule(ruleToEdit, editCond, p)
+                                    editingRule = null
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                            modifier = Modifier.testTag("alert_edit_save_btn")
+                        ) {
+                            Text(strings.drawSaveCoords, fontWeight = FontWeight.Bold)
+                        }
+                    }
                 }
             }
-        )
+        }
+    }
     }
 }
 
@@ -932,7 +1060,8 @@ fun SettingsSheet(
     onImportBackupJson: (String) -> Unit = {},
     onNotifyMessage: (String) -> Unit = {},
     onOpenPineManager: () -> Unit = {},
-    onSetShowWatermark: (Boolean) -> Unit = {}
+    onSetShowWatermark: (Boolean) -> Unit = {},
+    onResetChartVisualDefaults: () -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -940,6 +1069,7 @@ fun SettingsSheet(
     val clipboard = LocalClipboardManager.current
     var selectedTab by remember { mutableIntStateOf(0) } // 0=General, 1=Chart
     var showProvidersVisibility by remember { mutableStateOf(false) }
+    var searchQuery by remember { mutableStateOf("") }
 
     val allProviders = remember(customProviders) {
         ProviderCatalog.builtInProviders + customProviders.mapNotNull {
@@ -1046,7 +1176,39 @@ fun SettingsSheet(
                 }
             }
 
+            Spacer(Modifier.height(8.dp))
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text(strings.settingsSearchHint, style = MaterialTheme.typography.bodySmall, color = palette.textMuted) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp)) },
+                trailingIcon = if (searchQuery.isNotBlank()) {
+                    {
+                        IconButton(onClick = { searchQuery = "" }, modifier = Modifier.testTag("settings_search_clear")) {
+                            Icon(Icons.Default.Close, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                        }
+                    }
+                } else null,
+                singleLine = true,
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = palette.accent,
+                    unfocusedBorderColor = palette.border,
+                    focusedTextColor = palette.textPrimary,
+                    unfocusedTextColor = palette.textPrimary
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("settings_search_input")
+            )
+
             Spacer(Modifier.height(10.dp))
+
+            val q = searchQuery.trim()
+            val showGeneral = q.isNotBlank() || selectedTab == 0
+            val showChart = q.isNotBlank() || selectedTab == 1
+            fun matches(vararg labels: String): Boolean =
+                q.isBlank() || labels.any { it.contains(q, ignoreCase = true) }
 
             Column(
                 modifier = Modifier
@@ -1054,8 +1216,10 @@ fun SettingsSheet(
                     .verticalScroll(rememberScrollState()),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                when (selectedTab) {
-                    0 -> {
+                var renderedCount = 0
+                if (showGeneral) {
+                    if (matches(strings.languageSetting, "idioma", "language", "español", "english")) {
+                        renderedCount++
                         // Language Switcher
                         Column(
                             modifier = Modifier
@@ -1090,21 +1254,30 @@ fun SettingsSheet(
                                 }
                             }
                         }
+                    }
 
+                    if (matches(strings.fullScreenModeLabel, strings.fullScreenModeSub, "fullscreen", "immersive", "pantalla")) {
+                        renderedCount++
                         SettingsToggleRow(
                             title = strings.fullScreenModeLabel,
                             subtitle = strings.fullScreenModeSub,
                             checked = prefs.fullScreenImmersive,
                             onCheckedChange = onSetFullScreenImmersive
                         )
+                    }
 
+                    if (matches(strings.preferPollingSetting, strings.preferPollingSubtitle, "rest", "polling", "websocket")) {
+                        renderedCount++
                         SettingsToggleRow(
                             title = strings.preferPollingSetting,
                             subtitle = strings.preferPollingSubtitle,
                             checked = prefs.preferRestPolling,
                             onCheckedChange = onSetPreferPolling
                         )
+                    }
 
+                    if (matches(strings.historyDepthLabel, "history", "historial", "bars", "velas")) {
+                        renderedCount++
                         // History Depth Selector (expanded for deep backfill)
                         Column(
                             modifier = Modifier
@@ -1133,7 +1306,10 @@ fun SettingsSheet(
                                 }
                             }
                         }
+                    }
 
+                    if (matches(strings.visibleExchangesLabel, strings.visibleExchangesSub, "exchange", "broker")) {
+                        renderedCount++
                         // Visible Brokers & Exchanges Toggle Section
                         Column(
                             modifier = Modifier
@@ -1203,7 +1379,10 @@ fun SettingsSheet(
                                 }
                             }
                         }
+                    }
 
+                    if (matches(strings.cachedBarsStats, strings.clearCacheBtn, "cache", "caché")) {
+                        renderedCount++
                         // Cache stats + Clear actions
                         Row(
                             modifier = Modifier
@@ -1223,14 +1402,20 @@ fun SettingsSheet(
                         ) {
                             Text(strings.clearCacheBtn, color = palette.bear)
                         }
+                    }
 
+                    if (matches(strings.clearDrawingsBtn, "draw", "dibujo")) {
+                        renderedCount++
                         OutlinedButton(
                             onClick = onClearAllDrawings,
                             modifier = Modifier.fillMaxWidth().testTag("settings_clear_drawings_button")
                         ) {
                             Text(strings.clearDrawingsBtn, color = palette.textSecondary)
                         }
+                    }
 
+                    if (matches(strings.backupTitle, strings.backupSub, strings.exportBackupBtn, strings.importBackupBtn, "backup", "json")) {
+                        renderedCount++
                         // Local JSON Backup & Restore (Clipboard, zero storage permissions)
                         Column(
                             modifier = Modifier
@@ -1282,7 +1467,10 @@ fun SettingsSheet(
                                 }
                             }
                         }
+                    }
 
+                    if (matches(strings.aboutLicenseTitle, strings.aboutLicenseBody, "gpl", "license", "licencia")) {
+                        renderedCount++
                         Column(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -1296,8 +1484,11 @@ fun SettingsSheet(
                             Text(strings.aboutLicenseBody, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                         }
                     }
+                }
 
-                    1 -> {
+                if (showChart) {
+                    if (matches(strings.themeModeLabel, strings.darkModeBtn, strings.lightModeBtn, "dark", "light", "oscuro", "claro")) {
+                        renderedCount++
                         // Light / Dark Mode Switcher
                         Column(
                             modifier = Modifier
@@ -1327,7 +1518,10 @@ fun SettingsSheet(
                                 }
                             }
                         }
+                    }
 
+                    if (matches(strings.themePresetsLabel, "preset", "tema", "theme", "nord", "tradingview", "amoled", "gold")) {
+                        renderedCount++
                         // Theme Presets
                         Column(
                             modifier = Modifier
@@ -1367,7 +1561,10 @@ fun SettingsSheet(
                                 }
                             }
                         }
+                    }
 
+                    if (matches(strings.accentColorLabel, "accent", "acento", "color")) {
+                        renderedCount++
                         // Custom Accent Color Swatches
                         Column(
                             modifier = Modifier
@@ -1406,7 +1603,10 @@ fun SettingsSheet(
                                 }
                             }
                         }
+                    }
 
+                    if (matches(strings.chartBgColorLabel, "background", "fondo", "color")) {
+                        renderedCount++
                         // Custom Chart Background Color Swatches
                         Column(
                             modifier = Modifier
@@ -1447,7 +1647,10 @@ fun SettingsSheet(
                                 }
                             }
                         }
+                    }
 
+                    if (matches(strings.candleThemeLabel, strings.bullCandleColorLabel, strings.bearCandleColorLabel, "vela", "candle", "bull", "bear")) {
+                        renderedCount++
                         // Independent Bull & Bear Candle Color Pickers + Quick Pair Presets
                         Column(
                             modifier = Modifier
@@ -1557,11 +1760,26 @@ fun SettingsSheet(
                                 }
                             }
                         }
+                    }
 
+                    if (matches(strings.showGridLabel, "grid", "cuadrícula")) {
+                        renderedCount++
                         SettingsToggleRow(strings.showGridLabel, null, prefs.showGrid, onSetShowGrid)
+                    }
+                    if (matches(strings.showVolumeLabel, "vol", "volumen")) {
+                        renderedCount++
                         SettingsToggleRow(strings.showVolumeLabel, null, prefs.showVolume, onSetShowVolume)
+                    }
+                    if (matches(strings.showCountdownLabel, "countdown", "cuenta")) {
+                        renderedCount++
                         SettingsToggleRow(strings.showCountdownLabel, null, prefs.showCountdown, onSetShowCountdown)
+                    }
+                    if (matches(strings.showHudLabel, "hud", "ema", "setup")) {
+                        renderedCount++
                         SettingsToggleRow(strings.showHudLabel, null, prefs.showLegendHud, onSetShowLegendHud)
+                    }
+                    if (matches(strings.showWatermarkLabel, "watermark", "marca")) {
+                        renderedCount++
                         SettingsToggleRow(
                             title = strings.showWatermarkLabel,
                             subtitle = null,
@@ -1569,7 +1787,43 @@ fun SettingsSheet(
                             onCheckedChange = onSetShowWatermark,
                             modifier = Modifier.testTag("settings_watermark_toggle")
                         )
+                    }
+                    if (matches(strings.crosshairMagnetLabel, "magnet", "imán", "ohlc")) {
+                        renderedCount++
                         SettingsToggleRow(strings.crosshairMagnetLabel, null, prefs.crosshairMagnet, onSetCrosshairMagnet)
+                    }
+                    if (matches(strings.settingsResetChartDefaults, "reset", "default", "restaurar", "tema", "theme", "gráfico", "chart")) {
+                        renderedCount++
+                        OutlinedButton(
+                            onClick = onResetChartVisualDefaults,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_reset_chart_defaults_btn")
+                        ) {
+                            Icon(
+                                Icons.Default.RestartAlt,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Text(strings.settingsResetChartDefaults, color = palette.accent, fontWeight = FontWeight.Bold)
+                        }
+                    }
+                }
+
+                if (renderedCount == 0 && q.isNotBlank()) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_empty_state")
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(palette.card)
+                            .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(strings.settingsNoMatchesHint, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                     }
                 }
             }

@@ -67,6 +67,7 @@ android {
     unitTests {
       isIncludeAndroidResources = true
       all { testTask ->
+        testTask.maxHeapSize = "2048m"
         val offlineDir = file("/home/appuser/.m2/repository/org/robolectric/android-all-instrumented/16-robolectric-13921718-i7")
         if (offlineDir.exists()) {
           testTask.systemProperty("robolectric.offline", "true")

@@ -61,6 +61,7 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.PineScriptEntity
 import com.example.engine.pine.BuiltInIndicatorSpec
 import com.example.engine.pine.IndicatorCatalog
+import com.example.engine.pine.IndicatorCategory
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
 import com.example.ui.chart.DrawingToolType
@@ -89,6 +90,7 @@ fun ChartSideDrawer(
     val palette = LocalDegenColors.current
     var favOnly by remember { mutableStateOf(false) }
     var toolCategory by remember { mutableIntStateOf(0) } // 0=All, 1=Lines, 2=Fib&Channel, 3=Shapes&Pos
+    var indicatorCategoryFilter by remember { mutableStateOf("ALL") } // "ALL", "ACTIVE", or IndicatorCategory.name
     var search by remember { mutableStateOf("") }
     val userScripts = remember(pineScripts) { pineScripts.filter { !it.isBuiltIn } }
 
@@ -199,6 +201,16 @@ fun ChartSideDrawer(
                             onValueChange = { search = it },
                             placeholder = { Text(strings.sideDrawerSearchInd, style = MaterialTheme.typography.bodySmall, color = palette.textMuted) },
                             leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp)) },
+                            trailingIcon = if (search.isNotEmpty()) {
+                                {
+                                    IconButton(
+                                        onClick = { search = "" },
+                                        modifier = Modifier.size(28.dp).testTag("side_drawer_search_clear")
+                                    ) {
+                                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            } else null,
                             singleLine = true,
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = palette.accent,
@@ -206,7 +218,10 @@ fun ChartSideDrawer(
                                 focusedTextColor = palette.textPrimary,
                                 unfocusedTextColor = palette.textPrimary
                             ),
-                            modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .testTag("side_drawer_indicator_search")
                         )
                     }
 
@@ -303,28 +318,80 @@ fun ChartSideDrawer(
                         val activeMap = remember(pineScripts) {
                             pineScripts.associateBy { it.id }
                         }
-                        val shownUserScripts = remember(userScripts, favOnly, favoriteIndicatorIds, search) {
-                            val q = search.trim()
-                            userScripts.filter { s ->
-                                (!favOnly || s.id in favoriteIndicatorIds) &&
-                                    (q.isEmpty() || s.title.contains(q, true))
+                        val activeIndicatorCount = remember(pineScripts) {
+                            pineScripts.count { it.isActive }
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                                .padding(bottom = 4.dp),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            val indChips = buildList {
+                                add("ALL" to strings.drawCatAll)
+                                add("ACTIVE" to "${strings.indCatActive} ($activeIndicatorCount)")
+                                IndicatorCategory.entries.forEach { cat ->
+                                    val label = if (strings.language == AppLanguage.ES) cat.labelEs else cat.labelEn
+                                    add(cat.name to label)
+                                }
+                            }
+                            indChips.forEach { (key, label) ->
+                                val sel = indicatorCategoryFilter == key
+                                FilterChip(
+                                    selected = sel,
+                                    onClick = { indicatorCategoryFilter = key },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = palette.accentDim,
+                                        selectedLabelColor = palette.accent
+                                    ),
+                                    modifier = Modifier.testTag("ind_cat_$key")
+                                )
                             }
                         }
-                        val shownIndicators = remember(favOnly, favoriteIndicatorIds, search) {
+                        val shownUserScripts = remember(userScripts, favOnly, favoriteIndicatorIds, search, indicatorCategoryFilter) {
+                            val q = search.trim()
+                            if (indicatorCategoryFilter != "ALL" && indicatorCategoryFilter != "ACTIVE") {
+                                emptyList()
+                            } else {
+                                userScripts.filter { s ->
+                                    (!favOnly || s.id in favoriteIndicatorIds) &&
+                                        (indicatorCategoryFilter != "ACTIVE" || s.isActive) &&
+                                        (q.isEmpty() || s.title.contains(q, true))
+                                }
+                            }
+                        }
+                        val shownIndicators = remember(favOnly, favoriteIndicatorIds, search, indicatorCategoryFilter, activeMap) {
                             val q = search.trim()
                             IndicatorCatalog.allIndicators.filter { spec ->
                                 val matchFav = !favOnly || spec.id in favoriteIndicatorIds
+                                val matchCat = when (indicatorCategoryFilter) {
+                                    "ALL" -> true
+                                    "ACTIVE" -> activeMap[spec.id]?.isActive == true
+                                    else -> spec.category.name == indicatorCategoryFilter
+                                }
                                 val matchQ = q.isEmpty() ||
                                     spec.title.contains(q, true) ||
                                     spec.descEs.contains(q, true) ||
                                     spec.descEn.contains(q, true)
-                                matchFav && matchQ
+                                matchFav && matchCat && matchQ
                             }
                         }
                         LazyColumn(
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            if (shownUserScripts.isEmpty() && shownIndicators.isEmpty()) {
+                                item(key = "ind_empty") {
+                                    Text(
+                                        text = strings.indNoMatchesHint,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = palette.textMuted,
+                                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp)
+                                    )
+                                }
+                            }
                             if (shownUserScripts.isNotEmpty()) {
                                 item(key = "user_pine_header") {
                                     Text(

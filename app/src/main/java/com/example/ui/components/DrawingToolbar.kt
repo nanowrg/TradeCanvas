@@ -1,19 +1,23 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -55,9 +59,11 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.filled.AddAlert
 import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.Brush
 import androidx.compose.material.icons.filled.CallSplit
+import androidx.compose.material.icons.filled.CenterFocusStrong
 import androidx.compose.material.icons.filled.ChangeHistory
 import androidx.compose.material.icons.filled.DateRange
 import androidx.compose.material.icons.filled.Draw
@@ -71,7 +77,10 @@ import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.Layers
 import androidx.compose.material.icons.filled.LinearScale
 import androidx.compose.material.icons.filled.RadioButtonUnchecked
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sell
+import androidx.compose.material.icons.filled.Visibility
+import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material.icons.filled.Waves
 import androidx.compose.material.icons.automirrored.filled.Comment
 import androidx.compose.material3.AlertDialog
@@ -102,6 +111,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import com.example.data.local.ChartDrawingEntity
 import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.AppStrings
@@ -180,6 +190,9 @@ fun ChartDrawingToolbarOverlay(
     canUndo: Boolean = false,
     canRedo: Boolean = false,
     continuousMode: Boolean = false,
+    magnetEnabled: Boolean = true,
+    hideAllDrawings: Boolean = false,
+    lockAllDrawings: Boolean = false,
     onToggleExpanded: () -> Unit,
     onSelectTool: (DrawingToolType) -> Unit,
     onSelectColor: (Long) -> Unit,
@@ -187,6 +200,9 @@ fun ChartDrawingToolbarOverlay(
     onUndo: () -> Unit = {},
     onRedo: () -> Unit = {},
     onToggleContinuousMode: () -> Unit = {},
+    onToggleMagnet: () -> Unit = {},
+    onToggleHideAll: () -> Unit = {},
+    onToggleLockAll: () -> Unit = {},
     onDeleteSelected: () -> Unit,
     onClearAll: () -> Unit,
     onOpenSideDrawer: () -> Unit = {},
@@ -320,6 +336,25 @@ fun ChartDrawingToolbarOverlay(
                             )
                         }
 
+                        // Magnet OHLC Snap toggle
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .testTag("draw_magnet_toggle")
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (magnetEnabled) palette.accentDim else palette.card)
+                                .border(1.dp, if (magnetEnabled) palette.accent else palette.border, RoundedCornerShape(6.dp))
+                                .clickable { onToggleMagnet() }
+                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                Icons.Default.MyLocation,
+                                contentDescription = strings.crosshairMagnetLabel,
+                                tint = if (magnetEnabled) palette.accent else palette.textSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+
                         // Continuous Draw mode toggle
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -334,6 +369,44 @@ fun ChartDrawingToolbarOverlay(
                             Icon(Icons.Default.Repeat, contentDescription = strings.drawContinuousMode, tint = if (continuousMode) palette.accent else palette.textSecondary, modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(3.dp))
                             Text(strings.drawContinuousMode, style = MaterialTheme.typography.labelSmall, color = if (continuousMode) palette.accent else palette.textSecondary)
+                        }
+
+                        // Lock All Drawings toggle
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .testTag("draw_lock_all_toggle")
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (lockAllDrawings) WarnOrange.copy(alpha = 0.22f) else palette.card)
+                                .border(1.dp, if (lockAllDrawings) WarnOrange else palette.border, RoundedCornerShape(6.dp))
+                                .clickable { onToggleLockAll() }
+                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                if (lockAllDrawings) Icons.Default.Lock else Icons.Default.LockOpen,
+                                contentDescription = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
+                                tint = if (lockAllDrawings) WarnOrange else palette.textSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
+                        }
+
+                        // Hide All Drawings toggle
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .testTag("draw_hide_all_toggle")
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(if (hideAllDrawings) palette.accentDim else palette.card)
+                                .border(1.dp, if (hideAllDrawings) palette.accent else palette.border, RoundedCornerShape(6.dp))
+                                .clickable { onToggleHideAll() }
+                                .padding(horizontal = 7.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                if (hideAllDrawings) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                contentDescription = if (hideAllDrawings) strings.drawShowAllDesc else strings.drawHideAllDesc,
+                                tint = if (hideAllDrawings) palette.accent else palette.textSecondary,
+                                modifier = Modifier.size(14.dp)
+                            )
                         }
 
                         // Undo / Redo
@@ -488,6 +561,41 @@ fun ChartDrawingToolbarOverlay(
                 }
             }
 
+            if (hideAllDrawings && drawingCount > 0 && !isExpanded) {
+                Surface(
+                    color = palette.accentDim,
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .testTag("quick_unhide_drawings_pill")
+                        .minimumInteractiveComponentSize()
+                        .border(1.dp, palette.accent, RoundedCornerShape(10.dp))
+                        .clickable { onToggleHideAll() }
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(Icons.Default.VisibilityOff, contentDescription = strings.drawShowAllDesc, tint = palette.accent, modifier = Modifier.size(14.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(strings.drawHiddenBadge, style = MaterialTheme.typography.labelSmall, color = palette.accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            if (lockAllDrawings && drawingCount > 0 && !isExpanded) {
+                Surface(
+                    color = WarnOrange.copy(alpha = 0.20f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .testTag("quick_unlock_all_pill")
+                        .minimumInteractiveComponentSize()
+                        .border(1.dp, WarnOrange, RoundedCornerShape(10.dp))
+                        .clickable { onToggleLockAll() }
+                ) {
+                    Box(modifier = Modifier.padding(7.dp), contentAlignment = Alignment.Center) {
+                        Icon(Icons.Default.Lock, contentDescription = strings.drawUnlockAllDesc, tint = WarnOrange, modifier = Modifier.size(14.dp))
+                    }
+                }
+            }
             if (canUndo && !isExpanded) {
                 Surface(
                     color = palette.card.copy(alpha = 0.92f),
@@ -609,6 +717,8 @@ fun DrawingPlacementBanner(
 @Composable
 fun DrawingQuickEditBar(
     drawing: ChartDrawingEntity,
+    minTick: Double = 0.01,
+    globalLocked: Boolean = false,
     onChangeColor: (Long) -> Unit,
     onCycleLineStyle: () -> Unit,
     onCycleStrokeWidth: () -> Unit,
@@ -619,12 +729,38 @@ fun DrawingQuickEditBar(
     onDelete: () -> Unit,
     onDismissSelection: () -> Unit,
     onNudge: (deltaBars: Int, deltaTicks: Int) -> Unit = { _, _ -> },
+    onCreateAlertAtDrawing: (Double) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     val style = DrawingLineStyle.fromName(drawing.lineStyle)
     val tool = DrawingToolType.fromName(drawing.toolType)
+    val effectivelyLocked = drawing.isLocked || globalLocked
+
+    val metricSummary = remember(drawing, tool, minTick) {
+        when (tool) {
+            DrawingToolType.LONG_POSITION, DrawingToolType.SHORT_POSITION -> {
+                val isLong = tool == DrawingToolType.LONG_POSITION
+                val (sl, tp) = DrawingMath.computeLongShortTargets(isLong, drawing.price1, drawing.price2, drawing.price3, minTick)
+                val tpPct = if (kotlin.math.abs(drawing.price1) > 1e-12) kotlin.math.abs(tp - drawing.price1) / drawing.price1 * 100.0 else 0.0
+                val slPct = if (kotlin.math.abs(drawing.price1) > 1e-12) kotlin.math.abs(drawing.price1 - sl) / drawing.price1 * 100.0 else 0.0
+                "${if (isLong) "LONG" else "SHORT"} ${DrawingMath.formatRR(drawing.price1, sl, tp)} · TP +${"%.2f".format(Locale.US, tpPct)}% · SL -${"%.2f".format(Locale.US, slPct)}%"
+            }
+            DrawingToolType.PRICE_RANGE, DrawingToolType.DATE_PRICE_RANGE, DrawingToolType.FORECAST -> {
+                val diff = drawing.price2 - drawing.price1
+                val pct = if (kotlin.math.abs(drawing.price1) > 1e-12) (diff / drawing.price1) * 100.0 else 0.0
+                val sign = if (diff >= 0.0) "+" else ""
+                "$sign${PineTechnicalLib.formatPrice(diff, minTick)} ($sign${"%.2f".format(Locale.US, pct)}%)"
+            }
+            else -> {
+                val displayLbl = DrawingMath.extractDisplayLabel(drawing.labelText)
+                if (displayLbl.isNotBlank()) {
+                    "$displayLbl · ${PineTechnicalLib.formatPrice(drawing.price1, minTick)}"
+                } else ""
+            }
+        }
+    }
 
     Surface(
         color = palette.surface.copy(alpha = 0.96f),
@@ -632,12 +768,21 @@ fun DrawingQuickEditBar(
         tonalElevation = 6.dp,
         modifier = modifier
             .testTag("drawing_quick_edit_bar")
-            .border(1.dp, if (drawing.isLocked) WarnOrange else palette.accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .border(1.dp, if (effectivelyLocked) WarnOrange else palette.accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
+            if (metricSummary.isNotBlank()) {
+                Text(
+                    text = metricSummary,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (effectivelyLocked) WarnOrange else palette.accent,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.testTag("quick_edit_metric_summary")
+                )
+            }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -702,7 +847,7 @@ fun DrawingQuickEditBar(
                 }
 
                 // Exact numeric coordinates button (for non-vertical tools when unlocked)
-                if (tool != DrawingToolType.VERTICAL_LINE && !drawing.isLocked) {
+                if (tool != DrawingToolType.VERTICAL_LINE && !effectivelyLocked) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -716,6 +861,24 @@ fun DrawingQuickEditBar(
                         Icon(Icons.Default.Straighten, contentDescription = strings.drawCoordsBtn, tint = palette.accent, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(3.dp))
                         Text(strings.drawCoordsBtn, style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
+                    }
+                }
+
+                // 1-tap Alert at drawing level
+                if (tool != DrawingToolType.VERTICAL_LINE && tool != DrawingToolType.DATE_RANGE) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .testTag("quick_edit_alert_button")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(WarnOrange.copy(alpha = 0.16f))
+                            .border(1.dp, WarnOrange.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .clickable { onCreateAlertAtDrawing(drawing.price1) }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Icon(Icons.Default.AddAlert, contentDescription = strings.drawAddAlertHere, tint = WarnOrange, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(strings.drawAddAlertHere, style = MaterialTheme.typography.labelSmall, color = WarnOrange, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -818,7 +981,7 @@ fun DrawingQuickEditBar(
             }
 
             // Micro-Nudge directional bar when unlocked
-            if (!drawing.isLocked) {
+            if (!effectivelyLocked) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -1027,95 +1190,310 @@ fun DrawingObjectsListDialog(
     drawings: List<ChartDrawingEntity>,
     selectedDrawingId: String?,
     minTick: Double,
+    hideAllDrawings: Boolean = false,
+    lockAllDrawings: Boolean = false,
+    onToggleHideAll: () -> Unit = {},
+    onToggleLockAll: () -> Unit = {},
     onSelect: (String) -> Unit,
+    onJumpToDrawing: (String) -> Unit = { onSelect(it) },
+    onEditLabel: (String) -> Unit = {},
     onToggleLock: (String) -> Unit,
     onDelete: (String) -> Unit,
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    var searchQuery by remember { mutableStateOf("") }
 
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        containerColor = palette.surface,
-        title = {
-            Text("${strings.drawObjectsListTitle} (${drawings.size})", color = palette.textPrimary)
-        },
-        text = {
-            if (drawings.isEmpty()) {
-                Text(strings.drawObjectsEmpty, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
-            } else {
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .heightIn(max = 360.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+    val filteredDrawings = remember(drawings, searchQuery, strings, minTick) {
+        val rev = drawings.reversed()
+        val q = searchQuery.trim()
+        if (q.isEmpty()) rev
+        else rev.filter { item ->
+            val tool = DrawingToolType.fromName(item.toolType)
+            val meta = drawingToolUiMeta(tool, strings)
+            val note = DrawingMath.extractDisplayLabel(item.labelText)
+            val priceStr = PineTechnicalLib.formatPrice(item.price1, minTick)
+            meta.label.contains(q, ignoreCase = true) ||
+                note.contains(q, ignoreCase = true) ||
+                priceStr.contains(q, ignoreCase = true)
+        }
+    }
+
+    BackHandler(onBack = onDismiss)
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(30f)
+            .background(Color.Black.copy(alpha = 0.56f))
+            .imePadding()
+            .clickable(
+                interactionSource = remember { MutableInteractionSource() },
+                indication = null,
+                onClick = onDismiss
+            )
+            .padding(horizontal = 16.dp, vertical = 24.dp)
+    ) {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(16.dp),
+            shadowElevation = 10.dp,
+            modifier = Modifier
+                .widthIn(min = 280.dp, max = 440.dp)
+                .fillMaxWidth()
+                .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = {}
+                )
+                .testTag("drawing_objects_list_dialog")
+        ) {
+            Column(
+                modifier = Modifier.padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    items(drawings.reversed(), key = { it.id }) { item ->
-                        val tool = DrawingToolType.fromName(item.toolType)
-                        val meta = drawingToolUiMeta(tool, strings)
-                        val isSel = item.id == selectedDrawingId
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(if (isSel) palette.accentDim else palette.card)
-                                .border(1.dp, if (isSel) palette.accent else palette.border, RoundedCornerShape(10.dp))
-                                .clickable {
-                                    onSelect(item.id)
-                                    onDismiss()
-                                }
-                                .padding(horizontal = 10.dp, vertical = 6.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Box(
+                    Text(
+                        text = "${strings.drawObjectsListTitle} (${drawings.size})",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = palette.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    IconButton(
+                        onClick = onDismiss,
+                        modifier = Modifier.size(32.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Close,
+                            contentDescription = "Close",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .testTag("objects_tree_hide_all")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (hideAllDrawings) palette.accentDim else palette.card)
+                            .border(1.dp, if (hideAllDrawings) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                            .clickable { onToggleHideAll() }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (hideAllDrawings) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            contentDescription = null,
+                            tint = if (hideAllDrawings) palette.accent else palette.textSecondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (hideAllDrawings) strings.drawShowAllDesc else strings.drawHideAllDesc,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (hideAllDrawings) palette.accent else palette.textPrimary
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .testTag("objects_tree_lock_all")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (lockAllDrawings) WarnOrange.copy(alpha = 0.2f) else palette.card)
+                            .border(1.dp, if (lockAllDrawings) WarnOrange else palette.border, RoundedCornerShape(8.dp))
+                            .clickable { onToggleLockAll() }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Icon(
+                            imageVector = if (lockAllDrawings) Icons.Default.Lock else Icons.Default.LockOpen,
+                            contentDescription = null,
+                            tint = if (lockAllDrawings) WarnOrange else palette.textSecondary,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (lockAllDrawings) WarnOrange else palette.textPrimary
+                        )
+                    }
+                }
+
+                if (drawings.isNotEmpty()) {
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text(strings.drawObjectsSearchHint, style = MaterialTheme.typography.bodySmall) },
+                        leadingIcon = {
+                            Icon(Icons.Default.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                        },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.border,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("objects_tree_search")
+                    )
+                }
+
+                if (filteredDrawings.isEmpty()) {
+                    Text(strings.drawObjectsEmpty, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 320.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        items(filteredDrawings, key = { it.id }) { item ->
+                            val tool = DrawingToolType.fromName(item.toolType)
+                            val meta = drawingToolUiMeta(tool, strings)
+                            val isSel = item.id == selectedDrawingId
+                            val note = DrawingMath.extractDisplayLabel(item.labelText)
+                            val priceSummary = if (tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION) {
+                                val (sl, tp) = DrawingMath.computeLongShortTargets(
+                                    tool == DrawingToolType.LONG_POSITION,
+                                    item.price1,
+                                    item.price2,
+                                    item.price3,
+                                    minTick
+                                )
+                                "${PineTechnicalLib.formatPrice(item.price1, minTick)} · ${DrawingMath.formatRR(item.price1, sl, tp)}"
+                            } else if (!tool.isSinglePoint && item.price2 != item.price1) {
+                                "${PineTechnicalLib.formatPrice(item.price1, minTick)} → ${PineTechnicalLib.formatPrice(item.price2, minTick)}"
+                            } else {
+                                PineTechnicalLib.formatPrice(item.price1, minTick)
+                            }
+                            val titleLine = if (note.isNotBlank()) "${meta.label} · $note" else meta.label
+
+                            Row(
                                 modifier = Modifier
-                                    .size(10.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(item.colorHex))
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Icon(meta.icon, contentDescription = meta.label, tint = if (isSel) palette.accent else palette.textSecondary, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(meta.label, style = MaterialTheme.typography.labelMedium, color = palette.textPrimary, fontWeight = FontWeight.Bold)
-                                Text(
-                                    text = PineTechnicalLib.formatPrice(item.price1, minTick),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.textSecondary
-                                )
-                            }
-                            IconButton(
-                                onClick = { onToggleLock(item.id) },
-                                modifier = Modifier.size(32.dp)
+                                    .fillMaxWidth()
+                                    .testTag("object_row_${item.id}")
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSel) palette.accentDim else palette.card)
+                                    .border(1.dp, if (isSel) palette.accent else palette.border, RoundedCornerShape(10.dp))
+                                    .clickable {
+                                        onSelect(item.id)
+                                        onDismiss()
+                                    }
+                                    .padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(
-                                    imageVector = if (item.isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
-                                    contentDescription = if (item.isLocked) strings.drawUnlock else strings.drawLock,
-                                    tint = if (item.isLocked) WarnOrange else palette.textMuted,
-                                    modifier = Modifier.size(16.dp)
+                                Box(
+                                    modifier = Modifier
+                                        .size(10.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(item.colorHex))
                                 )
-                            }
-                            IconButton(
-                                onClick = { onDelete(item.id) },
-                                modifier = Modifier.size(32.dp)
-                            ) {
-                                Icon(
-                                    Icons.Default.Delete,
-                                    contentDescription = strings.drawDeleteSelected,
-                                    tint = palette.bear,
-                                    modifier = Modifier.size(16.dp)
-                                )
+                                Spacer(Modifier.width(6.dp))
+                                Icon(meta.icon, contentDescription = meta.label, tint = if (isSel) palette.accent else palette.textSecondary, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = titleLine,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1
+                                    )
+                                    Text(
+                                        text = priceSummary,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary,
+                                        maxLines = 1
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        onJumpToDrawing(item.id)
+                                        onDismiss()
+                                    },
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .testTag("object_jump_${item.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.CenterFocusStrong,
+                                        contentDescription = strings.drawLocateOnChartDesc,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                                if (!tool.isFreehand) {
+                                    IconButton(
+                                        onClick = {
+                                            onDismiss()
+                                            onEditLabel(item.id)
+                                        },
+                                        modifier = Modifier
+                                            .size(30.dp)
+                                            .testTag("object_label_${item.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Edit,
+                                            contentDescription = strings.drawEditLabel,
+                                            tint = palette.textSecondary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onToggleLock(item.id) },
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .testTag("object_lock_${item.id}")
+                                ) {
+                                    Icon(
+                                        imageVector = if (item.isLocked || lockAllDrawings) Icons.Default.Lock else Icons.Default.LockOpen,
+                                        contentDescription = if (item.isLocked || lockAllDrawings) strings.drawUnlock else strings.drawLock,
+                                        tint = if (item.isLocked || lockAllDrawings) WarnOrange else palette.textMuted,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onDelete(item.id) },
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .testTag("object_delete_${item.id}")
+                                ) {
+                                    Icon(
+                                        Icons.Default.Delete,
+                                        contentDescription = strings.drawDeleteSelected,
+                                        tint = palette.bear,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
-        },
-        confirmButton = {
-            TextButton(onClick = onDismiss) {
-                Text("OK", color = palette.accent, fontWeight = FontWeight.Bold)
+
+                Row(
+                    horizontalArrangement = Arrangement.End,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    TextButton(onClick = onDismiss) {
+                        Text("OK", color = palette.accent, fontWeight = FontWeight.Bold)
+                    }
+                }
             }
         }
-    )
+    }
 }

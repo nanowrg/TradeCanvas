@@ -57,6 +57,7 @@ import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
@@ -95,8 +96,10 @@ import com.example.data.local.ChartDrawingEntity
 import com.example.data.local.CustomProviderEntity
 import com.example.data.local.PineScriptEntity
 import com.example.data.local.WatchlistEntity
+import com.example.data.network.SymbolCatalogService
 import com.example.data.repository.AlertDispatcher
 import com.example.engine.pine.DiagnosticSeverity
+import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.LocalStrings
 import com.example.i18n.stringsFor
 import com.example.model.StreamHealth
@@ -320,6 +323,16 @@ private fun DegenViewApp(
             val activeIndicatorCount = remember(uiState.indicatorModels, uiState.hiddenIndicatorIds) {
                 uiState.indicatorModels.count { it.scriptId !in uiState.hiddenIndicatorIds }
             }
+            val activeTickerQuote = uiState.watchlistTickers[
+                SymbolCatalogService.tickerKey(uiState.activeSymbolMeta.providerId, uiState.activeSymbolMeta.symbol)
+            ]
+            val isActiveFavorite = remember(watchlist, uiState.activeSymbolMeta.providerId, uiState.activeSymbolMeta.symbol) {
+                watchlist.any {
+                    it.exchange == uiState.activeSymbolMeta.providerId &&
+                        it.symbol.equals(uiState.activeSymbolMeta.symbol, ignoreCase = true) &&
+                        it.isFavorite
+                }
+            }
 
             Scaffold(
                 containerColor = palette.bgVoid,
@@ -328,7 +341,43 @@ private fun DegenViewApp(
                 } else {
                     WindowInsets.safeDrawing
                 },
-                snackbarHost = { SnackbarHost(snackbarHostState) },
+                snackbarHost = {
+                    SnackbarHost(snackbarHostState) { data ->
+                        Surface(
+                            color = palette.surface,
+                            shape = RoundedCornerShape(10.dp),
+                            tonalElevation = 6.dp,
+                            modifier = Modifier
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                                .border(1.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                                .testTag("terminal_snackbar_card")
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    text = data.visuals.message,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textPrimary,
+                                    modifier = Modifier.weight(1f)
+                                )
+                                val actionLabel = data.visuals.actionLabel
+                                if (!actionLabel.isNullOrBlank()) {
+                                    Spacer(Modifier.width(8.dp))
+                                    TextButton(onClick = { data.performAction() }) {
+                                        Text(
+                                            text = actionLabel,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = palette.accent,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                },
                 bottomBar = {
                     AnimatedVisibility(
                         visible = !useSideNavRail && showChromeBars,
@@ -428,7 +477,10 @@ private fun DegenViewApp(
                                         activeDrawer = ActiveDrawer.NONE
                                         vm.toggleZenMode()
                                     },
-                                    compactSingleRow = compactSingleTopRow
+                                    compactSingleRow = compactSingleTopRow,
+                                    activeTickerQuote = activeTickerQuote,
+                                    isActiveFavorite = isActiveFavorite,
+                                    onToggleActiveFavorite = { vm.toggleActiveSymbolFavorite() }
                                 )
                             }
 
@@ -460,6 +512,7 @@ private fun DegenViewApp(
                                     activeDrawer = ActiveDrawer.PINE_STUDIO
                                 },
                                 onOpenDrawingObjectsList = { showDrawingObjectsDialog = true },
+                                onOpenAlerts = { activeDrawer = ActiveDrawer.ALERTS },
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
@@ -596,7 +649,13 @@ private fun DegenViewApp(
                     drawings = drawings,
                     selectedDrawingId = uiState.selectedDrawingId,
                     minTick = uiState.activeSymbolMeta.minTick,
+                    hideAllDrawings = uiState.prefs.hideAllDrawings,
+                    lockAllDrawings = uiState.prefs.lockAllDrawings,
+                    onToggleHideAll = { vm.toggleHideAllDrawings() },
+                    onToggleLockAll = { vm.toggleLockAllDrawings() },
                     onSelect = { id -> vm.selectDrawing(id) },
+                    onJumpToDrawing = { id -> vm.jumpToDrawing(id) },
+                    onEditLabel = { id -> vm.requestEditDrawingNote(id) },
                     onToggleLock = { id -> vm.toggleDrawingLockById(id) },
                     onDelete = { id -> vm.deleteDrawingById(id) },
                     onDismiss = { showDrawingObjectsDialog = false }
@@ -629,6 +688,7 @@ private fun ChartViewportSection(
     onOpenSideDrawer: () -> Unit,
     onOpenPineStudio: () -> Unit,
     onOpenDrawingObjectsList: () -> Unit,
+    onOpenAlerts: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -706,9 +766,15 @@ private fun ChartViewportSection(
                 onOpenPineStudio()
             },
             onRemoveIndicator = { vm.removeIndicatorFromChart(it) },
+            onOpenIndicatorsDrawer = {
+                onSelectSideDrawerTab(1)
+                if (!sideDrawerOpen) onToggleSideDrawer()
+            },
             chartType = uiState.prefs.chartType,
             isCapturingSnapshot = isCapturingSnapshot,
             symbolLabel = uiState.activeSymbolMeta.displayName,
+            hideAllDrawings = uiState.prefs.hideAllDrawings,
+            lockAllDrawings = uiState.prefs.lockAllDrawings,
             modifier = Modifier.drawWithContent {
                 drawablesSnapshotLayer.record {
                     this@drawWithContent.drawContent()
@@ -729,6 +795,9 @@ private fun ChartViewportSection(
             canUndo = uiState.canUndoDrawing,
             canRedo = uiState.canRedoDrawing,
             continuousMode = uiState.continuousDrawingMode,
+            magnetEnabled = uiState.prefs.crosshairMagnet,
+            hideAllDrawings = uiState.prefs.hideAllDrawings,
+            lockAllDrawings = uiState.prefs.lockAllDrawings,
             onToggleExpanded = onToggleDrawingToolbarExpanded,
             onSelectTool = {
                 vm.setDrawingTool(it)
@@ -741,6 +810,9 @@ private fun ChartViewportSection(
             onUndo = { vm.undoDrawing() },
             onRedo = { vm.redoDrawing() },
             onToggleContinuousMode = { vm.toggleContinuousDrawingMode() },
+            onToggleMagnet = { vm.setCrosshairMagnet(!uiState.prefs.crosshairMagnet) },
+            onToggleHideAll = { vm.toggleHideAllDrawings() },
+            onToggleLockAll = { vm.toggleLockAllDrawings() },
             onDeleteSelected = { vm.deleteSelectedDrawing() },
             onClearAll = { vm.clearMarketDrawings() },
             onOpenSideDrawer = onOpenSideDrawer,
@@ -754,9 +826,11 @@ private fun ChartViewportSection(
                 )
         )
 
-        if (selectedDrawing != null && uiState.activeDrawingTool == DrawingToolType.NONE) {
+        if (selectedDrawing != null && !uiState.prefs.hideAllDrawings && uiState.activeDrawingTool == DrawingToolType.NONE) {
             DrawingQuickEditBar(
                 drawing = selectedDrawing,
+                minTick = uiState.activeSymbolMeta.minTick,
+                globalLocked = uiState.prefs.lockAllDrawings,
                 onChangeColor = { vm.updateSelectedDrawingColor(it) },
                 onCycleLineStyle = { vm.cycleSelectedDrawingLineStyle() },
                 onCycleStrokeWidth = { vm.cycleSelectedDrawingStrokeWidth() },
@@ -767,6 +841,7 @@ private fun ChartViewportSection(
                 onDelete = { vm.deleteSelectedDrawing() },
                 onDismissSelection = { vm.selectDrawing(null) },
                 onNudge = { dBars, dTicks -> vm.nudgeSelectedDrawing(dBars, dTicks) },
+                onCreateAlertAtDrawing = { p -> vm.addQuickPriceAlertAt(p) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(
@@ -891,28 +966,36 @@ private fun ChartViewportSection(
         )
 
         if (uiState.isZenMode) {
+            val zenPrice = uiState.visibleCandles.lastOrNull()?.close?.let {
+                PineTechnicalLib.formatPrice(it, uiState.activeSymbolMeta.minTick)
+            }
             Surface(
-                color = palette.surface.copy(alpha = 0.88f),
+                color = palette.surface.copy(alpha = 0.90f),
                 shape = RoundedCornerShape(10.dp),
                 tonalElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
                     .padding(top = 8.dp, end = 66.dp)
+                    .heightIn(min = 36.dp)
                     .testTag("exit_zen_mode_button")
                     .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
                     .clickable { vm.setZenMode(false) }
             ) {
                 Row(
-                    modifier = Modifier.padding(horizontal = 9.dp, vertical = 6.dp),
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Text(
-                        text = "${uiState.activeSymbolMeta.displayName} · ${uiState.prefs.activeTimeframe.label}",
+                        text = if (zenPrice != null) {
+                            "${uiState.activeSymbolMeta.displayName} · ${uiState.prefs.activeTimeframe.label} · $zenPrice"
+                        } else {
+                            "${uiState.activeSymbolMeta.displayName} · ${uiState.prefs.activeTimeframe.label}"
+                        },
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.textPrimary,
                         fontWeight = FontWeight.Bold
                     )
-                    Spacer(Modifier.width(5.dp))
+                    Spacer(Modifier.width(6.dp))
                     Icon(
                         imageVector = Icons.Default.FullscreenExit,
                         contentDescription = strings.zenModeExitDesc,
@@ -934,7 +1017,8 @@ private fun ChartViewportSection(
             }
         }
 
-        if (uiState.replay.isActive) {
+        if (uiState.replay.isActive && !uiState.replay.isPickingCut) {
+            val currentReplayBar = uiState.visibleCandles.lastOrNull()
             ReplayControlBar(
                 replay = uiState.replay,
                 onStepForward = { vm.stepReplayForward() },
@@ -943,6 +1027,10 @@ private fun ChartViewportSection(
                 onExitReplay = { vm.exitReplay() },
                 onStepBackward = { vm.stepReplayBackward() },
                 onJumpToBar = { vm.jumpReplayToIndex(it) },
+                currentBarTimeMs = currentReplayBar?.openTimeMs,
+                currentBarClose = currentReplayBar?.close,
+                minTick = uiState.activeSymbolMeta.minTick,
+                onRePickCut = { vm.startReplayPickMode() },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = subpaneReserveDp + 10.dp)
@@ -956,7 +1044,11 @@ private fun ChartViewportSection(
                 modifier = Modifier
                     .align(Alignment.TopCenter)
                     .padding(top = 8.dp, start = 12.dp, end = 12.dp)
-                    .clickable { vm.dismissAlertBanner() }
+                    .testTag("alert_triggered_banner")
+                    .clickable {
+                        vm.dismissAlertBanner()
+                        onOpenAlerts()
+                    }
             ) {
                 Row(
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
@@ -968,7 +1060,21 @@ private fun ChartViewportSection(
                         text = "${ev.symbol}: ${ev.title} — ${ev.message}",
                         style = MaterialTheme.typography.labelMedium,
                         color = palette.onAccent,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Icon(
+                        imageVector = Icons.Default.Close,
+                        contentDescription = "Dismiss",
+                        tint = palette.onAccent,
+                        modifier = Modifier
+                            .size(20.dp)
+                            .testTag("alert_banner_dismiss_button")
+                            .clickable { vm.dismissAlertBanner() }
+                            .padding(2.dp)
                     )
                 }
             }
@@ -1000,7 +1106,9 @@ private fun DrawerSheetContent(
             customProviders = customProviders,
             apiConnections = apiConnections,
             remoteCatalog = uiState.remoteCatalogSymbols,
+            tickerQuotes = uiState.watchlistTickers,
             isLoadingCatalog = uiState.isLoadingCatalog,
+            isLoadingTickers = uiState.isLoadingTickers,
             hiddenProviderIds = uiState.prefs.hiddenProviderIds,
             activeProviderId = uiState.activeSymbolMeta.providerId,
             activeSymbol = uiState.activeSymbolMeta.symbol,
@@ -1048,7 +1156,10 @@ private fun DrawerSheetContent(
             alertSoundEnabled = uiState.prefs.alertSoundEnabled,
             alertVibrateEnabled = uiState.prefs.alertVibrateEnabled,
             onSetAlertSound = { vm.setAlertSoundEnabled(it) },
-            onSetAlertVibrate = { vm.setAlertVibrateEnabled(it) }
+            onSetAlertVibrate = { vm.setAlertVibrateEnabled(it) },
+            onCloneRule = { vm.cloneAlertRule(it) },
+            onToggleAllRules = { vm.setAllAlertRulesEnabled(it) },
+            onClearPausedRules = { vm.clearPausedAlertRules() }
         )
         ActiveDrawer.SETTINGS -> SettingsSheet(
             prefs = uiState.prefs,
@@ -1078,7 +1189,8 @@ private fun DrawerSheetContent(
             onExportBackupJson = { cb -> vm.exportLocalBackupJson(cb) },
             onImportBackupJson = { json -> vm.importLocalBackupJson(json) },
             onNotifyMessage = { vm.showToast(it) },
-            onOpenPineManager = onOpenPineManager
+            onOpenPineManager = onOpenPineManager,
+            onResetChartVisualDefaults = { vm.resetChartVisualDefaults() }
         )
         ActiveDrawer.BROKERS_HUB -> BrokerConnectionsSheet(
             connections = apiConnections,
