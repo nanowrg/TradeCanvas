@@ -1,3 +1,5 @@
 <resources>
-    <string name="app_name">DegenView</string>
+    <string name="app_name">TradeCanvas</string>
+    <string name="credits_title">Créditos e inspiración</string>
+    <string name="credits_body">Inspirado conceptualmente en el proyecto open-source DegenView (github.com/nico-belloni/DegenView). Implementación nativa independiente en Kotlin y Jetpack Compose.</string>
 </resources>
