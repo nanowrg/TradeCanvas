@@ -14,10 +14,33 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
+      APP_NAME: TradingApp
       ANDROID_HOME: /usr/local/lib/android/sdk
       ANDROID_SDK_ROOT: /usr/local/lib/android/sdk
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Compute next version
+        id: version
+        run: |
+          set -euo pipefail
+          LAST_TAG=$(git tag -l "v*" | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | sort -V | tail -n 1 || true)
+          if [ -z "$LAST_TAG" ]; then
+            MAJOR=1
+            MINOR=0
+            PATCH=1
+          else
+            VER="${LAST_TAG#v}"
+            IFS='.' read -r MAJOR MINOR PATCH <<< "$VER"
+            PATCH=$((PATCH + 1))
+          fi
+          NEXT_TAG="v${MAJOR}.${MINOR}.${PATCH}"
+          VERSION_NAME="${MAJOR}.${MINOR}.${PATCH}"
+          VERSION_CODE=$((MAJOR * 10000 + MINOR * 100 + PATCH))
+          echo "tag=${NEXT_TAG}" >> "$GITHUB_OUTPUT"
+          echo "name=${VERSION_NAME}" >> "$GITHUB_OUTPUT"
+          echo "code=${VERSION_CODE}" >> "$GITHUB_OUTPUT"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -30,7 +53,7 @@ jobs:
         with:
           path: ~/.android-release
           key: release-keystore-v3-${{ github.repository }}
-      - name: Prepare keystores and signing config
+      - name: Prepare keystores and Gradle init config
         run: |
           set -euo pipefail
           if [ ! -f debug.keystore ]; then
@@ -105,17 +128,25 @@ jobs:
             keytool -genkeypair -noprompt -keystore ~/.android-release/my-upload-key.jks \
               -storepass "$STORE_PASS" -alias "$KEY_ALIAS" -keypass "$KEY_PASS" \
               -keyalg RSA -keysize 2048 -validity 10000 \
-              -dname "CN=Degenview Release,O=Degenview,C=CR"
+              -dname "CN=${APP_NAME} Release,O=${APP_NAME},C=CR"
           fi
           cp ~/.android-release/my-upload-key.jks ./my-upload-key.jks
           if [ -d app ]; then
             cp ~/.android-release/my-upload-key.jks ./app/my-upload-key.jks
           fi
-          cat << 'EOF' > /tmp/fix-signing.init.gradle.kts
+          printf 'val targetVersionCode = %s\nval targetVersionName = "%s"\n' \
+            "${{ steps.version.outputs.code }}" "${{ steps.version.outputs.name }}" > /tmp/fix-signing.init.gradle.kts
+          cat << 'EOF' >> /tmp/fix-signing.init.gradle.kts
           allprojects {
               afterEvaluate {
                   extensions.findByName("android")?.let { androidExt ->
                       try {
+                          val defaultConfig = androidExt.javaClass.getMethod("getDefaultConfig").invoke(androidExt)
+                          defaultConfig.javaClass.methods.firstOrNull { it.name == "setVersionCode" && it.parameterCount == 1 }
+                              ?.invoke(defaultConfig, targetVersionCode)
+                          defaultConfig.javaClass.methods.firstOrNull { it.name == "setVersionName" && it.parameterCount == 1 }
+                              ?.invoke(defaultConfig, targetVersionName)
+
                           val signingConfigs = androidExt.javaClass.getMethod("getSigningConfigs").invoke(androidExt)
                           val releaseConfig = signingConfigs.javaClass.getMethod("findByName", String::class.java).invoke(signingConfigs, "release")
                           if (releaseConfig != null) {
@@ -138,7 +169,7 @@ jobs:
                               }
                           }
                       } catch (e: Throwable) {
-                          println("Signing init fallback info: ${e.message}")
+                          println("Init config info: ${e.message}")
                       }
                   }
               }
@@ -149,16 +180,19 @@ jobs:
       - name: Verify and stage release APK
         run: |
           set -euo pipefail
-          SIGNED_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" ! -name "*-unsigned.apk" ! -name "Degenview-release.apk" | head -n 1)
+          FINAL_APK="app/build/outputs/apk/release/${APP_NAME}-${{ steps.version.outputs.tag }}.apk"
+          SIGNED_APK=$(find app/build/outputs/apk/release -maxdepth 1 -name "*.apk" ! -name "*-unsigned.apk" ! -name "${APP_NAME}-v*.apk" | head -n 1)
           if [ -z "$SIGNED_APK" ]; then
             echo "No signed release APK found" >&2
             exit 1
           fi
-          cp "$SIGNED_APK" app/build/outputs/apk/release/Degenview-release.apk
+          cp "$SIGNED_APK" "$FINAL_APK"
           BUILD_TOOLS=$(ls /usr/local/lib/android/sdk/build-tools | sort -V | tail -n 1)
-          /usr/local/lib/android/sdk/build-tools/$BUILD_TOOLS/apksigner verify --verbose app/build/outputs/apk/release/Degenview-release.apk
+          /usr/local/lib/android/sdk/build-tools/$BUILD_TOOLS/apksigner verify --verbose "$FINAL_APK"
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: latest
-          name: Latest Build
-          files: app/build/outputs/apk/release/Degenview-release.apk
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ env.APP_NAME }} ${{ steps.version.outputs.tag }}
+          generate_release_notes: true
+          make_latest: "true"
+          files: app/build/outputs/apk/release/${{ env.APP_NAME }}-${{ steps.version.outputs.tag }}.apk
