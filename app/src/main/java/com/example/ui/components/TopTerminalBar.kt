@@ -19,21 +19,21 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.filled.ShowChart
-import androidx.compose.material.icons.filled.CandlestickChart
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.Fullscreen
-import androidx.compose.material.icons.filled.FullscreenExit
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.Notifications
-import androidx.compose.material.icons.filled.PhotoCamera
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Save
-import androidx.compose.material.icons.filled.Star
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.rounded.CandlestickChart
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Fullscreen
+import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PhotoCamera
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -111,7 +111,8 @@ fun TopTerminalBar(
     // Module 4 (UI Overhaul): 24h Ticker Quote + Quick Favorite + Market Details popover
     activeTickerQuote: MarketTickerQuote? = null,
     isActiveFavorite: Boolean = false,
-    onToggleActiveFavorite: () -> Unit = {}
+    onToggleActiveFavorite: () -> Unit = {},
+    minimalHeaderMode: Boolean = false
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
@@ -136,7 +137,57 @@ fun TopTerminalBar(
         modifier = modifier.fillMaxWidth()
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
-            if (compactSingleRow) {
+            if (minimalHeaderMode) {
+                // Ultra-clean single-row TradingView-style header (~42dp): Ticker + Chart Type on left, Live Price & Status on right
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        modifier = Modifier.weight(1f, fill = false)
+                    ) {
+                        TickerSelectorCluster(
+                            symbolMeta = symbolMeta,
+                            canCycleSymbols = false,
+                            onOpenWatchlist = onOpenWatchlist,
+                            onPrevSymbol = onPrevSymbol,
+                            onNextSymbol = onNextSymbol,
+                            compact = true,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        MinimalChartTypePicker(
+                            chartType = chartType,
+                            chartMenuOpen = chartMenuOpen,
+                            onSetChartMenuOpen = { chartMenuOpen = it },
+                            onSelectChartType = onSelectChartType,
+                            strings = strings
+                        )
+                    }
+
+                    Spacer(Modifier.width(8.dp))
+
+                    LivePriceCluster(
+                        symbolMeta = symbolMeta,
+                        lastPrice = lastPrice,
+                        pctDelta = pctDelta,
+                        activeTickerQuote = activeTickerQuote,
+                        isActiveFavorite = isActiveFavorite,
+                        onToggleActiveFavorite = onToggleActiveFavorite,
+                        onOpenWatchlist = onOpenWatchlist,
+                        minTick = symbolMeta.minTick,
+                        streamHealth = streamHealth,
+                        isReplayActive = isReplayActive,
+                        isLoadingOlderHistory = isLoadingOlderHistory,
+                        onRetryStream = onRetryStream,
+                        inline = true
+                    )
+                }
+            } else if (compactSingleRow) {
                 // Landscape ultra-compact single-row terminal header (~46dp)
                 Row(
                     modifier = Modifier
@@ -335,7 +386,7 @@ private fun TickerSelectorCluster(
                     .clickable { onPrevSymbol() }
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowLeft,
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                     contentDescription = strings.prevSymbolDesc,
                     tint = palette.textSecondary,
                     modifier = Modifier.size(16.dp)
@@ -349,9 +400,9 @@ private fun TickerSelectorCluster(
                 .weight(1f, fill = false)
                 .testTag("ticker_selector_button")
                 .heightIn(min = 32.dp)
-                .clip(RoundedCornerShape(8.dp))
+                .clip(RoundedCornerShape(10.dp))
                 .background(palette.card)
-                .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
                 .pointerInput(canCycleSymbols) {
                     if (!canCycleSymbols) return@pointerInput
                     detectHorizontalDragGestures(
@@ -371,7 +422,7 @@ private fun TickerSelectorCluster(
                     )
                 }
                 .clickable { onOpenWatchlist() }
-                .padding(horizontal = if (compact) 7.dp else 8.dp, vertical = 4.dp)
+                .padding(horizontal = if (compact) 8.dp else 8.dp, vertical = 4.dp)
         ) {
             if (compact) {
                 Text(
@@ -391,7 +442,7 @@ private fun TickerSelectorCluster(
                 )
                 Spacer(Modifier.width(2.dp))
                 Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = strings.marketsTitle,
                     tint = palette.accent,
                     modifier = Modifier.size(15.dp)
@@ -409,7 +460,7 @@ private fun TickerSelectorCluster(
                         )
                         Spacer(Modifier.width(2.dp))
                         Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
                             contentDescription = strings.marketsTitle,
                             tint = palette.accent,
                             modifier = Modifier.size(15.dp)
@@ -438,7 +489,7 @@ private fun TickerSelectorCluster(
                     .clickable { onNextSymbol() }
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = strings.nextSymbolDesc,
                     tint = palette.textSecondary,
                     modifier = Modifier.size(16.dp)
@@ -622,7 +673,7 @@ private fun LivePriceCluster(
                         modifier = Modifier.size(30.dp).testTag("top_favorite_active_button")
                     ) {
                         Icon(
-                            imageVector = if (isActiveFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
+                            imageVector = if (isActiveFavorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,
                             contentDescription = strings.favoritesOnly,
                             tint = if (isActiveFavorite) palette.accent else palette.textMuted,
                             modifier = Modifier.size(18.dp)
@@ -725,11 +776,77 @@ private fun StreamStatusChip(
         if (canReconnect) {
             Spacer(Modifier.width(3.dp))
             Icon(
-                imageVector = Icons.Default.Refresh,
+                imageVector = Icons.Rounded.Refresh,
                 contentDescription = strings.reconnectStream,
                 tint = dotColor,
                 modifier = Modifier.size(11.dp)
             )
+        }
+    }
+}
+
+@Composable
+private fun MinimalChartTypePicker(
+    chartType: ChartType,
+    chartMenuOpen: Boolean,
+    onSetChartMenuOpen: (Boolean) -> Unit,
+    onSelectChartType: (ChartType) -> Unit,
+    strings: AppStrings
+) {
+    val palette = LocalDegenColors.current
+    val isLineFamily = chartType == ChartType.LINE ||
+        chartType == ChartType.AREA ||
+        chartType == ChartType.BASELINE ||
+        chartType == ChartType.KAGI
+    Box {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .testTag("chart_type_button")
+                .size(30.dp)
+                .clip(CircleShape)
+                .background(palette.accentDim.copy(alpha = 0.65f))
+                .border(1.dp, palette.accent.copy(alpha = 0.45f), CircleShape)
+                .clickable { onSetChartMenuOpen(true) }
+        ) {
+            Icon(
+                imageVector = if (isLineFamily) Icons.AutoMirrored.Rounded.ShowChart else Icons.Rounded.CandlestickChart,
+                contentDescription = strings.chartTypeTitle,
+                tint = palette.accent,
+                modifier = Modifier.size(16.dp)
+            )
+        }
+        DropdownMenu(
+            expanded = chartMenuOpen,
+            onDismissRequest = { onSetChartMenuOpen(false) },
+            modifier = Modifier.background(palette.surface)
+        ) {
+            ChartType.entries.forEach { ct ->
+                val selectedCt = ct == chartType
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = chartTypeLabel(ct, strings),
+                            color = if (selectedCt) palette.accent else palette.textPrimary,
+                            fontWeight = if (selectedCt) FontWeight.Bold else FontWeight.Normal
+                        )
+                    },
+                    trailingIcon = if (selectedCt) {
+                        {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = palette.accent,
+                                modifier = Modifier.size(16.dp)
+                            )
+                        }
+                    } else null,
+                    onClick = {
+                        onSelectChartType(ct)
+                        onSetChartMenuOpen(false)
+                    }
+                )
+            }
         }
     }
 }
@@ -796,7 +913,7 @@ private fun TimeframeAndTypeStrip(
                     .padding(horizontal = 5.dp, vertical = 4.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.KeyboardArrowDown,
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
                     contentDescription = strings.allTimeframesDesc,
                     tint = palette.textSecondary,
                     modifier = Modifier.size(15.dp)
@@ -821,7 +938,7 @@ private fun TimeframeAndTypeStrip(
                                 if (isSel) {
                                     Spacer(Modifier.width(6.dp))
                                     Icon(
-                                        imageVector = Icons.Default.Check,
+                                        imageVector = Icons.Rounded.Check,
                                         contentDescription = null,
                                         tint = palette.accent,
                                         modifier = Modifier.size(14.dp)
@@ -837,7 +954,7 @@ private fun TimeframeAndTypeStrip(
                                     .testTag("tf_star_${tf.code}")
                             ) {
                                 Icon(
-                                    imageVector = if (isPinned) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                    imageVector = if (isPinned) Icons.Rounded.Star else Icons.Outlined.StarBorder,
                                     contentDescription = strings.pinTimeframeDesc,
                                     tint = if (isPinned) palette.accent else palette.textMuted,
                                     modifier = Modifier.size(16.dp)
@@ -871,7 +988,7 @@ private fun TimeframeAndTypeStrip(
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 Icon(
-                    imageVector = if (isLineFamily) Icons.AutoMirrored.Filled.ShowChart else Icons.Default.CandlestickChart,
+                    imageVector = if (isLineFamily) Icons.AutoMirrored.Rounded.ShowChart else Icons.Rounded.CandlestickChart,
                     contentDescription = strings.chartTypeTitle,
                     tint = palette.accent,
                     modifier = Modifier.size(13.dp)
@@ -901,7 +1018,7 @@ private fun TimeframeAndTypeStrip(
                         trailingIcon = if (selectedCt) {
                             {
                                 Icon(
-                                    imageVector = Icons.Default.Check,
+                                    imageVector = Icons.Rounded.Check,
                                     contentDescription = null,
                                     tint = palette.accent,
                                     modifier = Modifier.size(16.dp)
@@ -1000,7 +1117,7 @@ private fun TopActionIconsStrip(
                 .padding(horizontal = 6.dp, vertical = 5.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.FastRewind,
+                imageVector = Icons.Rounded.FastRewind,
                 contentDescription = strings.replayTopBtnDesc,
                 tint = if (replayHighlighted) palette.accent else palette.textSecondary,
                 modifier = Modifier.size(16.dp)
@@ -1021,7 +1138,7 @@ private fun TopActionIconsStrip(
                     .padding(horizontal = 6.dp, vertical = 5.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Save,
+                    imageVector = Icons.Rounded.Save,
                     contentDescription = strings.saveSessionBtnDesc,
                     tint = palette.accent,
                     modifier = Modifier.size(16.dp)
@@ -1042,7 +1159,7 @@ private fun TopActionIconsStrip(
                 .padding(horizontal = 6.dp, vertical = 5.dp)
         ) {
             Icon(
-                imageVector = Icons.Default.PhotoCamera,
+                imageVector = Icons.Rounded.PhotoCamera,
                 contentDescription = strings.snapshotBtnDesc,
                 tint = palette.accent,
                 modifier = Modifier.size(16.dp)
@@ -1070,7 +1187,7 @@ private fun TopActionIconsStrip(
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Default.Notifications,
+                    imageVector = Icons.Rounded.NotificationsActive,
                     contentDescription = strings.navAlerts,
                     tint = if (activeAlertCount > 0) WarnOrange else palette.textSecondary,
                     modifier = Modifier.size(15.dp)
@@ -1113,7 +1230,7 @@ private fun ZenModeToggleButton(
             .padding(horizontal = 6.dp, vertical = 5.dp)
     ) {
         Icon(
-            imageVector = if (isZenMode) Icons.Default.FullscreenExit else Icons.Default.Fullscreen,
+            imageVector = if (isZenMode) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
             contentDescription = if (isZenMode) strings.zenModeExitDesc else strings.zenModeEnterDesc,
             tint = if (isZenMode) palette.accent else palette.textSecondary,
             modifier = Modifier.size(16.dp)

@@ -584,15 +584,21 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         overridesJson = script.inputOverridesJson
                     )
                 } else {
-                    pineInterpreter.evaluate(
+                    val evaluated = pineInterpreter.evaluate(
                         scriptId = script.id,
                         source = script.sourceCode,
                         candles = candles,
                         symbolMeta = meta,
                         timeframe = tf,
                         overridesJson = script.inputOverridesJson,
-                        h1Candles = h1
+                        h1Candles = h1,
+                        fallbackTitle = script.title
                     )
+                    if (!script.isBuiltIn && script.title.isNotBlank()) {
+                        evaluated.copy(scriptTitle = script.title)
+                    } else {
+                        evaluated
+                    }
                 }
             }
         }
@@ -631,15 +637,31 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectMarket(providerId: String, symbol: String) {
-        viewModelScope.launch {
+        _uiState.update { state ->
+            state.copy(
+                prefs = state.prefs.copy(activeProviderId = providerId, activeSymbol = symbol),
+                selectedDrawingId = null,
+                activeDrawingTool = DrawingToolType.NONE
+            )
+        }
+        launchPrefsWrite {
+            val meta = resolveSymbolMeta(providerId, symbol)
+            _uiState.update { state ->
+                state.copy(activeSymbolMeta = meta)
+            }
             prefsStore.setActiveMarket(providerId, symbol)
         }
     }
 
     fun selectTimeframe(tf: Timeframe) {
-        viewModelScope.launch {
+        _uiState.update { state ->
+            state.copy(
+                prefs = state.prefs.copy(activeTimeframe = tf),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
             prefsStore.setTimeframe(tf)
-            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
         }
     }
 
@@ -1644,9 +1666,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun createUserPineScript(name: String, rawCode: String) {
         val cleanName = name.trim().ifBlank { "Mi Script Pine" }
         val trimmedCode = rawCode.trim()
+        val hasDeclaration = Regex("""^\s*(indicator|strategy)\s*\(""", RegexOption.MULTILINE).containsMatchIn(trimmedCode)
+        val versionRegex = Regex("""^\s*//@version=\d+""", RegexOption.MULTILINE)
         val finalSource = when {
-            trimmedCode.isEmpty() -> "//@version=6\nindicator(\"$cleanName\", overlay=true)\nplot(ta.ema(close, 21), title=\"EMA 21\", color=color.lime)"
-            Regex("^\\s*//@version=\\d+", RegexOption.MULTILINE).containsMatchIn(trimmedCode) -> trimmedCode
+            trimmedCode.isEmpty() ->
+                "//@version=6\nindicator(\"$cleanName\", overlay=true)\nplot(ta.ema(close, 21), title=\"EMA 21\", color=color.lime)"
+            versionRegex.containsMatchIn(trimmedCode) && hasDeclaration -> trimmedCode
+            versionRegex.containsMatchIn(trimmedCode) && !hasDeclaration ->
+                versionRegex.replaceFirst(trimmedCode, "//@version=6\nindicator(\"$cleanName\", overlay=true)")
+            !hasDeclaration -> "//@version=6\nindicator(\"$cleanName\", overlay=true)\n$trimmedCode"
             else -> "//@version=6\n$trimmedCode"
         }
         viewModelScope.launch(Dispatchers.IO) {

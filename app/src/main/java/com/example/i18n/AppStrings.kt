@@ -419,6 +419,23 @@ sealed interface AppStrings {
     val settingsResetChartDefaults: String
     val settingsChartDefaultsResetMsg: String
     val settingsNoMatchesHint: String
+    // Expressive Bottom Bar, Wheel Pickers, Unified Menu & Terminal Log
+    val navWatchlistShort: String
+    val navMenu: String
+    val menuToolsSection: String
+    val menuMoreToolsDesc: String
+    val menuLogTile: String
+    val menuTerminalLogTitle: String
+    val menuPineConsoleTab: String
+    val menuAlertHistoryTab: String
+    val menuNoLogsHint: String
+    val menuRulerTile: String
+    val menuSnapshotTile: String
+    val menuIndicatorsTile: String
+    val menuGoToDateTile: String
+    val menuPineStudioTile: String
+    val menuClearLogsBtn: String
+    val wheelNoWatchlist: String
 }
 
 object SpanishStrings : AppStrings {
@@ -798,6 +815,22 @@ object SpanishStrings : AppStrings {
     override val settingsResetChartDefaults = "Restaurar defaults visuales del gráfico"
     override val settingsChartDefaultsResetMsg = "Apariencia del gráfico restaurada"
     override val settingsNoMatchesHint = "Sin ajustes que coincidan con la búsqueda."
+    override val navWatchlistShort = "Lista seg."
+    override val navMenu = "Menú"
+    override val menuToolsSection = "Herramientas del gráfico"
+    override val menuMoreToolsDesc = "Más herramientas"
+    override val menuLogTile = "Log"
+    override val menuTerminalLogTitle = "Log del Terminal"
+    override val menuPineConsoleTab = "Pine v6 & Consola"
+    override val menuAlertHistoryTab = "Alertas"
+    override val menuNoLogsHint = "Sin registros o errores recientes."
+    override val menuRulerTile = "Regla"
+    override val menuSnapshotTile = "Captura"
+    override val menuIndicatorsTile = "fx"
+    override val menuGoToDateTile = "Fecha/Hora"
+    override val menuPineStudioTile = "Pine v6"
+    override val menuClearLogsBtn = "Limpiar log"
+    override val wheelNoWatchlist = "Sin pares"
 }
 
 object EnglishStrings : AppStrings {
@@ -1177,6 +1210,22 @@ object EnglishStrings : AppStrings {
     override val settingsResetChartDefaults = "Reset chart visual defaults"
     override val settingsChartDefaultsResetMsg = "Chart visual defaults restored"
     override val settingsNoMatchesHint = "No settings match your search."
+    override val navWatchlistShort = "Watchlist"
+    override val navMenu = "Menu"
+    override val menuToolsSection = "Chart Tools"
+    override val menuMoreToolsDesc = "More tools"
+    override val menuLogTile = "Log"
+    override val menuTerminalLogTitle = "Terminal Log"
+    override val menuPineConsoleTab = "Pine v6 & Console"
+    override val menuAlertHistoryTab = "Alerts"
+    override val menuNoLogsHint = "No recent logs or errors."
+    override val menuRulerTile = "Ruler"
+    override val menuSnapshotTile = "Snapshot"
+    override val menuIndicatorsTile = "fx"
+    override val menuGoToDateTile = "Date/Time"
+    override val menuPineStudioTile = "Pine v6"
+    override val menuClearLogsBtn = "Clear log"
+    override val wheelNoWatchlist = "Empty"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

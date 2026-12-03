@@ -12,77 +12,77 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Redo
-import androidx.compose.material.icons.automirrored.filled.ShowChart
-import androidx.compose.material.icons.automirrored.filled.TrendingFlat
-import androidx.compose.material.icons.automirrored.filled.TrendingUp
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.ClearAll
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ControlCamera
-import androidx.compose.material.icons.filled.CropSquare
-import androidx.compose.material.icons.filled.Dehaze
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.FormatListNumbered
-import androidx.compose.material.icons.filled.Height
-import androidx.compose.material.icons.filled.HorizontalRule
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.LockOpen
-import androidx.compose.material.icons.filled.MyLocation
-import androidx.compose.material.icons.filled.NearMe
-import androidx.compose.material.icons.filled.NorthEast
-import androidx.compose.material.icons.filled.Repeat
-import androidx.compose.material.icons.filled.Straighten
-import androidx.compose.material.icons.filled.TextFields
-import androidx.compose.material.icons.filled.Timeline
-import androidx.compose.material.icons.filled.TrendingDown
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.UnfoldMore
-import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.AddAlert
-import androidx.compose.material.icons.filled.BarChart
-import androidx.compose.material.icons.filled.Brush
-import androidx.compose.material.icons.filled.CallSplit
-import androidx.compose.material.icons.filled.CenterFocusStrong
-import androidx.compose.material.icons.filled.ChangeHistory
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.Draw
-import androidx.compose.material.icons.filled.Functions
-import androidx.compose.material.icons.filled.Gesture
-import androidx.compose.material.icons.filled.GridOn
-import androidx.compose.material.icons.filled.Info
-import androidx.compose.material.icons.filled.Insights
-import androidx.compose.material.icons.filled.KeyboardArrowDown
-import androidx.compose.material.icons.filled.KeyboardArrowUp
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.LinearScale
-import androidx.compose.material.icons.filled.RadioButtonUnchecked
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Sell
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
-import androidx.compose.material.icons.filled.Waves
-import androidx.compose.material.icons.automirrored.filled.Comment
+import androidx.compose.material.icons.automirrored.rounded.Comment
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.Redo
+import androidx.compose.material.icons.automirrored.rounded.ShowChart
+import androidx.compose.material.icons.automirrored.rounded.TrendingFlat
+import androidx.compose.material.icons.automirrored.rounded.TrendingUp
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddAlert
+import androidx.compose.material.icons.rounded.BarChart
+import androidx.compose.material.icons.rounded.Brush
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CallSplit
+import androidx.compose.material.icons.rounded.CenterFocusStrong
+import androidx.compose.material.icons.rounded.ChangeHistory
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.ClearAll
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ControlCamera
+import androidx.compose.material.icons.rounded.CropSquare
+import androidx.compose.material.icons.rounded.Dehaze
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FormatListNumbered
+import androidx.compose.material.icons.rounded.Functions
+import androidx.compose.material.icons.rounded.Gesture
+import androidx.compose.material.icons.rounded.GridOn
+import androidx.compose.material.icons.rounded.Height
+import androidx.compose.material.icons.rounded.HorizontalRule
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Insights
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
+import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.LinearScale
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MyLocation
+import androidx.compose.material.icons.rounded.NearMe
+import androidx.compose.material.icons.rounded.NorthEast
+import androidx.compose.material.icons.rounded.RadioButtonUnchecked
+import androidx.compose.material.icons.rounded.Repeat
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.TextFields
+import androidx.compose.material.icons.rounded.Timeline
+import androidx.compose.material.icons.rounded.TrendingDown
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.UnfoldMore
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material.icons.rounded.Waves
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -131,51 +131,51 @@ data class DrawingToolUiMeta(
 )
 
 fun drawingToolUiMeta(tool: DrawingToolType, strings: AppStrings): DrawingToolUiMeta = when (tool) {
-    DrawingToolType.NONE -> DrawingToolUiMeta(tool, strings.toolCursor, Icons.Default.NearMe)
+    DrawingToolType.NONE -> DrawingToolUiMeta(tool, strings.toolCursor, Icons.Rounded.NearMe)
     // Lines & Rays
-    DrawingToolType.HORIZONTAL_LINE -> DrawingToolUiMeta(tool, strings.toolHorizontal, Icons.Default.HorizontalRule)
-    DrawingToolType.HORIZONTAL_RAY -> DrawingToolUiMeta(tool, strings.toolHorizRay, Icons.AutoMirrored.Filled.TrendingFlat)
-    DrawingToolType.VERTICAL_LINE -> DrawingToolUiMeta(tool, strings.toolVertical, Icons.Default.Height)
-    DrawingToolType.CROSS_LINE -> DrawingToolUiMeta(tool, strings.toolCrossLine, Icons.Default.ControlCamera)
-    DrawingToolType.TREND_LINE -> DrawingToolUiMeta(tool, strings.toolTrendLine, Icons.AutoMirrored.Filled.ShowChart)
-    DrawingToolType.RAY -> DrawingToolUiMeta(tool, strings.toolRay, Icons.AutoMirrored.Filled.TrendingUp)
-    DrawingToolType.EXTENDED_LINE -> DrawingToolUiMeta(tool, strings.toolExtended, Icons.Default.Timeline)
-    DrawingToolType.INFO_LINE -> DrawingToolUiMeta(tool, strings.toolInfoLine, Icons.Default.Info)
-    DrawingToolType.TREND_ANGLE -> DrawingToolUiMeta(tool, strings.toolTrendAngle, Icons.Default.Straighten)
-    DrawingToolType.ARROW_LINE -> DrawingToolUiMeta(tool, strings.toolArrow, Icons.Default.NorthEast)
+    DrawingToolType.HORIZONTAL_LINE -> DrawingToolUiMeta(tool, strings.toolHorizontal, Icons.Rounded.HorizontalRule)
+    DrawingToolType.HORIZONTAL_RAY -> DrawingToolUiMeta(tool, strings.toolHorizRay, Icons.AutoMirrored.Rounded.TrendingFlat)
+    DrawingToolType.VERTICAL_LINE -> DrawingToolUiMeta(tool, strings.toolVertical, Icons.Rounded.Height)
+    DrawingToolType.CROSS_LINE -> DrawingToolUiMeta(tool, strings.toolCrossLine, Icons.Rounded.ControlCamera)
+    DrawingToolType.TREND_LINE -> DrawingToolUiMeta(tool, strings.toolTrendLine, Icons.AutoMirrored.Rounded.ShowChart)
+    DrawingToolType.RAY -> DrawingToolUiMeta(tool, strings.toolRay, Icons.AutoMirrored.Rounded.TrendingUp)
+    DrawingToolType.EXTENDED_LINE -> DrawingToolUiMeta(tool, strings.toolExtended, Icons.Rounded.Timeline)
+    DrawingToolType.INFO_LINE -> DrawingToolUiMeta(tool, strings.toolInfoLine, Icons.Rounded.Info)
+    DrawingToolType.TREND_ANGLE -> DrawingToolUiMeta(tool, strings.toolTrendAngle, Icons.Rounded.Straighten)
+    DrawingToolType.ARROW_LINE -> DrawingToolUiMeta(tool, strings.toolArrow, Icons.Rounded.NorthEast)
     // Channels, Pitchfork, Fib & Gann
-    DrawingToolType.PARALLEL_CHANNEL -> DrawingToolUiMeta(tool, strings.toolChannel, Icons.Default.Dehaze)
-    DrawingToolType.REGRESSION_CHANNEL -> DrawingToolUiMeta(tool, strings.toolRegressionChannel, Icons.Default.LinearScale)
-    DrawingToolType.PITCHFORK -> DrawingToolUiMeta(tool, strings.toolPitchfork, Icons.Default.CallSplit)
-    DrawingToolType.FIB_RETRACEMENT -> DrawingToolUiMeta(tool, strings.toolFib, Icons.Default.FormatListNumbered)
-    DrawingToolType.FIB_EXTENSION -> DrawingToolUiMeta(tool, strings.toolFibExtension, Icons.Default.FormatListNumbered)
-    DrawingToolType.FIB_CHANNEL -> DrawingToolUiMeta(tool, strings.toolFibChannel, Icons.Default.Dehaze)
-    DrawingToolType.GANN_BOX -> DrawingToolUiMeta(tool, strings.toolGannBox, Icons.Default.GridOn)
+    DrawingToolType.PARALLEL_CHANNEL -> DrawingToolUiMeta(tool, strings.toolChannel, Icons.Rounded.Dehaze)
+    DrawingToolType.REGRESSION_CHANNEL -> DrawingToolUiMeta(tool, strings.toolRegressionChannel, Icons.Rounded.LinearScale)
+    DrawingToolType.PITCHFORK -> DrawingToolUiMeta(tool, strings.toolPitchfork, Icons.Rounded.CallSplit)
+    DrawingToolType.FIB_RETRACEMENT -> DrawingToolUiMeta(tool, strings.toolFib, Icons.Rounded.FormatListNumbered)
+    DrawingToolType.FIB_EXTENSION -> DrawingToolUiMeta(tool, strings.toolFibExtension, Icons.Rounded.FormatListNumbered)
+    DrawingToolType.FIB_CHANNEL -> DrawingToolUiMeta(tool, strings.toolFibChannel, Icons.Rounded.Dehaze)
+    DrawingToolType.GANN_BOX -> DrawingToolUiMeta(tool, strings.toolGannBox, Icons.Rounded.GridOn)
     // Patterns & Elliott Waves
-    DrawingToolType.XABCD_PATTERN -> DrawingToolUiMeta(tool, strings.toolXabcdPattern, Icons.Default.Insights)
-    DrawingToolType.HEAD_SHOULDERS -> DrawingToolUiMeta(tool, strings.toolHeadShoulders, Icons.Default.Insights)
-    DrawingToolType.ELLIOTT_IMPULSE -> DrawingToolUiMeta(tool, strings.toolElliottImpulse, Icons.Default.Waves)
-    DrawingToolType.ELLIOTT_CORRECTION -> DrawingToolUiMeta(tool, strings.toolElliottCorrection, Icons.Default.Waves)
+    DrawingToolType.XABCD_PATTERN -> DrawingToolUiMeta(tool, strings.toolXabcdPattern, Icons.Rounded.Insights)
+    DrawingToolType.HEAD_SHOULDERS -> DrawingToolUiMeta(tool, strings.toolHeadShoulders, Icons.Rounded.Insights)
+    DrawingToolType.ELLIOTT_IMPULSE -> DrawingToolUiMeta(tool, strings.toolElliottImpulse, Icons.Rounded.Waves)
+    DrawingToolType.ELLIOTT_CORRECTION -> DrawingToolUiMeta(tool, strings.toolElliottCorrection, Icons.Rounded.Waves)
     // Shapes, Brushes & Annotations
-    DrawingToolType.RECTANGLE -> DrawingToolUiMeta(tool, strings.toolRect, Icons.Default.CropSquare)
-    DrawingToolType.TRIANGLE -> DrawingToolUiMeta(tool, strings.toolTriangle, Icons.Default.ChangeHistory)
-    DrawingToolType.ELLIPSE -> DrawingToolUiMeta(tool, strings.toolEllipse, Icons.Default.RadioButtonUnchecked)
-    DrawingToolType.ARC -> DrawingToolUiMeta(tool, strings.toolArc, Icons.Default.Gesture)
-    DrawingToolType.CURVE -> DrawingToolUiMeta(tool, strings.toolCurve, Icons.Default.Gesture)
-    DrawingToolType.BRUSH -> DrawingToolUiMeta(tool, strings.toolBrush, Icons.Default.Brush)
-    DrawingToolType.HIGHLIGHTER -> DrawingToolUiMeta(tool, strings.toolHighlighter, Icons.Default.Draw)
-    DrawingToolType.TEXT_NOTE -> DrawingToolUiMeta(tool, strings.toolNote, Icons.Default.TextFields)
-    DrawingToolType.PRICE_LABEL -> DrawingToolUiMeta(tool, strings.toolPriceLabel, Icons.Default.Sell)
-    DrawingToolType.CALLOUT -> DrawingToolUiMeta(tool, strings.toolCallout, Icons.AutoMirrored.Filled.Comment)
-    DrawingToolType.ANCHORED_VWAP -> DrawingToolUiMeta(tool, strings.toolAnchoredVwap, Icons.Default.Functions)
+    DrawingToolType.RECTANGLE -> DrawingToolUiMeta(tool, strings.toolRect, Icons.Rounded.CropSquare)
+    DrawingToolType.TRIANGLE -> DrawingToolUiMeta(tool, strings.toolTriangle, Icons.Rounded.ChangeHistory)
+    DrawingToolType.ELLIPSE -> DrawingToolUiMeta(tool, strings.toolEllipse, Icons.Rounded.RadioButtonUnchecked)
+    DrawingToolType.ARC -> DrawingToolUiMeta(tool, strings.toolArc, Icons.Rounded.Gesture)
+    DrawingToolType.CURVE -> DrawingToolUiMeta(tool, strings.toolCurve, Icons.Rounded.Gesture)
+    DrawingToolType.BRUSH -> DrawingToolUiMeta(tool, strings.toolBrush, Icons.Rounded.Brush)
+    DrawingToolType.HIGHLIGHTER -> DrawingToolUiMeta(tool, strings.toolHighlighter, Icons.Rounded.Draw)
+    DrawingToolType.TEXT_NOTE -> DrawingToolUiMeta(tool, strings.toolNote, Icons.Rounded.TextFields)
+    DrawingToolType.PRICE_LABEL -> DrawingToolUiMeta(tool, strings.toolPriceLabel, Icons.Rounded.Sell)
+    DrawingToolType.CALLOUT -> DrawingToolUiMeta(tool, strings.toolCallout, Icons.AutoMirrored.Rounded.Comment)
+    DrawingToolType.ANCHORED_VWAP -> DrawingToolUiMeta(tool, strings.toolAnchoredVwap, Icons.Rounded.Functions)
     // Positions, Forecast & Measurement
-    DrawingToolType.LONG_POSITION -> DrawingToolUiMeta(tool, strings.toolLongRr, Icons.AutoMirrored.Filled.TrendingUp)
-    DrawingToolType.SHORT_POSITION -> DrawingToolUiMeta(tool, strings.toolShortRr, Icons.Default.TrendingDown)
-    DrawingToolType.PRICE_RANGE -> DrawingToolUiMeta(tool, strings.toolPriceRange, Icons.Default.UnfoldMore)
-    DrawingToolType.DATE_RANGE -> DrawingToolUiMeta(tool, strings.toolDateRange, Icons.Default.DateRange)
-    DrawingToolType.DATE_PRICE_RANGE -> DrawingToolUiMeta(tool, strings.toolDatePriceRange, Icons.Default.DateRange)
-    DrawingToolType.FORECAST -> DrawingToolUiMeta(tool, strings.toolForecast, Icons.Default.Timeline)
-    DrawingToolType.BARS_PATTERN -> DrawingToolUiMeta(tool, strings.toolBarsPattern, Icons.Default.BarChart)
+    DrawingToolType.LONG_POSITION -> DrawingToolUiMeta(tool, strings.toolLongRr, Icons.AutoMirrored.Rounded.TrendingUp)
+    DrawingToolType.SHORT_POSITION -> DrawingToolUiMeta(tool, strings.toolShortRr, Icons.Rounded.TrendingDown)
+    DrawingToolType.PRICE_RANGE -> DrawingToolUiMeta(tool, strings.toolPriceRange, Icons.Rounded.UnfoldMore)
+    DrawingToolType.DATE_RANGE -> DrawingToolUiMeta(tool, strings.toolDateRange, Icons.Rounded.CalendarMonth)
+    DrawingToolType.DATE_PRICE_RANGE -> DrawingToolUiMeta(tool, strings.toolDatePriceRange, Icons.Rounded.CalendarMonth)
+    DrawingToolType.FORECAST -> DrawingToolUiMeta(tool, strings.toolForecast, Icons.Rounded.Timeline)
+    DrawingToolType.BARS_PATTERN -> DrawingToolUiMeta(tool, strings.toolBarsPattern, Icons.Rounded.BarChart)
 }
 
 @Composable
@@ -207,6 +207,7 @@ fun ChartDrawingToolbarOverlay(
     onClearAll: () -> Unit,
     onOpenSideDrawer: () -> Unit = {},
     onOpenObjectsList: () -> Unit = {},
+    showCollapsedTogglePill: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -276,7 +277,7 @@ fun ChartDrawingToolbarOverlay(
                                 }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = strings.sideDrawerAll, tint = palette.accent, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Add, contentDescription = strings.sideDrawerAll, tint = palette.accent, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.height(2.dp))
                             Text(strings.sideDrawerAll, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = palette.accent)
                         }
@@ -306,7 +307,7 @@ fun ChartDrawingToolbarOverlay(
                             ) {
                                 if (isSel) {
                                     Icon(
-                                        Icons.Default.Check,
+                                        Icons.Rounded.Check,
                                         contentDescription = null,
                                         tint = if (swatchColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
                                         modifier = Modifier.size(12.dp)
@@ -348,7 +349,7 @@ fun ChartDrawingToolbarOverlay(
                                 .padding(horizontal = 7.dp, vertical = 4.dp)
                         ) {
                             Icon(
-                                Icons.Default.MyLocation,
+                                Icons.Rounded.MyLocation,
                                 contentDescription = strings.crosshairMagnetLabel,
                                 tint = if (magnetEnabled) palette.accent else palette.textSecondary,
                                 modifier = Modifier.size(14.dp)
@@ -366,7 +367,7 @@ fun ChartDrawingToolbarOverlay(
                                 .clickable { onToggleContinuousMode() }
                                 .padding(horizontal = 7.dp, vertical = 4.dp)
                         ) {
-                            Icon(Icons.Default.Repeat, contentDescription = strings.drawContinuousMode, tint = if (continuousMode) palette.accent else palette.textSecondary, modifier = Modifier.size(13.dp))
+                            Icon(Icons.Rounded.Repeat, contentDescription = strings.drawContinuousMode, tint = if (continuousMode) palette.accent else palette.textSecondary, modifier = Modifier.size(13.dp))
                             Spacer(Modifier.width(3.dp))
                             Text(strings.drawContinuousMode, style = MaterialTheme.typography.labelSmall, color = if (continuousMode) palette.accent else palette.textSecondary)
                         }
@@ -383,7 +384,7 @@ fun ChartDrawingToolbarOverlay(
                                 .padding(horizontal = 7.dp, vertical = 4.dp)
                         ) {
                             Icon(
-                                if (lockAllDrawings) Icons.Default.Lock else Icons.Default.LockOpen,
+                                if (lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                                 contentDescription = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
                                 tint = if (lockAllDrawings) WarnOrange else palette.textSecondary,
                                 modifier = Modifier.size(14.dp)
@@ -402,7 +403,7 @@ fun ChartDrawingToolbarOverlay(
                                 .padding(horizontal = 7.dp, vertical = 4.dp)
                         ) {
                             Icon(
-                                if (hideAllDrawings) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                if (hideAllDrawings) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                                 contentDescription = if (hideAllDrawings) strings.drawShowAllDesc else strings.drawHideAllDesc,
                                 tint = if (hideAllDrawings) palette.accent else palette.textSecondary,
                                 modifier = Modifier.size(14.dp)
@@ -420,7 +421,7 @@ fun ChartDrawingToolbarOverlay(
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                         ) {
                             Icon(
-                                Icons.AutoMirrored.Filled.Undo,
+                                Icons.AutoMirrored.Rounded.Undo,
                                 contentDescription = strings.drawUndo,
                                 tint = if (canUndo) palette.textPrimary else palette.textSecondary.copy(alpha = 0.35f),
                                 modifier = Modifier.size(14.dp)
@@ -436,7 +437,7 @@ fun ChartDrawingToolbarOverlay(
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                         ) {
                             Icon(
-                                Icons.AutoMirrored.Filled.Redo,
+                                Icons.AutoMirrored.Rounded.Redo,
                                 contentDescription = strings.drawRedo,
                                 tint = if (canRedo) palette.textPrimary else palette.textSecondary.copy(alpha = 0.35f),
                                 modifier = Modifier.size(14.dp)
@@ -454,7 +455,7 @@ fun ChartDrawingToolbarOverlay(
                                     .clickable { onDeleteSelected() }
                                     .padding(horizontal = 7.dp, vertical = 4.dp)
                             ) {
-                                Icon(Icons.Default.Delete, contentDescription = strings.drawDeleteSelected, tint = palette.bear, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Rounded.Delete, contentDescription = strings.drawDeleteSelected, tint = palette.bear, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(3.dp))
                                 Text(strings.drawDeleteSelected, style = MaterialTheme.typography.labelSmall, color = palette.bear)
                             }
@@ -471,7 +472,7 @@ fun ChartDrawingToolbarOverlay(
                                     .clickable { onOpenObjectsList() }
                                     .padding(horizontal = 7.dp, vertical = 4.dp)
                             ) {
-                                Icon(Icons.Default.Layers, contentDescription = strings.drawObjectsListBtn, tint = palette.accent, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Rounded.Layers, contentDescription = strings.drawObjectsListBtn, tint = palette.accent, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(3.dp))
                                 Text("${strings.drawObjectsListBtn} ($drawingCount)", style = MaterialTheme.typography.labelSmall, color = palette.accent)
                             }
@@ -486,7 +487,7 @@ fun ChartDrawingToolbarOverlay(
                                     .clickable { onClearAll() }
                                     .padding(horizontal = 7.dp, vertical = 4.dp)
                             ) {
-                                Icon(Icons.Default.ClearAll, contentDescription = strings.drawClearAll, tint = palette.textSecondary, modifier = Modifier.size(13.dp))
+                                Icon(Icons.Rounded.ClearAll, contentDescription = strings.drawClearAll, tint = palette.textSecondary, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(3.dp))
                                 Text(strings.drawClearAll, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                             }
@@ -501,42 +502,44 @@ fun ChartDrawingToolbarOverlay(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            Surface(
-                color = if (isExpanded || activeTool != DrawingToolType.NONE) palette.accent else palette.card.copy(alpha = 0.92f),
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .testTag("toggle_drawing_toolbar_button")
-                    .minimumInteractiveComponentSize()
-                    .border(
-                        1.dp,
-                        if (isExpanded || activeTool != DrawingToolType.NONE) palette.accent else palette.border,
-                        RoundedCornerShape(10.dp)
-                    )
-                    .clickable { onToggleExpanded() }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+            if (showCollapsedTogglePill || isExpanded || activeTool != DrawingToolType.NONE) {
+                Surface(
+                    color = if (isExpanded || activeTool != DrawingToolType.NONE) palette.accent else palette.card.copy(alpha = 0.92f),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier
+                        .testTag("toggle_drawing_toolbar_button")
+                        .minimumInteractiveComponentSize()
+                        .border(
+                            1.dp,
+                            if (isExpanded || activeTool != DrawingToolType.NONE) palette.accent else palette.border,
+                            RoundedCornerShape(10.dp)
+                        )
+                        .clickable { onToggleExpanded() }
                 ) {
-                    val activeBg = isExpanded || activeTool != DrawingToolType.NONE
-                    val activeLabel = if (activeTool != DrawingToolType.NONE) {
-                        drawingToolUiMeta(activeTool, strings).label
-                    } else {
-                        strings.drawToolsTitle
+                    Row(
+                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val activeBg = isExpanded || activeTool != DrawingToolType.NONE
+                        val activeLabel = if (activeTool != DrawingToolType.NONE) {
+                            drawingToolUiMeta(activeTool, strings).label
+                        } else {
+                            strings.drawToolsTitle
+                        }
+                        Icon(
+                            imageVector = if (isExpanded) Icons.Rounded.Close else Icons.Rounded.Edit,
+                            contentDescription = strings.drawToolsTitle,
+                            tint = if (activeBg) palette.onAccent else palette.accent,
+                            modifier = Modifier.size(15.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = activeLabel,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (activeBg) palette.onAccent else palette.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
                     }
-                    Icon(
-                        imageVector = if (isExpanded) Icons.Default.Close else Icons.Default.Edit,
-                        contentDescription = strings.drawToolsTitle,
-                        tint = if (activeBg) palette.onAccent else palette.accent,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(Modifier.width(4.dp))
-                    Text(
-                        text = activeLabel,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = if (activeBg) palette.onAccent else palette.textPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
                 }
             }
 
@@ -554,7 +557,7 @@ fun ChartDrawingToolbarOverlay(
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.Layers, contentDescription = strings.drawObjectsListBtn, tint = palette.accent, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.Layers, contentDescription = strings.drawObjectsListBtn, tint = palette.accent, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(3.dp))
                         Text("$drawingCount", style = MaterialTheme.typography.labelSmall, color = palette.textPrimary, fontWeight = FontWeight.Bold)
                     }
@@ -575,7 +578,7 @@ fun ChartDrawingToolbarOverlay(
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Default.VisibilityOff, contentDescription = strings.drawShowAllDesc, tint = palette.accent, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.VisibilityOff, contentDescription = strings.drawShowAllDesc, tint = palette.accent, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(3.dp))
                         Text(strings.drawHiddenBadge, style = MaterialTheme.typography.labelSmall, color = palette.accent, fontWeight = FontWeight.Bold)
                     }
@@ -592,11 +595,11 @@ fun ChartDrawingToolbarOverlay(
                         .clickable { onToggleLockAll() }
                 ) {
                     Box(modifier = Modifier.padding(7.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Default.Lock, contentDescription = strings.drawUnlockAllDesc, tint = WarnOrange, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.Lock, contentDescription = strings.drawUnlockAllDesc, tint = WarnOrange, modifier = Modifier.size(14.dp))
                     }
                 }
             }
-            if (canUndo && !isExpanded) {
+            if (showCollapsedTogglePill && canUndo && !isExpanded) {
                 Surface(
                     color = palette.card.copy(alpha = 0.92f),
                     shape = RoundedCornerShape(10.dp),
@@ -607,11 +610,11 @@ fun ChartDrawingToolbarOverlay(
                         .clickable { onUndo() }
                 ) {
                     Box(modifier = Modifier.padding(7.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = strings.drawUndo, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
+                        Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = strings.drawUndo, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
                     }
                 }
             }
-            if (canRedo && !isExpanded) {
+            if (showCollapsedTogglePill && canRedo && !isExpanded) {
                 Surface(
                     color = palette.card.copy(alpha = 0.92f),
                     shape = RoundedCornerShape(10.dp),
@@ -622,7 +625,7 @@ fun ChartDrawingToolbarOverlay(
                         .clickable { onRedo() }
                 ) {
                     Box(modifier = Modifier.padding(7.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Filled.Redo, contentDescription = strings.drawRedo, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
+                        Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = strings.drawRedo, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
                     }
                 }
             }
@@ -679,7 +682,7 @@ fun DrawingPlacementBanner(
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             ) {
                 Icon(
-                    Icons.Default.MyLocation,
+                    Icons.Rounded.MyLocation,
                     contentDescription = strings.crosshairMagnetLabel,
                     tint = if (magnetEnabled) palette.accent else palette.textSecondary,
                     modifier = Modifier.size(13.dp)
@@ -695,7 +698,7 @@ fun DrawingPlacementBanner(
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             ) {
                 Icon(
-                    Icons.Default.Repeat,
+                    Icons.Rounded.Repeat,
                     contentDescription = strings.drawContinuousMode,
                     tint = if (continuousMode) palette.accent else palette.textSecondary,
                     modifier = Modifier.size(13.dp)
@@ -708,7 +711,7 @@ fun DrawingPlacementBanner(
                     .clickable { onCancel() }
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             ) {
-                Icon(Icons.Default.Close, contentDescription = "Cancel drawing", tint = palette.bear, modifier = Modifier.size(14.dp))
+                Icon(Icons.Rounded.Close, contentDescription = "Cancel drawing", tint = palette.bear, modifier = Modifier.size(14.dp))
             }
         }
     }
@@ -806,7 +809,7 @@ fun DrawingQuickEditBar(
                     ) {
                         if (sel) {
                             Icon(
-                                Icons.Default.Check,
+                                Icons.Rounded.Check,
                                 contentDescription = null,
                                 tint = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
                                 modifier = Modifier.size(12.dp)
@@ -833,7 +836,7 @@ fun DrawingQuickEditBar(
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                 ) {
                     Icon(
-                        if (drawing.isLocked) Icons.Default.Lock else Icons.Default.LockOpen,
+                        if (drawing.isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                         contentDescription = if (drawing.isLocked) strings.drawUnlock else strings.drawLock,
                         tint = if (drawing.isLocked) WarnOrange else palette.textSecondary,
                         modifier = Modifier.size(13.dp)
@@ -858,7 +861,7 @@ fun DrawingQuickEditBar(
                             .clickable { onEditCoords() }
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
-                        Icon(Icons.Default.Straighten, contentDescription = strings.drawCoordsBtn, tint = palette.accent, modifier = Modifier.size(13.dp))
+                        Icon(Icons.Rounded.Straighten, contentDescription = strings.drawCoordsBtn, tint = palette.accent, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(3.dp))
                         Text(strings.drawCoordsBtn, style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
                     }
@@ -876,7 +879,7 @@ fun DrawingQuickEditBar(
                             .clickable { onCreateAlertAtDrawing(drawing.price1) }
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
-                        Icon(Icons.Default.AddAlert, contentDescription = strings.drawAddAlertHere, tint = WarnOrange, modifier = Modifier.size(13.dp))
+                        Icon(Icons.Rounded.AddAlert, contentDescription = strings.drawAddAlertHere, tint = WarnOrange, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(3.dp))
                         Text(strings.drawAddAlertHere, style = MaterialTheme.typography.labelSmall, color = WarnOrange, fontWeight = FontWeight.Bold)
                     }
@@ -931,7 +934,7 @@ fun DrawingQuickEditBar(
                         .clickable { onEditLabel() }
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                 ) {
-                    Icon(Icons.Default.Tune, contentDescription = strings.drawEditLabel, tint = palette.accent, modifier = Modifier.size(13.dp))
+                    Icon(Icons.Rounded.Tune, contentDescription = strings.drawEditLabel, tint = palette.accent, modifier = Modifier.size(13.dp))
                     Spacer(Modifier.width(3.dp))
                     Text(strings.drawEditLabel, style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
                 }
@@ -947,7 +950,7 @@ fun DrawingQuickEditBar(
                         .clickable { onDuplicate() }
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                 ) {
-                    Icon(Icons.Default.ContentCopy, contentDescription = strings.drawDuplicate, tint = palette.textSecondary, modifier = Modifier.size(13.dp))
+                    Icon(Icons.Rounded.ContentCopy, contentDescription = strings.drawDuplicate, tint = palette.textSecondary, modifier = Modifier.size(13.dp))
                     Spacer(Modifier.width(3.dp))
                     Text(strings.drawDuplicate, style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
                 }
@@ -963,7 +966,7 @@ fun DrawingQuickEditBar(
                         .clickable { onDelete() }
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                 ) {
-                    Icon(Icons.Default.Delete, contentDescription = strings.drawDeleteSelected, tint = palette.bear, modifier = Modifier.size(13.dp))
+                    Icon(Icons.Rounded.Delete, contentDescription = strings.drawDeleteSelected, tint = palette.bear, modifier = Modifier.size(13.dp))
                     Spacer(Modifier.width(3.dp))
                     Text(strings.drawDeleteSelected, style = MaterialTheme.typography.labelSmall, color = palette.bear)
                 }
@@ -976,7 +979,7 @@ fun DrawingQuickEditBar(
                         .clickable { onDismissSelection() }
                         .padding(5.dp)
                 ) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(14.dp))
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(14.dp))
                 }
             }
 
@@ -988,10 +991,10 @@ fun DrawingQuickEditBar(
                     modifier = Modifier.horizontalScroll(rememberScrollState())
                 ) {
                     listOf(
-                        Triple(Icons.Default.KeyboardArrowUp, strings.drawNudgeUp, 0 to 1),
-                        Triple(Icons.Default.KeyboardArrowDown, strings.drawNudgeDown, 0 to -1),
-                        Triple(Icons.AutoMirrored.Filled.KeyboardArrowLeft, strings.drawNudgeLeft, -1 to 0),
-                        Triple(Icons.AutoMirrored.Filled.KeyboardArrowRight, strings.drawNudgeRight, 1 to 0)
+                        Triple(Icons.Rounded.KeyboardArrowUp, strings.drawNudgeUp, 0 to 1),
+                        Triple(Icons.Rounded.KeyboardArrowDown, strings.drawNudgeDown, 0 to -1),
+                        Triple(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, strings.drawNudgeLeft, -1 to 0),
+                        Triple(Icons.AutoMirrored.Rounded.KeyboardArrowRight, strings.drawNudgeRight, 1 to 0)
                     ).forEach { (icon, desc, delta) ->
                         Box(
                             contentAlignment = Alignment.Center,
@@ -1271,7 +1274,7 @@ fun DrawingObjectsListDialog(
                         modifier = Modifier.size(32.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = Icons.Rounded.Close,
                             contentDescription = "Close",
                             tint = palette.textSecondary,
                             modifier = Modifier.size(18.dp)
@@ -1294,7 +1297,7 @@ fun DrawingObjectsListDialog(
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         Icon(
-                            imageVector = if (hideAllDrawings) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                            imageVector = if (hideAllDrawings) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
                             contentDescription = null,
                             tint = if (hideAllDrawings) palette.accent else palette.textSecondary,
                             modifier = Modifier.size(14.dp)
@@ -1317,7 +1320,7 @@ fun DrawingObjectsListDialog(
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         Icon(
-                            imageVector = if (lockAllDrawings) Icons.Default.Lock else Icons.Default.LockOpen,
+                            imageVector = if (lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                             contentDescription = null,
                             tint = if (lockAllDrawings) WarnOrange else palette.textSecondary,
                             modifier = Modifier.size(14.dp)
@@ -1337,7 +1340,7 @@ fun DrawingObjectsListDialog(
                         onValueChange = { searchQuery = it },
                         placeholder = { Text(strings.drawObjectsSearchHint, style = MaterialTheme.typography.bodySmall) },
                         leadingIcon = {
-                            Icon(Icons.Default.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                         },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -1430,7 +1433,7 @@ fun DrawingObjectsListDialog(
                                         .testTag("object_jump_${item.id}")
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.CenterFocusStrong,
+                                        imageVector = Icons.Rounded.CenterFocusStrong,
                                         contentDescription = strings.drawLocateOnChartDesc,
                                         tint = palette.accent,
                                         modifier = Modifier.size(15.dp)
@@ -1447,7 +1450,7 @@ fun DrawingObjectsListDialog(
                                             .testTag("object_label_${item.id}")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.Edit,
+                                            imageVector = Icons.Rounded.Edit,
                                             contentDescription = strings.drawEditLabel,
                                             tint = palette.textSecondary,
                                             modifier = Modifier.size(14.dp)
@@ -1461,7 +1464,7 @@ fun DrawingObjectsListDialog(
                                         .testTag("object_lock_${item.id}")
                                 ) {
                                     Icon(
-                                        imageVector = if (item.isLocked || lockAllDrawings) Icons.Default.Lock else Icons.Default.LockOpen,
+                                        imageVector = if (item.isLocked || lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                                         contentDescription = if (item.isLocked || lockAllDrawings) strings.drawUnlock else strings.drawLock,
                                         tint = if (item.isLocked || lockAllDrawings) WarnOrange else palette.textMuted,
                                         modifier = Modifier.size(15.dp)
@@ -1474,7 +1477,7 @@ fun DrawingObjectsListDialog(
                                         .testTag("object_delete_${item.id}")
                                 ) {
                                     Icon(
-                                        Icons.Default.Delete,
+                                        Icons.Rounded.Delete,
                                         contentDescription = strings.drawDeleteSelected,
                                         tint = palette.bear,
                                         modifier = Modifier.size(15.dp)

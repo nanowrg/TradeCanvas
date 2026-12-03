@@ -321,9 +321,16 @@ internal object PineV6BlockRuntime {
             val t = rl.text
             if (t.startsWith("indicator(") || t.startsWith("strategy(")) {
                 val args = PineInterpreter.extractParenArgsStatic(t)
-                if (args.isNotEmpty()) title = PineInterpreter.unquoteStatic(args[0])
+                val firstPositional = args.firstOrNull()?.takeIf { !it.contains("=") }
+                val namedTitle = args.firstOrNull { it.substringBefore("=").trim() == "title" }
+                    ?.substringAfter("=")?.trim()
+                val namedShort = args.firstOrNull { it.substringBefore("=").trim() == "shorttitle" }
+                    ?.substringAfter("=")?.trim()
+                val parsedTitle = (namedTitle ?: namedShort ?: firstPositional)
+                    ?.let { PineInterpreter.unquoteStatic(it) }?.trim()
+                if (!parsedTitle.isNullOrBlank()) title = parsedTitle
                 args.forEach { arg ->
-                    if (arg.contains("overlay")) {
+                    if (arg.substringBefore("=").trim() == "overlay") {
                         overlay = arg.substringAfter("=").trim().equals("true", ignoreCase = true)
                     }
                 }
@@ -642,14 +649,19 @@ internal object PineV6BlockRuntime {
         h1Candles: List<Candle> = emptyList(),
         symbolMeta: SymbolMeta,
         timeframe: Timeframe,
-        overridesJson: String
+        overridesJson: String,
+        fallbackTitle: String? = null
     ): IndicatorRenderModel {
         val program = getOrCompile(source)
+        val resolvedTitle = program.title
+            .takeIf { it.isNotBlank() && it != "Custom Pine v6" }
+            ?: fallbackTitle?.takeIf { it.isNotBlank() }
+            ?: "Custom Pine v6"
         val diagnostics = program.parseErrors.toMutableList()
         if (diagnostics.any { it.severity == DiagnosticSeverity.ERROR } || candles.isEmpty()) {
             return IndicatorRenderModel(
                 scriptId = scriptId,
-                scriptTitle = program.title,
+                scriptTitle = resolvedTitle,
                 diagnostics = diagnostics
             )
         }
@@ -663,7 +675,7 @@ internal object PineV6BlockRuntime {
             timeframe = timeframe,
             overrides = overrides
         )
-        return executor.run(scriptId, diagnostics)
+        return executor.run(scriptId, diagnostics, resolvedTitle)
     }
 
     private class StatefulTaTracker(val maxlen: Int = 512) {
@@ -753,7 +765,11 @@ internal object PineV6BlockRuntime {
         var currentBar = 0
         var callDepth = 0
 
-        fun run(scriptId: String, diagnostics: MutableList<PineDiagnostic>): IndicatorRenderModel {
+        fun run(
+            scriptId: String,
+            diagnostics: MutableList<PineDiagnostic>,
+            resolvedTitle: String = program.title
+        ): IndicatorRenderModel {
             try {
                 for (barIdx in 0 until n) {
                     currentBar = barIdx
@@ -805,7 +821,7 @@ internal object PineV6BlockRuntime {
 
             return IndicatorRenderModel(
                 scriptId = scriptId,
-                scriptTitle = program.title,
+                scriptTitle = resolvedTitle,
                 overlayPlots = overlayPlots,
                 subpanePlots = subpanePlots,
                 lines = finalLines,

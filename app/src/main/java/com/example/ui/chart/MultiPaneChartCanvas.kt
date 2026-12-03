@@ -34,27 +34,26 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.Undo
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.AddAlert
-import androidx.compose.material.icons.filled.ArrowDownward
-import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Check
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.CloseFullscreen
-import androidx.compose.material.icons.filled.DateRange
-import androidx.compose.material.icons.filled.DragIndicator
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
-import androidx.compose.material.icons.filled.FastRewind
-import androidx.compose.material.icons.filled.FitScreen
-import androidx.compose.material.icons.filled.KeyboardDoubleArrowRight
-import androidx.compose.material.icons.filled.Layers
-import androidx.compose.material.icons.filled.OpenInFull
-import androidx.compose.material.icons.filled.Straighten
-import androidx.compose.material.icons.filled.Tune
-import androidx.compose.material.icons.filled.Visibility
-import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.automirrored.rounded.Undo
+import androidx.compose.material.icons.rounded.Add
+import androidx.compose.material.icons.rounded.AddAlert
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.DragIndicator
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
+import androidx.compose.material.icons.rounded.Layers
+import androidx.compose.material.icons.rounded.OpenInFull
+import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -237,6 +236,9 @@ fun MultiPaneChartCanvas(
     symbolLabel: String = "",
     hideAllDrawings: Boolean = false,
     lockAllDrawings: Boolean = false,
+    showFloatingUtilityButtons: Boolean = true,
+    openGoToDateRequestTick: Int = 0,
+    toggleRulerRequestTick: Int = 0,
     modifier: Modifier = Modifier,
     viewportSnapshotState: State<ChartViewportState>? = null
 ) {
@@ -485,6 +487,24 @@ fun MultiPaneChartCanvas(
         crosshairSubpaneScriptId = null
         crosshairSubpanePlotTitle = null
         crosshairSubpaneValue = null
+    }
+
+    LaunchedEffect(openGoToDateRequestTick) {
+        if (openGoToDateRequestTick > 0) {
+            showGoToDateDialog = true
+        }
+    }
+
+    LaunchedEffect(toggleRulerRequestTick) {
+        if (toggleRulerRequestTick > 0) {
+            val next = !isRulerActive
+            isRulerActive = next
+            clearRulerPoints()
+            if (next) {
+                clearCrosshair()
+                draftDrawing = null
+            }
+        }
     }
 
     var flingJob by remember { mutableStateOf<Job?>(null) }
@@ -2251,7 +2271,7 @@ fun MultiPaneChartCanvas(
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Straighten,
+                        imageVector = Icons.Rounded.Straighten,
                         contentDescription = strings.rulerToolDesc,
                         tint = rTrendColor,
                         modifier = Modifier.size(16.dp)
@@ -2274,7 +2294,7 @@ fun MultiPaneChartCanvas(
                             .testTag("ruler_close_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = Icons.Rounded.Close,
                             contentDescription = strings.rulerClearBtn,
                             tint = palette.textSecondary,
                             modifier = Modifier.size(15.dp)
@@ -2294,7 +2314,7 @@ fun MultiPaneChartCanvas(
                     .align(Alignment.BottomEnd)
                     .padding(end = 68.dp, bottom = subpaneReserveDp + 6.dp)
             ) {
-                if (!isReplayPickingCut) {
+                if (!isReplayPickingCut && (showJumpToLatestUi || showFloatingUtilityButtons)) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
@@ -2313,12 +2333,12 @@ fun MultiPaneChartCanvas(
                             ) {
                                 Surface(
                                     color = palette.card.copy(alpha = 0.94f),
-                                    shape = RoundedCornerShape(7.dp),
-                                    modifier = Modifier.border(1.dp, palette.accent.copy(alpha = 0.75f), RoundedCornerShape(7.dp))
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier.border(1.dp, palette.accent.copy(alpha = 0.75f), RoundedCornerShape(9.dp))
                                 ) {
                                     Box(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
                                         Icon(
-                                            imageVector = Icons.Default.KeyboardDoubleArrowRight,
+                                            imageVector = Icons.Rounded.KeyboardDoubleArrowRight,
                                             contentDescription = strings.jumpToLatest,
                                             tint = palette.accent,
                                             modifier = Modifier.size(15.dp)
@@ -2327,59 +2347,61 @@ fun MultiPaneChartCanvas(
                                 }
                             }
                         }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("go_to_date_button")
-                                .clickable { showGoToDateDialog = true }
-                        ) {
-                            Surface(
-                                color = palette.card.copy(alpha = 0.92f),
-                                shape = RoundedCornerShape(7.dp),
-                                modifier = Modifier.border(1.dp, palette.border.copy(alpha = 0.8f), RoundedCornerShape(7.dp))
+                        if (showFloatingUtilityButtons) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("go_to_date_button")
+                                    .clickable { showGoToDateDialog = true }
                             ) {
-                                Box(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
-                                    Icon(
-                                        imageVector = Icons.Default.DateRange,
-                                        contentDescription = strings.goToDateDesc,
-                                        tint = palette.textPrimary,
-                                        modifier = Modifier.size(15.dp)
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .minimumInteractiveComponentSize()
-                                .testTag("chart_ruler_toggle")
-                                .clickable {
-                                    val next = !isRulerActive
-                                    isRulerActive = next
-                                    clearRulerPoints()
-                                    if (next) {
-                                        clearCrosshair()
-                                        draftDrawing = null
+                                Surface(
+                                    color = palette.card.copy(alpha = 0.92f),
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier.border(1.dp, palette.border.copy(alpha = 0.8f), RoundedCornerShape(9.dp))
+                                ) {
+                                    Box(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CalendarMonth,
+                                            contentDescription = strings.goToDateDesc,
+                                            tint = palette.textPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
                                     }
                                 }
-                        ) {
-                            Surface(
-                                color = if (isRulerActive) palette.accentDim else palette.card.copy(alpha = 0.92f),
-                                shape = RoundedCornerShape(7.dp),
-                                modifier = Modifier.border(
-                                    1.dp,
-                                    if (isRulerActive) palette.accent else palette.border.copy(alpha = 0.8f),
-                                    RoundedCornerShape(7.dp)
-                                )
+                            }
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("chart_ruler_toggle")
+                                    .clickable {
+                                        val next = !isRulerActive
+                                        isRulerActive = next
+                                        clearRulerPoints()
+                                        if (next) {
+                                            clearCrosshair()
+                                            draftDrawing = null
+                                        }
+                                    }
                             ) {
-                                Box(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
-                                    Icon(
-                                        imageVector = Icons.Default.Straighten,
-                                        contentDescription = strings.rulerToolDesc,
-                                        tint = if (isRulerActive) palette.accent else palette.textPrimary,
-                                        modifier = Modifier.size(15.dp)
+                                Surface(
+                                    color = if (isRulerActive) palette.accentDim else palette.card.copy(alpha = 0.92f),
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier.border(
+                                        1.dp,
+                                        if (isRulerActive) palette.accent else palette.border.copy(alpha = 0.8f),
+                                        RoundedCornerShape(9.dp)
                                     )
+                                ) {
+                                    Box(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Straighten,
+                                            contentDescription = strings.rulerToolDesc,
+                                            tint = if (isRulerActive) palette.accent else palette.textPrimary,
+                                            modifier = Modifier.size(15.dp)
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -2489,7 +2511,7 @@ fun MultiPaneChartCanvas(
                             .clickable { legendExpanded = !legendExpanded }
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Layers,
+                            imageVector = Icons.Rounded.Layers,
                             contentDescription = strings.indLegendTitle,
                             tint = palette.accent,
                             modifier = Modifier.size(13.dp)
@@ -2500,7 +2522,7 @@ fun MultiPaneChartCanvas(
                             color = palette.textPrimary
                         )
                         Icon(
-                            imageVector = if (legendExpanded) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                            imageVector = if (legendExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                             contentDescription = strings.indLegendTitle,
                             tint = palette.textSecondary,
                             modifier = Modifier.size(14.dp)
@@ -2571,7 +2593,7 @@ fun MultiPaneChartCanvas(
                                         color = if (viewportShowSubpane) palette.accent else palette.textSecondary
                                     )
                                     Icon(
-                                        imageVector = if (viewportShowSubpane) Icons.Default.ExpandMore else Icons.Default.ExpandLess,
+                                        imageVector = if (viewportShowSubpane) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
                                         contentDescription = strings.toggleSubpanesLabel,
                                         tint = if (viewportShowSubpane) palette.accent else palette.textSecondary,
                                         modifier = Modifier.size(13.dp)
@@ -2600,7 +2622,7 @@ fun MultiPaneChartCanvas(
                                             .padding(horizontal = 6.dp, vertical = 3.dp)
                                     ) {
                                         Icon(
-                                            imageVector = if (isSubpaneExpanded) Icons.Default.CloseFullscreen else Icons.Default.OpenInFull,
+                                            imageVector = if (isSubpaneExpanded) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
                                             contentDescription = if (isSubpaneExpanded) strings.subpaneRestoreDesc else strings.subpaneMaximizeDesc,
                                             tint = if (isSubpaneExpanded) palette.accent else palette.textSecondary,
                                             modifier = Modifier.size(12.dp)
@@ -2686,7 +2708,7 @@ fun MultiPaneChartCanvas(
                                             .clickable { onMoveSubpaneIndicator(model.scriptId, -1) }
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.ArrowUpward,
+                                            imageVector = Icons.Rounded.ArrowUpward,
                                             contentDescription = strings.indMoveUp,
                                             tint = palette.textSecondary,
                                             modifier = Modifier.size(12.dp)
@@ -2702,7 +2724,7 @@ fun MultiPaneChartCanvas(
                                             .clickable { onMoveSubpaneIndicator(model.scriptId, +1) }
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Default.ArrowDownward,
+                                            imageVector = Icons.Rounded.ArrowDownward,
                                             contentDescription = strings.indMoveDown,
                                             tint = palette.textSecondary,
                                             modifier = Modifier.size(12.dp)
@@ -2716,7 +2738,7 @@ fun MultiPaneChartCanvas(
                                         .clickable { onToggleIndicatorVisibility(model.scriptId) }
                                 ) {
                                     Icon(
-                                        imageVector = if (isHidden) Icons.Default.Visibility else Icons.Default.VisibilityOff,
+                                        imageVector = if (isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
                                         contentDescription = if (isHidden) strings.indShow else strings.indHide,
                                         tint = if (isHidden) palette.accent else palette.textSecondary,
                                         modifier = Modifier.size(13.dp)
@@ -2745,7 +2767,7 @@ fun MultiPaneChartCanvas(
                                         }
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.AddAlert,
+                                        imageVector = Icons.Rounded.AddAlert,
                                         contentDescription = strings.alertQuickIndTitle,
                                         tint = WarnOrange,
                                         modifier = Modifier.size(13.dp)
@@ -2758,7 +2780,7 @@ fun MultiPaneChartCanvas(
                                         .clickable { onOpenIndicatorSettings(model.scriptId) }
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Tune,
+                                        imageVector = Icons.Rounded.Tune,
                                         contentDescription = model.scriptTitle,
                                         tint = palette.accent,
                                         modifier = Modifier.size(13.dp)
@@ -2771,7 +2793,7 @@ fun MultiPaneChartCanvas(
                                         .clickable { onRemoveIndicator(model.scriptId) }
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Default.Close,
+                                        imageVector = Icons.Rounded.Close,
                                         contentDescription = strings.indRemove,
                                         tint = palette.bear,
                                         modifier = Modifier.size(13.dp)
@@ -2911,7 +2933,7 @@ fun MultiPaneChartCanvas(
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
-                                    imageVector = Icons.Default.Add,
+                                    imageVector = Icons.Rounded.Add,
                                     contentDescription = strings.alertPlusDesc,
                                     tint = Color(0xFF0D1117),
                                     modifier = Modifier.size(18.dp)
@@ -2966,7 +2988,7 @@ fun MultiPaneChartCanvas(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
-                    Icon(Icons.Default.FastRewind, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(15.dp))
+                    Icon(Icons.Rounded.FastRewind, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(15.dp))
                     Text(
                         text = strings.replaySelectPrompt,
                         style = MaterialTheme.typography.labelMedium,
@@ -3042,7 +3064,7 @@ fun MultiPaneChartCanvas(
                                 .minimumInteractiveComponentSize()
                                 .testTag("confirm_replay_cut_button")
                         ) {
-                            Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(strings.replayConfirmCutBtn, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                         }
@@ -3056,7 +3078,7 @@ fun MultiPaneChartCanvas(
                                 .padding(horizontal = 8.dp, vertical = 8.dp)
                                 .testTag("cancel_replay_pick_button")
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = strings.replayExit, tint = palette.bear, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = strings.replayExit, tint = palette.bear, modifier = Modifier.size(16.dp))
                         }
                     }
                 }
@@ -3112,7 +3134,7 @@ fun MultiPaneChartCanvas(
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                                 .testTag("undo_drawing_p1_button")
                         ) {
-                            Icon(Icons.AutoMirrored.Filled.Undo, contentDescription = strings.drawUndoP1Btn, tint = palette.textPrimary, modifier = Modifier.size(14.dp))
+                            Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = strings.drawUndoP1Btn, tint = palette.textPrimary, modifier = Modifier.size(14.dp))
                             Spacer(Modifier.width(3.dp))
                             Text(strings.drawUndoP1Btn, style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
                         }
@@ -3213,7 +3235,7 @@ fun MultiPaneChartCanvas(
                             .minimumInteractiveComponentSize()
                             .testTag("confirm_drawing_aim_button")
                     ) {
-                        Icon(Icons.Default.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(btnLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
                     }
@@ -3342,7 +3364,7 @@ private fun PineDashboardOverlay(
                 if (showDragHandle) {
                     if (r == 0) {
                         Icon(
-                            imageVector = Icons.Default.DragIndicator,
+                            imageVector = Icons.Rounded.DragIndicator,
                             contentDescription = "Drag Dashboard",
                             tint = palette.textSecondary.copy(alpha = 0.7f),
                             modifier = Modifier.size(11.dp)
@@ -4624,7 +4646,7 @@ private fun OnChartQuickAlertPopover(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.AddAlert,
+                        imageVector = Icons.Rounded.AddAlert,
                         contentDescription = strings.alertQuickTitle,
                         tint = WarnOrange,
                         modifier = Modifier.size(18.dp)
@@ -4644,7 +4666,7 @@ private fun OnChartQuickAlertPopover(
                         .clickable { onDismiss() }
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Close,
+                        imageVector = Icons.Rounded.Close,
                         contentDescription = "Close",
                         tint = palette.textSecondary,
                         modifier = Modifier.size(18.dp)
@@ -4981,7 +5003,7 @@ private fun GoToDateDialog(
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.DateRange,
+                            imageVector = Icons.Rounded.CalendarMonth,
                             contentDescription = strings.goToDateTitle,
                             tint = palette.accent,
                             modifier = Modifier.size(20.dp)
@@ -5000,7 +5022,7 @@ private fun GoToDateDialog(
                             .clickable(onClick = onDismiss)
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Close,
+                            imageVector = Icons.Rounded.Close,
                             contentDescription = "Close",
                             tint = palette.textSecondary,
                             modifier = Modifier.size(18.dp)

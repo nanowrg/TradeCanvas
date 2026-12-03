@@ -11,6 +11,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.DegenDatabase
 import com.example.data.local.LocalBackupManager
@@ -57,20 +59,38 @@ class MainActivityAuditTest {
     fun mainActivity_launchesAndNavigatesCoreSheetsWithoutCrash() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("multi_pane_chart_canvas").assertIsDisplayed()
-        composeRule.onNodeWithTag("top_replay_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("top_alerts_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("symbol_wheel_picker").assertIsDisplayed()
+        composeRule.onNodeWithTag("timeframe_wheel_picker").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_watchlist").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_chart").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_settings").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_replay_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("top_alerts_button").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_replay").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_alerts").assertDoesNotExist()
 
-        // Verify Watchlist / Markets sheet opens and closes cleanly
-        composeRule.onNodeWithTag("ticker_selector_button").performClick()
+        // Verify Watchlist opens via slim bottom bar and closes cleanly
+        composeRule.onNodeWithTag("nav_watchlist").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("watchlist_search_input").assertIsDisplayed()
         composeRule.onNodeWithTag("close_watchlist_button").performClick()
         composeRule.waitForIdle()
 
-        // Open Alerts from TopTerminalBar next to Snapshot, test webhook validation, and close cleanly
-        composeRule.onNodeWithTag("top_alerts_button").performClick()
+        // Open Menu (nav_settings), verify unified loose tools grid & Alerts flow
+        composeRule.onNodeWithTag("nav_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_2").assertDoesNotExist()
+        composeRule.onNodeWithTag("menu_alerts_tile").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_ruler_tile").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_snapshot_tile").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_indicators_tile").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_replay_tile").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_go_to_date_tile").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_log_tile").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_pine_studio_tile").assertIsDisplayed()
+
+        // Open Alerts from Menu, test webhook validation, and close cleanly
+        composeRule.onNodeWithTag("menu_alerts_tile").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("webhook_url_input").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("webhook_url_input").performTextInput("http://127.0.0.1:8080/hook")
@@ -78,18 +98,30 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("close_alerts_button").performClick()
         composeRule.waitForIdle()
 
-        // Navigate to Settings tab, verify Alerts sub-tab was removed, open Pine Script v6 Hub, and close cleanly
+        // Open Menu -> Terminal Log dialog, switch tabs, and close cleanly
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_2").assertDoesNotExist()
+        composeRule.onNodeWithTag("menu_log_tile").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("terminal_log_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("log_tab_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("close_terminal_log_btn").performClick()
+        composeRule.waitForIdle()
+
+        // Open Menu -> Pine Script v6 Hub, and close cleanly
+        composeRule.onNodeWithTag("nav_settings").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("open_pine_manager_from_settings").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("close_pine_studio_button").performClick()
         composeRule.waitForIdle()
 
-        // Return to Chart and toggle drawing toolbar
+        // Return to Chart and toggle drawing toolbar via bottom strip button
+        composeRule.onNodeWithTag("nav_chart").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("multi_pane_chart_canvas").assertIsDisplayed()
-        composeRule.onNodeWithTag("toggle_drawing_toolbar_button").performClick()
+        composeRule.onNodeWithTag("bottom_draw_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("draw_tool_NONE").assertIsDisplayed()
         composeRule.onNodeWithTag("draw_undo_button").performScrollTo().assertIsDisplayed()
@@ -342,44 +374,64 @@ class MainActivityAuditTest {
     @Test
     fun module1UiOverhaul_fxZenFavoriteTimeframesAndSymbolCycle() {
         composeRule.waitForIdle()
+        val vm = androidx.lifecycle.ViewModelProvider(composeRule.activity)[com.example.viewmodel.TerminalViewModel::class.java]
 
-        // 1. Direct 'fx' Indicators button opens Side Drawer straight to Indicators tab
+        // 1. Direct 'fx' Indicators button in bottom bar opens Side Drawer straight to Indicators tab
         composeRule.onNodeWithTag("top_indicators_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("side_drawer_tab_1").assertIsDisplayed()
         composeRule.onNodeWithTag("close_side_drawer_button").performClick()
         composeRule.waitForIdle()
 
-        // 2. Favorite timeframes pinning: 1m unpinned initially, pin it via picker star
-        composeRule.onNodeWithTag("tf_chip_1m").assertDoesNotExist()
+        // 2. Timeframe wheel tap opens dropdown & star button pins 1m favorite; swipe cycles timeframe
+        val initialTf = vm.uiState.value.prefs.activeTimeframe
+        assertFalse("1m" in vm.uiState.value.prefs.favoriteTimeframes)
         composeRule.onNodeWithTag("timeframe_picker_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("tf_star_1m").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("tf_chip_1m").assertIsDisplayed()
+        assertTrue("1m" in vm.uiState.value.prefs.favoriteTimeframes)
+        composeRule.onNodeWithTag("tf_dropdown_item_${initialTf.code}").performClick()
+        composeRule.waitForIdle()
 
-        // 3. Symbol cycling prev/next when watchlist has multiple items
-        composeRule.waitUntil(timeoutMillis = 3_000L) {
-            runCatching {
-                composeRule.onNodeWithTag("next_symbol_button").assertIsDisplayed()
-                true
-            }.getOrDefault(false)
+        composeRule.onNodeWithTag("timeframe_picker_button").performTouchInput {
+            swipeUp(startY = height * 0.85f, endY = height * 0.05f, durationMillis = 150L)
         }
-        composeRule.onNodeWithTag("next_symbol_button").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("prev_symbol_button").performClick()
-        composeRule.waitForIdle()
+        assertFalse(vm.uiState.value.prefs.activeTimeframe == initialTf)
 
-        // 4. Zen fullscreen mode hides TopTerminalBar & shows exit_zen_mode_button, then restores
+        // 3. Watchlist-only Symbol Wheel swipe cycles between saved watchlist pairs
+        val wlDeadline = System.currentTimeMillis() + 5_000L
+        while (vm.watchlist.value.size <= 1 && System.currentTimeMillis() < wlDeadline) {
+            Thread.sleep(25L)
+            composeRule.waitForIdle()
+        }
+        assertTrue(vm.watchlist.value.size > 1)
+        val initialSymbol = vm.uiState.value.activeSymbolMeta.symbol
+        composeRule.onNodeWithTag("symbol_wheel_picker").performTouchInput {
+            swipeUp(startY = height * 0.85f, endY = height * 0.05f, durationMillis = 150L)
+        }
+        composeRule.waitForIdle()
+        val afterUpSymbol = vm.uiState.value.activeSymbolMeta.symbol
+        assertFalse(afterUpSymbol == initialSymbol)
+        composeRule.onNodeWithTag("symbol_wheel_picker").performTouchInput {
+            swipeDown(startY = height * 0.10f, endY = height * 0.90f, durationMillis = 150L)
+        }
+        composeRule.waitForIdle()
+        assertFalse(vm.uiState.value.activeSymbolMeta.symbol == afterUpSymbol)
+
+        // 4. Zen fullscreen mode hides TopTerminalBar/WheelBar/BottomBar & shows exit_zen_mode_button, then restores
         composeRule.onNodeWithTag("zen_mode_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("exit_zen_mode_button").assertIsDisplayed()
         composeRule.onNodeWithTag("top_indicators_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("symbol_wheel_picker").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_settings").assertDoesNotExist()
 
         composeRule.onNodeWithTag("exit_zen_mode_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("top_indicators_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("symbol_wheel_picker").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_settings").assertIsDisplayed()
 
         // 5. favoriteTimeframes backup roundtrip
@@ -1364,5 +1416,89 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_empty_state").assertIsDisplayed()
     }
+
+    @Test
+    fun pineV6CustomIndicatorTitle_usesEnteredNameInsteadOfFallback() {
+        val tf = Timeframe.M15
+        val base = 1_700_000_000_000L
+        val candles = (0 until 30).map { i ->
+            val p = 100.0 + i * 0.5
+            Candle(base + i * tf.ms, p, p + 1.0, p - 0.5, p + 0.3, 25.0, true)
+        }
+        val meta = com.example.model.SymbolMeta(
+            exchange = com.example.model.ExchangeId.BITGET_FUTURES,
+            symbol = "BTCUSDT",
+            displayName = "BTC/USDT",
+            description = "Bitcoin",
+            assetClass = com.example.model.AssetClass.CRYPTO,
+            timezone = "UTC",
+            minTick = 0.1
+        )
+        val interpreter = com.example.engine.pine.PineInterpreter()
+
+        // 1. Script without indicator(...) declaration uses fallbackTitle instead of "Custom Pine v6"
+        val noHeaderModel = interpreter.evaluate(
+            scriptId = "custom_1",
+            source = "//@version=6\nplot(ta.sma(close, 5), title=\"SMA5\")",
+            candles = candles,
+            symbolMeta = meta,
+            timeframe = tf,
+            overridesJson = "{}",
+            fallbackTitle = "Mi Estrategia Pro"
+        )
+        assertEquals("Mi Estrategia Pro", noHeaderModel.scriptTitle)
+
+        // 2. Named indicator(title="...") extracts custom title rather than "Custom Pine v6"
+        val namedHeaderModel = interpreter.evaluate(
+            scriptId = "custom_2",
+            source = "//@version=6\nindicator(title=\"Alpha Scalper\", shorttitle=\"Alpha\", overlay=true)\nplot(close)",
+            candles = candles,
+            symbolMeta = meta,
+            timeframe = tf,
+            overridesJson = "{}",
+            fallbackTitle = "Fallback Ignored"
+        )
+        assertEquals("Alpha Scalper", namedHeaderModel.scriptTitle)
+
+        // 3. PineV6BlockRuntime uses fallbackTitle when indicator(...) is omitted
+        val blockModel = com.example.engine.pine.PineV6BlockRuntime.evaluate(
+            scriptId = "custom_block",
+            source = "//@version=6\nif barstate.isconfirmed\n    log.info(\"ok\")\nplot(close)",
+            candles = candles,
+            symbolMeta = meta,
+            timeframe = tf,
+            overridesJson = "{}",
+            fallbackTitle = "Mi Script Block"
+        )
+        assertEquals("Mi Script Block", blockModel.scriptTitle)
+
+        // 4. ViewModel createUserPineScript persists entered title & prepends indicator("Mi Estrategia Pro")
+        composeRule.waitForIdle()
+        val vm = androidx.lifecycle.ViewModelProvider(composeRule.activity)[com.example.viewmodel.TerminalViewModel::class.java]
+        vm.createUserPineScript("Mi Estrategia Pro", "//@version=6\nplot(ta.ema(close, 9))")
+        val scriptDeadline = System.currentTimeMillis() + 5_000L
+        while (vm.pineScripts.value.none {
+                it.title == "Mi Estrategia Pro" && it.sourceCode.contains("indicator(\"Mi Estrategia Pro\"")
+            } && System.currentTimeMillis() < scriptDeadline
+        ) {
+            Thread.sleep(25L)
+            composeRule.waitForIdle()
+        }
+        val createdScript = vm.pineScripts.value.firstOrNull {
+            it.title == "Mi Estrategia Pro" && it.sourceCode.contains("indicator(\"Mi Estrategia Pro\"")
+        }
+        assertNotNull("Expected custom Pine script with user title to be persisted", createdScript)
+        val evaluated = interpreter.evaluate(
+            scriptId = createdScript!!.id,
+            source = createdScript.sourceCode,
+            candles = candles,
+            symbolMeta = meta,
+            timeframe = tf,
+            overridesJson = createdScript.inputOverridesJson,
+            fallbackTitle = createdScript.title
+        )
+        assertEquals("Mi Estrategia Pro", evaluated.scriptTitle)
+    }
 }
+
 

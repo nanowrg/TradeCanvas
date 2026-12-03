@@ -31,17 +31,33 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.rounded.AddAlert
+import androidx.compose.material.icons.rounded.AutoGraph
+import androidx.compose.material.icons.rounded.CalendarMonth
+import androidx.compose.material.icons.rounded.CameraEnhance
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Code
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
+import androidx.compose.material.icons.rounded.Delete
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.ExpandLess
+import androidx.compose.material.icons.rounded.ExpandMore
+import androidx.compose.material.icons.rounded.HistoryToggleOff
+import androidx.compose.material.icons.rounded.Hub
+import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.RestartAlt
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Straighten
+import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.filled.AddAlert
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Code
-import androidx.compose.material.icons.filled.ContentCopy
-import androidx.compose.material.icons.filled.ContentPaste
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Edit
-import androidx.compose.material.icons.filled.ExpandLess
-import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.NotificationsActive
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
@@ -854,7 +870,7 @@ fun AlertsSheet(
                             onClick = { onCloneRule(r) },
                             modifier = Modifier.size(34.dp).testTag("clone_alert_${r.id}")
                         ) {
-                            Icon(Icons.Default.ContentCopy, contentDescription = strings.alertCloneDesc, tint = InfoBlue, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = strings.alertCloneDesc, tint = InfoBlue, modifier = Modifier.size(16.dp))
                         }
                         Switch(
                             checked = r.enabled,
@@ -1061,7 +1077,19 @@ fun SettingsSheet(
     onNotifyMessage: (String) -> Unit = {},
     onOpenPineManager: () -> Unit = {},
     onSetShowWatermark: (Boolean) -> Unit = {},
-    onResetChartVisualDefaults: () -> Unit = {}
+    onResetChartVisualDefaults: () -> Unit = {},
+    // Unified Menu Quick Actions
+    activeAlertCount: Int = 0,
+    activeIndicatorCount: Int = 0,
+    isReplayActive: Boolean = false,
+    logBadgeCount: Int = 0,
+    onOpenAlertsFromMenu: () -> Unit = {},
+    onActivateRulerFromMenu: () -> Unit = {},
+    onCaptureSnapshotFromMenu: () -> Unit = {},
+    onOpenIndicatorsFromMenu: () -> Unit = {},
+    onToggleReplayFromMenu: () -> Unit = {},
+    onOpenGoToDateFromMenu: () -> Unit = {},
+    onOpenLogFromMenu: () -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -1079,79 +1107,218 @@ fun SettingsSheet(
 
     Surface(
         color = palette.surface,
-        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
         modifier = Modifier
             .fillMaxWidth()
             .navigationBarsPadding()
             .imePadding()
-            .heightIn(max = 650.dp)
+            .heightIn(max = 730.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text(strings.settingsTitle, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
-                IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_settings_button")) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(28.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(palette.accentDim)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Widgets,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Text(
+                        text = "${strings.navMenu} · ${strings.settingsTitle}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = palette.textPrimary
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.size(34.dp).testTag("close_settings_button")
+                ) {
+                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.textSecondary)
                 }
             }
 
-            // Brokers, Exchanges & Custom API Engine Banner Card
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("open_brokers_hub_button")
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.accentDim)
-                    .border(1.dp, palette.accent, RoundedCornerShape(10.dp))
-                    .clickable { onOpenBrokersHub() }
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+            Spacer(Modifier.height(6.dp))
+
+            // Unified Menu Expressive Quick-Tools Grid (2 rows x 4 columns)
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(strings.openBrokersHubTitle, style = MaterialTheme.typography.titleSmall, color = palette.accent, fontWeight = FontWeight.Bold)
-                    Text(strings.openBrokersHubSub, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MenuQuickTile(
+                        icon = Icons.Rounded.NotificationsActive,
+                        label = strings.navAlerts,
+                        badge = if (activeAlertCount > 0) "$activeAlertCount" else null,
+                        highlighted = activeAlertCount > 0,
+                        highlightColor = WarnOrange,
+                        testTag = "menu_alerts_tile",
+                        onClick = onOpenAlertsFromMenu,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MenuQuickTile(
+                        icon = Icons.Rounded.Straighten,
+                        label = strings.menuRulerTile,
+                        badge = null,
+                        highlighted = false,
+                        highlightColor = palette.accent,
+                        testTag = "menu_ruler_tile",
+                        onClick = onActivateRulerFromMenu,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MenuQuickTile(
+                        icon = Icons.Rounded.CameraEnhance,
+                        label = strings.menuSnapshotTile,
+                        badge = null,
+                        highlighted = false,
+                        highlightColor = palette.accent,
+                        testTag = "menu_snapshot_tile",
+                        onClick = onCaptureSnapshotFromMenu,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MenuQuickTile(
+                        icon = Icons.Rounded.AutoGraph,
+                        label = strings.menuIndicatorsTile,
+                        badge = if (activeIndicatorCount > 0) "$activeIndicatorCount" else null,
+                        highlighted = activeIndicatorCount > 0,
+                        highlightColor = palette.accent,
+                        testTag = "menu_indicators_tile",
+                        onClick = onOpenIndicatorsFromMenu,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
-                Text(
-                    text = "$configuredConnectionCount/${allProviders.size}",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.onAccent,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(6.dp))
-                        .background(palette.accent)
-                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    MenuQuickTile(
+                        icon = Icons.Rounded.HistoryToggleOff,
+                        label = strings.navReplay,
+                        badge = null,
+                        highlighted = isReplayActive,
+                        highlightColor = palette.accent,
+                        testTag = "menu_replay_tile",
+                        onClick = onToggleReplayFromMenu,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MenuQuickTile(
+                        icon = Icons.Rounded.CalendarMonth,
+                        label = strings.menuGoToDateTile,
+                        badge = null,
+                        highlighted = false,
+                        highlightColor = palette.accent,
+                        testTag = "menu_go_to_date_tile",
+                        onClick = onOpenGoToDateFromMenu,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MenuQuickTile(
+                        icon = Icons.Rounded.Terminal,
+                        label = strings.menuLogTile,
+                        badge = if (logBadgeCount > 0) "$logBadgeCount" else null,
+                        highlighted = logBadgeCount > 0,
+                        highlightColor = InfoBlue,
+                        testTag = "menu_log_tile",
+                        onClick = onOpenLogFromMenu,
+                        modifier = Modifier.weight(1f)
+                    )
+                    MenuQuickTile(
+                        icon = Icons.Rounded.Code,
+                        label = strings.menuPineStudioTile,
+                        badge = null,
+                        highlighted = false,
+                        highlightColor = palette.accent,
+                        testTag = "menu_pine_studio_tile",
+                        onClick = onOpenPineManager,
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
 
             Spacer(Modifier.height(8.dp))
 
-            // Pine Script v6 Card (strictly accessible from Settings)
+            // Compact side-by-side Brokers Hub & Pine Studio cards
             Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("open_pine_manager_from_settings")
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(palette.card)
-                    .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-                    .clickable { onOpenPineManager() }
-                    .padding(12.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
-                Icon(Icons.Default.Code, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
-                Spacer(Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                    Text(strings.pineSettingsCardTitle, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary, fontWeight = FontWeight.Bold)
-                    Text(strings.pineSettingsCardSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("open_brokers_hub_button")
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.accentDim)
+                        .border(1.dp, palette.accent.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                        .clickable { onOpenBrokersHub() }
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Icon(Icons.Rounded.Hub, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = strings.openBrokersHubTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.accent,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Text(
+                        text = "$configuredConnectionCount/${allProviders.size}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.onAccent,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(6.dp))
+                            .background(palette.accent)
+                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                    )
                 }
-                Icon(Icons.AutoMirrored.Filled.KeyboardArrowRight, contentDescription = null, tint = palette.accent)
+
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("open_pine_manager_from_settings")
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(palette.card)
+                        .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                        .clickable { onOpenPineManager() }
+                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(Icons.Rounded.Code, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = strings.pineSettingsCardTitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                }
             }
 
-            Spacer(Modifier.height(10.dp))
+            Spacer(Modifier.height(8.dp))
 
             // Settings sub-tabs (General & Chart)
             Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
@@ -1165,11 +1332,11 @@ fun SettingsSheet(
                         modifier = Modifier
                             .weight(1f)
                             .testTag("settings_tab_$idx")
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(10.dp))
                             .background(if (sel) palette.accentDim else palette.card)
-                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(10.dp))
                             .clickable { selectedTab = idx }
-                            .padding(vertical = 8.dp)
+                            .padding(vertical = 7.dp)
                     ) {
                         Text(label, style = MaterialTheme.typography.labelMedium, color = if (sel) palette.accent else palette.textSecondary, fontWeight = FontWeight.Bold)
                     }
@@ -1336,7 +1503,7 @@ fun SettingsSheet(
                                     )
                                 }
                                 Icon(
-                                    imageVector = if (showProvidersVisibility) Icons.Default.ExpandLess else Icons.Default.ExpandMore,
+                                    imageVector = if (showProvidersVisibility) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
                                     contentDescription = null,
                                     tint = palette.accent
                                 )
@@ -1443,7 +1610,7 @@ fun SettingsSheet(
                                         .weight(1f)
                                         .testTag("export_backup_button")
                                 ) {
-                                    Icon(Icons.Default.ContentCopy, contentDescription = strings.exportBackupBtn, tint = palette.accent, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.ContentCopy, contentDescription = strings.exportBackupBtn, tint = palette.accent, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(strings.exportBackupBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 }
@@ -1461,7 +1628,7 @@ fun SettingsSheet(
                                         .weight(1f)
                                         .testTag("import_backup_button")
                                 ) {
-                                    Icon(Icons.Default.ContentPaste, contentDescription = strings.importBackupBtn, modifier = Modifier.size(16.dp))
+                                    Icon(Icons.Rounded.ContentPaste, contentDescription = strings.importBackupBtn, modifier = Modifier.size(16.dp))
                                     Spacer(Modifier.width(4.dp))
                                     Text(strings.importBackupBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 }
@@ -1862,3 +2029,243 @@ private fun SettingsToggleRow(
         )
     }
 }
+
+@Composable
+private fun MenuQuickTile(
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    label: String,
+    badge: String?,
+    highlighted: Boolean,
+    highlightColor: Color,
+    testTag: String,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDegenColors.current
+    val bg = if (highlighted) highlightColor.copy(alpha = 0.14f) else palette.card
+    val border = if (highlighted) highlightColor.copy(alpha = 0.72f) else palette.border.copy(alpha = 0.85f)
+    val iconTint = if (highlighted) highlightColor else palette.textPrimary
+    Box(
+        modifier = modifier
+            .testTag(testTag)
+            .clip(RoundedCornerShape(14.dp))
+            .background(bg)
+            .border(1.dp, border, RoundedCornerShape(14.dp))
+            .clickable { onClick() }
+            .padding(vertical = 7.dp, horizontal = 4.dp)
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = iconTint,
+                modifier = Modifier.size(19.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                color = if (highlighted) highlightColor else palette.textSecondary,
+                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
+            )
+        }
+        if (!badge.isNullOrBlank()) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 1.dp, end = 2.dp)
+                    .clip(CircleShape)
+                    .background(highlightColor)
+                    .padding(horizontal = 4.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = badge,
+                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
+                    color = if (highlightColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun TerminalLogDialog(
+    indicatorModels: List<IndicatorRenderModel>,
+    alertEvents: List<AlertEventEntity>,
+    onClearAlertEvents: () -> Unit,
+    onNotifyMessage: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    val clipboard = LocalClipboardManager.current
+    var tabIdx by remember { mutableIntStateOf(0) } // 0 = Pine Console & Diagnostics, 1 = Alert Log
+    val timeFmt = remember { java.text.SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()) }
+
+    val pineEntries = remember(indicatorModels) {
+        buildList {
+            indicatorModels.forEach { m ->
+                m.diagnostics.forEach { d ->
+                    add(Triple("[${d.severity.name}] ${m.scriptTitle} L${d.line}", d.message, d.severity.name))
+                }
+                m.logs.forEach { l ->
+                    add(Triple("[${l.level}] ${m.scriptTitle} #${l.barIndex}", l.message, l.level))
+                }
+            }
+        }
+    }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = palette.surface,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Icon(Icons.Rounded.Terminal, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                Text(strings.menuTerminalLogTitle, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+            }
+        },
+        text = {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("terminal_log_dialog"),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    listOf(
+                        0 to "${strings.menuPineConsoleTab} (${pineEntries.size})",
+                        1 to "${strings.menuAlertHistoryTab} (${alertEvents.size})"
+                    ).forEach { (idx, title) ->
+                        val sel = tabIdx == idx
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("log_tab_$idx")
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (sel) palette.accentDim else palette.card)
+                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(10.dp))
+                                .clickable { tabIdx = idx }
+                                .padding(vertical = 7.dp, horizontal = 6.dp)
+                        ) {
+                            Text(
+                                text = title,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (sel) palette.accent else palette.textSecondary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+                }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = 120.dp, max = 320.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (tabIdx == 0) {
+                        if (pineEntries.isEmpty()) {
+                            item(key = "empty_pine_logs") {
+                                Text(strings.menuNoLogsHint, style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
+                            }
+                        } else {
+                            items(pineEntries) { (head, body, sev) ->
+                                val col = when {
+                                    sev.contains("ERR", true) -> palette.bear
+                                    sev.contains("WARN", true) -> WarnOrange
+                                    else -> InfoBlue
+                                }
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(palette.card)
+                                        .border(1.dp, col.copy(alpha = 0.4f), RoundedCornerShape(8.dp))
+                                        .padding(8.dp)
+                                ) {
+                                    Text(head, style = MaterialTheme.typography.labelSmall, color = col, fontWeight = FontWeight.Bold)
+                                    Text(body, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
+                                }
+                            }
+                        }
+                    } else {
+                        if (alertEvents.isEmpty()) {
+                            item(key = "empty_alert_logs") {
+                                Text(strings.noAlertsYet, style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
+                            }
+                        } else {
+                            items(alertEvents, key = { it.id }) { ev ->
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(8.dp))
+                                        .background(palette.card)
+                                        .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                                        .padding(8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text("${ev.symbol} · ${ev.title}", style = MaterialTheme.typography.labelSmall, color = palette.accent, fontWeight = FontWeight.Bold)
+                                        Text(timeFmt.format(java.util.Date(ev.triggeredAtMs)), style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
+                                    }
+                                    Text(ev.message, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
+                                    if (ev.webhookStatus.isNotBlank()) {
+                                        Text("Webhook: ${ev.webhookStatus}", style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = onDismiss,
+                modifier = Modifier.testTag("close_terminal_log_btn")
+            ) {
+                Text(strings.goToDateApplyBtn.let { if (strings.language == AppLanguage.ES) "Cerrar" else "Close" }, color = palette.accent)
+            }
+        },
+        dismissButton = {
+            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                if (tabIdx == 0 && pineEntries.isNotEmpty()) {
+                    TextButton(
+                        onClick = {
+                            val text = pineEntries.joinToString("\n") { "${it.first}: ${it.second}" }
+                            clipboard.setText(AnnotatedString(text))
+                            onNotifyMessage(strings.pineErrorCopiedMsg)
+                        },
+                        modifier = Modifier.testTag("copy_terminal_log_btn")
+                    ) {
+                        Text(strings.pineErrorCopyBtn, color = palette.accent)
+                    }
+                }
+                if (tabIdx == 1 && alertEvents.isNotEmpty()) {
+                    TextButton(
+                        onClick = onClearAlertEvents,
+                        modifier = Modifier.testTag("clear_terminal_log_btn")
+                    ) {
+                        Text(strings.menuClearLogsBtn, color = palette.bear)
+                    }
+                }
+            }
+        }
+    )
+}
+

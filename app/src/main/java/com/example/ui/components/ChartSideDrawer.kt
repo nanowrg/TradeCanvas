@@ -25,13 +25,13 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.filled.KeyboardArrowRight
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
+import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -132,7 +132,7 @@ fun ChartSideDrawer(
                             onClick = onToggleOpen,
                             modifier = Modifier.size(34.dp).testTag("close_side_drawer_button")
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
                         }
                     }
 
@@ -186,7 +186,7 @@ fun ChartSideDrawer(
                         FilterChip(
                             selected = favOnly,
                             onClick = { favOnly = true },
-                            leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(14.dp)) },
+                            leadingIcon = { Icon(Icons.Rounded.Star, contentDescription = null, modifier = Modifier.size(14.dp)) },
                             label = { Text(strings.sideDrawerFavorites, style = MaterialTheme.typography.labelSmall) },
                             colors = FilterChipDefaults.filterChipColors(
                                 selectedContainerColor = palette.accentDim,
@@ -200,14 +200,14 @@ fun ChartSideDrawer(
                             value = search,
                             onValueChange = { search = it },
                             placeholder = { Text(strings.sideDrawerSearchInd, style = MaterialTheme.typography.bodySmall, color = palette.textMuted) },
-                            leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp)) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp)) },
                             trailingIcon = if (search.isNotEmpty()) {
                                 {
                                     IconButton(
                                         onClick = { search = "" },
                                         modifier = Modifier.size(28.dp).testTag("side_drawer_search_clear")
                                     ) {
-                                        Icon(Icons.Default.Close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(14.dp))
+                                        Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(14.dp))
                                     }
                                 }
                             } else null,
@@ -305,7 +305,7 @@ fun ChartSideDrawer(
                                         modifier = Modifier.size(34.dp).testTag("fav_tool_${tool.name}")
                                     ) {
                                         Icon(
-                                            imageVector = if (isFav) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                            imageVector = if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
                                             contentDescription = "Favorite tool",
                                             tint = if (isFav) palette.accent else palette.textMuted,
                                             modifier = Modifier.size(17.dp)
@@ -424,7 +424,7 @@ fun ChartSideDrawer(
                                             modifier = Modifier.size(30.dp)
                                         ) {
                                             Icon(
-                                                imageVector = if (isFav) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                                imageVector = if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
                                                 contentDescription = "Favorite indicator",
                                                 tint = if (isFav) palette.accent else palette.textMuted,
                                                 modifier = Modifier.size(16.dp)
@@ -437,7 +437,7 @@ fun ChartSideDrawer(
                                             },
                                             modifier = Modifier.size(30.dp)
                                         ) {
-                                            Icon(Icons.Default.Tune, contentDescription = "Configure", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                                            Icon(Icons.Rounded.Tune, contentDescription = "Configure", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                                         }
                                         Switch(
                                             checked = script.isActive,
@@ -478,7 +478,7 @@ fun ChartSideDrawer(
                                             modifier = Modifier.size(30.dp)
                                         ) {
                                             Icon(
-                                                imageVector = if (isFav) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                                imageVector = if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
                                                 contentDescription = "Favorite indicator",
                                                 tint = if (isFav) palette.accent else palette.textMuted,
                                                 modifier = Modifier.size(16.dp)
@@ -492,7 +492,7 @@ fun ChartSideDrawer(
                                                 },
                                                 modifier = Modifier.size(30.dp)
                                             ) {
-                                                Icon(Icons.Default.Tune, contentDescription = "Configure", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                                                Icon(Icons.Rounded.Tune, contentDescription = "Configure", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                                             }
                                         }
                                         Switch(
@@ -521,7 +521,7 @@ fun ChartSideDrawer(
                 .clickable { onToggleOpen() }
         ) {
             Icon(
-                imageVector = if (isOpen) Icons.AutoMirrored.Filled.KeyboardArrowLeft else Icons.AutoMirrored.Filled.KeyboardArrowRight,
+                imageVector = if (isOpen) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                 contentDescription = "Toggle Tools & Indicators Drawer",
                 tint = palette.accent,
                 modifier = Modifier.padding(horizontal = 3.dp, vertical = 14.dp).size(18.dp)

@@ -92,9 +92,15 @@ class PineInterpreter {
 
             if (line.startsWith("indicator(") || line.startsWith("strategy(")) {
                 val args = extractParenArgs(line)
-                if (args.isNotEmpty()) title = unquote(args[0])
+                val firstPositional = args.firstOrNull()?.takeIf { !it.contains("=") }
+                val namedTitle = args.firstOrNull { it.substringBefore("=").trim() == "title" }
+                    ?.substringAfter("=")?.trim()
+                val namedShort = args.firstOrNull { it.substringBefore("=").trim() == "shorttitle" }
+                    ?.substringAfter("=")?.trim()
+                val parsedTitle = (namedTitle ?: namedShort ?: firstPositional)?.let { unquote(it) }?.trim()
+                if (!parsedTitle.isNullOrBlank()) title = parsedTitle
                 args.forEach { arg ->
-                    if (arg.contains("overlay")) {
+                    if (arg.substringBefore("=").trim() == "overlay") {
                         overlay = arg.substringAfter("=").trim().equals("true", ignoreCase = true)
                     }
                 }
@@ -144,7 +150,8 @@ class PineInterpreter {
         symbolMeta: SymbolMeta,
         timeframe: Timeframe,
         overridesJson: String,
-        h1Candles: List<Candle> = emptyList()
+        h1Candles: List<Candle> = emptyList(),
+        fallbackTitle: String? = null
     ): IndicatorRenderModel {
         if (PineV6BlockRuntime.requiresBlockRuntime(source)) {
             return PineV6BlockRuntime.evaluate(
@@ -154,16 +161,21 @@ class PineInterpreter {
                 h1Candles = h1Candles,
                 symbolMeta = symbolMeta,
                 timeframe = timeframe,
-                overridesJson = overridesJson
+                overridesJson = overridesJson,
+                fallbackTitle = fallbackTitle
             )
         }
         val prepared = getOrPrepareScript(source)
         val analysis = prepared.parseResult
+        val resolvedTitle = analysis.indicatorTitle
+            .takeIf { it.isNotBlank() && it != "Custom Pine v6" }
+            ?: fallbackTitle?.takeIf { it.isNotBlank() }
+            ?: "Custom Pine v6"
         val diagnostics = analysis.diagnostics.toMutableList()
         if (diagnostics.any { it.severity == DiagnosticSeverity.ERROR } || candles.isEmpty()) {
             return IndicatorRenderModel(
                 scriptId = scriptId,
-                scriptTitle = analysis.indicatorTitle,
+                scriptTitle = resolvedTitle,
                 diagnostics = diagnostics
             )
         }
@@ -377,7 +389,7 @@ class PineInterpreter {
 
         return IndicatorRenderModel(
             scriptId = scriptId,
-            scriptTitle = analysis.indicatorTitle,
+            scriptTitle = resolvedTitle,
             overlayPlots = overlayPlots,
             subpanePlots = subpanePlots,
             alertTriggers = alerts,
