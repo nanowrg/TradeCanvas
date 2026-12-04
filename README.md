@@ -9,7 +9,6 @@ Terminal móvil de análisis técnico y visualización de gráficos financieros 
 - **Panel unificado de indicadores:** Gestión centralizada para activar, configurar y combinar indicadores técnicos directamente sobre el gráfico.
 - **Herramientas de dibujo y captura limpia:** Trazado de niveles y estructuras sobre el gráfico con exportación de imagen limpia que captura únicamente el lienzo, indicadores y dibujos (sin barras de interfaz).
 - **Alertas y persistencia local de sesión:** Almacenamiento local mediante **Jetpack DataStore** (`PreferencesStore`) con guardado manual desde la barra superior para conservar configuración, temas y estado de trabajo.
-- **Compilación automática (CI/CD):** Generación automatizada de APK firmados en modo `release` con versionado semántico (`v1.0.x`) y notas de cambios por versión mediante GitHub Actions.
 
 ## Arquitectura del proyecto
 
