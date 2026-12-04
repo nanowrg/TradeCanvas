@@ -84,6 +84,7 @@ fun ChartSideDrawer(
     onToggleUserScriptActive: (PineScriptEntity) -> Unit = {},
     selectedTab: Int = 0,
     onSelectTab: (Int) -> Unit = {},
+    showEdgeToggleTab: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -511,21 +512,23 @@ fun ChartSideDrawer(
         }
 
         // Slim left-edge handle tab to expand/collapse the side drawer
-        Surface(
-            color = palette.card.copy(alpha = 0.90f),
-            shape = RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp),
-            modifier = Modifier
-                .testTag("toggle_side_drawer_button")
-                .minimumInteractiveComponentSize()
-                .border(1.dp, if (isOpen) palette.accent else palette.border, RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
-                .clickable { onToggleOpen() }
-        ) {
-            Icon(
-                imageVector = if (isOpen) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                contentDescription = "Toggle Tools & Indicators Drawer",
-                tint = palette.accent,
-                modifier = Modifier.padding(horizontal = 3.dp, vertical = 14.dp).size(18.dp)
-            )
+        if (showEdgeToggleTab || isOpen) {
+            Surface(
+                color = palette.card.copy(alpha = 0.90f),
+                shape = RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp),
+                modifier = Modifier
+                    .testTag("toggle_side_drawer_button")
+                    .minimumInteractiveComponentSize()
+                    .border(1.dp, if (isOpen) palette.accent else palette.border, RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))
+                    .clickable { onToggleOpen() }
+            ) {
+                Icon(
+                    imageVector = if (isOpen) Icons.AutoMirrored.Rounded.KeyboardArrowLeft else Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    contentDescription = "Toggle Tools & Indicators Drawer",
+                    tint = palette.accent,
+                    modifier = Modifier.padding(horizontal = 3.dp, vertical = 14.dp).size(18.dp)
+                )
+            }
         }
     }
 }

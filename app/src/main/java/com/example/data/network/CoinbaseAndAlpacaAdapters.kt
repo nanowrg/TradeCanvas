@@ -58,7 +58,7 @@ class CoinbaseAdapter : ExchangeAdapter {
         val req = Request.Builder()
             .url(url)
             .header("Accept", "application/json")
-            .header("User-Agent", "DegenView-Android/1.0")
+            .header("User-Agent", "TradeCanvas-Android/1.0")
             .get()
             .build()
 
@@ -76,7 +76,7 @@ class CoinbaseAdapter : ExchangeAdapter {
         val productId = normalizeProductId(symbol)
         val req = Request.Builder()
             .url("wss://ws-feed.exchange.coinbase.com")
-            .header("User-Agent", "DegenView-Android/1.0")
+            .header("User-Agent", "TradeCanvas-Android/1.0")
             .build()
 
         var bucketStartMs = 0L

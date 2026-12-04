@@ -319,6 +319,13 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("save_session_button").assertDoesNotExist()
         composeRule.onNodeWithTag("capture_snapshot_button").assertIsDisplayed()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            runCatching {
+                composeRule.onNodeWithTag("indicator_legend_toggle").fetchSemanticsNode().let {
+                    it.layoutInfo.isPlaced && it.boundsInRoot.width > 0f
+                }
+            }.getOrDefault(false)
+        }
         composeRule.onNodeWithTag("indicator_legend_toggle").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
@@ -1499,6 +1506,259 @@ class MainActivityAuditTest {
         )
         assertEquals("Mi Estrategia Pro", evaluated.scriptTitle)
     }
+
+    @Test
+    fun module1_drawingSpeedThreePointAngleSnapAndFloatingRail() {
+        val tf = Timeframe.M15
+        val base = 1_700_000_000_000L
+        val candles = (0 until 80).map { i ->
+            val p = 100.0 + i * 0.6
+            Candle(base + i * tf.ms, p, p + 2.0, p - 1.5, p + 0.5, 50.0, true)
+        }
+
+        // 1. Angle snap 45° & 0° math
+        val geo = com.example.ui.chart.ChartGeometry.compute(
+            candles = candles,
+            viewport = com.example.ui.chart.ChartViewportState(barSpacingPx = 10f, rightOffsetBars = 4f),
+            plotLeft = 0f,
+            plotRight = 800f,
+            mainTop = 0f,
+            mainBottom = 400f,
+            subTop = 400f,
+            subBottom = 400f
+        )
+        val x1 = geo.barToX(20f)
+        val y1 = geo.priceToMainY(112.0)
+        val snap45 = com.example.ui.chart.DrawingMath.snapEndpointAngle45(geo, x1, y1, x1 + 100f, y1 - 92f)
+        assertEquals(45, snap45.snapDegrees)
+        val snap0 = com.example.ui.chart.DrawingMath.snapEndpointAngle45(geo, x1, y1, x1 + 120f, y1 - 6f)
+        assertEquals(0, snap0.snapDegrees)
+
+        // 2. Parallel channel P3 offset + nudgeDrawingBy shifting timeMs3
+        val offsetP3 = com.example.ui.chart.DrawingMath.computeParallelChannelOffsetPrice3(
+            candles = candles,
+            timeframeMs = tf.ms,
+            timeMs1 = candles[10].openTimeMs,
+            price1 = 106.0,
+            timeMs2 = candles[30].openTimeMs,
+            price2 = 118.0,
+            rawTimeMs3 = candles[20].openTimeMs,
+            rawPrice3 = 116.0
+        )
+        assertEquals(110.0, offsetP3, 0.25)
+
+        val triEntity = com.example.data.local.ChartDrawingEntity(
+            id = "tri_1",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.TRIANGLE.name,
+            timeMs1 = candles[10].openTimeMs,
+            price1 = 106.0,
+            timeMs2 = candles[20].openTimeMs,
+            price2 = 114.0,
+            timeMs3 = candles[30].openTimeMs,
+            price3 = 109.0,
+            colorHex = 0xFFCCFF00L,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "",
+            createdAtMs = base
+        )
+        val nudgedTri = com.example.ui.chart.DrawingMath.nudgeDrawingBy(triEntity, deltaBars = 2, deltaPrice = 1.5, timeframeMs = tf.ms)
+        assertEquals(candles[12].openTimeMs, nudgedTri.timeMs1)
+        assertEquals(candles[22].openTimeMs, nudgedTri.timeMs2)
+        assertEquals(candles[32].openTimeMs, nudgedTri.timeMs3)
+        assertEquals(110.5, nudgedTri.price3, 0.001)
+
+        // 3. Backup JSON roundtrip for Module 1 preferences & timeMs3
+        val backupPrefs = com.example.data.local.AppPrefs(
+            directDrawMode = true,
+            drawingStrokeWidth = 4.0f,
+            drawingAngleSnap = true,
+            showFloatingDrawingRail = false
+        )
+        val exported = LocalBackupManager.exportToJson(
+            prefs = backupPrefs,
+            pineScripts = emptyList(),
+            watchlist = emptyList(),
+            customProviders = emptyList(),
+            alertRules = emptyList(),
+            drawings = listOf(triEntity)
+        )
+        val parsed = LocalBackupManager.parseBackupJson(exported)!!
+        assertTrue(parsed.prefs.directDrawMode)
+        assertEquals(4.0f, parsed.prefs.drawingStrokeWidth, 0.01f)
+        assertTrue(parsed.prefs.drawingAngleSnap)
+        assertFalse(parsed.prefs.showFloatingDrawingRail)
+        assertEquals(triEntity.timeMs3, parsed.drawings.first().timeMs3)
+
+        // 4. UI verification: 3-point Parallel Channel aim flow, direct drag mode, live HUD, Floating rail, & Category toolbar
+        var activeTool by mutableStateOf(DrawingToolType.PARALLEL_CHANNEL)
+        var toolbarExpanded by mutableStateOf(false)
+        var directMode by mutableStateOf(false)
+        var angleSnap by mutableStateOf(false)
+        var strokeWidth by mutableStateOf(2.5f)
+        var magnet by mutableStateOf(true)
+        var createdDrawings by mutableStateOf<List<DrawingAnchorDragState>>(emptyList())
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                MultiPaneChartCanvas(
+                                    candles = candles,
+                                    indicators = emptyList(),
+                                    minTick = 0.01,
+                                    timeframe = tf,
+                                    onViewportChange = {},
+                                    isReplayPickingCut = false,
+                                    onReplayBarPicked = {},
+                                    activeDrawingTool = activeTool,
+                                    drawingStrokeWidth = strokeWidth,
+                                    directDrawMode = directMode,
+                                    angleSnapEnabled = angleSnap,
+                                    appearance = com.example.ui.chart.ChartAppearanceConfig(crosshairMagnet = magnet),
+                                    onDrawingCreated = { createdDrawings = createdDrawings + it }
+                                )
+                                com.example.ui.components.FloatingFavoriteDrawingRail(
+                                    activeTool = activeTool,
+                                    favoriteToolNames = setOf("TREND_LINE", "PARALLEL_CHANNEL"),
+                                    recentToolNames = listOf("FIB_RETRACEMENT"),
+                                    directDrawMode = directMode,
+                                    magnetEnabled = magnet,
+                                    angleSnapEnabled = angleSnap,
+                                    continuousMode = false,
+                                    lockAllDrawings = false,
+                                    hideAllDrawings = false,
+                                    onSelectTool = { activeTool = it },
+                                    onToggleDirectDrawMode = { directMode = !directMode },
+                                    onToggleMagnet = { magnet = !magnet },
+                                    onToggleAngleSnap = { angleSnap = !angleSnap },
+                                    onToggleContinuousMode = {},
+                                    onToggleLockAll = {},
+                                    onToggleHideAll = {},
+                                    onOpenAllTools = { toolbarExpanded = true },
+                                    modifier = Modifier.align(androidx.compose.ui.Alignment.CenterStart)
+                                )
+                                com.example.ui.components.ChartDrawingToolbarOverlay(
+                                    isExpanded = toolbarExpanded,
+                                    activeTool = activeTool,
+                                    favoriteToolNames = setOf("TREND_LINE", "PARALLEL_CHANNEL"),
+                                    drawingColorHex = 0xFFCCFF00L,
+                                    drawingLineStyle = com.example.ui.chart.DrawingLineStyle.SOLID,
+                                    selectedDrawingId = null,
+                                    drawingCount = createdDrawings.size,
+                                    recentToolNames = listOf("FIB_RETRACEMENT"),
+                                    drawingStrokeWidth = strokeWidth,
+                                    directDrawMode = directMode,
+                                    angleSnapEnabled = angleSnap,
+                                    showFloatingRail = true,
+                                    onToggleExpanded = { toolbarExpanded = !toolbarExpanded },
+                                    onSelectTool = { activeTool = it },
+                                    onSelectColor = {},
+                                    onCycleLineStyle = {},
+                                    onCycleStrokeWidth = {
+                                        strokeWidth = when {
+                                            strokeWidth < 2f -> 2.5f
+                                            strokeWidth < 3.2f -> 4.0f
+                                            else -> 1.0f
+                                        }
+                                    },
+                                    onToggleDirectDrawMode = { directMode = !directMode },
+                                    onToggleAngleSnap = { angleSnap = !angleSnap },
+                                    onToggleMagnet = { magnet = !magnet },
+                                    onDeleteSelected = {},
+                                    onClearAll = {},
+                                    showCollapsedTogglePill = false,
+                                    modifier = Modifier.align(androidx.compose.ui.Alignment.BottomStart)
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 4a. 3-step Parallel Channel aim placement with live measurement HUD
+        composeRule.onNodeWithTag("floating_favorite_drawing_rail").assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm_drawing_aim_button").performClick() // Set P1
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("live_drawing_measurement_hud").assertIsDisplayed()
+        composeRule.onNodeWithTag("undo_drawing_p1_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("confirm_drawing_aim_button").performClick() // Set P2 -> enters step 3
+        composeRule.waitForIdle()
+        // Step back from P3 -> P2 using undo button, then confirm P2 & P3
+        composeRule.onNodeWithTag("undo_drawing_p1_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_drawing_aim_button").performClick() // Re-confirm P2
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_drawing_aim_button").performClick() // Set P3
+        composeRule.waitForIdle()
+        assertEquals(1, createdDrawings.size)
+        assertEquals(DrawingToolType.PARALLEL_CHANNEL, createdDrawings.first().toolType)
+        assertTrue(createdDrawings.first().price3 != 0.0)
+
+        // 4b. Floating rail collapse & expand + toggles + direct drag 1-finger trendline
+        composeRule.onNodeWithTag("rail_direct_mode_toggle").performScrollTo().performClick()
+        assertTrue(directMode)
+        composeRule.onNodeWithTag("rail_angle_snap_toggle").performScrollTo().performClick()
+        assertTrue(angleSnap)
+        composeRule.onNodeWithTag("rail_tool_TREND_LINE").performScrollTo().performClick()
+        assertEquals(DrawingToolType.TREND_LINE, activeTool)
+
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(width * 0.30f, height * 0.55f))
+            moveBy(androidx.compose.ui.geometry.Offset(width * 0.25f, -height * 0.15f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(2, createdDrawings.size)
+        assertEquals(DrawingToolType.TREND_LINE, createdDrawings[1].toolType)
+        assertTrue(createdDrawings[1].timeMs2 > createdDrawings[1].timeMs1)
+
+        composeRule.onNodeWithTag("floating_rail_collapse_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("floating_rail_expand_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("floating_rail_expand_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("floating_favorite_drawing_rail").assertIsDisplayed()
+
+        // 4c. Expand category toolbar via rail '+' button & verify category tabs + stroke width cycle
+        composeRule.onNodeWithTag("rail_open_toolbar_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("draw_cat_tab_FIB_CHANNEL").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("draw_tool_PARALLEL_CHANNEL").assertIsDisplayed()
+        composeRule.onNodeWithTag("draw_stroke_width_toggle").performScrollTo().performClick()
+        assertEquals(4.0f, strokeWidth, 0.01f)
+    }
+
+    @Test
+    fun settings_creditsCardAndTradeCanvasRebrand() {
+        composeRule.waitForIdle()
+
+        val es = stringsFor(AppLanguage.ES)
+        val en = stringsFor(AppLanguage.EN)
+        assertTrue(es.aboutLicenseBody.contains("TradeCanvas"))
+        assertFalse(es.aboutLicenseBody.contains("DegenView", ignoreCase = true))
+        assertTrue(en.aboutLicenseBody.contains("TradeCanvas"))
+        assertFalse(en.aboutLicenseBody.contains("DegenView", ignoreCase = true))
+        assertTrue(es.backupInvalidMsg.contains("TradeCanvas"))
+        assertTrue(en.backupInvalidMsg.contains("TradeCanvas"))
+        assertEquals("Créditos e inspiración", es.creditsTitle)
+        assertTrue(es.creditsBody.contains("DegenView"))
+        assertTrue(es.creditsBody.contains("https://github.com/nico-belloni/DegenView"))
+
+        composeRule.onNodeWithTag("nav_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_credits_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("close_settings_button").performClick()
+        composeRule.waitForIdle()
+    }
 }
+
 
 

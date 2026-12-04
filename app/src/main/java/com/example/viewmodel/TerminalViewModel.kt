@@ -120,6 +120,7 @@ data class TerminalUiState(
     val editingDrawingNoteId: String? = null,
     val editingDrawingCoordsId: String? = null,
     val continuousDrawingMode: Boolean = false,
+    val recentDrawingTools: List<String> = emptyList(),
     val canUndoDrawing: Boolean = false,
     val canRedoDrawing: Boolean = false,
     // Module 2: On-chart indicator controls & multi-subpane ordering
@@ -276,10 +277,26 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 }
                 .distinctUntilChanged()
                 .collectLatest { key ->
+                    val curPrefs = _uiState.value.prefs
+                    if (pendingPrefsWrites.get() > 0 &&
+                        (key.providerId != curPrefs.activeProviderId ||
+                            !key.symbol.equals(curPrefs.activeSymbol, ignoreCase = true) ||
+                            key.timeframe != curPrefs.activeTimeframe)
+                    ) {
+                        return@collectLatest
+                    }
                     val meta = resolveSymbolMeta(key.providerId, key.symbol)
+                    val latestPrefs = _uiState.value.prefs
+                    if (pendingPrefsWrites.get() > 0 &&
+                        (key.providerId != latestPrefs.activeProviderId ||
+                            !key.symbol.equals(latestPrefs.activeSymbol, ignoreCase = true) ||
+                            key.timeframe != latestPrefs.activeTimeframe)
+                    ) {
+                        return@collectLatest
+                    }
                     replayPlayJob?.cancel()
                     val curShowSubpane = _viewportState.value.showSubpane
-                    val curSubFrac = _uiState.value.prefs.subpaneHeightFraction
+                    val curSubFrac = latestPrefs.subpaneHeightFraction
                     val curScaleMode = _viewportState.value.scaleMode
                     val curInverted = _viewportState.value.invertPriceAxis
                     _viewportState.value = ChartViewportState(
@@ -636,10 +653,62 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun buildImmediateSymbolMeta(providerId: String, symbol: String): SymbolMeta {
+        val customList = customProviders.value
+        val shortName = ProviderCatalog.shortNameFor(providerId, customList)
+        val found = watchlist.value
+            .firstOrNull { it.exchange == providerId && it.symbol.equals(symbol, ignoreCase = true) }
+        if (found != null) {
+            return SymbolMeta(
+                exchange = ExchangeId.fromId(providerId),
+                symbol = found.symbol,
+                displayName = found.displayName,
+                description = found.description,
+                assetClass = runCatching { AssetClass.valueOf(found.assetClass) }.getOrDefault(AssetClass.CRYPTO),
+                timezone = found.timezone,
+                minTick = found.minTick,
+                isFavorite = found.isFavorite,
+                providerId = providerId,
+                providerShortName = shortName
+            )
+        }
+        val lower = symbol.lowercase()
+        val spec = ProviderCatalog.findSpec(providerId, customList)
+        val isExplicitCryptoPair = symbol.contains("/") || lower.endsWith("usdt") || lower.endsWith("usdc") || lower.endsWith("btc")
+        val assetClass = when {
+            lower.contains("xau") || lower.contains("gold") || lower.contains("oro") || lower.contains("paxg") -> AssetClass.GOLD
+            providerId == ExchangeId.INDICES.id ||
+                lower.contains("spx") || lower.contains("ndx") || lower.contains("nas100") ||
+                lower.contains("dax") || lower.contains("ger40") || lower.contains("ftse") ||
+                lower.contains("jp225") || lower.contains("hsi") || lower.contains("asx") ||
+                lower.contains("rut") || lower.contains("us2000") || lower == "spy" || lower == "qqq" -> AssetClass.INDEX
+            spec != null && spec.defaultAssetClass == AssetClass.INDEX && !lower.contains("btc") && !lower.contains("eth") && !lower.contains("sol") -> AssetClass.INDEX
+            spec != null && spec.defaultAssetClass == AssetClass.STOCK && !isExplicitCryptoPair -> AssetClass.STOCK
+            else -> AssetClass.CRYPTO
+        }
+        return SymbolMeta(
+            exchange = ExchangeId.fromId(providerId),
+            symbol = symbol.uppercase(),
+            displayName = symbol.uppercase(),
+            description = "$symbol ($shortName)",
+            assetClass = assetClass,
+            timezone = if (assetClass == AssetClass.INDEX || assetClass == AssetClass.STOCK) "America/New_York" else "UTC",
+            minTick = when (assetClass) {
+                AssetClass.INDEX -> 0.25
+                AssetClass.STOCK -> 0.01
+                else -> 0.01
+            },
+            providerId = providerId,
+            providerShortName = shortName
+        )
+    }
+
     fun selectMarket(providerId: String, symbol: String) {
+        val immediateMeta = buildImmediateSymbolMeta(providerId, symbol)
         _uiState.update { state ->
             state.copy(
                 prefs = state.prefs.copy(activeProviderId = providerId, activeSymbol = symbol),
+                activeSymbolMeta = immediateMeta,
                 selectedDrawingId = null,
                 activeDrawingTool = DrawingToolType.NONE
             )
@@ -647,7 +716,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         launchPrefsWrite {
             val meta = resolveSymbolMeta(providerId, symbol)
             _uiState.update { state ->
-                state.copy(activeSymbolMeta = meta)
+                if (state.prefs.activeProviderId == providerId &&
+                    state.prefs.activeSymbol.equals(symbol, ignoreCase = true)
+                ) {
+                    state.copy(activeSymbolMeta = meta)
+                } else {
+                    state
+                }
             }
             prefsStore.setActiveMarket(providerId, symbol)
         }
@@ -1034,11 +1109,80 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         _uiState.update { it.copy(continuousDrawingMode = !it.continuousDrawingMode) }
     }
 
+    fun setDirectDrawMode(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(directDrawMode = enabled),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setDirectDrawMode(enabled) }
+    }
+
+    fun toggleDirectDrawMode() {
+        setDirectDrawMode(!_uiState.value.prefs.directDrawMode)
+    }
+
+    fun cycleDrawingStrokeWidth() {
+        val cur = _uiState.value.prefs.drawingStrokeWidth
+        val next = when {
+            cur < 2.0f -> 2.5f
+            cur < 3.4f -> 4.0f
+            else -> 1.5f
+        }
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(drawingStrokeWidth = next),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setDrawingStrokeWidth(next) }
+    }
+
+    fun setDrawingAngleSnap(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(drawingAngleSnap = enabled),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setDrawingAngleSnap(enabled) }
+    }
+
+    fun toggleDrawingAngleSnap() {
+        setDrawingAngleSnap(!_uiState.value.prefs.drawingAngleSnap)
+    }
+
+    fun setShowFloatingDrawingRail(show: Boolean) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(showFloatingDrawingRail = show),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setShowFloatingDrawingRail(show) }
+    }
+
+    fun toggleFloatingDrawingRail() {
+        setShowFloatingDrawingRail(!_uiState.value.prefs.showFloatingDrawingRail)
+    }
+
     fun setDrawingTool(tool: DrawingToolType) {
         if (tool != DrawingToolType.NONE && _uiState.value.prefs.hideAllDrawings) {
             setHideAllDrawings(false)
         }
-        _uiState.update { it.copy(activeDrawingTool = tool, selectedDrawingId = null) }
+        _uiState.update { state ->
+            val updatedRecents = if (tool != DrawingToolType.NONE) {
+                (listOf(tool.name) + state.recentDrawingTools.filterNot { it == tool.name }).take(8)
+            } else {
+                state.recentDrawingTools
+            }
+            state.copy(
+                activeDrawingTool = tool,
+                selectedDrawingId = null,
+                recentDrawingTools = updatedRecents
+            )
+        }
     }
 
     fun selectDrawing(id: String?) {
@@ -1148,6 +1292,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         var finalT2 = anchor.timeMs2
         var finalP2 = anchor.price2
         var finalP3 = anchor.price3
+        var finalT3 = anchor.timeMs3
 
         if (anchor.toolType == DrawingToolType.LONG_POSITION || anchor.toolType == DrawingToolType.SHORT_POSITION) {
             val isLong = anchor.toolType == DrawingToolType.LONG_POSITION
@@ -1182,6 +1327,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 anchor.toolType == DrawingToolType.TRIANGLE) && finalP3 == 0.0) {
             finalP3 = (anchor.price1 + anchor.price2) * 0.5
         }
+        if (anchor.toolType.supportsFreeTimeThirdAnchor && finalT3 <= 0L) {
+            finalT3 = ((anchor.timeMs1 + finalT2) / 2L)
+        }
         val finalLabel = if (anchor.toolType.isFreehand && anchor.strokePoints.isNotEmpty()) {
             DrawingMath.encodeBrushPoints(anchor.strokePoints)
         } else {
@@ -1198,12 +1346,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             timeMs2 = finalT2,
             price2 = finalP2,
             colorHex = state.prefs.drawingColorHex,
-            strokeWidth = 2.5f,
+            strokeWidth = state.prefs.drawingStrokeWidth.coerceIn(1f, 8f),
             lineStyle = state.drawingLineStyle.name,
             labelText = finalLabel,
             createdAtMs = System.currentTimeMillis(),
             price3 = finalP3,
-            isLocked = false
+            isLocked = false,
+            timeMs3 = finalT3
         )
         pushUndo(DrawingUndoAction.Created(entity))
         viewModelScope.launch(Dispatchers.IO) {
@@ -1218,7 +1367,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun updateDrawingAnchors(id: String, t1: Long, p1: Double, t2: Long, p2: Double, p3: Double) {
+    fun updateDrawingAnchors(
+        id: String,
+        t1: Long,
+        p1: Double,
+        t2: Long,
+        p2: Double,
+        p3: Double,
+        t3: Long? = null
+    ) {
         if (_uiState.value.prefs.lockAllDrawings) return
         val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
         if (existing.isLocked) return
@@ -1233,6 +1390,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             timeMs2 = t2,
             price2 = p2,
             price3 = p3,
+            timeMs3 = t3 ?: existing.timeMs3,
             labelText = updatedLabel
         )
         if (updated == existing) return
@@ -1406,6 +1564,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             price2 = existing.price2 + priceOffset,
             price3 = if (existing.price3 != 0.0) existing.price3 + priceOffset else 0.0,
             isLocked = false,
+            timeMs3 = if (existing.timeMs3 > 0L) existing.timeMs3 + timeOffset else 0L,
             createdAtMs = System.currentTimeMillis()
         )
         pushUndo(DrawingUndoAction.Created(clone))
@@ -2536,9 +2695,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val parsed = LocalBackupManager.parseBackupJson(rawJson, currentState.prefs)
         if (parsed == null) {
             val err = if (currentState.prefs.language == AppLanguage.ES) {
-                "El portapapeles no tiene un backup válido de DegenView"
+                "El portapapeles no tiene un backup válido de TradeCanvas"
             } else {
-                "Clipboard does not contain a valid DegenView backup"
+                "Clipboard does not contain a valid TradeCanvas backup"
             }
             _uiState.update { it.copy(toastMessage = err) }
             return

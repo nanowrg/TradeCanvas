@@ -93,7 +93,8 @@ data class ChartDrawingEntity(
     val labelText: String,
     val createdAtMs: Long,
     val price3: Double = 0.0,
-    val isLocked: Boolean = false
+    val isLocked: Boolean = false,
+    val timeMs3: Long = 0L
 )
 
 @Entity(tableName = "api_connections")

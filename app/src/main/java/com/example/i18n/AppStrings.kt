@@ -264,7 +264,7 @@ sealed interface AppStrings {
     val pineErrorCopiedMsg: String
     val myPineScriptsSection: String
     val pineInputsTitle: String
-    // Module 4: Complete Pro Drawing Suite (all 39 DegenView tools)
+    // Module 4: Complete Pro Drawing Suite (all 39 TradeCanvas tools)
     val toolDatePriceRange: String
     val toolFibExtension: String
     val toolEllipse: String
@@ -436,6 +436,21 @@ sealed interface AppStrings {
     val menuPineStudioTile: String
     val menuClearLogsBtn: String
     val wheelNoWatchlist: String
+    // Module 1 (Drawing Utility, Speed, 3-Pt, 45° Snap & Floating Rail)
+    val drawSetP3Btn: String
+    val drawStep3Hint: String
+    val drawUndoP2Btn: String
+    val drawDirectDragLabel: String
+    val drawAimModeLabel: String
+    val drawAngleSnapLabel: String
+    val drawStrokeWidthDesc: String
+    val drawFloatingRailToggle: String
+    val drawCatFavorites: String
+    val drawCatRecents: String
+    val drawPrice3Label: String
+    val drawRecentsEmpty: String
+    val creditsTitle: String
+    val creditsBody: String
 }
 
 object SpanishStrings : AppStrings {
@@ -504,7 +519,7 @@ object SpanishStrings : AppStrings {
     override val clearCacheBtn = "Limpiar caché de velas"
     override val cacheClearedMsg = "Caché de velas eliminada"
     override val aboutLicenseTitle = "Licencia GPL-3.0-only y Atribución"
-    override val aboutLicenseBody = "Adaptación móvil inspirada en DegenView (© Nico Oelgart, GPL-3.0-only) con indicador integrado Mew Evo (© rangfern). Ejecución 100% local en dispositivo."
+    override val aboutLicenseBody = "Terminal móvil TradeCanvas (GPL-3.0-only) con indicador integrado Mew Evo (© rangfern). Ejecución 100% local en dispositivo."
     override val settingsTabGeneral = "General"
     override val settingsTabChart = "Gráfico"
     override val settingsTabAlerts = "Alertas"
@@ -634,7 +649,7 @@ object SpanishStrings : AppStrings {
     override val exportBackupBtn = "Exportar JSON"
     override val importBackupBtn = "Importar JSON"
     override val backupCopiedMsg = "Backup JSON copiado al portapapeles"
-    override val backupInvalidMsg = "El portapapeles no tiene un backup válido de DegenView"
+    override val backupInvalidMsg = "El portapapeles no tiene un backup válido de TradeCanvas"
     override val searchActiveApisSub = "Mostrando Bitget Futuros, Binance Spot y APIs activas"
     override val searchRefreshLabel = "Actualizar"
     override val fullCatalogCountSuffix = "pares"
@@ -831,6 +846,20 @@ object SpanishStrings : AppStrings {
     override val menuPineStudioTile = "Pine v6"
     override val menuClearLogsBtn = "Limpiar log"
     override val wheelNoWatchlist = "Sin pares"
+    override val drawSetP3Btn = "Fijar P3"
+    override val drawStep3Hint = "Mueve y fija el 3er punto (P3)"
+    override val drawUndoP2Btn = "↩ P2"
+    override val drawDirectDragLabel = "Trazo directo"
+    override val drawAimModeLabel = "Mira +"
+    override val drawAngleSnapLabel = "45°"
+    override val drawStrokeWidthDesc = "Grosor de línea"
+    override val drawFloatingRailToggle = "Barra rápida lateral"
+    override val drawCatFavorites = "Favs"
+    override val drawCatRecents = "Recientes"
+    override val drawPrice3Label = "Precio 3 (P3)"
+    override val drawRecentsEmpty = "Aún no usaste herramientas en esta sesión"
+    override val creditsTitle = "Créditos e inspiración"
+    override val creditsBody = "La interfaz está inspirada en el proyecto open-source DegenView (https://github.com/nico-belloni/DegenView) como desarrollo independiente."
 }
 
 object EnglishStrings : AppStrings {
@@ -899,7 +928,7 @@ object EnglishStrings : AppStrings {
     override val clearCacheBtn = "Clear candle cache"
     override val cacheClearedMsg = "Candle cache cleared"
     override val aboutLicenseTitle = "GPL-3.0-only License & Attribution"
-    override val aboutLicenseBody = "Mobile adaptation inspired by DegenView (© Nico Oelgart, GPL-3.0-only) with built-in Mew Evo indicator (© rangfern). 100% local on-device execution."
+    override val aboutLicenseBody = "TradeCanvas mobile terminal (GPL-3.0-only) with built-in Mew Evo indicator (© rangfern). 100% local on-device execution."
     override val settingsTabGeneral = "General"
     override val settingsTabChart = "Chart"
     override val settingsTabAlerts = "Alerts"
@@ -1029,7 +1058,7 @@ object EnglishStrings : AppStrings {
     override val exportBackupBtn = "Export JSON"
     override val importBackupBtn = "Import JSON"
     override val backupCopiedMsg = "JSON backup copied to clipboard"
-    override val backupInvalidMsg = "Clipboard does not contain a valid DegenView backup"
+    override val backupInvalidMsg = "Clipboard does not contain a valid TradeCanvas backup"
     override val searchActiveApisSub = "Showing Bitget Futures, Binance Spot & active APIs"
     override val searchRefreshLabel = "Refresh"
     override val fullCatalogCountSuffix = "pairs"
@@ -1226,6 +1255,20 @@ object EnglishStrings : AppStrings {
     override val menuPineStudioTile = "Pine v6"
     override val menuClearLogsBtn = "Clear log"
     override val wheelNoWatchlist = "Empty"
+    override val drawSetP3Btn = "Set P3"
+    override val drawStep3Hint = "Place 3rd anchor point (P3)"
+    override val drawUndoP2Btn = "↩ P2"
+    override val drawDirectDragLabel = "Direct drag"
+    override val drawAimModeLabel = "Crosshair +"
+    override val drawAngleSnapLabel = "45°"
+    override val drawStrokeWidthDesc = "Stroke width"
+    override val drawFloatingRailToggle = "Side quick rail"
+    override val drawCatFavorites = "Favs"
+    override val drawCatRecents = "Recents"
+    override val drawPrice3Label = "Price 3 (P3)"
+    override val drawRecentsEmpty = "No recent tools used yet"
+    override val creditsTitle = "Créditos e inspiración"
+    override val creditsBody = "Interface inspired by the open-source DegenView project (https://github.com/nico-belloni/DegenView) as an independent development."
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

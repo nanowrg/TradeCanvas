@@ -438,7 +438,7 @@ object ExchangeAuthTester {
             val req = Request.Builder()
                 .url("https://api.exchange.coinbase.com/products/BTC-USD/ticker")
                 .header("Accept", "application/json")
-                .header("User-Agent", "DegenView-Android/1.0")
+                .header("User-Agent", "TradeCanvas-Android/1.0")
                 .get()
                 .build()
             NetworkClient.httpClient.newCall(req).execute().use { resp ->
@@ -465,7 +465,7 @@ object ExchangeAuthTester {
             .header("CB-ACCESS-SIGN", sign)
             .header("CB-ACCESS-TIMESTAMP", ts)
             .header("CB-ACCESS-PASSPHRASE", pass)
-            .header("User-Agent", "DegenView-Android/1.0")
+            .header("User-Agent", "TradeCanvas-Android/1.0")
             .get()
             .build()
         NetworkClient.httpClient.newCall(req).execute().use { resp ->

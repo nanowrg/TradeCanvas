@@ -107,7 +107,12 @@ data class AppPrefs(
     val invertPriceAxis: Boolean = false,
     // Module 3 (UI Overhaul): Global Drawing visibility & lock
     val hideAllDrawings: Boolean = false,
-    val lockAllDrawings: Boolean = false
+    val lockAllDrawings: Boolean = false,
+    // Module 1 (Drawing Utility & Speed): Direct drag, default width, 45-deg snap, floating rail
+    val directDrawMode: Boolean = false,
+    val drawingStrokeWidth: Float = 2.5f,
+    val drawingAngleSnap: Boolean = false,
+    val showFloatingDrawingRail: Boolean = true
 ) {
     val activeExchange: ExchangeId
         get() = ExchangeId.fromId(activeProviderId)
@@ -154,6 +159,10 @@ class PreferencesStore(private val context: Context) {
         val INVERT_PRICE_AXIS = booleanPreferencesKey("invert_price_axis")
         val HIDE_ALL_DRAWINGS = booleanPreferencesKey("hide_all_drawings")
         val LOCK_ALL_DRAWINGS = booleanPreferencesKey("lock_all_drawings")
+        val DIRECT_DRAW_MODE = booleanPreferencesKey("direct_draw_mode")
+        val DRAWING_STROKE_WIDTH = floatPreferencesKey("drawing_stroke_width")
+        val DRAWING_ANGLE_SNAP = booleanPreferencesKey("drawing_angle_snap")
+        val SHOW_FLOATING_DRAWING_RAIL = booleanPreferencesKey("show_floating_drawing_rail")
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -206,7 +215,11 @@ class PreferencesStore(private val context: Context) {
             priceScaleMode = p[Keys.PRICE_SCALE_MODE] ?: "LINEAR",
             invertPriceAxis = p[Keys.INVERT_PRICE_AXIS] ?: false,
             hideAllDrawings = p[Keys.HIDE_ALL_DRAWINGS] ?: false,
-            lockAllDrawings = p[Keys.LOCK_ALL_DRAWINGS] ?: false
+            lockAllDrawings = p[Keys.LOCK_ALL_DRAWINGS] ?: false,
+            directDrawMode = p[Keys.DIRECT_DRAW_MODE] ?: false,
+            drawingStrokeWidth = (p[Keys.DRAWING_STROKE_WIDTH] ?: 2.5f).coerceIn(1f, 8f),
+            drawingAngleSnap = p[Keys.DRAWING_ANGLE_SNAP] ?: false,
+            showFloatingDrawingRail = p[Keys.SHOW_FLOATING_DRAWING_RAIL] ?: true
         )
     }
 
@@ -273,6 +286,22 @@ class PreferencesStore(private val context: Context) {
         context.dataStore.edit { it[Keys.LOCK_ALL_DRAWINGS] = locked }
     }
 
+    suspend fun setDirectDrawMode(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DIRECT_DRAW_MODE] = enabled }
+    }
+
+    suspend fun setDrawingStrokeWidth(width: Float) {
+        context.dataStore.edit { it[Keys.DRAWING_STROKE_WIDTH] = width.coerceIn(1f, 8f) }
+    }
+
+    suspend fun setDrawingAngleSnap(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.DRAWING_ANGLE_SNAP] = enabled }
+    }
+
+    suspend fun setShowFloatingDrawingRail(show: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_FLOATING_DRAWING_RAIL] = show }
+    }
+
     suspend fun setCandleColors(bullHex: Long, bearHex: Long) {
         context.dataStore.edit {
             it[Keys.BULL_COLOR] = bullHex
@@ -332,6 +361,10 @@ class PreferencesStore(private val context: Context) {
             it[Keys.INVERT_PRICE_AXIS] = currentPrefs.invertPriceAxis
             it[Keys.HIDE_ALL_DRAWINGS] = currentPrefs.hideAllDrawings
             it[Keys.LOCK_ALL_DRAWINGS] = currentPrefs.lockAllDrawings
+            it[Keys.DIRECT_DRAW_MODE] = currentPrefs.directDrawMode
+            it[Keys.DRAWING_STROKE_WIDTH] = currentPrefs.drawingStrokeWidth.coerceIn(1f, 8f)
+            it[Keys.DRAWING_ANGLE_SNAP] = currentPrefs.drawingAngleSnap
+            it[Keys.SHOW_FLOATING_DRAWING_RAIL] = currentPrefs.showFloatingDrawingRail
         }
     }
 
@@ -506,6 +539,10 @@ class PreferencesStore(private val context: Context) {
             it[Keys.INVERT_PRICE_AXIS] = restored.invertPriceAxis
             it[Keys.HIDE_ALL_DRAWINGS] = restored.hideAllDrawings
             it[Keys.LOCK_ALL_DRAWINGS] = restored.lockAllDrawings
+            it[Keys.DIRECT_DRAW_MODE] = restored.directDrawMode
+            it[Keys.DRAWING_STROKE_WIDTH] = restored.drawingStrokeWidth.coerceIn(1f, 8f)
+            it[Keys.DRAWING_ANGLE_SNAP] = restored.drawingAngleSnap
+            it[Keys.SHOW_FLOATING_DRAWING_RAIL] = restored.showFloatingDrawingRail
         }
     }
 }

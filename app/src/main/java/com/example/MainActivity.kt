@@ -123,6 +123,7 @@ import com.example.ui.components.DrawingNoteDialog
 import com.example.ui.components.DrawingObjectsListDialog
 import com.example.ui.components.DrawingPlacementBanner
 import com.example.ui.components.DrawingQuickEditBar
+import com.example.ui.components.FloatingFavoriteDrawingRail
 import com.example.ui.components.PineStudioOpenMode
 import com.example.ui.components.PineStudioSheet
 import com.example.ui.components.ReplayControlBar
@@ -869,6 +870,7 @@ private fun ChartViewportSection(
         pineErrorPairs.joinToString(separator = "\n")
     }
     var dismissedErrorSignature by remember { mutableStateOf<String?>(null) }
+    var drawingDraftStep by remember { mutableIntStateOf(1) }
 
     BoxWithConstraints(modifier = modifier) {
         val subpaneReserveDp by remember(hasSubpaneModel, maxHeight) {
@@ -898,6 +900,7 @@ private fun ChartViewportSection(
             drawings = drawings,
             activeDrawingTool = uiState.activeDrawingTool,
             drawingColorHex = uiState.prefs.drawingColorHex,
+            drawingStrokeWidth = uiState.prefs.drawingStrokeWidth,
             drawingLineStyle = uiState.drawingLineStyle,
             selectedDrawingId = uiState.selectedDrawingId,
             onSelectDrawing = { vm.selectDrawing(it) },
@@ -905,6 +908,12 @@ private fun ChartViewportSection(
             onDrawingUpdated = { id, t1, p1, t2, p2, p3 ->
                 vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3)
             },
+            onDrawingAnchors3Update = { id, t1, p1, t2, p2, t3, p3 ->
+                vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3, t3)
+            },
+            directDrawMode = uiState.prefs.directDrawMode,
+            angleSnapEnabled = uiState.prefs.drawingAngleSnap,
+            onDraftStepChanged = { drawingDraftStep = it },
             priceAlerts = activeMarketAlerts,
             indicatorAlerts = activeMarketIndicatorAlerts,
             onMovePriceAlert = { ruleId, newPrice ->
@@ -983,6 +992,15 @@ private fun ChartViewportSection(
             onOpenSideDrawer = onOpenSideDrawer,
             onOpenObjectsList = onOpenDrawingObjectsList,
             showCollapsedTogglePill = false,
+            recentToolNames = uiState.recentDrawingTools,
+            drawingStrokeWidth = uiState.prefs.drawingStrokeWidth,
+            directDrawMode = uiState.prefs.directDrawMode,
+            angleSnapEnabled = uiState.prefs.drawingAngleSnap,
+            showFloatingRail = uiState.prefs.showFloatingDrawingRail,
+            onCycleStrokeWidth = { vm.cycleDrawingStrokeWidth() },
+            onToggleDirectDrawMode = { vm.toggleDirectDrawMode() },
+            onToggleAngleSnap = { vm.toggleDrawingAngleSnap() },
+            onToggleFloatingRail = { vm.toggleFloatingDrawingRail() },
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(
@@ -991,6 +1009,41 @@ private fun ChartViewportSection(
                     bottom = subpaneReserveDp + 6.dp
                 )
         )
+
+        if (uiState.prefs.showFloatingDrawingRail && !sideDrawerOpen && !uiState.isZenMode && !uiState.replay.isPickingCut) {
+            FloatingFavoriteDrawingRail(
+                activeTool = uiState.activeDrawingTool,
+                favoriteToolNames = uiState.prefs.favoriteDrawingTools,
+                recentToolNames = uiState.recentDrawingTools,
+                directDrawMode = uiState.prefs.directDrawMode,
+                magnetEnabled = uiState.prefs.crosshairMagnet,
+                angleSnapEnabled = uiState.prefs.drawingAngleSnap,
+                continuousMode = uiState.continuousDrawingMode,
+                lockAllDrawings = uiState.prefs.lockAllDrawings,
+                hideAllDrawings = uiState.prefs.hideAllDrawings,
+                onSelectTool = { tool ->
+                    vm.setDrawingTool(tool)
+                    onSetDrawingToolbarExpanded(false)
+                },
+                onToggleDirectDrawMode = { vm.toggleDirectDrawMode() },
+                onToggleMagnet = { vm.setCrosshairMagnet(!uiState.prefs.crosshairMagnet) },
+                onToggleAngleSnap = { vm.toggleDrawingAngleSnap() },
+                onToggleContinuousMode = { vm.toggleContinuousDrawingMode() },
+                onToggleLockAll = { vm.toggleLockAllDrawings() },
+                onToggleHideAll = { vm.toggleHideAllDrawings() },
+                onOpenAllTools = {
+                    onSelectSideDrawerTab(0)
+                    onOpenSideDrawer()
+                },
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(
+                        start = 6.dp,
+                        top = 68.dp,
+                        bottom = subpaneReserveDp + 52.dp
+                    )
+            )
+        }
 
         if (selectedDrawing != null && !uiState.prefs.hideAllDrawings && uiState.activeDrawingTool == DrawingToolType.NONE) {
             DrawingQuickEditBar(
@@ -1023,8 +1076,13 @@ private fun ChartViewportSection(
                 activeTool = uiState.activeDrawingTool,
                 magnetEnabled = uiState.prefs.crosshairMagnet,
                 continuousMode = uiState.continuousDrawingMode,
+                draftStep = drawingDraftStep,
+                directDrawMode = uiState.prefs.directDrawMode,
+                angleSnapEnabled = uiState.prefs.drawingAngleSnap,
                 onToggleMagnet = { vm.setCrosshairMagnet(!uiState.prefs.crosshairMagnet) },
                 onToggleContinuous = { vm.toggleContinuousDrawingMode() },
+                onToggleDirectDrawMode = { vm.toggleDirectDrawMode() },
+                onToggleAngleSnap = { vm.toggleDrawingAngleSnap() },
                 onCancel = { vm.setDrawingTool(DrawingToolType.NONE) },
                 modifier = Modifier
                     .align(Alignment.TopCenter)
@@ -1128,6 +1186,7 @@ private fun ChartViewportSection(
             onToggleUserScriptActive = { vm.toggleScriptActive(it) },
             selectedTab = sideDrawerTab,
             onSelectTab = onSelectSideDrawerTab,
+            showEdgeToggleTab = !uiState.prefs.showFloatingDrawingRail,
             modifier = Modifier.align(Alignment.CenterStart)
         )
 

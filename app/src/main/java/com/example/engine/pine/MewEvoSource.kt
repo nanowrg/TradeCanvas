@@ -138,7 +138,7 @@ useAutoSession = input.bool(true, "Calcular ventana automáticamente según índ
 ampFactor = input.float(1.0, "Factor de amplitud", minval=0.5, maxval=2.0, step=0.05, group="ORB · Amplitud")
 atrLen = input.int(14, "ATR", minval=5, maxval=50, group="ORB · ATR")
 
-// Motor completo Mew Evo + ORB Evo v4 compilado nativamente en DegenView Android.
+// Motor completo Mew Evo + ORB Evo v4 compilado nativamente en TradeCanvas Android.
 // Puedes ajustar todos los parámetros en la pestaña Parámetros o crear scripts Pine v6 propios.
 """.trimIndent()
 

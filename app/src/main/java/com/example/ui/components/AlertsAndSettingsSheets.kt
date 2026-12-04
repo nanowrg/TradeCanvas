@@ -1651,6 +1651,32 @@ fun SettingsSheet(
                             Text(strings.aboutLicenseBody, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                         }
                     }
+
+                    if (matches(strings.creditsTitle, strings.creditsBody, "créditos", "creditos", "inspiración", "inspiracion", "credits", "degenview", "github")) {
+                        renderedCount++
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_credits_card")
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.bgVoid.copy(alpha = 0.72f))
+                                .border(1.dp, palette.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = strings.creditsTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textSecondary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Spacer(Modifier.height(3.dp))
+                            Text(
+                                text = strings.creditsBody,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textMuted
+                            )
+                        }
+                    }
                 }
 
                 if (showChart) {

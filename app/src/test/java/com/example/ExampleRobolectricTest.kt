@@ -32,7 +32,7 @@ class ExampleRobolectricTest {
     composeRule.waitForIdle()
     val context = ApplicationProvider.getApplicationContext<Context>()
     val appName = context.getString(R.string.app_name)
-    assertEquals("DegenView", appName)
+    assertEquals("TradeCanvas", appName)
   }
 
   @Test

@@ -291,7 +291,7 @@ class SymbolCatalogService(
         val req = Request.Builder()
             .url("https://api.exchange.coinbase.com/products")
             .header("Accept", "application/json")
-            .header("User-Agent", "DegenView-Android/1.0")
+            .header("User-Agent", "TradeCanvas-Android/1.0")
             .get()
             .build()
         return NetworkClient.httpClient.newCall(req).execute().use { resp ->

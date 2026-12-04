@@ -80,6 +80,7 @@ fun DrawScope.drawUserDrawings(
             price1 = d.price1,
             timeMs2 = d.timeMs2,
             price2 = d.price2,
+            timeMs3 = d.timeMs3,
             price3 = d.price3,
             color = Color(d.colorHex),
             strokeWidth = d.strokeWidth,
@@ -107,6 +108,7 @@ fun DrawScope.drawUserDrawings(
             price1 = draftDrawing.price1,
             timeMs2 = draftDrawing.timeMs2,
             price2 = draftDrawing.price2,
+            timeMs3 = draftDrawing.timeMs3,
             price3 = draftDrawing.price3,
             color = Color(draftColorHex),
             strokeWidth = draftStrokeWidth,
@@ -152,6 +154,7 @@ private fun DrawScope.renderSingleDrawing(
     price1: Double,
     timeMs2: Long,
     price2: Double,
+    timeMs3: Long = 0L,
     price3: Double,
     color: Color,
     strokeWidth: Float,
@@ -176,6 +179,9 @@ private fun DrawScope.renderSingleDrawing(
     val y1 = geo.priceToMainY(price1)
     val x2 = geo.barToX(b2)
     val y2 = geo.priceToMainY(price2)
+    val freeX3 = if (timeMs3 > 0L && tool.supportsFreeTimeThirdAnchor) {
+        geo.barToX(DrawingMath.timeToBarFloat(candles, timeMs3, timeframeMs))
+    } else null
 
     val effect = when (lineStyle) {
         DrawingLineStyle.SOLID -> null
@@ -308,21 +314,23 @@ private fun DrawScope.renderSingleDrawing(
         }
 
         DrawingToolType.PITCHFORK -> {
-            val deltaPrice = DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
-            val p3Price = price1 + deltaPrice
+            val useFreeTime3 = timeMs3 > 0L && price3 != 0.0
+            val p3Price = if (useFreeTime3) price3 else price1 + DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
+            val x3 = freeX3 ?: x2
             val y3 = geo.priceToMainY(p3Price)
+            val midX = (x2 + x3) * 0.5f
             val midY = (y2 + y3) * 0.5f
-            val midX = x2
             val dx = midX - x1
             val dy = midY - y1
-            val scale = if (hypot(dx, dy) > 1f) 3200f / hypot(dx, dy) else 20f
+            val len = hypot(dx, dy)
+            val scale = if (len > 1f) 3200f / len else 20f
             val medEnd = Offset(x1 + dx * scale, y1 + dy * scale)
             val topEnd = Offset(x2 + dx * scale, y2 + dy * scale)
-            val botEnd = Offset(x2 + dx * scale, y3 + dy * scale)
-            drawLine(color = color, start = Offset(x2, y2), end = Offset(x2, y3), strokeWidth = 1f, pathEffect = DRAW_MID_DASH_EFFECT)
+            val botEnd = Offset(x3 + dx * scale, y3 + dy * scale)
+            drawLine(color = color, start = Offset(x2, y2), end = Offset(x3, y3), strokeWidth = 1f, pathEffect = DRAW_MID_DASH_EFFECT)
             drawLine(color = color, start = Offset(x1, y1), end = medEnd, strokeWidth = strokeWidth, pathEffect = effect)
             drawLine(color = color.copy(alpha = 0.85f), start = Offset(x2, y2), end = topEnd, strokeWidth = strokeWidth, pathEffect = DRAW_FIB_DASH_EFFECT)
-            drawLine(color = color.copy(alpha = 0.85f), start = Offset(x2, y3), end = botEnd, strokeWidth = strokeWidth, pathEffect = DRAW_FIB_DASH_EFFECT)
+            drawLine(color = color.copy(alpha = 0.85f), start = Offset(x3, y3), end = botEnd, strokeWidth = strokeWidth, pathEffect = DRAW_FIB_DASH_EFFECT)
         }
 
         DrawingToolType.FIB_RETRACEMENT -> {
@@ -349,11 +357,11 @@ private fun DrawScope.renderSingleDrawing(
         }
 
         DrawingToolType.FIB_EXTENSION -> {
-            val left = min(x1, x2)
-            val right = max(x1, x2).coerceAtLeast(left + 80f)
             val p3Actual = if (price3 != 0.0) price3 else (price1 + price2) * 0.5
             val y3 = geo.priceToMainY(p3Actual)
-            val midX = (x1 + x2) * 0.5f
+            val p3X = freeX3 ?: ((x1 + x2) * 0.5f)
+            val left = minOf(x1, x2, p3X)
+            val right = maxOf(x1, x2, p3X).coerceAtLeast(left + 80f)
             val levels = DrawingMath.computeFibExtensionLevels(price1, price2, p3Actual)
             levels.forEachIndexed { idx, (ratio, levelPrice) ->
                 val ly = geo.priceToMainY(levelPrice)
@@ -372,7 +380,7 @@ private fun DrawScope.renderSingleDrawing(
                 }
             }
             drawLine(color = color.copy(alpha = 0.5f), start = Offset(x1, y1), end = Offset(x2, y2), strokeWidth = 1f, pathEffect = DRAW_MID_DASH_EFFECT)
-            drawLine(color = color.copy(alpha = 0.5f), start = Offset(x2, y2), end = Offset(midX, y3), strokeWidth = 1f, pathEffect = DRAW_MID_DASH_EFFECT)
+            drawLine(color = color.copy(alpha = 0.5f), start = Offset(x2, y2), end = Offset(p3X, y3), strokeWidth = 1f, pathEffect = DRAW_MID_DASH_EFFECT)
         }
 
         DrawingToolType.FIB_CHANNEL -> {
@@ -439,11 +447,11 @@ private fun DrawScope.renderSingleDrawing(
         DrawingToolType.TRIANGLE -> {
             val p3Actual = if (price3 != 0.0) price3 else (price1 + price2) * 0.5 + abs(price2 - price1) * 0.35
             val y3 = geo.priceToMainY(p3Actual)
-            val midX = (x1 + x2) * 0.5f
+            val p3X = freeX3 ?: ((x1 + x2) * 0.5f)
             reusableChannelPath.reset()
             reusableChannelPath.moveTo(x1, y1)
             reusableChannelPath.lineTo(x2, y2)
-            reusableChannelPath.lineTo(midX, y3)
+            reusableChannelPath.lineTo(p3X, y3)
             reusableChannelPath.close()
             drawPath(reusableChannelPath, color = color.copy(alpha = 0.16f))
             drawPath(reusableChannelPath, color = color, style = Stroke(width = strokeWidth, pathEffect = effect))
@@ -693,17 +701,24 @@ private fun DrawScope.renderSingleDrawing(
             val ySl = geo.priceToMainY(slPrice)
             drawSelectionHandle(Offset(handleX2, yTp), if (isLocked) WarnOrange else BullGreen)
             drawSelectionHandle(Offset(handleX2, ySl), if (isLocked) WarnOrange else BearRed)
-        } else if (tool == DrawingToolType.PARALLEL_CHANNEL || tool == DrawingToolType.FIB_CHANNEL || tool == DrawingToolType.PITCHFORK) {
+        } else if (tool == DrawingToolType.PARALLEL_CHANNEL || tool == DrawingToolType.FIB_CHANNEL) {
             val deltaPrice = DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
             val y1b = geo.priceToMainY(price1 + deltaPrice)
             drawSelectionHandle(Offset(x2, y2), handleFill)
             drawSelectionHandle(Offset(x1, y1b), if (isLocked) WarnOrange else color)
+        } else if (tool == DrawingToolType.PITCHFORK) {
+            val useFreeTime3 = timeMs3 > 0L && price3 != 0.0
+            val p3Price = if (useFreeTime3) price3 else price1 + DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
+            val x3 = freeX3 ?: x2
+            val y3 = geo.priceToMainY(p3Price)
+            drawSelectionHandle(Offset(x2, y2), handleFill)
+            drawSelectionHandle(Offset(x3, y3), if (isLocked) WarnOrange else color)
         } else if (tool == DrawingToolType.FIB_EXTENSION || tool == DrawingToolType.TRIANGLE) {
             val p3Actual = if (price3 != 0.0) price3 else (price1 + price2) * 0.5
             val y3 = geo.priceToMainY(p3Actual)
-            val midX = (x1 + x2) * 0.5f
+            val p3X = freeX3 ?: ((x1 + x2) * 0.5f)
             drawSelectionHandle(Offset(x2, y2), handleFill)
-            drawSelectionHandle(Offset(midX, y3), if (isLocked) WarnOrange else color)
+            drawSelectionHandle(Offset(p3X, y3), if (isLocked) WarnOrange else color)
         } else if (!tool.isSinglePoint) {
             drawSelectionHandle(Offset(x2, y2), handleFill)
         }

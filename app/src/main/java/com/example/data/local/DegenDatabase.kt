@@ -25,7 +25,7 @@ import kotlinx.coroutines.launch
         ApiConnectionEntity::class,
         CustomProviderEntity::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class DegenDatabase : RoomDatabase() {
@@ -51,6 +51,12 @@ abstract class DegenDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE chart_drawings ADD COLUMN timeMs3 INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): DegenDatabase {
             val appCtx = context.applicationContext
             val dbPath = appCtx.getDatabasePath("degenview_terminal.db").absolutePath
@@ -71,7 +77,7 @@ abstract class DegenDatabase : RoomDatabase() {
                     DegenDatabase::class.java,
                     "degenview_terminal.db"
                 )
-                    .addMigrations(MIGRATION_3_4)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                 INSTANCE = instance

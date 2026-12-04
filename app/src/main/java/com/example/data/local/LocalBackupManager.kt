@@ -59,7 +59,11 @@ object LocalBackupManager {
             "priceScaleMode" to prefs.priceScaleMode,
             "invertPriceAxis" to prefs.invertPriceAxis,
             "hideAllDrawings" to prefs.hideAllDrawings,
-            "lockAllDrawings" to prefs.lockAllDrawings
+            "lockAllDrawings" to prefs.lockAllDrawings,
+            "directDrawMode" to prefs.directDrawMode,
+            "drawingStrokeWidth" to prefs.drawingStrokeWidth.toDouble(),
+            "drawingAngleSnap" to prefs.drawingAngleSnap,
+            "showFloatingDrawingRail" to prefs.showFloatingDrawingRail
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -145,7 +149,8 @@ object LocalBackupManager {
                 "labelText" to d.labelText,
                 "createdAtMs" to d.createdAtMs,
                 "price3" to d.price3,
-                "isLocked" to d.isLocked
+                "isLocked" to d.isLocked,
+                "timeMs3" to d.timeMs3
             )
         }
 
@@ -218,7 +223,13 @@ object LocalBackupManager {
                     priceScaleMode = pObj.optString("priceScaleMode", fallbackPrefs.priceScaleMode),
                     invertPriceAxis = pObj.optBoolean("invertPriceAxis", fallbackPrefs.invertPriceAxis),
                     hideAllDrawings = pObj.optBoolean("hideAllDrawings", fallbackPrefs.hideAllDrawings),
-                    lockAllDrawings = pObj.optBoolean("lockAllDrawings", fallbackPrefs.lockAllDrawings)
+                    lockAllDrawings = pObj.optBoolean("lockAllDrawings", fallbackPrefs.lockAllDrawings),
+                    directDrawMode = pObj.optBoolean("directDrawMode", fallbackPrefs.directDrawMode),
+                    drawingStrokeWidth = pObj.optDouble("drawingStrokeWidth", fallbackPrefs.drawingStrokeWidth.toDouble())
+                        .toFloat()
+                        .coerceIn(1f, 8f),
+                    drawingAngleSnap = pObj.optBoolean("drawingAngleSnap", fallbackPrefs.drawingAngleSnap),
+                    showFloatingDrawingRail = pObj.optBoolean("showFloatingDrawingRail", fallbackPrefs.showFloatingDrawingRail)
                 )
             } else fallbackPrefs
 
@@ -346,7 +357,8 @@ object LocalBackupManager {
                             labelText = o.optString("labelText", ""),
                             createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
                             price3 = o.optDouble("price3", 0.0),
-                            isLocked = o.optBoolean("isLocked", false)
+                            isLocked = o.optBoolean("isLocked", false),
+                            timeMs3 = o.optLong("timeMs3", 0L)
                         )
                     )
                 }

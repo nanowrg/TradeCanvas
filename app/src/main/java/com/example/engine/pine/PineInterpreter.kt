@@ -16,7 +16,7 @@ import kotlin.math.sqrt
 
 /**
  * Local Pine Script v6 parser, validator, and AST/expression evaluator for custom Pine Studio scripts.
- * Enforces DegenView Pine v6 subset rules: //@version=6 header, explicit integer series indexing,
+ * Enforces TradeCanvas Pine v6 subset rules: //@version=6 header, explicit integer series indexing,
  * ta.*, math.*, str.*, syminfo.*, timeframe.*, barstate.*, input.*, plot(), alertcondition(), log.*().
  */
 class PineInterpreter {

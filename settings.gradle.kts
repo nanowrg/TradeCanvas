@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "DegenView"
+rootProject.name = "TradeCanvas"
 
 include(":app")

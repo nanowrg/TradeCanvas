@@ -7,10 +7,12 @@ import com.example.model.Candle
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.atan2
+import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
+import kotlin.math.sin
 import kotlin.math.sqrt
 
 enum class DrawingToolType(val isSinglePoint: Boolean) {
@@ -75,6 +77,29 @@ enum class DrawingToolType(val isSinglePoint: Boolean) {
             this == PITCHFORK ||
             this == TRIANGLE
 
+    val usesDirectThreePointFlow: Boolean
+        get() = this == PARALLEL_CHANNEL ||
+            this == FIB_CHANNEL ||
+            this == PITCHFORK ||
+            this == FIB_EXTENSION ||
+            this == TRIANGLE
+
+    val supportsFreeTimeThirdAnchor: Boolean
+        get() = this == PITCHFORK ||
+            this == FIB_EXTENSION ||
+            this == TRIANGLE
+
+    val supportsAngleSnap: Boolean
+        get() = this == TREND_LINE ||
+            this == RAY ||
+            this == EXTENDED_LINE ||
+            this == INFO_LINE ||
+            this == TREND_ANGLE ||
+            this == ARROW_LINE ||
+            this == PARALLEL_CHANNEL ||
+            this == FIB_CHANNEL ||
+            this == FORECAST
+
     companion object {
         fun fromName(raw: String): DrawingToolType =
             entries.firstOrNull { it.name == raw } ?: NONE
@@ -126,7 +151,8 @@ data class DrawingAnchorDragState(
     val timeMs2: Long,
     val price2: Double,
     val price3: Double = 0.0,
-    val strokePoints: List<Pair<Long, Double>> = emptyList()
+    val strokePoints: List<Pair<Long, Double>> = emptyList(),
+    val timeMs3: Long = 0L
 )
 
 data class ChartAppearanceConfig(
@@ -306,6 +332,104 @@ object DrawingMath {
         return -fallbackSpan
     }
 
+    fun computeParallelChannelOffsetPrice3(
+        candles: List<Candle>,
+        timeframeMs: Long,
+        timeMs1: Long,
+        price1: Double,
+        timeMs2: Long,
+        price2: Double,
+        rawTimeMs3: Long,
+        rawPrice3: Double
+    ): Double {
+        if (candles.isEmpty()) return rawPrice3
+        val b1 = timeToBarFloat(candles, timeMs1, timeframeMs)
+        val b2 = timeToBarFloat(candles, timeMs2, timeframeMs)
+        val b3 = timeToBarFloat(candles, rawTimeMs3, timeframeMs)
+        val db = b2 - b1
+        val basePriceAt3 = if (abs(db) > 1e-4f) {
+            price1 + (price2 - price1) * ((b3 - b1) / db).toDouble()
+        } else {
+            price1
+        }
+        return price1 + (rawPrice3 - basePriceAt3)
+    }
+
+    data class AngleSnapResult(
+        val barFloat: Float,
+        val price: Double,
+        val snapDegrees: Int
+    )
+
+    fun snapEndpointAngle45(
+        geo: ChartGeometry,
+        x1: Float,
+        y1: Float,
+        rawX2: Float,
+        rawY2: Float
+    ): AngleSnapResult {
+        val dx = rawX2 - x1
+        val dy = rawY2 - y1
+        val len = hypot(dx, dy)
+        if (len < 1e-3f) {
+            return AngleSnapResult(
+                barFloat = geo.xToBarFloat(rawX2),
+                price = geo.mainYToPrice(rawY2),
+                snapDegrees = 0
+            )
+        }
+        val rawDeg = Math.toDegrees(atan2((-dy).toDouble(), dx.toDouble()))
+        val snappedRaw = (rawDeg / 45.0).roundToInt() * 45
+        val snappedRad = Math.toRadians(snappedRaw.toDouble())
+        val snappedX = x1 + (len * cos(snappedRad)).toFloat()
+        val snappedY = y1 - (len * sin(snappedRad)).toFloat()
+        val normalizedDeg = when {
+            snappedRaw <= -180 -> snappedRaw + 360
+            snappedRaw > 180 -> snappedRaw - 360
+            else -> snappedRaw
+        }
+        return AngleSnapResult(
+            barFloat = geo.xToBarFloat(snappedX),
+            price = geo.mainYToPrice(snappedY),
+            snapDegrees = normalizedDeg
+        )
+    }
+
+    fun formatDraftMeasurement(
+        tool: DrawingToolType,
+        timeMs1: Long,
+        price1: Double,
+        timeMs2: Long,
+        price2: Double,
+        price3: Double,
+        candles: List<Candle>,
+        timeframeMs: Long,
+        minTick: Double,
+        snapAngleDeg: Int? = null
+    ): String {
+        if (tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION) {
+            val isLong = tool == DrawingToolType.LONG_POSITION
+            val (sl, tp) = computeLongShortTargets(isLong, price1, price2, price3, minTick)
+            val tpPct = if (abs(price1) > 1e-12) abs(tp - price1) / price1 * 100.0 else 0.0
+            val slPct = if (abs(price1) > 1e-12) abs(price1 - sl) / price1 * 100.0 else 0.0
+            val side = if (isLong) "LONG" else "SHORT"
+            return "$side ${formatRR(price1, sl, tp)} · TP +${"%.2f".format(Locale.US, tpPct)}% · SL -${"%.2f".format(Locale.US, slPct)}%"
+        }
+        if (tool.isSinglePoint) {
+            return PineTechnicalLib.formatPrice(price1, minTick)
+        }
+        val diff = price2 - price1
+        val pct = if (abs(price1) > 1e-12) (diff / price1) * 100.0 else 0.0
+        val sign = if (diff >= 0.0) "+" else ""
+        val barsDelta = if (candles.isNotEmpty()) {
+            val b1 = timeToBarFloat(candles, timeMs1, timeframeMs)
+            val b2 = timeToBarFloat(candles, timeMs2, timeframeMs)
+            abs(b2 - b1).roundToInt()
+        } else 0
+        val base = "$sign${PineTechnicalLib.formatPrice(diff, minTick)} ($sign${"%.2f".format(Locale.US, pct)}%) · ${barsDelta}b"
+        return if (snapAngleDeg != null) "$base · ${snapAngleDeg}°" else base
+    }
+
     data class LinearRegressionResult(
         val slope: Double,
         val intercept: Double,
@@ -435,6 +559,7 @@ object DrawingMath {
             timeMs2 = entity.timeMs2 + dt,
             price2 = entity.price2 + deltaPrice,
             price3 = if (entity.price3 != 0.0) entity.price3 + deltaPrice else 0.0,
+            timeMs3 = if (entity.timeMs3 > 0L) entity.timeMs3 + dt else 0L,
             labelText = nextLabel
         )
     }
@@ -541,19 +666,27 @@ object DrawingMath {
                 if (hypot(touch.x - x1, touch.y - y1) <= handleTolerancePx) return HitResult(d.id, 1)
                 if (hypot(touch.x - handleX2, touch.y - yTp) <= handleTolerancePx) return HitResult(d.id, 2)
                 if (hypot(touch.x - handleX2, touch.y - ySl) <= handleTolerancePx) return HitResult(d.id, 3)
-            } else if (tool == DrawingToolType.PARALLEL_CHANNEL || tool == DrawingToolType.FIB_CHANNEL || tool == DrawingToolType.PITCHFORK) {
+            } else if (tool == DrawingToolType.PARALLEL_CHANNEL || tool == DrawingToolType.FIB_CHANNEL) {
                 val deltaPrice = computeChannelDeltaPrice(d.price1, d.price2, d.price3)
                 val y1b = geo.priceToMainY(d.price1 + deltaPrice)
                 if (hypot(touch.x - x1, touch.y - y1) <= handleTolerancePx) return HitResult(d.id, 1)
                 if (hypot(touch.x - x2, touch.y - y2) <= handleTolerancePx) return HitResult(d.id, 2)
                 if (hypot(touch.x - x1, touch.y - y1b) <= handleTolerancePx) return HitResult(d.id, 3)
+            } else if (tool == DrawingToolType.PITCHFORK) {
+                val useFreeTime3 = d.timeMs3 > 0L && d.price3 != 0.0
+                val p3Actual = if (useFreeTime3) d.price3 else d.price1 + computeChannelDeltaPrice(d.price1, d.price2, d.price3)
+                val x3 = if (d.timeMs3 > 0L) geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs)) else x2
+                val y3 = geo.priceToMainY(p3Actual)
+                if (hypot(touch.x - x1, touch.y - y1) <= handleTolerancePx) return HitResult(d.id, 1)
+                if (hypot(touch.x - x2, touch.y - y2) <= handleTolerancePx) return HitResult(d.id, 2)
+                if (hypot(touch.x - x3, touch.y - y3) <= handleTolerancePx) return HitResult(d.id, 3)
             } else if (tool == DrawingToolType.FIB_EXTENSION || tool == DrawingToolType.TRIANGLE) {
                 val p3Actual = if (d.price3 != 0.0) d.price3 else (d.price1 + d.price2) * 0.5
                 val y3 = geo.priceToMainY(p3Actual)
-                val midX = (x1 + x2) * 0.5f
+                val x3 = if (d.timeMs3 > 0L) geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs)) else (x1 + x2) * 0.5f
                 if (hypot(touch.x - x1, touch.y - y1) <= handleTolerancePx) return HitResult(d.id, 1)
                 if (hypot(touch.x - x2, touch.y - y2) <= handleTolerancePx) return HitResult(d.id, 2)
-                if (hypot(touch.x - midX, touch.y - y3) <= handleTolerancePx) return HitResult(d.id, 3)
+                if (hypot(touch.x - x3, touch.y - y3) <= handleTolerancePx) return HitResult(d.id, 3)
             } else {
                 if (hypot(touch.x - x1, touch.y - y1) <= handleTolerancePx) return HitResult(d.id, 1)
                 if (!tool.isSinglePoint && hypot(touch.x - x2, touch.y - y2) <= handleTolerancePx) {
@@ -585,7 +718,7 @@ object DrawingMath {
                     val bot = maxOf(y1, ySl, yTp) + 14f
                     touch.x in (left - 14f)..(right + 14f) && touch.y in top..bot
                 }
-                DrawingToolType.PARALLEL_CHANNEL, DrawingToolType.FIB_CHANNEL, DrawingToolType.PITCHFORK -> {
+                DrawingToolType.PARALLEL_CHANNEL, DrawingToolType.FIB_CHANNEL -> {
                     val deltaPrice = computeChannelDeltaPrice(d.price1, d.price2, d.price3)
                     val y1b = geo.priceToMainY(d.price1 + deltaPrice)
                     val y2b = geo.priceToMainY(d.price2 + deltaPrice)
@@ -594,6 +727,18 @@ object DrawingMath {
                     val inside = touch.x in (min(x1, x2) - 12f)..(max(x1, x2) + 12f) &&
                         touch.y in (minOf(y1, y2, y1b, y2b) - 12f)..(maxOf(y1, y2, y1b, y2b) + 12f)
                     hitMain || hitPar || inside
+                }
+                DrawingToolType.PITCHFORK -> {
+                    val useFreeTime3 = d.timeMs3 > 0L && d.price3 != 0.0
+                    val p3Actual = if (useFreeTime3) d.price3 else d.price1 + computeChannelDeltaPrice(d.price1, d.price2, d.price3)
+                    val x3 = if (d.timeMs3 > 0L) geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs)) else x2
+                    val y3 = geo.priceToMainY(p3Actual)
+                    val mid = Offset((x2 + x3) * 0.5f, (y2 + y3) * 0.5f)
+                    val hitBase = pointToSegmentDist(touch, Offset(x2, y2), Offset(x3, y3)) <= tolerancePx
+                    val hitMed = pointToSegmentDist(touch, Offset(x1, y1), mid) <= tolerancePx
+                    val inside = touch.x in (minOf(x1, x2, x3) - 14f)..(maxOf(x1, x2, x3) + 28f) &&
+                        touch.y in (minOf(y1, y2, y3) - 14f)..(maxOf(y1, y2, y3) + 14f)
+                    hitBase || hitMed || inside
                 }
                 DrawingToolType.HORIZONTAL_LINE -> abs(touch.y - y1) <= tolerancePx
                 DrawingToolType.HORIZONTAL_RAY -> touch.x >= x1 - tolerancePx && abs(touch.y - y1) <= tolerancePx
@@ -653,20 +798,24 @@ object DrawingMath {
                 DrawingToolType.ELLIOTT_IMPULSE,
                 DrawingToolType.ELLIOTT_CORRECTION,
                 DrawingToolType.BARS_PATTERN -> {
+                    val extraX = if (tool == DrawingToolType.TRIANGLE && d.timeMs3 > 0L) {
+                        geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs))
+                    } else x1
                     val extraY = if (tool == DrawingToolType.TRIANGLE && d.price3 != 0.0) geo.priceToMainY(d.price3) else y1
-                    val left = min(x1, x2) - 16f
-                    val right = max(x1, x2) + 28f
+                    val left = minOf(x1, x2, extraX) - 16f
+                    val right = maxOf(x1, x2, extraX) + 28f
                     val top = minOf(y1, y2, extraY) - 16f
                     val bot = maxOf(y1, y2, extraY) + 16f
                     touch.x in left..right && touch.y in top..bot
                 }
                 DrawingToolType.FIB_EXTENSION -> {
                     val p3Actual = if (d.price3 != 0.0) d.price3 else (d.price1 + d.price2) * 0.5
+                    val x3 = if (d.timeMs3 > 0L) geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs)) else (x1 + x2) * 0.5f
                     val levels = computeFibExtensionLevels(d.price1, d.price2, p3Actual)
                     val topP = levels.maxOf { it.second }
                     val botP = levels.minOf { it.second }
-                    val left = min(x1, x2) - 14f
-                    val right = max(x1, x2) + 50f
+                    val left = minOf(x1, x2, x3) - 14f
+                    val right = maxOf(x1, x2, x3) + 50f
                     val top = minOf(y1, y2, geo.priceToMainY(topP)) - 14f
                     val bot = maxOf(y1, y2, geo.priceToMainY(botP)) + 14f
                     touch.x in left..right && touch.y in top..bot

@@ -47,7 +47,7 @@ class AlertDispatcher(
             val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             val channel = NotificationChannel(
                 channelId,
-                "DegenView Signals & Price Alerts",
+                "TradeCanvas Signals & Price Alerts",
                 NotificationManager.IMPORTANCE_HIGH
             )
             mgr?.createNotificationChannel(channel)
@@ -211,8 +211,8 @@ class AlertDispatcher(
             webhookUrl = webhookUrl,
             symbol = "BTCUSDT",
             exchange = "Bitget",
-            title = "DegenView Test Alert",
-            message = "Webhook connection verified from DegenView Android."
+            title = "TradeCanvas Test Alert",
+            message = "Webhook connection verified from TradeCanvas Android."
         )
     }
 
@@ -284,7 +284,7 @@ class AlertDispatcher(
         }
         return runCatching {
             val payload = JSONObject().apply {
-                put("source", "DegenView Android")
+                put("source", "TradeCanvas Android")
                 put("symbol", symbol)
                 put("exchange", exchange)
                 put("title", title)

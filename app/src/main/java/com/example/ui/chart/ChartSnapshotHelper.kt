@@ -70,7 +70,7 @@ object ChartSnapshotHelper {
         canvas.drawText(leftText, 24f, baseline, leftPaint)
 
         val dateStr = SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).format(Date())
-        val rightText = "DegenView  $dateStr"
+        val rightText = "TradeCanvas  $dateStr"
         val rightPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = accentColorInt
             this.textSize = textSize * 0.88f
@@ -91,7 +91,7 @@ object ChartSnapshotHelper {
         timeframe: Timeframe
     ): SnapshotSaveResult = withContext(Dispatchers.IO) {
         val safeSym = symbol.replace(Regex("[^A-Za-z0-9_-]"), "_")
-        val fileName = "degenview_${safeSym}_${timeframe.code}_${System.currentTimeMillis()}.png"
+        val fileName = "tradecanvas_${safeSym}_${timeframe.code}_${System.currentTimeMillis()}.png"
 
         val shareUri = runCatching {
             val dir = File(context.cacheDir, "snapshots").apply { mkdirs() }
@@ -110,7 +110,7 @@ object ChartSnapshotHelper {
                 val values = ContentValues().apply {
                     put(MediaStore.Images.Media.DISPLAY_NAME, fileName)
                     put(MediaStore.Images.Media.MIME_TYPE, "image/png")
-                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/DegenView")
+                    put(MediaStore.Images.Media.RELATIVE_PATH, "${Environment.DIRECTORY_PICTURES}/TradeCanvas")
                     put(MediaStore.Images.Media.IS_PENDING, 1)
                 }
                 val resolver = context.contentResolver
