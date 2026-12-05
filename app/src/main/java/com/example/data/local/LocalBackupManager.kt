@@ -64,7 +64,10 @@ object LocalBackupManager {
             "drawingStrokeWidth" to prefs.drawingStrokeWidth.toDouble(),
             "drawingAngleSnap" to prefs.drawingAngleSnap,
             "showFloatingDrawingRail" to prefs.showFloatingDrawingRail,
-            "recentDrawingTools" to prefs.recentDrawingTools.take(6)
+            "recentDrawingTools" to prefs.recentDrawingTools.take(6),
+            "magnetMode" to prefs.resolvedMagnetMode.code,
+            "customDrawingTemplatesJson" to prefs.customDrawingTemplatesJson,
+            "customIndicatorTemplatesJson" to prefs.customIndicatorTemplatesJson
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -236,7 +239,14 @@ object LocalBackupManager {
                         .coerceIn(1f, 8f),
                     drawingAngleSnap = pObj.optBoolean("drawingAngleSnap", fallbackPrefs.drawingAngleSnap),
                     showFloatingDrawingRail = pObj.optBoolean("showFloatingDrawingRail", fallbackPrefs.showFloatingDrawingRail),
-                    recentDrawingTools = pObj.optStringList("recentDrawingTools")?.take(6) ?: fallbackPrefs.recentDrawingTools
+                    recentDrawingTools = pObj.optStringList("recentDrawingTools")?.take(6) ?: fallbackPrefs.recentDrawingTools,
+                    magnetMode = run {
+                        val magnetBool = pObj.optBoolean("crosshairMagnet", fallbackPrefs.crosshairMagnet)
+                        val rawMode = pObj.optString("magnetMode", if (magnetBool) "STRONG" else "OFF")
+                        if (!magnetBool) "OFF" else com.example.ui.chart.MagnetMode.fromCode(rawMode).code
+                    },
+                    customDrawingTemplatesJson = pObj.optString("customDrawingTemplatesJson", fallbackPrefs.customDrawingTemplatesJson),
+                    customIndicatorTemplatesJson = pObj.optString("customIndicatorTemplatesJson", fallbackPrefs.customIndicatorTemplatesJson)
                 )
             } else fallbackPrefs
 

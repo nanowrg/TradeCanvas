@@ -123,6 +123,7 @@ import com.example.ui.components.DrawingNoteDialog
 import com.example.ui.components.DrawingObjectsListDialog
 import com.example.ui.components.DrawingPlacementBanner
 import com.example.ui.components.DrawingQuickEditBar
+import com.example.ui.components.DrawingTemplatesDialog
 import com.example.ui.components.FloatingFavoriteDrawingRail
 import com.example.ui.components.PineStudioOpenMode
 import com.example.ui.components.PineStudioSheet
@@ -226,6 +227,7 @@ private fun DegenViewApp(
     var pineOpenMode by remember { mutableStateOf(PineStudioOpenMode.SETTINGS_HUB) }
     var drawingToolbarExpanded by remember { mutableStateOf(false) }
     var showDrawingObjectsDialog by remember { mutableStateOf(false) }
+    var showDrawingTemplatesDialog by remember { mutableStateOf(false) }
     var showTerminalLogDialog by remember { mutableStateOf(false) }
     var openGoToDateRequestTick by remember { mutableIntStateOf(0) }
     var toggleRulerRequestTick by remember { mutableIntStateOf(0) }
@@ -305,6 +307,7 @@ private fun DegenViewApp(
             showCountdown = uiState.prefs.showCountdown,
             showLegendHud = uiState.prefs.showLegendHud,
             crosshairMagnet = uiState.prefs.crosshairMagnet,
+            magnetMode = uiState.prefs.resolvedMagnetMode,
             showWatermark = uiState.prefs.showWatermark,
             bullColorHex = uiState.prefs.bullCandleColorHex,
             bearColorHex = uiState.prefs.bearCandleColorHex,
@@ -541,6 +544,7 @@ private fun DegenViewApp(
                                     activeDrawer = ActiveDrawer.PINE_STUDIO
                                 },
                                 onOpenDrawingObjectsList = { showDrawingObjectsDialog = true },
+                                onOpenDrawingTemplates = { showDrawingTemplatesDialog = true },
                                 onOpenAlerts = { activeDrawer = ActiveDrawer.ALERTS },
                                 openGoToDateRequestTick = openGoToDateRequestTick,
                                 toggleRulerRequestTick = toggleRulerRequestTick,
@@ -818,6 +822,16 @@ private fun DegenViewApp(
                     onMoveZOrder = { id, delta -> vm.updateDrawingZOrder(id, delta) },
                     onDismiss = { showDrawingObjectsDialog = false }
                 )
+            } else if (showDrawingTemplatesDialog && selectedDrawing != null) {
+                DrawingTemplatesDialog(
+                    drawing = selectedDrawing,
+                    customTemplatesJson = uiState.prefs.customDrawingTemplatesJson,
+                    onApplyStyleConfig = { cfg -> vm.applyStyleConfigToSelectedDrawing(cfg) },
+                    onApplyTemplate = { tpl -> vm.applyDrawingTemplateToSelected(tpl) },
+                    onSaveTemplate = { name -> vm.saveSelectedDrawingAsTemplate(name) },
+                    onDeleteTemplate = { id -> vm.deleteDrawingTemplate(id) },
+                    onDismiss = { showDrawingTemplatesDialog = false }
+                )
             }
 
             if (showTerminalLogDialog) {
@@ -856,6 +870,7 @@ private fun ChartViewportSection(
     onOpenSideDrawer: () -> Unit,
     onOpenPineStudio: () -> Unit,
     onOpenDrawingObjectsList: () -> Unit,
+    onOpenDrawingTemplates: () -> Unit = {},
     onOpenAlerts: () -> Unit = {},
     openGoToDateRequestTick: Int = 0,
     toggleRulerRequestTick: Int = 0,
@@ -1078,6 +1093,7 @@ private fun ChartViewportSection(
                 onDismissSelection = { vm.selectDrawing(null) },
                 onNudge = { dBars, dTicks -> vm.nudgeSelectedDrawing(dBars, dTicks) },
                 onCreateAlertAtDrawing = { p -> vm.addQuickPriceAlertAt(p) },
+                onOpenTemplates = onOpenDrawingTemplates,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(
@@ -1097,6 +1113,8 @@ private fun ChartViewportSection(
                 directDrawMode = uiState.prefs.directDrawMode,
                 angleSnapEnabled = uiState.prefs.drawingAngleSnap,
                 onToggleMagnet = { vm.setCrosshairMagnet(!uiState.prefs.crosshairMagnet) },
+                magnetMode = uiState.prefs.resolvedMagnetMode,
+                onCycleMagnetMode = { vm.cycleMagnetMode() },
                 onToggleContinuous = { vm.toggleContinuousDrawingMode() },
                 onToggleDirectDrawMode = { vm.toggleDirectDrawMode() },
                 onToggleAngleSnap = { vm.toggleDrawingAngleSnap() },
@@ -1212,6 +1230,10 @@ private fun ChartViewportSection(
             onToggleLockAll = { vm.toggleLockAllDrawings() },
             onToggleHideAll = { vm.toggleHideAllDrawings() },
             onClearAllDrawings = { vm.clearMarketDrawings() },
+            customIndicatorTemplatesJson = uiState.prefs.customIndicatorTemplatesJson,
+            onApplyIndicatorTemplate = { vm.applyIndicatorTemplate(it) },
+            onSaveIndicatorTemplate = { vm.saveActiveIndicatorsAsTemplate(it) },
+            onDeleteIndicatorTemplate = { vm.deleteIndicatorTemplate(it) },
             modifier = Modifier.align(Alignment.CenterStart)
         )
 
@@ -1396,7 +1418,9 @@ private fun DrawerSheetContent(
             onDuplicateScript = { vm.duplicateScript(it) },
             onDeleteCustomScript = { vm.deleteCustomScript(it) },
             onNotifyMessage = { msg -> vm.showToast(msg) },
-            onDismiss = onDismiss
+            onDismiss = onDismiss,
+            indicatorModels = uiState.indicatorModels,
+            onUpdatePlotStyle = { script, idx, c, w, v -> vm.updateIndicatorPlotStyle(script, idx, c, w, v) }
         )
         ActiveDrawer.ALERTS -> AlertsSheet(
             symbolMeta = uiState.activeSymbolMeta,
@@ -1462,7 +1486,8 @@ private fun DrawerSheetContent(
             onOpenIndicatorsFromMenu = onOpenIndicatorsFromMenu,
             onToggleReplayFromMenu = onToggleReplayFromMenu,
             onOpenGoToDateFromMenu = onOpenGoToDateFromMenu,
-            onOpenLogFromMenu = onOpenLogFromMenu
+            onOpenLogFromMenu = onOpenLogFromMenu,
+            onSetMagnetMode = { vm.setMagnetMode(it) }
         )
         ActiveDrawer.BROKERS_HUB -> BrokerConnectionsSheet(
             connections = apiConnections,

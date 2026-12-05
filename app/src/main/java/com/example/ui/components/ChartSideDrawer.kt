@@ -28,6 +28,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.rounded.BookmarkAdd
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Lock
@@ -38,6 +40,8 @@ import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -69,8 +73,11 @@ import com.example.engine.pine.IndicatorCatalog
 import com.example.engine.pine.IndicatorCategory
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
+import com.example.ui.chart.BuiltInTemplates
 import com.example.ui.chart.DrawingToolCategory
 import com.example.ui.chart.DrawingToolType
+import com.example.ui.chart.IndicatorTemplate
+import com.example.ui.chart.TemplateJsonCodec
 import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.WarnOrange
@@ -100,6 +107,10 @@ fun ChartSideDrawer(
     onToggleLockAll: () -> Unit = {},
     onToggleHideAll: () -> Unit = {},
     onClearAllDrawings: () -> Unit = {},
+    customIndicatorTemplatesJson: String = "[]",
+    onApplyIndicatorTemplate: (IndicatorTemplate) -> Unit = {},
+    onSaveIndicatorTemplate: (String) -> Unit = {},
+    onDeleteIndicatorTemplate: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -575,6 +586,126 @@ fun ChartSideDrawer(
                                     spec.descEs.contains(q, true) ||
                                     spec.descEn.contains(q, true)
                                 matchFav && matchCat && matchQ
+                            }
+                        }
+                        val customCombos = remember(customIndicatorTemplatesJson) {
+                            TemplateJsonCodec.decodeIndicatorTemplates(customIndicatorTemplatesJson)
+                        }
+                        val allCombos = remember(customCombos) {
+                            BuiltInTemplates.indicatorTemplates + customCombos
+                        }
+                        var isSavingCombo by remember { mutableStateOf(false) }
+                        var comboNameDraft by remember { mutableStateOf("") }
+                        if (!favOnly && search.isBlank()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                                    .testTag("drawer_indicator_combos_row"),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = strings.indCombosTitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.accent,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier
+                                            .testTag("save_indicator_combo_btn")
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(palette.card)
+                                            .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                            .clickable { isSavingCombo = !isSavingCombo }
+                                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                                    ) {
+                                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(12.dp))
+                                        Spacer(Modifier.width(3.dp))
+                                        Text(strings.indSaveComboBtn, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textPrimary)
+                                    }
+                                }
+                                if (isSavingCombo) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        OutlinedTextField(
+                                            value = comboNameDraft,
+                                            onValueChange = { comboNameDraft = it },
+                                            placeholder = { Text(strings.indComboNameHint, style = MaterialTheme.typography.labelSmall, color = palette.textMuted) },
+                                            singleLine = true,
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = palette.accent,
+                                                unfocusedBorderColor = palette.border,
+                                                focusedTextColor = palette.textPrimary,
+                                                unfocusedTextColor = palette.textPrimary
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("save_indicator_combo_input")
+                                        )
+                                        Button(
+                                            enabled = comboNameDraft.trim().isNotEmpty(),
+                                            onClick = {
+                                                val clean = comboNameDraft.trim()
+                                                if (clean.isNotEmpty()) {
+                                                    onSaveIndicatorTemplate(clean)
+                                                    comboNameDraft = ""
+                                                    isSavingCombo = false
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                                            modifier = Modifier.testTag("save_indicator_combo_confirm")
+                                        ) {
+                                            Icon(Icons.Rounded.Check, contentDescription = "Save combo", modifier = Modifier.size(14.dp))
+                                        }
+                                    }
+                                }
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    allCombos.forEach { combo ->
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .testTag("ind_combo_${combo.id}")
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(palette.card)
+                                                .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                                                .clickable { onApplyIndicatorTemplate(combo) }
+                                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
+                                                text = "${combo.name} (${combo.indicatorIds.size})",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = palette.textPrimary,
+                                                fontWeight = FontWeight.SemiBold
+                                            )
+                                            if (!combo.isBuiltIn) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Delete combo",
+                                                    tint = palette.bear,
+                                                    modifier = Modifier
+                                                        .size(13.dp)
+                                                        .testTag("delete_ind_combo_${combo.id}")
+                                                        .clickable { onDeleteIndicatorTemplate(combo.id) }
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
                             }
                         }
                         LazyColumn(

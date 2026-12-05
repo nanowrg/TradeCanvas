@@ -184,3 +184,60 @@ data class IndicatorRenderModel(
     val mewStats: MewStatsSummary? = null,
     val hasSubpane: Boolean = false
 )
+
+object PlotStyleOverrides {
+    fun colorKey(index: Int): String = "__plot_color_$index"
+    fun widthKey(index: Int): String = "__plot_width_$index"
+    fun visibleKey(index: Int): String = "__plot_visible_$index"
+
+    fun parseColorLong(raw: String?): Long? {
+        if (raw.isNullOrBlank()) return null
+        val t = raw.trim()
+        return if (t.startsWith("0x", ignoreCase = true)) {
+            t.substring(2).toLongOrNull(16)
+        } else if (t.startsWith("#")) {
+            val hex = t.substring(1)
+            when (hex.length) {
+                6 -> ("FF$hex").toLongOrNull(16)
+                8 -> hex.toLongOrNull(16)
+                else -> null
+            }
+        } else {
+            t.toLongOrNull()
+        }
+    }
+
+    fun applyToModel(model: IndicatorRenderModel, overridesJson: String): IndicatorRenderModel {
+        if (overridesJson.isBlank() || overridesJson == "{}") return model
+        val obj = runCatching { org.json.JSONObject(overridesJson) }.getOrNull() ?: return model
+        if (obj.length() == 0) return model
+
+        val overlayCount = model.overlayPlots.size
+        fun applyAt(idx: Int, plot: PlotSeries): PlotSeries {
+            val cHex = parseColorLong(obj.optString(colorKey(idx), ""))
+            val widthStr = obj.optString(widthKey(idx), "")
+            val lineWidth = widthStr.toIntOrNull()?.coerceIn(1, 6) ?: plot.lineWidth
+            val visStr = obj.optString(visibleKey(idx), "")
+            val visible = when {
+                visStr.equals("false", ignoreCase = true) -> false
+                visStr.equals("true", ignoreCase = true) -> true
+                else -> plot.visible
+            }
+            val nextColor = if (cHex != null) Color(cHex) else plot.defaultColor
+            return if (nextColor != plot.defaultColor || lineWidth != plot.lineWidth || visible != plot.visible) {
+                plot.copy(
+                    defaultColor = nextColor,
+                    colors = if (cHex != null) null else plot.colors,
+                    lineWidth = lineWidth,
+                    visible = visible
+                )
+            } else {
+                plot
+            }
+        }
+
+        val nextOverlay = model.overlayPlots.mapIndexed { idx, p -> applyAt(idx, p) }
+        val nextSubpane = model.subpanePlots.mapIndexed { idx, p -> applyAt(overlayCount + idx, p) }
+        return model.copy(overlayPlots = nextOverlay, subpanePlots = nextSubpane)
+    }
+}

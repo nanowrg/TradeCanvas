@@ -519,6 +519,27 @@ sealed interface AppStrings {
     val toolStickerBear: String
     val toolStickerAlert: String
     val toolStickerTarget: String
+    // Module 4: Templates, Fib Presets, Smart Magnet & Plot Overrides
+    val drawTemplatesBtn: String
+    val drawTemplatesTitle: String
+    val drawSaveTemplateTitle: String
+    val drawTemplateNameHint: String
+    val drawSaveTemplateBtn: String
+    val drawFibPresetLabel: String
+    val drawCustomFibLabel: String
+    val drawCustomFibHint: String
+    val drawTemplateAppliedMsg: String
+    val magnetModeLabel: String
+    val magnetOffLabel: String
+    val magnetWeakLabel: String
+    val magnetStrongLabel: String
+    val indCombosTitle: String
+    val indSaveComboBtn: String
+    val indComboNameHint: String
+    val indComboAppliedMsg: String
+    val pinePlotStylesTitle: String
+    val pinePlotVisibleLabel: String
+    val pinePlotWidthLabel: String
 }
 
 object SpanishStrings : AppStrings {
@@ -990,6 +1011,26 @@ object SpanishStrings : AppStrings {
     override val toolStickerBear = "Sticker Bear"
     override val toolStickerAlert = "Sticker Alerta"
     override val toolStickerTarget = "Sticker Target"
+    override val drawTemplatesBtn = "Plantillas"
+    override val drawTemplatesTitle = "Estilo y Plantillas"
+    override val drawSaveTemplateTitle = "Guardar estilo actual"
+    override val drawTemplateNameHint = "Nombre de plantilla…"
+    override val drawSaveTemplateBtn = "Guardar"
+    override val drawFibPresetLabel = "Preset Fibonacci"
+    override val drawCustomFibLabel = "Niveles Fib personalizados"
+    override val drawCustomFibHint = "Ej: 0, 0.382, 0.5, 0.618, 0.65, 1"
+    override val drawTemplateAppliedMsg = "Plantilla aplicada"
+    override val magnetModeLabel = "Modo de Imán OHLC"
+    override val magnetOffLabel = "Desactivado"
+    override val magnetWeakLabel = "Débil"
+    override val magnetStrongLabel = "Fuerte"
+    override val indCombosTitle = "Combos de Indicadores"
+    override val indSaveComboBtn = "+ Guardar combo"
+    override val indComboNameHint = "Nombre del combo…"
+    override val indComboAppliedMsg = "Combo aplicado"
+    override val pinePlotStylesTitle = "Estilo visual de trazos"
+    override val pinePlotVisibleLabel = "Visible"
+    override val pinePlotWidthLabel = "Grosor"
 }
 
 object EnglishStrings : AppStrings {
@@ -1461,6 +1502,26 @@ object EnglishStrings : AppStrings {
     override val toolStickerBear = "Bear Sticker"
     override val toolStickerAlert = "Alert Sticker"
     override val toolStickerTarget = "Target Sticker"
+    override val drawTemplatesBtn = "Templates"
+    override val drawTemplatesTitle = "Style & Templates"
+    override val drawSaveTemplateTitle = "Save current style"
+    override val drawTemplateNameHint = "Template name…"
+    override val drawSaveTemplateBtn = "Save"
+    override val drawFibPresetLabel = "Fibonacci Preset"
+    override val drawCustomFibLabel = "Custom Fib levels"
+    override val drawCustomFibHint = "e.g. 0, 0.382, 0.5, 0.618, 0.65, 1"
+    override val drawTemplateAppliedMsg = "Template applied"
+    override val magnetModeLabel = "OHLC Magnet Mode"
+    override val magnetOffLabel = "Off"
+    override val magnetWeakLabel = "Weak"
+    override val magnetStrongLabel = "Strong"
+    override val indCombosTitle = "Indicator Combos"
+    override val indSaveComboBtn = "+ Save combo"
+    override val indComboNameHint = "Combo name…"
+    override val indComboAppliedMsg = "Combo applied"
+    override val pinePlotStylesTitle = "Plot Visual Styles"
+    override val pinePlotVisibleLabel = "Visible"
+    override val pinePlotWidthLabel = "Width"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

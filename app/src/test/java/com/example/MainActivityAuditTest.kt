@@ -9,6 +9,7 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
@@ -1954,6 +1955,286 @@ class MainActivityAuditTest {
         assertEquals(5, savedVertexCount)
         assertEquals(5, savedZOrder)
         assertEquals(listOf("LE_1H"), savedTfVis)
+    }
+
+    @Test
+    fun module4_templatesCustomFibCombosMagnetModeAndPlotStyles() {
+        composeRule.waitForIdle()
+
+        // 1. Settings > Chart tab: verify Smart Magnet OFF / WEAK / STRONG segmented chips
+        composeRule.onNodeWithTag("nav_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("magnet_mode_WEAK").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("close_settings_button").performClick()
+        composeRule.waitForIdle()
+
+        // 2. DrawingTemplatesDialog, ChartSideDrawer indicator combos, and Pine plot style editor
+        val now = System.currentTimeMillis()
+        val fibDrawing = com.example.data.local.ChartDrawingEntity(
+            id = "fib_tpl_1",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.FIB_RETRACEMENT.name,
+            timeMs1 = now - 600_000L,
+            price1 = 100.0,
+            timeMs2 = now,
+            price2 = 150.0,
+            colorHex = 0xFFCCFF00L,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "",
+            createdAtMs = now
+        )
+        val sampleScript = com.example.data.local.PineScriptEntity(
+            id = "builtin_ema_20_50",
+            title = "EMA 20/50",
+            sourceCode = "//@version=6\nindicator(\"EMA 20/50\")",
+            isBuiltIn = true,
+            isActive = true,
+            inputOverridesJson = "{}",
+            updatedAtMs = now
+        )
+        val sampleModel = com.example.engine.pine.IndicatorRenderModel(
+            scriptId = sampleScript.id,
+            scriptTitle = sampleScript.title,
+            overlayPlots = listOf(
+                com.example.engine.pine.PlotSeries(
+                    id = "ema20",
+                    title = "EMA 20",
+                    values = DoubleArray(10) { 100.0 + it },
+                    defaultColor = androidx.compose.ui.graphics.Color.Cyan,
+                    style = com.example.engine.pine.PinePlotStyle.LINE,
+                    lineWidth = 2,
+                    visible = true
+                )
+            )
+        )
+
+        var appliedStyle by mutableStateOf<com.example.ui.chart.DrawingStyleConfig?>(null)
+        var savedTemplateName by mutableStateOf<String?>(null)
+        var customTemplatesJson by mutableStateOf("[]")
+        var showTemplatesDialog by mutableStateOf(true)
+        var appliedCombo by mutableStateOf<com.example.ui.chart.IndicatorTemplate?>(null)
+        var savedComboName by mutableStateOf<String?>(null)
+        var plotStyleUpdateCount by mutableStateOf(0)
+        var lastPlotVisible by mutableStateOf<Boolean?>(null)
+        var lastPlotWidth by mutableStateOf<Int?>(null)
+        var showPineSheet by mutableStateOf(false)
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                com.example.ui.components.ChartSideDrawer(
+                                    isOpen = !showTemplatesDialog && !showPineSheet,
+                                    activeTool = DrawingToolType.NONE,
+                                    favoriteDrawingTools = emptySet(),
+                                    favoriteIndicatorIds = emptySet(),
+                                    pineScripts = listOf(sampleScript),
+                                    onToggleOpen = {},
+                                    onSelectDrawingTool = {},
+                                    onToggleFavoriteDrawingTool = {},
+                                    onToggleCatalogIndicator = {},
+                                    onToggleFavoriteIndicator = {},
+                                    onOpenIndicatorSettings = {},
+                                    selectedTab = 1,
+                                    onApplyIndicatorTemplate = { appliedCombo = it },
+                                    onSaveIndicatorTemplate = { savedComboName = it }
+                                )
+                                if (showTemplatesDialog) {
+                                    com.example.ui.components.DrawingTemplatesDialog(
+                                        drawing = fibDrawing,
+                                        customTemplatesJson = customTemplatesJson,
+                                        onApplyStyleConfig = { appliedStyle = it },
+                                        onApplyTemplate = { appliedStyle = it.styleConfig },
+                                        onSaveTemplate = { name ->
+                                            savedTemplateName = name
+                                            customTemplatesJson = com.example.ui.chart.TemplateJsonCodec.encodeDrawingTemplates(
+                                                listOf(
+                                                    com.example.ui.chart.DrawingTemplate(
+                                                        id = "user_tpl_1",
+                                                        name = name,
+                                                        colorHex = fibDrawing.colorHex,
+                                                        strokeWidth = fibDrawing.strokeWidth,
+                                                        lineStyle = fibDrawing.lineStyle,
+                                                        styleConfig = appliedStyle ?: com.example.ui.chart.DrawingStyleConfig()
+                                                    )
+                                                )
+                                            )
+                                        },
+                                        onDeleteTemplate = {},
+                                        onDismiss = { showTemplatesDialog = false }
+                                    )
+                                }
+                                if (showPineSheet) {
+                                    com.example.ui.components.PineStudioSheet(
+                                        scripts = listOf(sampleScript),
+                                        selectedScriptId = sampleScript.id,
+                                        openMode = com.example.ui.components.PineStudioOpenMode.INPUTS_ONLY,
+                                        getInputsForScript = { emptyList() },
+                                        onSelectScript = {},
+                                        onToggleScriptActive = {},
+                                        onUpdateInput = { _, _, _ -> },
+                                        onResetInputs = {},
+                                        onCreateUserPineScript = { _, _ -> },
+                                        onUpdateUserPineAndExit = { _, _, _ -> },
+                                        onDuplicateScript = {},
+                                        onDeleteCustomScript = {},
+                                        onNotifyMessage = {},
+                                        onDismiss = { showPineSheet = false },
+                                        indicatorModels = listOf(sampleModel),
+                                        onUpdatePlotStyle = { _, _, _, width, visible ->
+                                            plotStyleUpdateCount++
+                                            if (width != null) lastPlotWidth = width
+                                            if (visible != null) lastPlotVisible = visible
+                                        }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Verify Fib preset + custom Fib ratios + custom template saving in DrawingTemplatesDialog
+        composeRule.onNodeWithTag("drawing_templates_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("fib_preset_GOLDEN_POCKET").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("GOLDEN_POCKET", appliedStyle?.fibPresetId)
+
+        composeRule.onNodeWithTag("fib_custom_levels_input").performScrollTo().performTextClearance()
+        composeRule.onNodeWithTag("fib_custom_levels_input").performTextInput("0, 0.618, 0.705, 1")
+        composeRule.onNodeWithTag("fib_custom_levels_apply_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals(listOf(0.0, 0.618, 0.705, 1.0), appliedStyle?.customFibLevels)
+
+        composeRule.onNodeWithTag("drawing_template_name_input").performScrollTo().performTextInput("OTE Setup")
+        composeRule.onNodeWithTag("drawing_template_save_btn").performClick()
+        composeRule.waitForIdle()
+        assertEquals("OTE Setup", savedTemplateName)
+        composeRule.onNodeWithTag("drawing_templates_list")
+            .performScrollToNode(hasTestTag("drawing_template_item_user_tpl_1"))
+        composeRule.onNodeWithTag("drawing_template_item_user_tpl_1").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawing_templates_close_btn").performClick()
+        composeRule.waitForIdle()
+
+        // Verify Indicator Combos in ChartSideDrawer (tab 1)
+        composeRule.onNodeWithTag("drawer_indicator_combos_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("ind_combo_ind_tpl_scalping").performScrollTo().performClick()
+        assertEquals("ind_tpl_scalping", appliedCombo?.id)
+        composeRule.onNodeWithTag("save_indicator_combo_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("save_indicator_combo_input").performTextInput("My Scalper")
+        composeRule.onNodeWithTag("save_indicator_combo_confirm").performClick()
+        composeRule.waitForIdle()
+        assertEquals("My Scalper", savedComboName)
+
+        // Verify Pine Plot Styles editor in PineStudioSheet INPUTS_ONLY mode
+        showPineSheet = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_plot_styles_section").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_plot_visible_0").performClick()
+        composeRule.onNodeWithTag("pine_plot_width_0_3").performClick()
+        composeRule.onNodeWithTag("pine_plot_color_0_2").performClick()
+        composeRule.waitForIdle()
+        assertEquals(3, plotStyleUpdateCount)
+        assertEquals(false, lastPlotVisible)
+        assertEquals(3, lastPlotWidth)
+    }
+
+    @Test
+    fun module4_plotStyleOverridesAndTemplateBackupCodec() {
+        // 1. PlotStyleOverrides updates overlay & subpane plot appearance without mutating Pine code
+        val rawModel = com.example.engine.pine.IndicatorRenderModel(
+            scriptId = "test_ind",
+            scriptTitle = "Test",
+            overlayPlots = listOf(
+                com.example.engine.pine.PlotSeries(
+                    id = "p0",
+                    title = "Fast EMA",
+                    values = DoubleArray(10) { 100.0 },
+                    defaultColor = androidx.compose.ui.graphics.Color(0xFF2962FFL),
+                    style = com.example.engine.pine.PinePlotStyle.LINE,
+                    lineWidth = 2,
+                    visible = true
+                )
+            ),
+            subpanePlots = listOf(
+                com.example.engine.pine.PlotSeries(
+                    id = "p1",
+                    title = "Signal",
+                    values = DoubleArray(10) { 50.0 },
+                    defaultColor = androidx.compose.ui.graphics.Color(0xFFFF9100L),
+                    style = com.example.engine.pine.PinePlotStyle.LINE,
+                    lineWidth = 1,
+                    visible = true
+                )
+            ),
+            hasSubpane = true
+        )
+        val overridesJson = """
+            {
+              "${com.example.engine.pine.PlotStyleOverrides.colorKey(0)}": "#FFFF455A",
+              "${com.example.engine.pine.PlotStyleOverrides.widthKey(0)}": "4",
+              "${com.example.engine.pine.PlotStyleOverrides.visibleKey(1)}": "false"
+            }
+        """.trimIndent()
+        val styled = com.example.engine.pine.PlotStyleOverrides.applyToModel(rawModel, overridesJson)
+        assertEquals(androidx.compose.ui.graphics.Color(0xFFFF455AL), styled.overlayPlots[0].defaultColor)
+        assertEquals(4, styled.overlayPlots[0].lineWidth)
+        assertTrue(styled.overlayPlots[0].visible)
+        assertFalse(styled.subpanePlots[0].visible)
+
+        // 2. TemplateJsonCodec & LocalBackupManager round-trip for Module 4 templates & magnetMode
+        val drawTpl = com.example.ui.chart.DrawingTemplate(
+            id = "custom_draw_1",
+            name = "My OTE",
+            colorHex = 0xFFFFAB00L,
+            strokeWidth = 3f,
+            lineStyle = "DASHED",
+            styleConfig = com.example.ui.chart.DrawingStyleConfig(
+                extendRight = true,
+                fibPresetId = com.example.ui.chart.FibRatioPreset.OTE.name
+            )
+        )
+        val indTpl = com.example.ui.chart.IndicatorTemplate(
+            id = "custom_ind_1",
+            name = "Breakout Pack",
+            indicatorIds = listOf("builtin_ema_ribbon", "builtin_vwap")
+        )
+        assertTrue(com.example.ui.chart.BuiltInTemplates.drawingTemplates.isNotEmpty())
+        assertTrue(com.example.ui.chart.BuiltInTemplates.indicatorTemplates.isNotEmpty())
+
+        val prefs = com.example.data.local.AppPrefs(
+            crosshairMagnet = true,
+            magnetMode = com.example.ui.chart.MagnetMode.WEAK.code,
+            customDrawingTemplatesJson = com.example.ui.chart.TemplateJsonCodec.encodeDrawingTemplates(listOf(drawTpl)),
+            customIndicatorTemplatesJson = com.example.ui.chart.TemplateJsonCodec.encodeIndicatorTemplates(listOf(indTpl))
+        )
+        val backupJson = LocalBackupManager.exportToJson(
+            prefs = prefs,
+            pineScripts = emptyList(),
+            watchlist = emptyList(),
+            customProviders = emptyList(),
+            alertRules = emptyList(),
+            drawings = emptyList()
+        )
+        val restored = LocalBackupManager.parseBackupJson(backupJson)!!
+        assertEquals(com.example.ui.chart.MagnetMode.WEAK, restored.prefs.resolvedMagnetMode)
+        val decodedDraw = com.example.ui.chart.TemplateJsonCodec.decodeDrawingTemplates(restored.prefs.customDrawingTemplatesJson)
+        assertEquals(1, decodedDraw.size)
+        assertEquals("My OTE", decodedDraw[0].name)
+        assertEquals(com.example.ui.chart.FibRatioPreset.OTE.name, decodedDraw[0].styleConfig.fibPresetId)
+        val decodedInd = com.example.ui.chart.TemplateJsonCodec.decodeIndicatorTemplates(restored.prefs.customIndicatorTemplatesJson)
+        assertEquals(1, decodedInd.size)
+        assertEquals(listOf("builtin_ema_ribbon", "builtin_vwap"), decodedInd[0].indicatorIds)
     }
 }
 

@@ -16,6 +16,7 @@ import com.example.i18n.AppLanguage
 import com.example.model.ChartType
 import com.example.model.ExchangeId
 import com.example.model.Timeframe
+import com.example.ui.chart.MagnetMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.concurrent.ConcurrentHashMap
@@ -114,8 +115,15 @@ data class AppPrefs(
     val drawingAngleSnap: Boolean = false,
     val showFloatingDrawingRail: Boolean = true,
     // Module 3: Last 6 used drawing tools
-    val recentDrawingTools: List<String> = emptyList()
+    val recentDrawingTools: List<String> = emptyList(),
+    // Module 4: Smart magnet mode & custom templates
+    val magnetMode: String = "STRONG",
+    val customDrawingTemplatesJson: String = "[]",
+    val customIndicatorTemplatesJson: String = "[]"
 ) {
+    val resolvedMagnetMode: MagnetMode
+        get() = if (!crosshairMagnet) MagnetMode.OFF else MagnetMode.fromCode(magnetMode)
+
     val activeExchange: ExchangeId
         get() = ExchangeId.fromId(activeProviderId)
 }
@@ -166,6 +174,9 @@ class PreferencesStore(private val context: Context) {
         val DRAWING_ANGLE_SNAP = booleanPreferencesKey("drawing_angle_snap")
         val SHOW_FLOATING_DRAWING_RAIL = booleanPreferencesKey("show_floating_drawing_rail")
         val RECENT_DRAWING_TOOLS = stringPreferencesKey("recent_drawing_tools")
+        val MAGNET_MODE = stringPreferencesKey("magnet_mode")
+        val CUSTOM_DRAWING_TEMPLATES = stringPreferencesKey("custom_drawing_templates")
+        val CUSTOM_INDICATOR_TEMPLATES = stringPreferencesKey("custom_indicator_templates")
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -176,6 +187,9 @@ class PreferencesStore(private val context: Context) {
             "BINANCE_FUTURES" -> ExchangeId.BINANCE_SPOT.id
             else -> rawProvider
         }
+        val legacyMagnet = p[Keys.CROSSHAIR_MAGNET] ?: true
+        val rawMagnetMode = p[Keys.MAGNET_MODE] ?: if (legacyMagnet) "STRONG" else "OFF"
+        val resolvedMode = if (!legacyMagnet) MagnetMode.OFF else MagnetMode.fromCode(rawMagnetMode)
         AppPrefs(
             language = AppLanguage.fromCode(p[Keys.LANGUAGE] ?: AppLanguage.ES.code),
             activeProviderId = normalizedProvider,
@@ -187,7 +201,7 @@ class PreferencesStore(private val context: Context) {
             showVolume = p[Keys.SHOW_VOLUME] ?: true,
             showCountdown = p[Keys.SHOW_COUNTDOWN] ?: true,
             showLegendHud = p[Keys.SHOW_LEGEND_HUD] ?: true,
-            crosshairMagnet = p[Keys.CROSSHAIR_MAGNET] ?: true,
+            crosshairMagnet = resolvedMode.isEnabled,
             bullCandleColorHex = p[Keys.BULL_COLOR] ?: 0xFF00E676L,
             bearCandleColorHex = p[Keys.BEAR_COLOR] ?: 0xFFFF3B69L,
             historyTargetBars = (p[Keys.HISTORY_TARGET_BARS] ?: 5000).coerceIn(1000, 25000),
@@ -228,7 +242,10 @@ class PreferencesStore(private val context: Context) {
                 ?.map { it.trim() }
                 ?.filter { it.isNotEmpty() }
                 ?.take(6)
-                ?: emptyList()
+                ?: emptyList(),
+            magnetMode = resolvedMode.code,
+            customDrawingTemplatesJson = p[Keys.CUSTOM_DRAWING_TEMPLATES] ?: "[]",
+            customIndicatorTemplatesJson = p[Keys.CUSTOM_INDICATOR_TEMPLATES] ?: "[]"
         )
     }
 
@@ -272,7 +289,29 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setCrosshairMagnet(magnet: Boolean) {
-        context.dataStore.edit { it[Keys.CROSSHAIR_MAGNET] = magnet }
+        context.dataStore.edit {
+            it[Keys.CROSSHAIR_MAGNET] = magnet
+            if (!magnet) {
+                it[Keys.MAGNET_MODE] = MagnetMode.OFF.code
+            } else if (it[Keys.MAGNET_MODE].isNullOrBlank() || it[Keys.MAGNET_MODE] == MagnetMode.OFF.code) {
+                it[Keys.MAGNET_MODE] = MagnetMode.STRONG.code
+            }
+        }
+    }
+
+    suspend fun setMagnetMode(mode: MagnetMode) {
+        context.dataStore.edit {
+            it[Keys.MAGNET_MODE] = mode.code
+            it[Keys.CROSSHAIR_MAGNET] = mode.isEnabled
+        }
+    }
+
+    suspend fun setCustomDrawingTemplatesJson(json: String) {
+        context.dataStore.edit { it[Keys.CUSTOM_DRAWING_TEMPLATES] = json.ifBlank { "[]" } }
+    }
+
+    suspend fun setCustomIndicatorTemplatesJson(json: String) {
+        context.dataStore.edit { it[Keys.CUSTOM_INDICATOR_TEMPLATES] = json.ifBlank { "[]" } }
     }
 
     suspend fun setShowWatermark(show: Boolean) {
@@ -389,6 +428,9 @@ class PreferencesStore(private val context: Context) {
             it[Keys.DRAWING_ANGLE_SNAP] = currentPrefs.drawingAngleSnap
             it[Keys.SHOW_FLOATING_DRAWING_RAIL] = currentPrefs.showFloatingDrawingRail
             it[Keys.RECENT_DRAWING_TOOLS] = currentPrefs.recentDrawingTools.take(6).joinToString("|")
+            it[Keys.MAGNET_MODE] = currentPrefs.resolvedMagnetMode.code
+            it[Keys.CUSTOM_DRAWING_TEMPLATES] = currentPrefs.customDrawingTemplatesJson
+            it[Keys.CUSTOM_INDICATOR_TEMPLATES] = currentPrefs.customIndicatorTemplatesJson
         }
     }
 
@@ -476,6 +518,7 @@ class PreferencesStore(private val context: Context) {
             it[Keys.SHOW_LEGEND_HUD] = true
             it[Keys.SHOW_WATERMARK] = true
             it[Keys.CROSSHAIR_MAGNET] = true
+            it[Keys.MAGNET_MODE] = MagnetMode.STRONG.code
         }
     }
 
@@ -568,6 +611,9 @@ class PreferencesStore(private val context: Context) {
             it[Keys.DRAWING_ANGLE_SNAP] = restored.drawingAngleSnap
             it[Keys.SHOW_FLOATING_DRAWING_RAIL] = restored.showFloatingDrawingRail
             it[Keys.RECENT_DRAWING_TOOLS] = restored.recentDrawingTools.take(6).joinToString("|")
+            it[Keys.MAGNET_MODE] = restored.resolvedMagnetMode.code
+            it[Keys.CUSTOM_DRAWING_TEMPLATES] = restored.customDrawingTemplatesJson
+            it[Keys.CUSTOM_INDICATOR_TEMPLATES] = restored.customIndicatorTemplatesJson
         }
     }
 }

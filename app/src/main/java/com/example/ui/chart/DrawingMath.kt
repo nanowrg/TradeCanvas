@@ -34,15 +34,17 @@ object DrawingMath {
     fun extractDisplayLabel(raw: String): String =
         if (raw.startsWith(BRUSH_PREFIX)) "" else raw
 
-    fun computeFibLevels(p1: Double, p2: Double): List<Pair<Double, Double>> {
+    fun computeFibLevels(p1: Double, p2: Double, customRatios: List<Double> = emptyList()): List<Pair<Double, Double>> {
         val diff = p2 - p1
-        return fibRatios.map { r -> r to (p2 - diff * r) }
+        val ratios = customRatios.ifEmpty { fibRatios }
+        return ratios.map { r -> r to (p2 - diff * r) }
     }
 
-    fun computeFibExtensionLevels(p1: Double, p2: Double, p3: Double): List<Pair<Double, Double>> {
+    fun computeFibExtensionLevels(p1: Double, p2: Double, p3: Double, customRatios: List<Double> = emptyList()): List<Pair<Double, Double>> {
         val origin = if (p3 != 0.0) p3 else (p1 + p2) * 0.5
         val impulse = p2 - p1
-        return fibExtRatios.map { r -> r to (origin + impulse * r) }
+        val ratios = customRatios.ifEmpty { fibExtRatios }
+        return ratios.map { r -> r to (origin + impulse * r) }
     }
 
     fun encodeBrushPoints(points: List<Pair<Long, Double>>): String {
@@ -603,6 +605,26 @@ object DrawingMath {
     fun snapPriceToNearestOhlc(candles: List<Candle>, barIdx: Int, rawPrice: Double): Double =
         snapPriceToNearestOhlcWithTag(candles, barIdx, rawPrice).first
 
+    fun snapPriceWithMagnetMode(
+        candles: List<Candle>,
+        barIdx: Int,
+        rawPrice: Double,
+        touchYPx: Float,
+        geo: ChartGeometry,
+        magnetMode: MagnetMode,
+        weakThresholdPx: Float = 26f
+    ): Pair<Double, String> {
+        if (magnetMode == MagnetMode.OFF || barIdx !in candles.indices) return rawPrice to ""
+        val (bestPrice, tag) = snapPriceToNearestOhlcWithTag(candles, barIdx, rawPrice)
+        if (magnetMode == MagnetMode.STRONG) return bestPrice to tag
+        val bestY = geo.priceToMainY(bestPrice)
+        return if (abs(bestY - touchYPx) <= weakThresholdPx) {
+            bestPrice to tag
+        } else {
+            rawPrice to ""
+        }
+    }
+
     data class HitResult(
         val drawingId: String,
         val anchorIndex: Int // 0 = whole drawing, 1..N = vertex/anchor handle
@@ -812,7 +834,13 @@ object DrawingMath {
                 tool == DrawingToolType.FIB_EXTENSION -> {
                     val p3Actual = if (d.price3 != 0.0) d.price3 else (d.price1 + d.price2) * 0.5
                     val x3 = if (d.timeMs3 > 0L) geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs)) else (x1 + x2) * 0.5f
-                    val levels = computeFibExtensionLevels(d.price1, d.price2, p3Actual)
+                    val styleCfg = DrawingStyleConfig.fromJson(d.styleConfigJson)
+                    val levels = computeFibExtensionLevels(
+                        p1 = d.price1,
+                        p2 = d.price2,
+                        p3 = p3Actual,
+                        customRatios = styleCfg.effectiveFibLevels(isExtension = true)
+                    )
                     val topP = levels.maxOf { it.second }
                     val botP = levels.minOf { it.second }
                     val left = minOf(x1, x2, x3) - 14f

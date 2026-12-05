@@ -92,6 +92,7 @@ import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.NearMe
 import androidx.compose.material.icons.rounded.NorthEast
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material.icons.rounded.RadioButtonUnchecked
 import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
@@ -150,6 +151,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.local.ChartDrawingEntity
 import com.example.engine.pine.PineTechnicalLib
+import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
 import com.example.i18n.LocalStrings
 import com.example.model.Candle
@@ -159,6 +161,8 @@ import com.example.ui.chart.DrawingLineStyle
 import com.example.ui.chart.DrawingMath
 import com.example.ui.chart.DrawingStyleConfig
 import com.example.ui.chart.DrawingToolType
+import com.example.ui.chart.FibRatioPreset
+import com.example.ui.chart.MagnetMode
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.WarnOrange
 import java.text.SimpleDateFormat
@@ -1342,6 +1346,8 @@ fun DrawingPlacementBanner(
     onToggleDirectDrawMode: () -> Unit = {},
     onToggleAngleSnap: () -> Unit = {},
     onCancel: () -> Unit,
+    magnetMode: MagnetMode = if (magnetEnabled) MagnetMode.STRONG else MagnetMode.OFF,
+    onCycleMagnetMode: () -> Unit = onToggleMagnet,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -1411,19 +1417,32 @@ fun DrawingPlacementBanner(
                     )
                 }
             }
-            Box(
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier
+                    .testTag("banner_magnet_mode_chip")
                     .clip(RoundedCornerShape(10.dp))
-                    .background(if (magnetEnabled) palette.accentDim else palette.card)
-                    .border(1.dp, if (magnetEnabled) palette.accent else palette.border, RoundedCornerShape(10.dp))
-                    .clickable { onToggleMagnet() }
+                    .background(if (magnetMode.isEnabled) palette.accentDim else palette.card)
+                    .border(1.dp, if (magnetMode.isEnabled) palette.accent else palette.border, RoundedCornerShape(10.dp))
+                    .clickable { onCycleMagnetMode() }
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             ) {
                 Icon(
                     Icons.Rounded.MyLocation,
                     contentDescription = strings.crosshairMagnetLabel,
-                    tint = if (magnetEnabled) palette.accent else palette.textSecondary,
+                    tint = if (magnetMode.isEnabled) palette.accent else palette.textSecondary,
                     modifier = Modifier.size(13.dp)
+                )
+                Text(
+                    text = when (magnetMode) {
+                        MagnetMode.OFF -> "OFF"
+                        MagnetMode.WEAK -> "~"
+                        MagnetMode.STRONG -> "+"
+                    },
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                    color = if (magnetMode.isEnabled) palette.accent else palette.textSecondary,
+                    fontWeight = FontWeight.Bold
                 )
             }
             Box(
@@ -1471,6 +1490,7 @@ fun DrawingQuickEditBar(
     onDismissSelection: () -> Unit,
     onNudge: (deltaBars: Int, deltaTicks: Int) -> Unit = { _, _ -> },
     onCreateAlertAtDrawing: (Double) -> Unit = {},
+    onOpenTemplates: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -1659,6 +1679,22 @@ fun DrawingQuickEditBar(
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.textPrimary
                     )
+                }
+
+                // Style Templates & Custom Fib button
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .testTag("quick_edit_templates_button")
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.card)
+                        .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                        .clickable { onOpenTemplates() }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    Icon(Icons.Rounded.Palette, contentDescription = strings.drawTemplatesBtn, tint = palette.accent, modifier = Modifier.size(13.dp))
+                    Spacer(Modifier.width(3.dp))
+                    Text(strings.drawTemplatesBtn, style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
                 }
 
                 // Edit label/note
@@ -2211,69 +2247,103 @@ fun DrawingCoordinatesDialog(
                     }
 
                     item(key = "coords_style_section") {
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier.horizontalScroll(rememberScrollState())
-                        ) {
-                            FilterChip(
-                                selected = styleConfig.extendLeft,
-                                onClick = { styleConfig = styleConfig.copy(extendLeft = !styleConfig.extendLeft) },
-                                label = { Text(strings.drawStyleExtendLeftLabel, style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = palette.accentDim,
-                                    selectedLabelColor = palette.accent
-                                ),
-                                modifier = Modifier.testTag("coords_style_ext_left")
-                            )
-                            FilterChip(
-                                selected = styleConfig.extendRight,
-                                onClick = { styleConfig = styleConfig.copy(extendRight = !styleConfig.extendRight) },
-                                label = { Text(strings.drawStyleExtendRightLabel, style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = palette.accentDim,
-                                    selectedLabelColor = palette.accent
-                                ),
-                                modifier = Modifier.testTag("coords_style_ext_right")
-                            )
-                            FilterChip(
-                                selected = styleConfig.showMidline,
-                                onClick = { styleConfig = styleConfig.copy(showMidline = !styleConfig.showMidline) },
-                                label = { Text(strings.drawStyleMidlineLabel, style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = palette.accentDim,
-                                    selectedLabelColor = palette.accent
-                                ),
-                                modifier = Modifier.testTag("coords_style_midline")
-                            )
-                            FilterChip(
-                                selected = styleConfig.showLabels,
-                                onClick = { styleConfig = styleConfig.copy(showLabels = !styleConfig.showLabels) },
-                                label = { Text(strings.drawStyleLabelsLabel, style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = palette.accentDim,
-                                    selectedLabelColor = palette.accent
-                                ),
-                                modifier = Modifier.testTag("coords_style_labels")
-                            )
-                            val fillPct = (styleConfig.fillAlpha * 100f).roundToInt()
-                            FilterChip(
-                                selected = styleConfig.fillAlpha > 0f,
-                                onClick = {
-                                    val nextAlpha = when {
-                                        styleConfig.fillAlpha < 0.05f -> 0.16f
-                                        styleConfig.fillAlpha < 0.25f -> 0.32f
-                                        styleConfig.fillAlpha < 0.45f -> 0.50f
-                                        else -> 0.0f
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.horizontalScroll(rememberScrollState())
+                            ) {
+                                FilterChip(
+                                    selected = styleConfig.extendLeft,
+                                    onClick = { styleConfig = styleConfig.copy(extendLeft = !styleConfig.extendLeft) },
+                                    label = { Text(strings.drawStyleExtendLeftLabel, style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = palette.accentDim,
+                                        selectedLabelColor = palette.accent
+                                    ),
+                                    modifier = Modifier.testTag("coords_style_ext_left")
+                                )
+                                FilterChip(
+                                    selected = styleConfig.extendRight,
+                                    onClick = { styleConfig = styleConfig.copy(extendRight = !styleConfig.extendRight) },
+                                    label = { Text(strings.drawStyleExtendRightLabel, style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = palette.accentDim,
+                                        selectedLabelColor = palette.accent
+                                    ),
+                                    modifier = Modifier.testTag("coords_style_ext_right")
+                                )
+                                FilterChip(
+                                    selected = styleConfig.showMidline,
+                                    onClick = { styleConfig = styleConfig.copy(showMidline = !styleConfig.showMidline) },
+                                    label = { Text(strings.drawStyleMidlineLabel, style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = palette.accentDim,
+                                        selectedLabelColor = palette.accent
+                                    ),
+                                    modifier = Modifier.testTag("coords_style_midline")
+                                )
+                                FilterChip(
+                                    selected = styleConfig.showLabels,
+                                    onClick = { styleConfig = styleConfig.copy(showLabels = !styleConfig.showLabels) },
+                                    label = { Text(strings.drawStyleLabelsLabel, style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = palette.accentDim,
+                                        selectedLabelColor = palette.accent
+                                    ),
+                                    modifier = Modifier.testTag("coords_style_labels")
+                                )
+                                val fillPct = (styleConfig.fillAlpha * 100f).roundToInt()
+                                FilterChip(
+                                    selected = styleConfig.fillAlpha > 0f,
+                                    onClick = {
+                                        val nextAlpha = when {
+                                            styleConfig.fillAlpha < 0.05f -> 0.16f
+                                            styleConfig.fillAlpha < 0.25f -> 0.32f
+                                            styleConfig.fillAlpha < 0.45f -> 0.50f
+                                            else -> 0.0f
+                                        }
+                                        styleConfig = styleConfig.copy(fillAlpha = nextAlpha)
+                                    },
+                                    label = { Text("${strings.drawStyleFillAlphaLabel} $fillPct%", style = MaterialTheme.typography.labelSmall) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = palette.accentDim,
+                                        selectedLabelColor = palette.accent
+                                    ),
+                                    modifier = Modifier.testTag("coords_style_fill_alpha")
+                                )
+                            }
+                            if (tool == DrawingToolType.FIB_RETRACEMENT || tool == DrawingToolType.FIB_EXTENSION || tool == DrawingToolType.FIB_CHANNEL) {
+                                Text(
+                                    text = strings.drawFibPresetLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.textSecondary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                                ) {
+                                    FibRatioPreset.entries.forEach { preset ->
+                                        val sel = styleConfig.customFibLevels.isEmpty() && styleConfig.fibPresetId == preset.name
+                                        val lbl = if (strings.language == AppLanguage.ES) preset.labelEs else preset.labelEn
+                                        FilterChip(
+                                            selected = sel,
+                                            onClick = {
+                                                styleConfig = styleConfig.copy(
+                                                    fibPresetId = preset.name,
+                                                    customFibLevels = emptyList()
+                                                )
+                                            },
+                                            label = { Text(lbl, style = MaterialTheme.typography.labelSmall) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = palette.accentDim,
+                                                selectedLabelColor = palette.accent
+                                            ),
+                                            modifier = Modifier.testTag("coords_fib_preset_${preset.name}")
+                                        )
                                     }
-                                    styleConfig = styleConfig.copy(fillAlpha = nextAlpha)
-                                },
-                                label = { Text("${strings.drawStyleFillAlphaLabel} $fillPct%", style = MaterialTheme.typography.labelSmall) },
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = palette.accentDim,
-                                    selectedLabelColor = palette.accent
-                                ),
-                                modifier = Modifier.testTag("coords_style_fill_alpha")
-                            )
+                                }
+                            }
                         }
                     }
                 }

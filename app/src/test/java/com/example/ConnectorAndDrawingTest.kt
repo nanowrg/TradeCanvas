@@ -29,6 +29,8 @@ import com.example.ui.chart.DrawingJsonCodec
 import com.example.ui.chart.DrawingMath
 import com.example.ui.chart.DrawingStyleConfig
 import com.example.ui.chart.DrawingToolType
+import com.example.ui.chart.FibRatioPreset
+import com.example.ui.chart.MagnetMode
 import com.example.ui.chart.SubpaneGroupInput
 import com.example.ui.chart.SubpaneSlotGeometry
 import androidx.compose.ui.graphics.Color
@@ -1017,5 +1019,65 @@ class ConnectorAndDrawingTest {
         assertEquals("main", restored.paneId)
         assertEquals(tfJson, restored.timeframeVisibilityJson)
         assertEquals(0.32f, DrawingStyleConfig.fromJson(restored.styleConfigJson).fillAlpha, 1e-3f)
+    }
+
+    @Test
+    fun module4_fibPresetsSmartMagnetTemplatesAndPlotOverrides() {
+        // 1. Custom Fib presets & comma-separated parsing + JSON round-trip
+        val parsedCustom = FibRatioPreset.parseCustomLevels("0, 0.382, 0.65, 1.0, abc")
+        assertEquals(listOf(0.0, 0.382, 0.65, 1.0), parsedCustom)
+
+        val fibCfg = DrawingStyleConfig(
+            fibPresetId = FibRatioPreset.GOLDEN_POCKET.name,
+            customFibLevels = emptyList()
+        )
+        assertEquals(FibRatioPreset.GOLDEN_POCKET.retracementLevels, fibCfg.effectiveFibLevels(isExtension = false))
+        val decodedFibCfg = DrawingStyleConfig.fromJson(fibCfg.toJson())
+        assertEquals(FibRatioPreset.GOLDEN_POCKET.name, decodedFibCfg.fibPresetId)
+
+        val customFibCfg = DrawingStyleConfig(customFibLevels = listOf(0.0, 0.618, 0.705, 1.0))
+        val customLevels = DrawingMath.computeFibLevels(100.0, 200.0, customFibCfg.effectiveFibLevels(false))
+        assertEquals(4, customLevels.size)
+        assertEquals(129.5, customLevels.first { it.first == 0.705 }.second, 1e-4)
+
+        val extCustom = DrawingMath.computeFibExtensionLevels(100.0, 150.0, 120.0, listOf(0.0, 1.272, 1.618))
+        assertEquals(183.6, extCustom.first { it.first == 1.272 }.second, 1e-4)
+
+        // 2. Smart Magnet OFF / WEAK (distance threshold) / STRONG
+        val tf = 300_000L
+        val base = 1_700_000_000_000L
+        val candles = (0 until 12).map { i ->
+            Candle(base + i * tf, 100.0, 110.0, 90.0, 102.0, 20.0, true)
+        }
+        val vp = ChartViewportState(rightOffsetBars = 2f, barSpacingPx = 20f, autoFit = true)
+        val geo = ChartGeometry.compute(
+            candles = candles,
+            viewport = vp,
+            plotLeft = 0f,
+            plotRight = 400f,
+            mainTop = 0f,
+            mainBottom = 400f,
+            subTop = 400f,
+            subBottom = 400f
+        )
+        val farPrice = 106.0 // nearest OHLC is 110.0 (high) or 102.0 (close), several px away (>26px)
+        val farY = geo.priceToMainY(farPrice)
+        val closePrice = 109.7
+        val closeY = geo.priceToMainY(closePrice)
+
+        val offRes = DrawingMath.snapPriceWithMagnetMode(candles, 5, closePrice, closeY, geo, MagnetMode.OFF)
+        assertEquals(closePrice, offRes.first, 1e-6)
+        assertEquals("", offRes.second)
+
+        val strongFar = DrawingMath.snapPriceWithMagnetMode(candles, 5, farPrice, farY, geo, MagnetMode.STRONG)
+        assertTrue(strongFar.second.isNotEmpty())
+
+        val weakFar = DrawingMath.snapPriceWithMagnetMode(candles, 5, farPrice, farY, geo, MagnetMode.WEAK, weakThresholdPx = 26f)
+        assertEquals(farPrice, weakFar.first, 1e-6)
+        assertEquals("", weakFar.second)
+
+        val weakNear = DrawingMath.snapPriceWithMagnetMode(candles, 5, closePrice, closeY, geo, MagnetMode.WEAK, weakThresholdPx = 26f)
+        assertEquals(110.0, weakNear.first, 1e-6)
+        assertEquals("H", weakNear.second)
     }
 }

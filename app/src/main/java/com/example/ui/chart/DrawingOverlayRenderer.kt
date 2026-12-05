@@ -310,7 +310,11 @@ private fun DrawScope.renderSingleDrawing(
             val baseRight = max(x1, x2).coerceAtLeast(baseLeft + 60f)
             val left = if (styleConfig.extendLeft) geo.plotLeft else baseLeft
             val right = if (styleConfig.extendRight) geo.plotRight else baseRight
-            val levels = DrawingMath.computeFibLevels(price1, price2)
+            val levels = DrawingMath.computeFibLevels(
+                p1 = price1,
+                p2 = price2,
+                customRatios = styleConfig.effectiveFibLevels(isExtension = false)
+            )
             for (idx in 0 until levels.lastIndex) {
                 val yA = geo.priceToMainY(levels[idx].second)
                 val yB = geo.priceToMainY(levels[idx + 1].second)
@@ -348,7 +352,12 @@ private fun DrawScope.renderSingleDrawing(
             val baseRight = maxOf(x1, x2, p3X).coerceAtLeast(baseLeft + 80f)
             val left = if (styleConfig.extendLeft) geo.plotLeft else baseLeft
             val right = if (styleConfig.extendRight) geo.plotRight else baseRight
-            val levels = DrawingMath.computeFibExtensionLevels(price1, price2, p3Actual)
+            val levels = DrawingMath.computeFibExtensionLevels(
+                p1 = price1,
+                p2 = price2,
+                p3 = p3Actual,
+                customRatios = styleConfig.effectiveFibLevels(isExtension = true)
+            )
             levels.forEachIndexed { idx, (ratio, levelPrice) ->
                 val ly = geo.priceToMainY(levelPrice)
                 val lc = FIB_LEVEL_COLORS.getOrElse(idx) { color }
@@ -371,7 +380,11 @@ private fun DrawScope.renderSingleDrawing(
 
         DrawingToolType.FIB_CHANNEL -> {
             val deltaPrice = DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
-            val ratios = listOf(0.0, 0.382, 0.5, 0.618, 1.0, 1.618)
+            val ratios = if (styleConfig.customFibLevels.isNotEmpty()) {
+                styleConfig.customFibLevels
+            } else {
+                listOf(0.0, 0.382, 0.5, 0.618, 1.0, 1.618)
+            }
             ratios.forEachIndexed { idx, r ->
                 val ya = geo.priceToMainY(price1 + deltaPrice * r)
                 val yb = geo.priceToMainY(price2 + deltaPrice * r)

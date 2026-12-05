@@ -25,12 +25,14 @@ import com.example.data.repository.AlertDispatcher
 import com.example.data.security.LocalCredentialCrypto
 import com.example.data.security.UrlSecurityValidator
 import com.example.engine.pine.BuiltInIndicatorSpec
+import com.example.engine.pine.IndicatorCatalog
 import com.example.engine.pine.IndicatorRenderModel
 import com.example.engine.pine.MewEvoEvaluator
 import com.example.engine.pine.MewEvoSource
 import com.example.engine.pine.PineDiagnostic
 import com.example.engine.pine.PineInputDef
 import com.example.engine.pine.PineInterpreter
+import com.example.engine.pine.PlotStyleOverrides
 import com.example.i18n.AppLanguage
 import com.example.model.AssetClass
 import com.example.model.Candle
@@ -39,6 +41,7 @@ import com.example.model.ExchangeId
 import com.example.model.StreamHealth
 import com.example.model.SymbolMeta
 import com.example.model.Timeframe
+import com.example.ui.chart.BuiltInTemplates
 import com.example.ui.chart.ChartGeometry
 import com.example.ui.chart.ChartViewportState
 import com.example.ui.chart.DrawingAnchorDragState
@@ -46,8 +49,12 @@ import com.example.ui.chart.DrawingJsonCodec
 import com.example.ui.chart.DrawingLineStyle
 import com.example.ui.chart.DrawingMath
 import com.example.ui.chart.DrawingStyleConfig
+import com.example.ui.chart.DrawingTemplate
 import com.example.ui.chart.DrawingToolType
+import com.example.ui.chart.IndicatorTemplate
+import com.example.ui.chart.MagnetMode
 import com.example.ui.chart.PriceScaleMode
+import com.example.ui.chart.TemplateJsonCodec
 import com.example.ui.theme.DegenThemePresets
 import com.example.ui.theme.ThemePresetSpec
 import kotlinx.coroutines.Dispatchers
@@ -598,7 +605,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
         val models = withContext(Dispatchers.Default) {
             scripts.filter { it.isActive }.map { script ->
-                if (script.id == MewEvoSource.MEW_EVO_ID) {
+                val rawModel = if (script.id == MewEvoSource.MEW_EVO_ID) {
                     mewEvaluator.evaluate(
                         scriptId = script.id,
                         scriptTitle = script.title,
@@ -625,6 +632,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         evaluated
                     }
                 }
+                PlotStyleOverrides.applyToModel(rawModel, script.inputOverridesJson)
             }
         }
 
@@ -1716,6 +1724,110 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun applyStyleConfigToSelectedDrawing(styleConfig: DrawingStyleConfig) {
+        val id = _uiState.value.selectedDrawingId ?: return
+        if (_uiState.value.prefs.lockAllDrawings) return
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        if (existing.isLocked) return
+        val updated = existing.copy(styleConfigJson = styleConfig.toJson())
+        if (updated == existing) return
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun applyDrawingTemplateToSelected(template: DrawingTemplate) {
+        val state = _uiState.value
+        val msgPrefix = com.example.i18n.stringsFor(state.prefs.language).drawTemplateAppliedMsg
+        val lineStyle = DrawingLineStyle.fromName(template.lineStyle)
+        _uiState.update { cur ->
+            cur.copy(
+                drawingLineStyle = lineStyle,
+                prefs = cur.prefs.copy(
+                    drawingColorHex = template.colorHex,
+                    drawingStrokeWidth = template.strokeWidth.coerceIn(1f, 8f)
+                ),
+                hasUnsavedSessionChanges = true,
+                toastMessage = "$msgPrefix: ${template.name}"
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.setDrawingColor(template.colorHex)
+            prefsStore.setDrawingStrokeWidth(template.strokeWidth.coerceIn(1f, 8f))
+        }
+
+        val id = state.selectedDrawingId ?: return
+        if (state.prefs.lockAllDrawings) return
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        if (existing.isLocked) return
+        val updated = existing.copy(
+            colorHex = template.colorHex,
+            strokeWidth = template.strokeWidth.coerceIn(1f, 8f),
+            lineStyle = lineStyle.name,
+            styleConfigJson = template.styleConfig.toJson()
+        )
+        if (updated == existing) return
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+        }
+    }
+
+    fun saveSelectedDrawingAsTemplate(name: String) {
+        val cleanName = name.trim().ifBlank { "Plantilla" }
+        val state = _uiState.value
+        val selected = state.selectedDrawingId?.let { id -> currentDrawings.value.firstOrNull { it.id == id } }
+        val newTemplate = if (selected != null) {
+            DrawingTemplate(
+                id = "custom_tpl_${UUID.randomUUID()}",
+                name = cleanName,
+                toolType = selected.toolType,
+                colorHex = selected.colorHex,
+                strokeWidth = selected.strokeWidth.coerceIn(1f, 8f),
+                lineStyle = selected.lineStyle,
+                styleConfig = DrawingStyleConfig.fromJson(selected.styleConfigJson),
+                isBuiltIn = false
+            )
+        } else {
+            DrawingTemplate(
+                id = "custom_tpl_${UUID.randomUUID()}",
+                name = cleanName,
+                toolType = state.activeDrawingTool.name,
+                colorHex = state.prefs.drawingColorHex,
+                strokeWidth = state.prefs.drawingStrokeWidth.coerceIn(1f, 8f),
+                lineStyle = state.drawingLineStyle.name,
+                styleConfig = DrawingStyleConfig(),
+                isBuiltIn = false
+            )
+        }
+        val current = TemplateJsonCodec.decodeDrawingTemplates(state.prefs.customDrawingTemplatesJson)
+        val encoded = TemplateJsonCodec.encodeDrawingTemplates(listOf(newTemplate) + current.filterNot { it.name.equals(cleanName, ignoreCase = true) })
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(customDrawingTemplatesJson = encoded),
+                hasUnsavedSessionChanges = true,
+                toastMessage = cleanName
+            )
+        }
+        launchPrefsWrite { prefsStore.setCustomDrawingTemplatesJson(encoded) }
+    }
+
+    fun deleteDrawingTemplate(templateId: String) {
+        val state = _uiState.value
+        val current = TemplateJsonCodec.decodeDrawingTemplates(state.prefs.customDrawingTemplatesJson)
+        val filtered = current.filterNot { it.id == templateId }
+        val encoded = TemplateJsonCodec.encodeDrawingTemplates(filtered)
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(customDrawingTemplatesJson = encoded),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setCustomDrawingTemplatesJson(encoded) }
+    }
+
     // ── Brokers, Exchanges & Custom API Engine ──
     fun clearAuthTestResult() {
         _uiState.update { it.copy(lastAuthTestResult = null) }
@@ -2138,6 +2250,111 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    // ── Module 4: Indicator Combo Templates & Per-Plot Style Overrides ──
+    fun applyIndicatorTemplate(template: IndicatorTemplate) {
+        val targetIds = template.indicatorIds.toSet()
+        if (targetIds.isEmpty()) return
+        val state = _uiState.value
+        val msgPrefix = com.example.i18n.stringsFor(state.prefs.language).indComboAppliedMsg
+        viewModelScope.launch(Dispatchers.IO) {
+            val allExisting = db.pineScriptDao().getAll()
+            val byId = allExisting.associateBy { it.id }
+            val now = System.currentTimeMillis()
+            allExisting.forEach { script ->
+                val shouldBeActive = script.id in targetIds
+                if (script.isActive != shouldBeActive) {
+                    db.pineScriptDao().upsert(script.copy(isActive = shouldBeActive, updatedAtMs = now))
+                }
+            }
+            targetIds.forEach { id ->
+                if (id !in byId) {
+                    val spec = IndicatorCatalog.allIndicators.firstOrNull { it.id == id }
+                    if (spec != null) {
+                        db.pineScriptDao().upsert(
+                            PineScriptEntity(
+                                id = spec.id,
+                                title = spec.title,
+                                sourceCode = spec.pineSource,
+                                isBuiltIn = true,
+                                isActive = true,
+                                inputOverridesJson = "{}",
+                                updatedAtMs = now
+                            )
+                        )
+                    }
+                }
+            }
+            val nextHidden = _uiState.value.hiddenIndicatorIds - targetIds
+            prefsStore.setHiddenIndicatorIds(nextHidden)
+            _uiState.update { cur ->
+                cur.copy(
+                    hiddenIndicatorIds = nextHidden,
+                    hasUnsavedSessionChanges = true,
+                    toastMessage = "$msgPrefix: ${template.name}"
+                )
+            }
+            evalRequests.trySend(Unit)
+        }
+    }
+
+    fun saveActiveIndicatorsAsTemplate(name: String) {
+        val cleanName = name.trim().ifBlank { "Combo" }
+        val activeIds = pineScripts.value.filter { it.isActive }.map { it.id }
+        if (activeIds.isEmpty()) return
+        val newTemplate = IndicatorTemplate(
+            id = "ind_tpl_${UUID.randomUUID()}",
+            name = cleanName,
+            indicatorIds = activeIds,
+            isBuiltIn = false
+        )
+        val state = _uiState.value
+        val existing = TemplateJsonCodec.decodeIndicatorTemplates(state.prefs.customIndicatorTemplatesJson)
+        val encoded = TemplateJsonCodec.encodeIndicatorTemplates(
+            listOf(newTemplate) + existing.filterNot { it.name.equals(cleanName, ignoreCase = true) }
+        )
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(customIndicatorTemplatesJson = encoded),
+                hasUnsavedSessionChanges = true,
+                toastMessage = cleanName
+            )
+        }
+        launchPrefsWrite { prefsStore.setCustomIndicatorTemplatesJson(encoded) }
+    }
+
+    fun deleteIndicatorTemplate(templateId: String) {
+        val state = _uiState.value
+        val existing = TemplateJsonCodec.decodeIndicatorTemplates(state.prefs.customIndicatorTemplatesJson)
+        val encoded = TemplateJsonCodec.encodeIndicatorTemplates(existing.filterNot { it.id == templateId })
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(customIndicatorTemplatesJson = encoded),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setCustomIndicatorTemplatesJson(encoded) }
+    }
+
+    fun updateIndicatorPlotStyle(
+        script: PineScriptEntity,
+        plotIndex: Int,
+        colorHex: Long? = null,
+        lineWidth: Int? = null,
+        visible: Boolean? = null
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val obj = runCatching { JSONObject(script.inputOverridesJson) }.getOrElse { JSONObject() }
+            if (colorHex != null) obj.put(PlotStyleOverrides.colorKey(plotIndex), colorHex.toString())
+            if (lineWidth != null) obj.put(PlotStyleOverrides.widthKey(plotIndex), lineWidth.coerceIn(1, 6).toString())
+            if (visible != null) obj.put(PlotStyleOverrides.visibleKey(plotIndex), visible.toString())
+            db.pineScriptDao().upsert(
+                script.copy(inputOverridesJson = obj.toString(), updatedAtMs = System.currentTimeMillis())
+            )
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+            evalRequests.trySend(Unit)
+        }
+    }
+
     // ── Bar Replay Actions ──
     fun startReplayPickMode() {
         val full = _uiState.value.fullCandles
@@ -2493,10 +2710,48 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setCrosshairMagnet(magnet: Boolean) {
-        _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
-        viewModelScope.launch {
+        val nextMode = if (!magnet) {
+            MagnetMode.OFF
+        } else {
+            val cur = _uiState.value.prefs.resolvedMagnetMode
+            if (cur == MagnetMode.OFF) MagnetMode.STRONG else cur
+        }
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(
+                    crosshairMagnet = magnet,
+                    magnetMode = nextMode.code
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
             prefsStore.setCrosshairMagnet(magnet)
         }
+    }
+
+    fun setMagnetMode(mode: MagnetMode) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(
+                    magnetMode = mode.code,
+                    crosshairMagnet = mode.isEnabled
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.setMagnetMode(mode)
+        }
+    }
+
+    fun cycleMagnetMode() {
+        val next = when (_uiState.value.prefs.resolvedMagnetMode) {
+            MagnetMode.OFF -> MagnetMode.WEAK
+            MagnetMode.WEAK -> MagnetMode.STRONG
+            MagnetMode.STRONG -> MagnetMode.OFF
+        }
+        setMagnetMode(next)
     }
 
     fun setShowWatermark(show: Boolean) {
@@ -2671,7 +2926,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     showCountdown = true,
                     showLegendHud = true,
                     showWatermark = true,
-                    crosshairMagnet = true
+                    crosshairMagnet = true,
+                    magnetMode = MagnetMode.STRONG.code
                 ),
                 hasUnsavedSessionChanges = true,
                 toastMessage = msg

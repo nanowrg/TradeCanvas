@@ -249,16 +249,95 @@ enum class DrawingLineStyle {
     }
 }
 
+enum class MagnetMode(val code: String) {
+    OFF("OFF"),
+    WEAK("WEAK"),
+    STRONG("STRONG");
+
+    val isEnabled: Boolean get() = this != OFF
+
+    companion object {
+        fun fromCode(raw: String): MagnetMode =
+            entries.firstOrNull { it.code.equals(raw.trim(), ignoreCase = true) } ?: STRONG
+    }
+}
+
+enum class FibRatioPreset(
+    val id: String,
+    val labelEs: String,
+    val labelEn: String,
+    val retracementLevels: List<Double>,
+    val extensionLevels: List<Double>
+) {
+    STANDARD(
+        id = "STANDARD",
+        labelEs = "Estándar",
+        labelEn = "Standard",
+        retracementLevels = listOf(0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0),
+        extensionLevels = listOf(0.0, 0.382, 0.618, 1.0, 1.272, 1.618, 2.618)
+    ),
+    GOLDEN_POCKET(
+        id = "GOLDEN_POCKET",
+        labelEs = "Golden Pocket",
+        labelEn = "Golden Pocket",
+        retracementLevels = listOf(0.0, 0.382, 0.5, 0.618, 0.65, 0.786, 1.0),
+        extensionLevels = listOf(0.0, 0.618, 0.65, 1.0, 1.618)
+    ),
+    OTE(
+        id = "OTE",
+        labelEs = "OTE Inst.",
+        labelEn = "OTE Inst.",
+        retracementLevels = listOf(0.0, 0.5, 0.618, 0.705, 0.786, 1.0),
+        extensionLevels = listOf(0.0, 0.618, 0.705, 0.786, 1.0, 1.618)
+    ),
+    SCALP_EXT(
+        id = "SCALP_EXT",
+        labelEs = "Scalp Ext.",
+        labelEn = "Scalp Ext.",
+        retracementLevels = listOf(0.0, 0.236, 0.382, 0.5, 0.618, 0.786, 1.0, 1.272, 1.618),
+        extensionLevels = listOf(0.0, 0.5, 1.0, 1.272, 1.414, 1.618, 2.0, 2.618)
+    );
+
+    companion object {
+        fun fromId(raw: String): FibRatioPreset =
+            entries.firstOrNull { it.id.equals(raw.trim(), ignoreCase = true) } ?: STANDARD
+
+        fun parseCustomLevels(raw: String): List<Double> {
+            if (raw.isBlank()) return emptyList()
+            return raw.split(',', ';', ' ')
+                .mapNotNull { token ->
+                    token.trim().replace(",", ".").toDoubleOrNull()?.takeIf { it.isFinite() && it in -5.0..10.0 }
+                }
+                .distinct()
+                .sorted()
+                .take(16)
+        }
+
+        fun formatLevels(levels: List<Double>): String =
+            levels.joinToString(", ") { String.format(Locale.US, "%.3f", it).trimEnd('0').trimEnd('.') }
+    }
+}
+
 data class DrawingStyleConfig(
     val fillAlpha: Float = 0.16f,
     val extendLeft: Boolean = false,
     val extendRight: Boolean = false,
     val showMidline: Boolean = true,
-    val showLabels: Boolean = true
+    val showLabels: Boolean = true,
+    val fibPresetId: String = "STANDARD",
+    val customFibLevels: List<Double> = emptyList()
 ) {
+    fun effectiveFibLevels(isExtension: Boolean = false): List<Double> {
+        if (customFibLevels.isNotEmpty()) return customFibLevels
+        val preset = FibRatioPreset.fromId(fibPresetId)
+        return if (isExtension) preset.extensionLevels else preset.retracementLevels
+    }
+
     fun toJson(): String {
         val alphaStr = String.format(Locale.US, "%.2f", fillAlpha.coerceIn(0f, 0.85f))
-        return "{\"fillAlpha\":$alphaStr,\"extendLeft\":$extendLeft,\"extendRight\":$extendRight,\"showMidline\":$showMidline,\"showLabels\":$showLabels}"
+        val safePreset = fibPresetId.replace("\"", "").ifBlank { "STANDARD" }
+        val levelsStr = customFibLevels.joinToString(",") { String.format(Locale.US, "%.4f", it) }
+        return "{\"fillAlpha\":$alphaStr,\"extendLeft\":$extendLeft,\"extendRight\":$extendRight,\"showMidline\":$showMidline,\"showLabels\":$showLabels,\"fibPresetId\":\"$safePreset\",\"customFibLevels\":[$levelsStr]}"
     }
 
     companion object {
@@ -267,6 +346,8 @@ data class DrawingStyleConfig(
         private val extendRightRx = Regex("\"extendRight\"\\s*:\\s*(true|false)")
         private val showMidlineRx = Regex("\"showMidline\"\\s*:\\s*(true|false)")
         private val showLabelsRx = Regex("\"showLabels\"\\s*:\\s*(true|false)")
+        private val fibPresetRx = Regex("\"fibPresetId\"\\s*:\\s*\"([^\"]+)\"")
+        private val customFibRx = Regex("\"customFibLevels\"\\s*:\\s*\\[([^\\]]*)\\]")
 
         fun fromJson(raw: String): DrawingStyleConfig {
             if (raw.isBlank() || raw == "{}") return DrawingStyleConfig()
@@ -275,14 +356,256 @@ data class DrawingStyleConfig(
             val extendRight = extendRightRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: false
             val showMidline = showMidlineRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
             val showLabels = showLabelsRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
+            val fibPresetId = fibPresetRx.find(raw)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "STANDARD"
+            val customFibLevels = customFibRx.find(raw)?.groupValues?.getOrNull(1)
+                ?.split(',')
+                ?.mapNotNull { it.trim().toDoubleOrNull()?.takeIf { d -> d.isFinite() } }
+                ?.distinct()
+                ?.take(16)
+                ?: emptyList()
             return DrawingStyleConfig(
                 fillAlpha = fillAlpha,
                 extendLeft = extendLeft,
                 extendRight = extendRight,
                 showMidline = showMidline,
-                showLabels = showLabels
+                showLabels = showLabels,
+                fibPresetId = fibPresetId,
+                customFibLevels = customFibLevels
             )
         }
+    }
+}
+
+data class DrawingTemplate(
+    val id: String,
+    val name: String,
+    val toolType: String = "",
+    val colorHex: Long = 0xFFCCFF00L,
+    val strokeWidth: Float = 2.5f,
+    val lineStyle: String = "SOLID",
+    val styleConfig: DrawingStyleConfig = DrawingStyleConfig(),
+    val isBuiltIn: Boolean = false
+)
+
+data class IndicatorTemplate(
+    val id: String,
+    val name: String,
+    val descriptionEs: String = "",
+    val descriptionEn: String = "",
+    val indicatorIds: List<String>,
+    val isBuiltIn: Boolean = false
+)
+
+object BuiltInTemplates {
+    val drawingTemplates: List<DrawingTemplate> = listOf(
+        DrawingTemplate(
+            id = "tpl_golden_pocket",
+            name = "Golden Pocket 0.618-0.65",
+            toolType = DrawingToolType.FIB_RETRACEMENT.name,
+            colorHex = 0xFFFACC15L,
+            strokeWidth = 2.0f,
+            lineStyle = DrawingLineStyle.SOLID.name,
+            styleConfig = DrawingStyleConfig(
+                fillAlpha = 0.22f,
+                extendRight = true,
+                showLabels = true,
+                fibPresetId = FibRatioPreset.GOLDEN_POCKET.id,
+                customFibLevels = FibRatioPreset.GOLDEN_POCKET.retracementLevels
+            ),
+            isBuiltIn = true
+        ),
+        DrawingTemplate(
+            id = "tpl_ote_institutional",
+            name = "OTE Institucional",
+            toolType = DrawingToolType.FIB_RETRACEMENT.name,
+            colorHex = 0xFF2962FFL,
+            strokeWidth = 2.0f,
+            lineStyle = DrawingLineStyle.SOLID.name,
+            styleConfig = DrawingStyleConfig(
+                fillAlpha = 0.20f,
+                extendRight = true,
+                showLabels = true,
+                fibPresetId = FibRatioPreset.OTE.id,
+                customFibLevels = FibRatioPreset.OTE.retracementLevels
+            ),
+            isBuiltIn = true
+        ),
+        DrawingTemplate(
+            id = "tpl_scalp_ext",
+            name = "Scalp Ext 1.618",
+            toolType = DrawingToolType.FIB_EXTENSION.name,
+            colorHex = 0xFFCCFF00L,
+            strokeWidth = 2.5f,
+            lineStyle = DrawingLineStyle.SOLID.name,
+            styleConfig = DrawingStyleConfig(
+                fillAlpha = 0.16f,
+                extendRight = true,
+                showLabels = true,
+                fibPresetId = FibRatioPreset.SCALP_EXT.id,
+                customFibLevels = FibRatioPreset.SCALP_EXT.extensionLevels
+            ),
+            isBuiltIn = true
+        ),
+        DrawingTemplate(
+            id = "tpl_demand_zone",
+            name = "Zona Demanda Limpia",
+            toolType = DrawingToolType.RECTANGLE.name,
+            colorHex = 0xFF00E676L,
+            strokeWidth = 1.5f,
+            lineStyle = DrawingLineStyle.SOLID.name,
+            styleConfig = DrawingStyleConfig(
+                fillAlpha = 0.22f,
+                extendRight = true,
+                showMidline = true,
+                showLabels = true
+            ),
+            isBuiltIn = true
+        ),
+        DrawingTemplate(
+            id = "tpl_clean_channel",
+            name = "Canal Discreto",
+            toolType = DrawingToolType.PARALLEL_CHANNEL.name,
+            colorHex = 0xFFA855F7L,
+            strokeWidth = 2.0f,
+            lineStyle = DrawingLineStyle.DASHED.name,
+            styleConfig = DrawingStyleConfig(
+                fillAlpha = 0.12f,
+                extendRight = false,
+                showMidline = true,
+                showLabels = true
+            ),
+            isBuiltIn = true
+        )
+    )
+
+    val indicatorTemplates: List<IndicatorTemplate> = listOf(
+        IndicatorTemplate(
+            id = "ind_tpl_scalping",
+            name = "Scalping EMA + VWAP + RSI",
+            descriptionEs = "Cruce rápido intraday + RSI 14",
+            descriptionEn = "Fast intraday EMA + VWAP + RSI",
+            indicatorIds = listOf("cat_ema_ribbon", "cat_vwap", "cat_rsi"),
+            isBuiltIn = true
+        ),
+        IndicatorTemplate(
+            id = "ind_tpl_breakout",
+            name = "Breakout SuperTrend + BB + ATR",
+            descriptionEs = "Volatilidad y rupturas limpias",
+            descriptionEn = "Volatility bands & SuperTrend",
+            indicatorIds = listOf("cat_supertrend", "cat_bb", "cat_atr"),
+            isBuiltIn = true
+        ),
+        IndicatorTemplate(
+            id = "ind_tpl_momentum",
+            name = "Momentum MACD + StochRSI",
+            descriptionEs = "Confirmación doble de impulso",
+            descriptionEn = "Dual momentum oscillators",
+            indicatorIds = listOf("cat_macd", "cat_stoch_rsi"),
+            isBuiltIn = true
+        ),
+        IndicatorTemplate(
+            id = "ind_tpl_mew_pro",
+            name = "Mew Evo + EMA200 + RSI",
+            descriptionEs = "Setup completo institucional",
+            descriptionEn = "Full Mew Evo institutional setup",
+            indicatorIds = listOf("builtin_mew_evo_v4", "cat_ema200", "cat_rsi"),
+            isBuiltIn = true
+        )
+    )
+}
+
+object TemplateJsonCodec {
+    fun encodeDrawingTemplates(list: List<DrawingTemplate>): String {
+        val customOnly = list.filter { !it.isBuiltIn }
+        if (customOnly.isEmpty()) return "[]"
+        val arr = org.json.JSONArray()
+        customOnly.forEach { t ->
+            val obj = org.json.JSONObject()
+            obj.put("id", t.id)
+            obj.put("name", t.name)
+            obj.put("toolType", t.toolType)
+            obj.put("colorHex", t.colorHex)
+            obj.put("strokeWidth", t.strokeWidth.toDouble())
+            obj.put("lineStyle", t.lineStyle)
+            obj.put("styleConfigJson", t.styleConfig.toJson())
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    fun decodeDrawingTemplates(raw: String): List<DrawingTemplate> {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed == "[]") return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(trimmed)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    val name = o.optString("name").takeIf { it.isNotBlank() } ?: continue
+                    add(
+                        DrawingTemplate(
+                            id = id,
+                            name = name,
+                            toolType = o.optString("toolType", ""),
+                            colorHex = o.optLong("colorHex", 0xFFCCFF00L),
+                            strokeWidth = o.optDouble("strokeWidth", 2.5).toFloat().coerceIn(1f, 8f),
+                            lineStyle = o.optString("lineStyle", "SOLID"),
+                            styleConfig = DrawingStyleConfig.fromJson(o.optString("styleConfigJson", "{}")),
+                            isBuiltIn = false
+                        )
+                    )
+                }
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    fun encodeIndicatorTemplates(list: List<IndicatorTemplate>): String {
+        val customOnly = list.filter { !it.isBuiltIn }
+        if (customOnly.isEmpty()) return "[]"
+        val arr = org.json.JSONArray()
+        customOnly.forEach { t ->
+            val obj = org.json.JSONObject()
+            obj.put("id", t.id)
+            obj.put("name", t.name)
+            val idsArr = org.json.JSONArray()
+            t.indicatorIds.forEach { idsArr.put(it) }
+            obj.put("indicatorIds", idsArr)
+            arr.put(obj)
+        }
+        return arr.toString()
+    }
+
+    fun decodeIndicatorTemplates(raw: String): List<IndicatorTemplate> {
+        val trimmed = raw.trim()
+        if (trimmed.isEmpty() || trimmed == "[]") return emptyList()
+        return runCatching {
+            val arr = org.json.JSONArray(trimmed)
+            buildList {
+                for (i in 0 until arr.length()) {
+                    val o = arr.optJSONObject(i) ?: continue
+                    val id = o.optString("id").takeIf { it.isNotBlank() } ?: continue
+                    val name = o.optString("name").takeIf { it.isNotBlank() } ?: continue
+                    val idsArr = o.optJSONArray("indicatorIds") ?: continue
+                    val ids = buildList {
+                        for (j in 0 until idsArr.length()) {
+                            val s = idsArr.optString(j).trim()
+                            if (s.isNotEmpty()) add(s)
+                        }
+                    }
+                    if (ids.isNotEmpty()) {
+                        add(
+                            IndicatorTemplate(
+                                id = id,
+                                name = name,
+                                indicatorIds = ids,
+                                isBuiltIn = false
+                            )
+                        )
+                    }
+                }
+            }
+        }.getOrDefault(emptyList())
     }
 }
 
@@ -374,7 +697,8 @@ data class ChartAppearanceConfig(
     val borderColorHex: Long = 0xFF333A4DL,
     val accentColorHex: Long = 0xFFCCFF00L,
     val textPrimaryHex: Long = 0xFFE8ECF4L,
-    val textSecondaryHex: Long = 0xFF9BA4B8L
+    val textSecondaryHex: Long = 0xFF9BA4B8L,
+    val magnetMode: MagnetMode = if (crosshairMagnet) MagnetMode.STRONG else MagnetMode.OFF
 )
 
 object DrawingColors {

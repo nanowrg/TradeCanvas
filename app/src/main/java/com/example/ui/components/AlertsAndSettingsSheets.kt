@@ -103,6 +103,7 @@ import com.example.data.local.AppPrefs
 import com.example.data.local.CustomProviderEntity
 import com.example.data.network.ProviderCatalog
 import com.example.data.repository.AlertDispatcher
+import com.example.ui.chart.MagnetMode
 import com.example.engine.pine.IndicatorRenderModel
 import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.AppLanguage
@@ -1089,7 +1090,8 @@ fun SettingsSheet(
     onOpenIndicatorsFromMenu: () -> Unit = {},
     onToggleReplayFromMenu: () -> Unit = {},
     onOpenGoToDateFromMenu: () -> Unit = {},
-    onOpenLogFromMenu: () -> Unit = {}
+    onOpenLogFromMenu: () -> Unit = {},
+    onSetMagnetMode: (MagnetMode) -> Unit = { onSetCrosshairMagnet(it.isEnabled) }
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -1981,9 +1983,48 @@ fun SettingsSheet(
                             modifier = Modifier.testTag("settings_watermark_toggle")
                         )
                     }
-                    if (matches(strings.crosshairMagnetLabel, "magnet", "imán", "ohlc")) {
+                    if (matches(strings.crosshairMagnetLabel, strings.magnetModeLabel, "magnet", "imán", "ohlc")) {
                         renderedCount++
                         SettingsToggleRow(strings.crosshairMagnetLabel, null, prefs.crosshairMagnet, onSetCrosshairMagnet)
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Text(
+                                text = strings.magnetModeLabel,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.textPrimary,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                            Row(
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                listOf(
+                                    MagnetMode.OFF to strings.magnetOffLabel,
+                                    MagnetMode.WEAK to strings.magnetWeakLabel,
+                                    MagnetMode.STRONG to strings.magnetStrongLabel
+                                ).forEach { (mode, label) ->
+                                    val sel = prefs.resolvedMagnetMode == mode
+                                    FilterChip(
+                                        selected = sel,
+                                        onClick = { onSetMagnetMode(mode) },
+                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = palette.accentDim,
+                                            selectedLabelColor = palette.accent
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("magnet_mode_${mode.name}")
+                                    )
+                                }
+                            }
+                        }
                     }
                     if (matches(strings.settingsResetChartDefaults, "reset", "default", "restaurar", "tema", "theme", "gráfico", "chart")) {
                         renderedCount++

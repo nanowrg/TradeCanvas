@@ -491,11 +491,15 @@ fun MultiPaneChartCanvas(
         }
         val clampedY = offset.y.coerceIn(layout.mainTop, layout.mainBottom)
         val rawPrice = geo.mainYToPrice(clampedY)
-        val snapped = if (allowMagnet) {
-            DrawingMath.snapPriceToNearestOhlc(candles, barIndex, rawPrice)
-        } else {
-            rawPrice
-        }
+        val effectiveMode = if (allowMagnet) latestAppearance.magnetMode else MagnetMode.OFF
+        val snapped = DrawingMath.snapPriceWithMagnetMode(
+            candles = candles,
+            barIdx = barIndex,
+            rawPrice = rawPrice,
+            touchYPx = clampedY,
+            geo = geo,
+            magnetMode = effectiveMode
+        ).first
         crosshairY = geo.priceToMainY(snapped).coerceIn(layout.mainTop, layout.mainBottom)
         crosshairPrice = snapped
         crosshairSubpaneScriptId = null
@@ -777,9 +781,15 @@ fun MultiPaneChartCanvas(
                                 val barF = geo.xToBarFloat(cx)
                                 val timeMs = DrawingMath.barFloatToTime(c, barF, latestTimeframe.ms)
                                 val rawPrice = geo.mainYToPrice(cy)
-                                val price = if (latestAppearance.crosshairMagnet) {
-                                    DrawingMath.snapPriceToNearestOhlc(c, geo.xToBarIndex(cx), rawPrice)
-                                } else rawPrice
+                                val magnetMode = if (latestAppearance.crosshairMagnet) latestAppearance.magnetMode else MagnetMode.OFF
+                                val price = DrawingMath.snapPriceWithMagnetMode(
+                                    candles = c,
+                                    barIdx = geo.xToBarIndex(cx),
+                                    rawPrice = rawPrice,
+                                    touchYPx = cy,
+                                    geo = geo,
+                                    magnetMode = magnetMode
+                                ).first
                                 if (rulerBar1 == null || rulerBar2 != null) {
                                     rulerBar1 = barF
                                     rulerPrice1 = price
@@ -805,9 +815,15 @@ fun MultiPaneChartCanvas(
                                 val aimBarIdx = geo.xToBarIndex(clampedX)
                                 val aimTime = DrawingMath.barFloatToTime(c, aimBarF, latestTimeframe.ms)
                                 val rawPrice = geo.mainYToPrice(clampedY)
-                                val (snappedPrice, snapTag) = if (latestAppearance.crosshairMagnet) {
-                                    DrawingMath.snapPriceToNearestOhlcWithTag(c, aimBarIdx, rawPrice)
-                                } else rawPrice to ""
+                                val magnetMode = if (latestAppearance.crosshairMagnet) latestAppearance.magnetMode else MagnetMode.OFF
+                                val (snappedPrice, snapTag) = DrawingMath.snapPriceWithMagnetMode(
+                                    candles = c,
+                                    barIdx = aimBarIdx,
+                                    rawPrice = rawPrice,
+                                    touchYPx = clampedY,
+                                    geo = geo,
+                                    magnetMode = magnetMode
+                                )
                                 val didSnap = snapTag.isNotEmpty() && snappedPrice != rawPrice
                                 val snappedPos = Offset(clampedX, geo.priceToMainY(snappedPrice).coerceIn(layout.mainTop, layout.mainBottom))
 
@@ -1060,12 +1076,20 @@ fun MultiPaneChartCanvas(
                         var lastSnapSignature = ""
                         fun resolveSnapWithHaptic(candles: List<Candle>, geo: ChartGeometry, aim: Offset, allowMagnet: Boolean): Triple<Double, String, Boolean> {
                             val raw = geo.mainYToPrice(aim.y)
-                            if (!allowMagnet) {
+                            val mode = if (allowMagnet) latestAppearance.magnetMode else MagnetMode.OFF
+                            if (mode == MagnetMode.OFF) {
                                 lastSnapSignature = ""
                                 return Triple(raw, "", false)
                             }
                             val barIdx = geo.xToBarIndex(aim.x)
-                            val (snapped, tag) = DrawingMath.snapPriceToNearestOhlcWithTag(candles, barIdx, raw)
+                            val (snapped, tag) = DrawingMath.snapPriceWithMagnetMode(
+                                candles = candles,
+                                barIdx = barIdx,
+                                rawPrice = raw,
+                                touchYPx = aim.y,
+                                geo = geo,
+                                magnetMode = mode
+                            )
                             val didSnap = tag.isNotEmpty() && snapped != raw
                             if (didSnap) {
                                 val sig = "$barIdx:$tag"
@@ -1719,9 +1743,15 @@ fun MultiPaneChartCanvas(
                                         val sy = down.position.y.coerceIn(layout.mainTop, layout.mainBottom)
                                         val b1 = geo.xToBarFloat(sx)
                                         val p1Raw = geo.mainYToPrice(sy)
-                                        val p1 = if (latestAppearance.crosshairMagnet) {
-                                            DrawingMath.snapPriceToNearestOhlc(c, geo.xToBarIndex(sx), p1Raw)
-                                        } else p1Raw
+                                        val rulerMagnetMode = if (latestAppearance.crosshairMagnet) latestAppearance.magnetMode else MagnetMode.OFF
+                                        val p1 = DrawingMath.snapPriceWithMagnetMode(
+                                            candles = c,
+                                            barIdx = geo.xToBarIndex(sx),
+                                            rawPrice = p1Raw,
+                                            touchYPx = sy,
+                                            geo = geo,
+                                            magnetMode = rulerMagnetMode
+                                        ).first
                                         rulerBar1 = b1
                                         rulerPrice1 = p1
                                         rulerTime1 = DrawingMath.barFloatToTime(c, b1, latestTimeframe.ms)
@@ -1730,9 +1760,15 @@ fun MultiPaneChartCanvas(
                                     val ey = pos.y.coerceIn(layout.mainTop, layout.mainBottom)
                                     val b2 = geo.xToBarFloat(ex)
                                     val p2Raw = geo.mainYToPrice(ey)
-                                    val p2 = if (latestAppearance.crosshairMagnet) {
-                                        DrawingMath.snapPriceToNearestOhlc(c, geo.xToBarIndex(ex), p2Raw)
-                                    } else p2Raw
+                                    val rulerMagnetMode = if (latestAppearance.crosshairMagnet) latestAppearance.magnetMode else MagnetMode.OFF
+                                    val p2 = DrawingMath.snapPriceWithMagnetMode(
+                                        candles = c,
+                                        barIdx = geo.xToBarIndex(ex),
+                                        rawPrice = p2Raw,
+                                        touchYPx = ey,
+                                        geo = geo,
+                                        magnetMode = rulerMagnetMode
+                                    ).first
                                     rulerBar2 = b2
                                     rulerPrice2 = p2
                                     rulerTime2 = DrawingMath.barFloatToTime(c, b2, latestTimeframe.ms)
@@ -3754,9 +3790,15 @@ fun MultiPaneChartCanvas(
                             val aimBarIdx = geo.xToBarIndex(curAim.x)
                             val aimTime = DrawingMath.barFloatToTime(renderCandles, aimBarF, timeframe.ms)
                             val rawP = geo.mainYToPrice(curAim.y)
-                            val snappedRawPrice = if (appearance.crosshairMagnet) {
-                                DrawingMath.snapPriceToNearestOhlc(renderCandles, aimBarIdx, rawP)
-                            } else rawP
+                            val confirmMagnetMode = if (appearance.crosshairMagnet) appearance.magnetMode else MagnetMode.OFF
+                            val snappedRawPrice = DrawingMath.snapPriceWithMagnetMode(
+                                candles = renderCandles,
+                                barIdx = aimBarIdx,
+                                rawPrice = rawP,
+                                touchYPx = curAim.y,
+                                geo = geo,
+                                magnetMode = confirmMagnetMode
+                            ).first
 
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             val curDraft = draftDrawing
