@@ -94,7 +94,12 @@ data class ChartDrawingEntity(
     val createdAtMs: Long,
     val price3: Double = 0.0,
     val isLocked: Boolean = false,
-    val timeMs3: Long = 0L
+    val timeMs3: Long = 0L,
+    val pointsJson: String = "[]",
+    val styleConfigJson: String = "{}",
+    val paneId: String = "main",
+    val zOrder: Int = 0,
+    val timeframeVisibilityJson: String = "[]"
 )
 
 @Entity(tableName = "api_connections")

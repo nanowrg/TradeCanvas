@@ -42,8 +42,10 @@ import com.example.model.Timeframe
 import com.example.ui.chart.ChartGeometry
 import com.example.ui.chart.ChartViewportState
 import com.example.ui.chart.DrawingAnchorDragState
+import com.example.ui.chart.DrawingJsonCodec
 import com.example.ui.chart.DrawingLineStyle
 import com.example.ui.chart.DrawingMath
+import com.example.ui.chart.DrawingStyleConfig
 import com.example.ui.chart.DrawingToolType
 import com.example.ui.chart.PriceScaleMode
 import com.example.ui.theme.DegenThemePresets
@@ -244,14 +246,20 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                             state.copy(
                                 prefs = prefs,
                                 hiddenIndicatorIds = prefs.hiddenIndicatorIds,
-                                subpaneOrder = prefs.subpaneOrder
+                                subpaneOrder = prefs.subpaneOrder,
+                                recentDrawingTools = prefs.recentDrawingTools
                             )
                         } else {
                             state
                         }
                     }
                 } else if (pendingPrefsWrites.get() == 0) {
-                    _uiState.update { state -> state.copy(prefs = prefs) }
+                    _uiState.update { state ->
+                        state.copy(
+                            prefs = prefs,
+                            recentDrawingTools = if (prefs.recentDrawingTools.isNotEmpty()) prefs.recentDrawingTools else state.recentDrawingTools
+                        )
+                    }
                 }
             }
         }
@@ -1173,15 +1181,23 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
         _uiState.update { state ->
             val updatedRecents = if (tool != DrawingToolType.NONE) {
-                (listOf(tool.name) + state.recentDrawingTools.filterNot { it == tool.name }).take(8)
+                (listOf(tool.name) + state.recentDrawingTools.filterNot { it == tool.name }).take(6)
             } else {
                 state.recentDrawingTools
             }
             state.copy(
                 activeDrawingTool = tool,
                 selectedDrawingId = null,
-                recentDrawingTools = updatedRecents
+                recentDrawingTools = updatedRecents,
+                prefs = if (tool != DrawingToolType.NONE) {
+                    state.prefs.copy(recentDrawingTools = updatedRecents)
+                } else {
+                    state.prefs
+                }
             )
+        }
+        if (tool != DrawingToolType.NONE) {
+            launchPrefsWrite { prefsStore.recordRecentDrawingTool(tool.name) }
         }
     }
 
@@ -1268,7 +1284,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun onDrawingCreated(anchor: DrawingAnchorDragState) {
-        if (anchor.toolType == DrawingToolType.TEXT_NOTE) {
+        if (anchor.toolType.isNotePromptTool) {
             _uiState.update { it.copy(pendingNoteAnchor = anchor) }
             return
         }
@@ -1319,22 +1335,31 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     finalT2 = anchor.timeMs1 + tfMs * 10L
                 }
             }
-        } else if ((anchor.toolType == DrawingToolType.PARALLEL_CHANNEL ||
-                anchor.toolType == DrawingToolType.FIB_CHANNEL ||
-                anchor.toolType == DrawingToolType.PITCHFORK) && finalP3 == 0.0) {
+        } else if ((anchor.toolType.supportsOffsetParallelChannel || anchor.toolType.isPitchforkTool) && finalP3 == 0.0) {
             finalP3 = anchor.price1 + DrawingMath.computeChannelDeltaPrice(anchor.price1, anchor.price2, 0.0)
         } else if ((anchor.toolType == DrawingToolType.FIB_EXTENSION ||
-                anchor.toolType == DrawingToolType.TRIANGLE) && finalP3 == 0.0) {
+                anchor.toolType == DrawingToolType.TREND_BASED_FIB_TIME ||
+                anchor.toolType == DrawingToolType.FIB_WEDGE ||
+                anchor.toolType == DrawingToolType.TRIANGLE ||
+                anchor.toolType == DrawingToolType.ROTATED_RECTANGLE ||
+                anchor.toolType == DrawingToolType.PROJECTION ||
+                anchor.toolType == DrawingToolType.DISJOINT_CHANNEL) && finalP3 == 0.0
+        ) {
             finalP3 = (anchor.price1 + anchor.price2) * 0.5
         }
         if (anchor.toolType.supportsFreeTimeThirdAnchor && finalT3 <= 0L) {
             finalT3 = ((anchor.timeMs1 + finalT2) / 2L)
         }
-        val finalLabel = if (anchor.toolType.isFreehand && anchor.strokePoints.isNotEmpty()) {
-            DrawingMath.encodeBrushPoints(anchor.strokePoints)
+        val pointsJson = if ((anchor.toolType.isFreehand ||
+                anchor.toolType.isMultiVertexPattern ||
+                anchor.toolType.isVariablePolyline) &&
+            anchor.strokePoints.isNotEmpty()
+        ) {
+            DrawingJsonCodec.encodePointsJson(anchor.strokePoints)
         } else {
-            label
+            "[]"
         }
+        val nextZOrder = (currentDrawings.value.maxOfOrNull { it.zOrder } ?: 0) + 1
 
         val entity = ChartDrawingEntity(
             id = UUID.randomUUID().toString(),
@@ -1348,11 +1373,16 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             colorHex = state.prefs.drawingColorHex,
             strokeWidth = state.prefs.drawingStrokeWidth.coerceIn(1f, 8f),
             lineStyle = state.drawingLineStyle.name,
-            labelText = finalLabel,
+            labelText = label,
             createdAtMs = System.currentTimeMillis(),
             price3 = finalP3,
             isLocked = false,
-            timeMs3 = finalT3
+            timeMs3 = finalT3,
+            pointsJson = pointsJson,
+            styleConfigJson = anchor.styleConfig.toJson(),
+            paneId = anchor.paneId,
+            zOrder = if (anchor.zOrder > 0) anchor.zOrder else nextZOrder,
+            timeframeVisibilityJson = DrawingJsonCodec.encodeTimeframeVisibility(anchor.timeframeVisibility)
         )
         pushUndo(DrawingUndoAction.Created(entity))
         viewModelScope.launch(Dispatchers.IO) {
@@ -1374,16 +1404,18 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         t2: Long,
         p2: Double,
         p3: Double,
-        t3: Long? = null
+        t3: Long? = null,
+        pointsJson: String? = null
     ) {
         if (_uiState.value.prefs.lockAllDrawings) return
         val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
         if (existing.isLocked) return
-        val updatedLabel = if (DrawingToolType.fromName(existing.toolType).isFreehand) {
+        val updatedLabel = if (DrawingToolType.fromName(existing.toolType).isFreehand && existing.labelText.startsWith("BRUSH:")) {
             DrawingMath.shiftBrushPoints(existing.labelText, t1 - existing.timeMs1, p1 - existing.price1)
         } else {
             existing.labelText
         }
+        val nextPointsJson = pointsJson ?: existing.pointsJson
         val updated = existing.copy(
             timeMs1 = t1,
             price1 = p1,
@@ -1391,7 +1423,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             price2 = p2,
             price3 = p3,
             timeMs3 = t3 ?: existing.timeMs3,
-            labelText = updatedLabel
+            labelText = updatedLabel,
+            pointsJson = nextPointsJson
         )
         if (updated == existing) return
         pushUndo(DrawingUndoAction.Updated(existing, updated))
@@ -1481,6 +1514,70 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun confirmEditDrawingFull(
+        points: List<Pair<Long, Double>>?,
+        timeMs1: Long,
+        price1: Double,
+        timeMs2: Long,
+        price2: Double,
+        timeMs3: Long,
+        price3: Double,
+        zOrder: Int,
+        tfVisibility: List<String>,
+        styleConfig: DrawingStyleConfig
+    ) {
+        val id = _uiState.value.editingDrawingCoordsId ?: return
+        _uiState.update { it.copy(editingDrawingCoordsId = null) }
+        if (_uiState.value.prefs.lockAllDrawings) return
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        if (existing.isLocked) return
+        val nextPointsJson = if (points != null && points.isNotEmpty()) {
+            DrawingJsonCodec.encodePointsJson(points)
+        } else {
+            existing.pointsJson
+        }
+        val finalT1 = if (points != null && points.isNotEmpty()) points.first().first else timeMs1
+        val finalP1 = if (points != null && points.isNotEmpty()) points.first().second else price1
+        val finalT2 = if (points != null && points.isNotEmpty()) points.last().first else timeMs2
+        val finalP2 = if (points != null && points.isNotEmpty()) points.last().second else price2
+        val updated = existing.copy(
+            timeMs1 = finalT1,
+            price1 = finalP1,
+            timeMs2 = finalT2,
+            price2 = finalP2,
+            timeMs3 = timeMs3,
+            price3 = price3,
+            pointsJson = nextPointsJson,
+            zOrder = zOrder,
+            timeframeVisibilityJson = DrawingJsonCodec.encodeTimeframeVisibility(tfVisibility),
+            styleConfigJson = styleConfig.toJson()
+        )
+        if (updated == existing) return
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun updateDrawingZOrder(id: String, delta: Int) {
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val maxZ = currentDrawings.value.maxOfOrNull { it.zOrder } ?: 0
+        val minZ = currentDrawings.value.minOfOrNull { it.zOrder } ?: 0
+        val nextZ = when {
+            delta >= 999 -> maxZ + 1
+            delta <= -999 -> minZ - 1
+            else -> existing.zOrder + delta
+        }
+        val updated = existing.copy(zOrder = nextZ)
+        if (updated == existing) return
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
     fun dismissEditDrawingCoords() {
         _uiState.update { it.copy(editingDrawingCoordsId = null) }
     }
@@ -1556,6 +1653,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val maxP = candles.maxOfOrNull { it.high } ?: existing.price1
         val priceOffset = ((maxP - minP) * 0.025).takeIf { it > 0.0 } ?: (existing.price1 * 0.002)
         val timeOffset = _uiState.value.prefs.activeTimeframe.ms * 2L
+        val shiftedPointsJson = if (existing.pointsJson.isNotBlank() && existing.pointsJson != "[]") {
+            DrawingJsonCodec.shiftPointsJson(existing.pointsJson, timeOffset, priceOffset)
+        } else existing.pointsJson
+        val shiftedLabel = if (DrawingToolType.fromName(existing.toolType).isFreehand && existing.labelText.startsWith("BRUSH:")) {
+            DrawingMath.shiftBrushPoints(existing.labelText, timeOffset, priceOffset)
+        } else existing.labelText
+        val nextZ = (currentDrawings.value.maxOfOrNull { it.zOrder } ?: 0) + 1
         val clone = existing.copy(
             id = UUID.randomUUID().toString(),
             timeMs1 = existing.timeMs1 + timeOffset,
@@ -1565,6 +1669,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             price3 = if (existing.price3 != 0.0) existing.price3 + priceOffset else 0.0,
             isLocked = false,
             timeMs3 = if (existing.timeMs3 > 0L) existing.timeMs3 + timeOffset else 0L,
+            pointsJson = shiftedPointsJson,
+            labelText = shiftedLabel,
+            zOrder = nextZ,
             createdAtMs = System.currentTimeMillis()
         )
         pushUndo(DrawingUndoAction.Created(clone))

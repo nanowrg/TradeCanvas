@@ -222,6 +222,18 @@ fun MultiPaneChartCanvas(
     onDrawingAnchors3Update: (id: String, timeMs1: Long, price1: Double, timeMs2: Long, price2: Double, timeMs3: Long, price3: Double) -> Unit = { id, t1, p1, t2, p2, _, p3 ->
         onDrawingUpdated(id, t1, p1, t2, p2, p3)
     },
+    onDrawingPointsUpdate: (
+        id: String,
+        timeMs1: Long,
+        price1: Double,
+        timeMs2: Long,
+        price2: Double,
+        timeMs3: Long,
+        price3: Double,
+        pointsJson: String
+    ) -> Unit = { id, t1, p1, t2, p2, t3, p3, _ ->
+        onDrawingAnchors3Update(id, t1, p1, t2, p2, t3, p3)
+    },
     directDrawMode: Boolean = false,
     angleSnapEnabled: Boolean = false,
     onDraftStepChanged: (Int) -> Unit = {},
@@ -431,6 +443,7 @@ fun MultiPaneChartCanvas(
     val latestOnDrawingCreated by rememberUpdatedState(onDrawingCreated)
     val latestOnDrawingUpdated by rememberUpdatedState(onDrawingUpdated)
     val latestOnDrawingAnchors3Update by rememberUpdatedState(onDrawingAnchors3Update)
+    val latestOnDrawingPointsUpdate by rememberUpdatedState(onDrawingPointsUpdate)
     val latestDirectDrawMode by rememberUpdatedState(directDrawMode)
     val latestAngleSnapEnabled by rememberUpdatedState(angleSnapEnabled)
     val latestOrderedSubpaneModels by rememberUpdatedState(orderedSubpaneModels)
@@ -801,6 +814,52 @@ fun MultiPaneChartCanvas(
                                 if (latestDirectDrawMode) {
                                     val curDraft = draftDrawing
                                     when {
+                                        latestActiveTool.isMultiVertexPattern -> {
+                                            val nextPts = (curDraft?.strokePoints ?: emptyList()) + (aimTime to snappedPrice)
+                                            if (nextPts.size >= latestActiveTool.requiredPoints) {
+                                                latestOnDrawingCreated(
+                                                    DrawingAnchorDragState(
+                                                        toolType = latestActiveTool,
+                                                        timeMs1 = nextPts.first().first,
+                                                        price1 = nextPts.first().second,
+                                                        timeMs2 = nextPts.last().first,
+                                                        price2 = nextPts.last().second,
+                                                        strokePoints = nextPts
+                                                    )
+                                                )
+                                                draftDrawing = null
+                                                draftStep = 1
+                                                activeAngleSnapDeg = null
+                                                aimTargetPos = null
+                                                aimMagnetTag = ""
+                                            } else {
+                                                draftDrawing = DrawingAnchorDragState(
+                                                    toolType = latestActiveTool,
+                                                    timeMs1 = nextPts.first().first,
+                                                    price1 = nextPts.first().second,
+                                                    timeMs2 = nextPts.last().first,
+                                                    price2 = nextPts.last().second,
+                                                    strokePoints = nextPts
+                                                )
+                                                draftStep = nextPts.size + 1
+                                                aimTargetPos = snappedPos
+                                                aimMagnetTag = if (didSnap) snapTag else ""
+                                            }
+                                        }
+                                        latestActiveTool.isVariablePolyline -> {
+                                            val nextPts = (curDraft?.strokePoints ?: emptyList()) + (aimTime to snappedPrice)
+                                            draftDrawing = DrawingAnchorDragState(
+                                                toolType = latestActiveTool,
+                                                timeMs1 = nextPts.first().first,
+                                                price1 = nextPts.first().second,
+                                                timeMs2 = nextPts.last().first,
+                                                price2 = nextPts.last().second,
+                                                strokePoints = nextPts
+                                            )
+                                            draftStep = nextPts.size + 1
+                                            aimTargetPos = snappedPos
+                                            aimMagnetTag = if (didSnap) snapTag else ""
+                                        }
                                         draftStep == 3 && curDraft != null -> {
                                             val (finalT3, finalP3) = if (latestActiveTool.supportsFreeTimeThirdAnchor) {
                                                 aimTime to snappedPrice
@@ -885,8 +944,11 @@ fun MultiPaneChartCanvas(
                                 val hit = if (latestHideAllDrawings) {
                                     null
                                 } else {
+                                    val tfVisibleDrawings = latestDrawings.filter {
+                                        DrawingMath.isVisibleOnTimeframe(it.timeframeVisibilityJson, latestTimeframe)
+                                    }
                                     DrawingMath.hitTestDrawings(
-                                        drawings = latestDrawings,
+                                        drawings = tfVisibleDrawings,
                                         touch = offset,
                                         candles = c,
                                         geo = geo,
@@ -1027,7 +1089,10 @@ fun MultiPaneChartCanvas(
                         var anchorDragStarted = false
                         if (!isDividerDrag && !isTimeAxisDrag && !isRulerCandidate && !latestHideAllDrawings && !latestLockAllDrawings && latestActiveTool == DrawingToolType.NONE && latestSelectedDrawingId != null && !isAxisDrag && latestCandles.isNotEmpty()) {
                             val selectedEntity = latestDrawings.firstOrNull { it.id == latestSelectedDrawingId }
-                            if (selectedEntity != null && !selectedEntity.isLocked) {
+                            if (selectedEntity != null &&
+                                !selectedEntity.isLocked &&
+                                DrawingMath.isVisibleOnTimeframe(selectedEntity.timeframeVisibilityJson, latestTimeframe)
+                            ) {
                                 val hit = DrawingMath.hitTestDrawings(
                                     drawings = listOf(selectedEntity),
                                     touch = down.position,
@@ -1111,7 +1176,11 @@ fun MultiPaneChartCanvas(
 
                         val activeDrawTool = if (isActiveDrawingGesture) latestActiveTool else DrawingToolType.NONE
                         val isBrushDraw = isActiveDrawingGesture && activeDrawTool.isFreehand
-                        val isDirectNonBrushDraw = isActiveDrawingGesture && !isBrushDraw && latestDirectDrawMode
+                        val isDirectNonBrushDraw = isActiveDrawingGesture &&
+                            !isBrushDraw &&
+                            latestDirectDrawMode &&
+                            !activeDrawTool.isMultiVertexPattern &&
+                            !activeDrawTool.isVariablePolyline
                         val isAimCrosshairDrag = isActiveDrawingGesture && !isBrushDraw && !isDirectNonBrushDraw
                         var aimDragMoved = false
                         var aimCancelledByPinch = false
@@ -1252,8 +1321,10 @@ fun MultiPaneChartCanvas(
                                     var displaySnapTag = snapTag
                                     var displayDidSnap = didSnap
 
-                                    val updated = when (anchorIdx) {
-                                        0 -> {
+                                    val dragTool = DrawingToolType.fromName(origEnt.toolType)
+                                    val storedPts = DrawingMath.resolveStoredVertices(origEnt)
+                                    val updated = when {
+                                        anchorIdx == 0 -> {
                                             activeAngleSnapDeg = null
                                             val deltaBars = curBarFloat - downBarFloat
                                             val deltaPrice = rawPrice - downPrice
@@ -1262,9 +1333,13 @@ fun MultiPaneChartCanvas(
                                             val t3 = if (origEnt.timeMs3 > 0L) {
                                                 DrawingMath.barFloatToTime(c, origBar3 + deltaBars, latestTimeframe.ms)
                                             } else 0L
-                                            val shiftedLabel = if (DrawingToolType.fromName(origEnt.toolType).isFreehand) {
-                                                DrawingMath.shiftBrushPoints(origEnt.labelText, t1 - origEnt.timeMs1, deltaPrice)
+                                            val dt = t1 - origEnt.timeMs1
+                                            val shiftedLabel = if (dragTool.isFreehand && origEnt.labelText.startsWith("BRUSH:")) {
+                                                DrawingMath.shiftBrushPoints(origEnt.labelText, dt, deltaPrice)
                                             } else origEnt.labelText
+                                            val shiftedPointsJson = if (storedPts.isNotEmpty()) {
+                                                DrawingJsonCodec.encodePointsJson(storedPts.map { (vt, vp) -> (vt + dt) to (vp + deltaPrice) })
+                                            } else origEnt.pointsJson
                                             origEnt.copy(
                                                 timeMs1 = t1,
                                                 price1 = origEnt.price1 + deltaPrice,
@@ -1272,19 +1347,35 @@ fun MultiPaneChartCanvas(
                                                 price2 = origEnt.price2 + deltaPrice,
                                                 timeMs3 = t3,
                                                 price3 = if (origEnt.price3 != 0.0) origEnt.price3 + deltaPrice else 0.0,
-                                                labelText = shiftedLabel
+                                                labelText = shiftedLabel,
+                                                pointsJson = shiftedPointsJson
                                             )
                                         }
-                                        1 -> {
+                                        anchorIdx >= 1 &&
+                                            (dragTool.isMultiVertexPattern || dragTool.isVariablePolyline) &&
+                                            (anchorIdx - 1) in storedPts.indices -> {
+                                            activeAngleSnapDeg = null
+                                            val vIdx = anchorIdx - 1
+                                            val newVt = DrawingMath.barFloatToTime(c, curBarFloat, latestTimeframe.ms)
+                                            val nextPts = storedPts.toMutableList()
+                                            nextPts[vIdx] = newVt to snappedPrice
+                                            origEnt.copy(
+                                                timeMs1 = nextPts.first().first,
+                                                price1 = nextPts.first().second,
+                                                timeMs2 = nextPts.last().first,
+                                                price2 = nextPts.last().second,
+                                                pointsJson = DrawingJsonCodec.encodePointsJson(nextPts)
+                                            )
+                                        }
+                                        anchorIdx == 1 -> {
                                             activeAngleSnapDeg = null
                                             val newT1 = DrawingMath.barFloatToTime(c, curBarFloat, latestTimeframe.ms)
                                             origEnt.copy(timeMs1 = newT1, price1 = snappedPrice)
                                         }
-                                        2 -> {
-                                            val tool = DrawingToolType.fromName(origEnt.toolType)
+                                        anchorIdx == 2 -> {
                                             val newT2: Long
                                             val newP2: Double
-                                            if (latestAngleSnapEnabled && tool.supportsAngleSnap) {
+                                            if (latestAngleSnapEnabled && dragTool.supportsAngleSnap) {
                                                 val b1 = DrawingMath.timeToBarFloat(c, origEnt.timeMs1, latestTimeframe.ms)
                                                 val snapRes = DrawingMath.snapEndpointAngle45(
                                                     geo = geo,
@@ -1309,9 +1400,9 @@ fun MultiPaneChartCanvas(
                                                 newT2 = DrawingMath.barFloatToTime(c, curBarFloat, latestTimeframe.ms)
                                                 newP2 = snappedPrice
                                             }
-                                            if ((tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION) && origEnt.price3 == 0.0) {
+                                            if ((dragTool == DrawingToolType.LONG_POSITION || dragTool == DrawingToolType.SHORT_POSITION) && origEnt.price3 == 0.0) {
                                                 val (legacySl, _) = DrawingMath.computeLongShortTargets(
-                                                    tool == DrawingToolType.LONG_POSITION,
+                                                    dragTool == DrawingToolType.LONG_POSITION,
                                                     origEnt.price1,
                                                     origEnt.price2,
                                                     0.0,
@@ -1324,12 +1415,11 @@ fun MultiPaneChartCanvas(
                                         }
                                         else -> {
                                             activeAngleSnapDeg = null
-                                            val tool = DrawingToolType.fromName(origEnt.toolType)
                                             val newT3 = DrawingMath.barFloatToTime(c, curBarFloat, latestTimeframe.ms)
                                             when {
-                                                tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION -> {
+                                                dragTool == DrawingToolType.LONG_POSITION || dragTool == DrawingToolType.SHORT_POSITION -> {
                                                     val (_, legacyTp) = DrawingMath.computeLongShortTargets(
-                                                        tool == DrawingToolType.LONG_POSITION,
+                                                        dragTool == DrawingToolType.LONG_POSITION,
                                                         origEnt.price1,
                                                         origEnt.price2,
                                                         origEnt.price3,
@@ -1341,7 +1431,7 @@ fun MultiPaneChartCanvas(
                                                         price3 = snappedPrice
                                                     )
                                                 }
-                                                tool == DrawingToolType.PARALLEL_CHANNEL || tool == DrawingToolType.FIB_CHANNEL -> {
+                                                dragTool.supportsOffsetParallelChannel -> {
                                                     val offsetP3 = DrawingMath.computeParallelChannelOffsetPrice3(
                                                         candles = c,
                                                         timeframeMs = latestTimeframe.ms,
@@ -1354,7 +1444,7 @@ fun MultiPaneChartCanvas(
                                                     )
                                                     origEnt.copy(timeMs3 = newT3, price3 = offsetP3)
                                                 }
-                                                tool.supportsFreeTimeThirdAnchor -> {
+                                                dragTool.supportsFreeTimeThirdAnchor -> {
                                                     origEnt.copy(timeMs3 = newT3, price3 = snappedPrice)
                                                 }
                                                 else -> {
@@ -1399,7 +1489,7 @@ fun MultiPaneChartCanvas(
                                 )
                                 if (isBrushDraw && brushPoints != null) {
                                     val distPt = kotlin.math.hypot(pos.x - brushLastTouch.x, pos.y - brushLastTouch.y)
-                                    if (distPt >= 10f && brushPoints.size < 160) {
+                                    if (distPt >= 8f) {
                                         brushLastTouch = pos
                                         val cx = pos.x.coerceIn(layout.plotLeft, layout.plotRight)
                                         val cy = pos.y.coerceIn(layout.mainTop, layout.mainBottom)
@@ -1833,15 +1923,28 @@ fun MultiPaneChartCanvas(
 
                         if (anchorDragStarted) {
                             liveEditedDrawing?.let { committed ->
-                                latestOnDrawingAnchors3Update(
-                                    committed.id,
-                                    committed.timeMs1,
-                                    committed.price1,
-                                    committed.timeMs2,
-                                    committed.price2,
-                                    committed.timeMs3,
-                                    committed.price3
-                                )
+                                if (committed.pointsJson.isNotBlank() && committed.pointsJson != "[]") {
+                                    latestOnDrawingPointsUpdate(
+                                        committed.id,
+                                        committed.timeMs1,
+                                        committed.price1,
+                                        committed.timeMs2,
+                                        committed.price2,
+                                        committed.timeMs3,
+                                        committed.price3,
+                                        committed.pointsJson
+                                    )
+                                } else {
+                                    latestOnDrawingAnchors3Update(
+                                        committed.id,
+                                        committed.timeMs1,
+                                        committed.price1,
+                                        committed.timeMs2,
+                                        committed.price2,
+                                        committed.timeMs3,
+                                        committed.price3
+                                    )
+                                }
                             }
                             liveEditedDrawing = null
                             activeAngleSnapDeg = null
@@ -2098,6 +2201,13 @@ fun MultiPaneChartCanvas(
                     val aimPrice = geo.mainYToPrice(aimPos.y)
                     val curDraft = draftDrawing
                     when {
+                        curDraft != null && (activeDrawingTool.isMultiVertexPattern || activeDrawingTool.isVariablePolyline) -> {
+                            curDraft.copy(
+                                timeMs2 = aimTime,
+                                price2 = aimPrice,
+                                strokePoints = curDraft.strokePoints + (aimTime to aimPrice)
+                            )
+                        }
                         curDraft != null && draftStep == 3 -> {
                             if (activeDrawingTool.supportsFreeTimeThirdAnchor) {
                                 curDraft.copy(timeMs3 = aimTime, price3 = aimPrice)
@@ -2163,7 +2273,8 @@ fun MultiPaneChartCanvas(
                     baseTextStyle = labelTextStyle,
                     reusableChannelPath = reusableChannelPath,
                     renderCache = renderCache,
-                    reusableBrushPath = reusableBrushPath
+                    reusableBrushPath = reusableBrushPath,
+                    activeTimeframe = timeframe
                 )
 
                 // Interactive On-Chart Price Alert Lines (draggable up/down)
@@ -3438,7 +3549,13 @@ fun MultiPaneChartCanvas(
                     )
                     val aimTime = DrawingMath.barFloatToTime(renderCandles, geo.xToBarFloat(aimPos.x), timeframe.ms)
                     val aimPrice = geo.mainYToPrice(aimPos.y)
-                    if (draftStep == 3) {
+                    if (activeDrawingTool.isMultiVertexPattern || activeDrawingTool.isVariablePolyline) {
+                        curDraft.copy(
+                            timeMs2 = aimTime,
+                            price2 = aimPrice,
+                            strokePoints = curDraft.strokePoints + (aimTime to aimPrice)
+                        )
+                    } else if (draftStep == 3) {
                         val p3 = if (activeDrawingTool.supportsFreeTimeThirdAnchor) {
                             aimPrice
                         } else {
@@ -3473,7 +3590,8 @@ fun MultiPaneChartCanvas(
                     candles = renderCandles,
                     timeframeMs = timeframe.ms,
                     minTick = minTick,
-                    snapAngleDeg = activeAngleSnapDeg
+                    snapAngleDeg = activeAngleSnapDeg,
+                    vertexCount = DrawingMath.resolveStoredVertices(hudEntity).size
                 )
                 hudDraft != null -> DrawingMath.formatDraftMeasurement(
                     tool = hudDraft.toolType,
@@ -3485,7 +3603,8 @@ fun MultiPaneChartCanvas(
                     candles = renderCandles,
                     timeframeMs = timeframe.ms,
                     minTick = minTick,
-                    snapAngleDeg = activeAngleSnapDeg
+                    snapAngleDeg = activeAngleSnapDeg,
+                    vertexCount = hudDraft.strokePoints.size
                 )
                 else -> ""
             }
@@ -3517,17 +3636,30 @@ fun MultiPaneChartCanvas(
             aimTargetPos != null &&
             renderCandles.isNotEmpty() &&
             !isReplayPickingCut &&
-            (!directDrawMode || draftStep > 1)
+            (!directDrawMode || draftStep > 1 || ((activeDrawingTool.isVariablePolyline || activeDrawingTool.isMultiVertexPattern) && draftDrawing != null))
         ) {
+            val placedVertCount = draftDrawing?.strokePoints?.size ?: 0
+            val nextVertNumber = placedVertCount + 1
             val btnLabel = when {
                 activeDrawingTool == DrawingToolType.LONG_POSITION -> strings.drawPlaceLongBtn
                 activeDrawingTool == DrawingToolType.SHORT_POSITION -> strings.drawPlaceShortBtn
                 activeDrawingTool.isSinglePoint -> strings.drawPlaceHereBtn
+                activeDrawingTool.isMultiVertexPattern -> {
+                    val vLabels = DrawingMath.vertexLabelsForTool(activeDrawingTool, activeDrawingTool.requiredPoints)
+                    val vLbl = vLabels.getOrNull(placedVertCount) ?: "P$nextVertNumber"
+                    "${strings.drawSetPointPrefix} $vLbl"
+                }
+                activeDrawingTool.isVariablePolyline -> "${strings.drawSetPointPrefix} P$nextVertNumber"
                 draftDrawing == null -> strings.drawSetP1Btn
                 draftStep == 3 -> strings.drawSetP3Btn
                 else -> strings.drawSetP2Btn
             }
-            val undoBtnLabel = if (draftStep == 3) strings.drawUndoP2Btn else strings.drawUndoP1Btn
+            val undoBtnLabel = when {
+                (activeDrawingTool.isMultiVertexPattern || activeDrawingTool.isVariablePolyline) && placedVertCount > 0 ->
+                    "↩ P$placedVertCount"
+                draftStep == 3 -> strings.drawUndoP2Btn
+                else -> strings.drawUndoP1Btn
+            }
             val btnContainerColor = when (activeDrawingTool) {
                 DrawingToolType.LONG_POSITION -> palette.bull
                 DrawingToolType.SHORT_POSITION -> palette.bear
@@ -3548,7 +3680,9 @@ fun MultiPaneChartCanvas(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                    modifier = Modifier
+                        .horizontalScroll(rememberScrollState())
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
                 ) {
                     if (draftDrawing != null) {
                         Row(
@@ -3559,7 +3693,23 @@ fun MultiPaneChartCanvas(
                                 .background(palette.card)
                                 .border(1.dp, palette.border, RoundedCornerShape(10.dp))
                                 .clickable {
-                                    if (draftStep == 3) {
+                                    if (activeDrawingTool.isMultiVertexPattern || activeDrawingTool.isVariablePolyline) {
+                                        val pts = draftDrawing?.strokePoints.orEmpty()
+                                        if (pts.size <= 1) {
+                                            draftDrawing = null
+                                            draftStep = 1
+                                        } else {
+                                            val popped = pts.dropLast(1)
+                                            draftDrawing = draftDrawing?.copy(
+                                                timeMs1 = popped.first().first,
+                                                price1 = popped.first().second,
+                                                timeMs2 = popped.last().first,
+                                                price2 = popped.last().second,
+                                                strokePoints = popped
+                                            )
+                                            draftStep = popped.size + 1
+                                        }
+                                    } else if (draftStep == 3) {
                                         draftStep = 2
                                         draftDrawing = draftDrawing?.copy(timeMs3 = 0L, price3 = 0.0)
                                     } else {
@@ -3643,6 +3793,54 @@ fun MultiPaneChartCanvas(
                                         )
                                     )
                                 }
+                                activeDrawingTool.isMultiVertexPattern -> {
+                                    val nextPts = (curDraft?.strokePoints ?: emptyList()) + (aimTime to snappedRawPrice)
+                                    if (nextPts.size >= activeDrawingTool.requiredPoints) {
+                                        val completed = DrawingAnchorDragState(
+                                            toolType = activeDrawingTool,
+                                            timeMs1 = nextPts.first().first,
+                                            price1 = nextPts.first().second,
+                                            timeMs2 = nextPts.last().first,
+                                            price2 = nextPts.last().second,
+                                            strokePoints = nextPts
+                                        )
+                                        draftDrawing = null
+                                        draftStep = 1
+                                        activeAngleSnapDeg = null
+                                        onDrawingCreated(completed)
+                                    } else {
+                                        draftDrawing = DrawingAnchorDragState(
+                                            toolType = activeDrawingTool,
+                                            timeMs1 = nextPts.first().first,
+                                            price1 = nextPts.first().second,
+                                            timeMs2 = nextPts.last().first,
+                                            price2 = nextPts.last().second,
+                                            strokePoints = nextPts
+                                        )
+                                        draftStep = nextPts.size + 1
+                                        val nextX = if (curAim.x + 68f <= layout.plotRight - 20f) curAim.x + 68f else (curAim.x - 68f).coerceAtLeast(layout.plotLeft + 20f)
+                                        val zigSign = if (nextPts.size % 2 == 1) -1f else 1f
+                                        val nextY = (curAim.y + zigSign * 42f).coerceIn(layout.mainTop + 20f, layout.mainBottom - 20f)
+                                        aimTargetPos = Offset(nextX, nextY)
+                                        aimMagnetTag = ""
+                                    }
+                                }
+                                activeDrawingTool.isVariablePolyline -> {
+                                    val nextPts = (curDraft?.strokePoints ?: emptyList()) + (aimTime to snappedRawPrice)
+                                    draftDrawing = DrawingAnchorDragState(
+                                        toolType = activeDrawingTool,
+                                        timeMs1 = nextPts.first().first,
+                                        price1 = nextPts.first().second,
+                                        timeMs2 = nextPts.last().first,
+                                        price2 = nextPts.last().second,
+                                        strokePoints = nextPts
+                                    )
+                                    draftStep = nextPts.size + 1
+                                    val nextX = if (curAim.x + 68f <= layout.plotRight - 20f) curAim.x + 68f else (curAim.x - 68f).coerceAtLeast(layout.plotLeft + 20f)
+                                    val nextY = if (curAim.y - 34f >= layout.mainTop + 20f) curAim.y - 34f else (curAim.y + 34f).coerceAtMost(layout.mainBottom - 20f)
+                                    aimTargetPos = Offset(nextX, nextY)
+                                    aimMagnetTag = ""
+                                }
                                 curDraft == null -> {
                                     draftDrawing = DrawingAnchorDragState(
                                         toolType = activeDrawingTool,
@@ -3652,7 +3850,6 @@ fun MultiPaneChartCanvas(
                                         price2 = snappedRawPrice
                                     )
                                     draftStep = 2
-                                    // Smart offset so P2 preview becomes immediately visible
                                     val nextX = if (curAim.x + 88f <= layout.plotRight - 20f) curAim.x + 88f else (curAim.x - 88f).coerceAtLeast(layout.plotLeft + 20f)
                                     val nextY = if (curAim.y - 44f >= layout.mainTop + 20f) curAim.y - 44f else (curAim.y + 44f).coerceAtMost(layout.mainBottom - 20f)
                                     aimTargetPos = Offset(nextX, nextY)
@@ -3726,6 +3923,36 @@ fun MultiPaneChartCanvas(
                         Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(btnLabel, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                    }
+
+                    if (activeDrawingTool.isVariablePolyline && placedVertCount >= 2) {
+                        Button(
+                            onClick = {
+                                val fin = draftDrawing ?: return@Button
+                                val completed = fin.copy(
+                                    timeMs1 = fin.strokePoints.first().first,
+                                    price1 = fin.strokePoints.first().second,
+                                    timeMs2 = fin.strokePoints.last().first,
+                                    price2 = fin.strokePoints.last().second
+                                )
+                                draftDrawing = null
+                                draftStep = 1
+                                activeAngleSnapDeg = null
+                                onDrawingCreated(completed)
+                            },
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = palette.bull,
+                                contentColor = if (palette.bull.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+                            ),
+                            shape = RoundedCornerShape(10.dp),
+                            modifier = Modifier
+                                .minimumInteractiveComponentSize()
+                                .testTag("finish_polyline_button")
+                        ) {
+                            Icon(Icons.Rounded.Check, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(4.dp))
+                            Text(strings.drawFinishPolylineBtn, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                        }
                     }
                 }
             }

@@ -112,7 +112,9 @@ data class AppPrefs(
     val directDrawMode: Boolean = false,
     val drawingStrokeWidth: Float = 2.5f,
     val drawingAngleSnap: Boolean = false,
-    val showFloatingDrawingRail: Boolean = true
+    val showFloatingDrawingRail: Boolean = true,
+    // Module 3: Last 6 used drawing tools
+    val recentDrawingTools: List<String> = emptyList()
 ) {
     val activeExchange: ExchangeId
         get() = ExchangeId.fromId(activeProviderId)
@@ -163,6 +165,7 @@ class PreferencesStore(private val context: Context) {
         val DRAWING_STROKE_WIDTH = floatPreferencesKey("drawing_stroke_width")
         val DRAWING_ANGLE_SNAP = booleanPreferencesKey("drawing_angle_snap")
         val SHOW_FLOATING_DRAWING_RAIL = booleanPreferencesKey("show_floating_drawing_rail")
+        val RECENT_DRAWING_TOOLS = stringPreferencesKey("recent_drawing_tools")
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -219,7 +222,13 @@ class PreferencesStore(private val context: Context) {
             directDrawMode = p[Keys.DIRECT_DRAW_MODE] ?: false,
             drawingStrokeWidth = (p[Keys.DRAWING_STROKE_WIDTH] ?: 2.5f).coerceIn(1f, 8f),
             drawingAngleSnap = p[Keys.DRAWING_ANGLE_SNAP] ?: false,
-            showFloatingDrawingRail = p[Keys.SHOW_FLOATING_DRAWING_RAIL] ?: true
+            showFloatingDrawingRail = p[Keys.SHOW_FLOATING_DRAWING_RAIL] ?: true,
+            recentDrawingTools = p[Keys.RECENT_DRAWING_TOOLS]
+                ?.split("|")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?.take(6)
+                ?: emptyList()
         )
     }
 
@@ -302,6 +311,20 @@ class PreferencesStore(private val context: Context) {
         context.dataStore.edit { it[Keys.SHOW_FLOATING_DRAWING_RAIL] = show }
     }
 
+    suspend fun recordRecentDrawingTool(toolName: String) {
+        val clean = toolName.trim()
+        if (clean.isEmpty() || clean == "NONE") return
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.RECENT_DRAWING_TOOLS]
+                ?.split("|")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() }
+                ?: emptyList()
+            val updated = (listOf(clean) + current.filter { it != clean }).take(6)
+            prefs[Keys.RECENT_DRAWING_TOOLS] = updated.joinToString("|")
+        }
+    }
+
     suspend fun setCandleColors(bullHex: Long, bearHex: Long) {
         context.dataStore.edit {
             it[Keys.BULL_COLOR] = bullHex
@@ -365,6 +388,7 @@ class PreferencesStore(private val context: Context) {
             it[Keys.DRAWING_STROKE_WIDTH] = currentPrefs.drawingStrokeWidth.coerceIn(1f, 8f)
             it[Keys.DRAWING_ANGLE_SNAP] = currentPrefs.drawingAngleSnap
             it[Keys.SHOW_FLOATING_DRAWING_RAIL] = currentPrefs.showFloatingDrawingRail
+            it[Keys.RECENT_DRAWING_TOOLS] = currentPrefs.recentDrawingTools.take(6).joinToString("|")
         }
     }
 
@@ -543,6 +567,7 @@ class PreferencesStore(private val context: Context) {
             it[Keys.DRAWING_STROKE_WIDTH] = restored.drawingStrokeWidth.coerceIn(1f, 8f)
             it[Keys.DRAWING_ANGLE_SNAP] = restored.drawingAngleSnap
             it[Keys.SHOW_FLOATING_DRAWING_RAIL] = restored.showFloatingDrawingRail
+            it[Keys.RECENT_DRAWING_TOOLS] = restored.recentDrawingTools.take(6).joinToString("|")
         }
     }
 }

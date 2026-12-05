@@ -1758,6 +1758,203 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("close_settings_button").performClick()
         composeRule.waitForIdle()
     }
+
+    @Test
+    fun module2And3_multipointPatternsFloatingRailDrawerSearchAndFullCoordsDialog() {
+        val tf = Timeframe.M5
+        val baseTs = 1_700_000_000_000L
+        val candles = (0 until 45).map { i ->
+            Candle(baseTs + i * tf.ms, 100.0 + i, 108.0 + i, 94.0 + i, 102.0 + i, 20.0, true)
+        }
+
+        var activeTool by mutableStateOf(DrawingToolType.XABCD_PATTERN)
+        var createdDrawings by mutableStateOf<List<DrawingAnchorDragState>>(emptyList())
+        var trashClicks by mutableStateOf(0)
+        var drawerOpen by mutableStateOf(false)
+        var magnet by mutableStateOf(true)
+        var lockAll by mutableStateOf(false)
+        var hideAll by mutableStateOf(false)
+        var savedFullCoords by mutableStateOf(false)
+        var savedZOrder by mutableStateOf(0)
+        var savedTfVis by mutableStateOf<List<String>>(emptyList())
+        var savedVertexCount by mutableStateOf(0)
+
+        val sampleCoordsDrawing = com.example.data.local.ChartDrawingEntity(
+            id = "xabcd_edit_1",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.XABCD_PATTERN.name,
+            timeMs1 = candles[4].openTimeMs,
+            price1 = 104.0,
+            timeMs2 = candles[20].openTimeMs,
+            price2 = 120.0,
+            colorHex = 0xFFCCFF00L,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "",
+            createdAtMs = 1L,
+            pointsJson = com.example.ui.chart.DrawingJsonCodec.encodePointsJson(
+                listOf(
+                    candles[4].openTimeMs to 104.0,
+                    candles[8].openTimeMs to 118.0,
+                    candles[12].openTimeMs to 108.0,
+                    candles[16].openTimeMs to 116.0,
+                    candles[20].openTimeMs to 102.0
+                )
+            ),
+            zOrder = 2
+        )
+        var showCoordsDialog by mutableStateOf(false)
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                MultiPaneChartCanvas(
+                                    candles = candles,
+                                    indicators = emptyList(),
+                                    minTick = 0.01,
+                                    timeframe = tf,
+                                    onViewportChange = {},
+                                    isReplayPickingCut = false,
+                                    onReplayBarPicked = {},
+                                    activeDrawingTool = activeTool,
+                                    directDrawMode = false,
+                                    onDrawingCreated = { createdDrawings = createdDrawings + it }
+                                )
+                                com.example.ui.components.FloatingFavoriteDrawingRail(
+                                    activeTool = activeTool,
+                                    favoriteToolNames = setOf("TREND_LINE", "XABCD_PATTERN"),
+                                    recentToolNames = listOf("POLYLINE", "GANN_FAN"),
+                                    directDrawMode = false,
+                                    magnetEnabled = magnet,
+                                    angleSnapEnabled = false,
+                                    continuousMode = false,
+                                    lockAllDrawings = lockAll,
+                                    hideAllDrawings = hideAll,
+                                    selectedDrawingId = "sel_1",
+                                    onSelectTool = { activeTool = it },
+                                    onToggleDirectDrawMode = {},
+                                    onToggleMagnet = { magnet = !magnet },
+                                    onToggleAngleSnap = {},
+                                    onToggleContinuousMode = {},
+                                    onToggleLockAll = { lockAll = !lockAll },
+                                    onToggleHideAll = { hideAll = !hideAll },
+                                    onOpenAllTools = { drawerOpen = true },
+                                    onDeleteSelected = { trashClicks++ },
+                                    modifier = Modifier.align(androidx.compose.ui.Alignment.TopStart)
+                                )
+                                com.example.ui.components.ChartSideDrawer(
+                                    isOpen = drawerOpen,
+                                    activeTool = activeTool,
+                                    favoriteDrawingTools = setOf("TREND_LINE"),
+                                    favoriteIndicatorIds = emptySet(),
+                                    pineScripts = emptyList(),
+                                    onToggleOpen = { drawerOpen = !drawerOpen },
+                                    onSelectDrawingTool = { activeTool = it },
+                                    onToggleFavoriteDrawingTool = {},
+                                    onToggleCatalogIndicator = {},
+                                    onToggleFavoriteIndicator = {},
+                                    onOpenIndicatorSettings = {},
+                                    selectedTab = 0,
+                                    recentDrawingTools = listOf("CYPHER_PATTERN", "SCHIFF_PITCHFORK"),
+                                    magnetEnabled = magnet,
+                                    lockAllDrawings = lockAll,
+                                    hideAllDrawings = hideAll,
+                                    onToggleMagnet = { magnet = !magnet },
+                                    onToggleLockAll = { lockAll = !lockAll },
+                                    onToggleHideAll = { hideAll = !hideAll },
+                                    onClearAllDrawings = { trashClicks++ }
+                                )
+                                if (showCoordsDialog) {
+                                    com.example.ui.components.DrawingCoordinatesDialog(
+                                        drawing = sampleCoordsDrawing,
+                                        minTick = 0.01,
+                                        candles = candles,
+                                        timeframeMs = tf.ms,
+                                        maxZOrder = 4,
+                                        onConfirmFull = { pts, _, _, _, _, _, _, z, tfVis, _ ->
+                                            savedFullCoords = true
+                                            savedVertexCount = pts?.size ?: 0
+                                            savedZOrder = z
+                                            savedTfVis = tfVis
+                                            showCoordsDialog = false
+                                        },
+                                        onDismiss = { showCoordsDialog = false }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. Place 5-point XABCD pattern step-by-step
+        repeat(5) {
+            composeRule.onNodeWithTag("confirm_drawing_aim_button").performClick()
+            composeRule.waitForIdle()
+        }
+        assertEquals(1, createdDrawings.size)
+        assertEquals(DrawingToolType.XABCD_PATTERN, createdDrawings[0].toolType)
+        assertEquals(5, createdDrawings[0].strokePoints.size)
+
+        // 2. Place variable-point Polyline and complete via finish_polyline_button
+        activeTool = DrawingToolType.POLYLINE
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_drawing_aim_button").performClick() // P1
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("confirm_drawing_aim_button").performClick() // P2
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("finish_polyline_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, createdDrawings.size)
+        assertEquals(DrawingToolType.POLYLINE, createdDrawings[1].toolType)
+        assertEquals(2, createdDrawings[1].strokePoints.size)
+
+        // 3. Floating rail: orientation toggle & quick trash
+        composeRule.onNodeWithTag("rail_trash_btn").performScrollTo().performClick()
+        assertEquals(1, trashClicks)
+        composeRule.onNodeWithTag("floating_rail_orientation_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("floating_favorite_drawing_rail").assertIsDisplayed()
+
+        // 4. Side drawer: Recents strip, 7 categories, ES/EN search ("cypher"), and footer bar
+        drawerOpen = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_recent_tools_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_tool_cat_GANN_FIB").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_tool_cat_TEXT_NOTES_STICKERS").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_tools_footer").assertIsDisplayed()
+        composeRule.onNodeWithTag("side_drawer_tool_search").performTextInput("cypher")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_tool_CYPHER_PATTERN").assertIsDisplayed()
+        drawerOpen = false
+        composeRule.waitForIdle()
+
+        // 5. Upgraded DrawingCoordinatesDialog: 5 vertices + Z-Order + TF visibility
+        showCoordsDialog = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawing_coordinates_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("coords_price_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("coords_time_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("coords_bar_0").assertIsDisplayed()
+        composeRule.onNodeWithTag("coords_scroll_container").performScrollToNode(hasTestTag("coords_price_4"))
+        composeRule.onNodeWithTag("coords_price_4").assertIsDisplayed()
+        composeRule.onNodeWithTag("coords_scroll_container").performScrollToNode(hasTestTag("coords_z_front"))
+        composeRule.onNodeWithTag("coords_z_front").performClick()
+        composeRule.onNodeWithTag("coords_scroll_container").performScrollToNode(hasTestTag("coords_tf_LE_1H"))
+        composeRule.onNodeWithTag("coords_tf_LE_1H").performClick()
+        composeRule.onNodeWithTag("coords_save_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue(savedFullCoords)
+        assertEquals(5, savedVertexCount)
+        assertEquals(5, savedZOrder)
+        assertEquals(listOf("LE_1H"), savedTfVis)
+    }
 }
 
 

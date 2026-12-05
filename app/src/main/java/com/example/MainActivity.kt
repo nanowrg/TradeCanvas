@@ -792,7 +792,13 @@ private fun DegenViewApp(
                 DrawingCoordinatesDialog(
                     drawing = editingCoordsDrawing,
                     minTick = uiState.activeSymbolMeta.minTick,
+                    candles = uiState.visibleCandles,
+                    timeframeMs = uiState.prefs.activeTimeframe.ms,
+                    maxZOrder = drawings.maxOfOrNull { it.zOrder } ?: 0,
                     onConfirm = { p1, p2, p3 -> vm.confirmEditDrawingCoords(p1, p2, p3) },
+                    onConfirmFull = { pts, t1, p1, t2, p2, t3, p3, z, tfVis, styleCfg ->
+                        vm.confirmEditDrawingFull(pts, t1, p1, t2, p2, t3, p3, z, tfVis, styleCfg)
+                    },
                     onDismiss = { vm.dismissEditDrawingCoords() }
                 )
             } else if (showDrawingObjectsDialog) {
@@ -809,6 +815,7 @@ private fun DegenViewApp(
                     onEditLabel = { id -> vm.requestEditDrawingNote(id) },
                     onToggleLock = { id -> vm.toggleDrawingLockById(id) },
                     onDelete = { id -> vm.deleteDrawingById(id) },
+                    onMoveZOrder = { id, delta -> vm.updateDrawingZOrder(id, delta) },
                     onDismiss = { showDrawingObjectsDialog = false }
                 )
             }
@@ -910,6 +917,9 @@ private fun ChartViewportSection(
             },
             onDrawingAnchors3Update = { id, t1, p1, t2, p2, t3, p3 ->
                 vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3, t3)
+            },
+            onDrawingPointsUpdate = { id, t1, p1, t2, p2, t3, p3, ptsJson ->
+                vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3, t3, ptsJson)
             },
             directDrawMode = uiState.prefs.directDrawMode,
             angleSnapEnabled = uiState.prefs.drawingAngleSnap,
@@ -1035,6 +1045,13 @@ private fun ChartViewportSection(
                     onSelectSideDrawerTab(0)
                     onOpenSideDrawer()
                 },
+                selectedDrawingId = uiState.selectedDrawingId,
+                onDeleteSelected = { vm.deleteSelectedDrawing() },
+                onTrashAction = {
+                    if (uiState.selectedDrawingId != null) vm.deleteSelectedDrawing()
+                    else vm.clearMarketDrawings()
+                },
+                onClearAll = { vm.clearMarketDrawings() },
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(
@@ -1187,6 +1204,14 @@ private fun ChartViewportSection(
             selectedTab = sideDrawerTab,
             onSelectTab = onSelectSideDrawerTab,
             showEdgeToggleTab = !uiState.prefs.showFloatingDrawingRail,
+            recentDrawingTools = uiState.recentDrawingTools,
+            magnetEnabled = uiState.prefs.crosshairMagnet,
+            lockAllDrawings = uiState.prefs.lockAllDrawings,
+            hideAllDrawings = uiState.prefs.hideAllDrawings,
+            onToggleMagnet = { vm.setCrosshairMagnet(!uiState.prefs.crosshairMagnet) },
+            onToggleLockAll = { vm.toggleLockAllDrawings() },
+            onToggleHideAll = { vm.toggleHideAllDrawings() },
+            onClearAllDrawings = { vm.clearMarketDrawings() },
             modifier = Modifier.align(Alignment.CenterStart)
         )
 

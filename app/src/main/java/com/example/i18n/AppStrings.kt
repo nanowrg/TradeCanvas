@@ -451,6 +451,74 @@ sealed interface AppStrings {
     val drawRecentsEmpty: String
     val creditsTitle: String
     val creditsBody: String
+    // Module 2 & 3: 7-Category Pro Catalog, Multi-Vertex Patterns, Date/Time Coords, Style/ZOrder/TF Visibility & Floating Rail
+    val drawCatGannFib: String
+    val drawCatChannelsPitchfork: String
+    val drawCatProjectionMeasure: String
+    val drawCatShapesBrushes: String
+    val drawCatTextStickers: String
+    val drawSearchToolsHint: String
+    val drawRecentsStripLabel: String
+    val drawFinishPolylineBtn: String
+    val drawSetPointPrefix: String
+    val drawStepPolylineHint: String
+    val drawStepPatternHintPrefix: String
+    val drawVertexTimeLabel: String
+    val drawVertexBarLabel: String
+    val drawVertexPriceLabel: String
+    val drawZOrderLabel: String
+    val drawLayerFrontBtn: String
+    val drawLayerBackBtn: String
+    val drawTfVisibilityLabel: String
+    val drawTfAllLabel: String
+    val drawTfLe15mLabel: String
+    val drawTfLe1hLabel: String
+    val drawTfGe1hLabel: String
+    val drawTfGe4hLabel: String
+    val drawStyleFillAlphaLabel: String
+    val drawStyleExtendLeftLabel: String
+    val drawStyleExtendRightLabel: String
+    val drawStyleMidlineLabel: String
+    val drawStyleLabelsLabel: String
+    val drawRailRotateDesc: String
+    val drawRailTrashDesc: String
+    // New Gann & Fib Tools
+    val toolFibTimeZone: String
+    val toolTrendBasedFibTime: String
+    val toolFibCircles: String
+    val toolFibArcs: String
+    val toolFibWedge: String
+    val toolGannFan: String
+    val toolGannSquare: String
+    // New Channels & Pitchfork Tools
+    val toolDisjointChannel: String
+    val toolFlatTopBottomChannel: String
+    val toolSchiffPitchfork: String
+    val toolModifiedSchiffPitchfork: String
+    val toolInsidePitchfork: String
+    // New Patterns & Elliott Tools
+    val toolCypherPattern: String
+    val toolAbcdPattern: String
+    val toolThreeDrives: String
+    val toolElliottTripleCombo: String
+    val toolCyclicLines: String
+    val toolTimeCycles: String
+    // New Projection & Measurement Tools
+    val toolProjection: String
+    val toolGhostFeed: String
+    val toolAnchoredVolumeProfile: String
+    // New Shapes & Annotations
+    val toolRotatedRectangle: String
+    val toolPolyline: String
+    val toolAnchoredText: String
+    val toolPriceNote: String
+    val toolArrowUp: String
+    val toolArrowDown: String
+    val toolFlagMark: String
+    val toolStickerBull: String
+    val toolStickerBear: String
+    val toolStickerAlert: String
+    val toolStickerTarget: String
 }
 
 object SpanishStrings : AppStrings {
@@ -860,6 +928,68 @@ object SpanishStrings : AppStrings {
     override val drawRecentsEmpty = "Aún no usaste herramientas en esta sesión"
     override val creditsTitle = "Créditos e inspiración"
     override val creditsBody = "La interfaz está inspirada en el proyecto open-source DegenView (https://github.com/nico-belloni/DegenView) como desarrollo independiente."
+    override val drawCatGannFib = "Gann y Fib"
+    override val drawCatChannelsPitchfork = "Canales y Tridente"
+    override val drawCatProjectionMeasure = "Proyección y Medición"
+    override val drawCatShapesBrushes = "Formas y Pinceles"
+    override val drawCatTextStickers = "Texto y Stickers"
+    override val drawSearchToolsHint = "Buscar herramienta (ej. fib, canal, riesgo)…"
+    override val drawRecentsStripLabel = "Recientes"
+    override val drawFinishPolylineBtn = "Finalizar"
+    override val drawSetPointPrefix = "Fijar"
+    override val drawStepPolylineHint = "Fija puntos P1..Pn y pulsa Finalizar"
+    override val drawStepPatternHintPrefix = "Mueve la cruz + y fija vértice"
+    override val drawVertexTimeLabel = "Fecha/Hora"
+    override val drawVertexBarLabel = "Vela #"
+    override val drawVertexPriceLabel = "Precio"
+    override val drawZOrderLabel = "Capa (Z)"
+    override val drawLayerFrontBtn = "Al frente"
+    override val drawLayerBackBtn = "Al fondo"
+    override val drawTfVisibilityLabel = "Visible en TF"
+    override val drawTfAllLabel = "Todas"
+    override val drawTfLe15mLabel = "≤ 15m"
+    override val drawTfLe1hLabel = "≤ 1H"
+    override val drawTfGe1hLabel = "≥ 1H"
+    override val drawTfGe4hLabel = "≥ 4H"
+    override val drawStyleFillAlphaLabel = "Relleno"
+    override val drawStyleExtendLeftLabel = "Ext. Izq"
+    override val drawStyleExtendRightLabel = "Ext. Der"
+    override val drawStyleMidlineLabel = "Línea media"
+    override val drawStyleLabelsLabel = "Etiquetas"
+    override val drawRailRotateDesc = "Cambiar orientación horizontal/vertical"
+    override val drawRailTrashDesc = "Borrar seleccionado o limpiar"
+    override val toolFibTimeZone = "Zona Temp. Fib"
+    override val toolTrendBasedFibTime = "Tiempo Fib Tend."
+    override val toolFibCircles = "Círculos Fib"
+    override val toolFibArcs = "Arcos Fib"
+    override val toolFibWedge = "Cuña Fib"
+    override val toolGannFan = "Abanico Gann"
+    override val toolGannSquare = "Cuadrado Gann"
+    override val toolDisjointChannel = "Canal Disjunto"
+    override val toolFlatTopBottomChannel = "Canal Techo/Suelo"
+    override val toolSchiffPitchfork = "Tridente Schiff"
+    override val toolModifiedSchiffPitchfork = "Schiff Modif."
+    override val toolInsidePitchfork = "Tridente Interior"
+    override val toolCypherPattern = "Patrón Cypher"
+    override val toolAbcdPattern = "Patrón ABCD"
+    override val toolThreeDrives = "Three Drives"
+    override val toolElliottTripleCombo = "Triple Combo WXYXZ"
+    override val toolCyclicLines = "Líneas Cíclicas"
+    override val toolTimeCycles = "Ciclos de Tiempo"
+    override val toolProjection = "Proyección 3P"
+    override val toolGhostFeed = "Ghost Feed"
+    override val toolAnchoredVolumeProfile = "Perfil Volumen"
+    override val toolRotatedRectangle = "Rect. Rotado"
+    override val toolPolyline = "Polilínea"
+    override val toolAnchoredText = "Texto Anclado"
+    override val toolPriceNote = "Nota de Precio"
+    override val toolArrowUp = "Flecha Arriba"
+    override val toolArrowDown = "Flecha Abajo"
+    override val toolFlagMark = "Bandera"
+    override val toolStickerBull = "Sticker Bull"
+    override val toolStickerBear = "Sticker Bear"
+    override val toolStickerAlert = "Sticker Alerta"
+    override val toolStickerTarget = "Sticker Target"
 }
 
 object EnglishStrings : AppStrings {
@@ -1269,6 +1399,68 @@ object EnglishStrings : AppStrings {
     override val drawRecentsEmpty = "No recent tools used yet"
     override val creditsTitle = "Créditos e inspiración"
     override val creditsBody = "Interface inspired by the open-source DegenView project (https://github.com/nico-belloni/DegenView) as an independent development."
+    override val drawCatGannFib = "Gann & Fib"
+    override val drawCatChannelsPitchfork = "Channels & Fork"
+    override val drawCatProjectionMeasure = "Proj & Measure"
+    override val drawCatShapesBrushes = "Shapes & Brush"
+    override val drawCatTextStickers = "Text & Stickers"
+    override val drawSearchToolsHint = "Search tool (e.g. fib, channel, risk)…"
+    override val drawRecentsStripLabel = "Recents"
+    override val drawFinishPolylineBtn = "Finish"
+    override val drawSetPointPrefix = "Set"
+    override val drawStepPolylineHint = "Place points P1..Pn then tap Finish"
+    override val drawStepPatternHintPrefix = "Aim + crosshair & set vertex"
+    override val drawVertexTimeLabel = "Date/Time"
+    override val drawVertexBarLabel = "Bar #"
+    override val drawVertexPriceLabel = "Price"
+    override val drawZOrderLabel = "Z-Order"
+    override val drawLayerFrontBtn = "Bring front"
+    override val drawLayerBackBtn = "Send back"
+    override val drawTfVisibilityLabel = "TF Visibility"
+    override val drawTfAllLabel = "All"
+    override val drawTfLe15mLabel = "≤ 15m"
+    override val drawTfLe1hLabel = "≤ 1H"
+    override val drawTfGe1hLabel = "≥ 1H"
+    override val drawTfGe4hLabel = "≥ 4H"
+    override val drawStyleFillAlphaLabel = "Fill"
+    override val drawStyleExtendLeftLabel = "Ext. Left"
+    override val drawStyleExtendRightLabel = "Ext. Right"
+    override val drawStyleMidlineLabel = "Midline"
+    override val drawStyleLabelsLabel = "Labels"
+    override val drawRailRotateDesc = "Toggle horizontal/vertical rail"
+    override val drawRailTrashDesc = "Delete selected or clear"
+    override val toolFibTimeZone = "Fib Time Zone"
+    override val toolTrendBasedFibTime = "Trend Fib Time"
+    override val toolFibCircles = "Fib Circles"
+    override val toolFibArcs = "Fib Arcs"
+    override val toolFibWedge = "Fib Wedge"
+    override val toolGannFan = "Gann Fan"
+    override val toolGannSquare = "Gann Square"
+    override val toolDisjointChannel = "Disjoint Channel"
+    override val toolFlatTopBottomChannel = "Flat Channel"
+    override val toolSchiffPitchfork = "Schiff Fork"
+    override val toolModifiedSchiffPitchfork = "Mod. Schiff"
+    override val toolInsidePitchfork = "Inside Fork"
+    override val toolCypherPattern = "Cypher Pattern"
+    override val toolAbcdPattern = "ABCD Pattern"
+    override val toolThreeDrives = "Three Drives"
+    override val toolElliottTripleCombo = "Triple Combo"
+    override val toolCyclicLines = "Cyclic Lines"
+    override val toolTimeCycles = "Time Cycles"
+    override val toolProjection = "Projection"
+    override val toolGhostFeed = "Ghost Feed"
+    override val toolAnchoredVolumeProfile = "Volume Profile"
+    override val toolRotatedRectangle = "Rotated Rect"
+    override val toolPolyline = "Polyline"
+    override val toolAnchoredText = "Anchored Text"
+    override val toolPriceNote = "Price Note"
+    override val toolArrowUp = "Arrow Up"
+    override val toolArrowDown = "Arrow Down"
+    override val toolFlagMark = "Flag Mark"
+    override val toolStickerBull = "Bull Sticker"
+    override val toolStickerBear = "Bear Sticker"
+    override val toolStickerAlert = "Alert Sticker"
+    override val toolStickerTarget = "Target Sticker"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

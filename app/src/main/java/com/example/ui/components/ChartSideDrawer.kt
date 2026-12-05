@@ -29,9 +29,15 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteSweep
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.LockOpen
+import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -47,7 +53,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -64,9 +69,11 @@ import com.example.engine.pine.IndicatorCatalog
 import com.example.engine.pine.IndicatorCategory
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
+import com.example.ui.chart.DrawingToolCategory
 import com.example.ui.chart.DrawingToolType
 import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.LocalDegenColors
+import com.example.ui.theme.WarnOrange
 
 @Composable
 fun ChartSideDrawer(
@@ -85,12 +92,21 @@ fun ChartSideDrawer(
     selectedTab: Int = 0,
     onSelectTab: (Int) -> Unit = {},
     showEdgeToggleTab: Boolean = true,
+    recentDrawingTools: List<String> = emptyList(),
+    magnetEnabled: Boolean = true,
+    lockAllDrawings: Boolean = false,
+    hideAllDrawings: Boolean = false,
+    onToggleMagnet: () -> Unit = {},
+    onToggleLockAll: () -> Unit = {},
+    onToggleHideAll: () -> Unit = {},
+    onClearAllDrawings: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     var favOnly by remember { mutableStateOf(false) }
-    var toolCategory by remember { mutableIntStateOf(0) } // 0=All, 1=Lines, 2=Fib&Channel, 3=Shapes&Pos
+    var toolCategory by remember { mutableStateOf<DrawingToolCategory?>(null) }
+    var toolSearch by remember { mutableStateOf("") }
     var indicatorCategoryFilter by remember { mutableStateOf("ALL") } // "ALL", "ACTIVE", or IndicatorCategory.name
     var search by remember { mutableStateOf("") }
     val userScripts = remember(pineScripts) { pineScripts.filter { !it.isBuiltIn } }
@@ -230,6 +246,34 @@ fun ChartSideDrawer(
                     Spacer(Modifier.height(4.dp))
 
                     if (selectedTab == 0) {
+                        OutlinedTextField(
+                            value = toolSearch,
+                            onValueChange = { toolSearch = it },
+                            placeholder = { Text(strings.drawSearchToolsHint, style = MaterialTheme.typography.bodySmall, color = palette.textMuted) },
+                            leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp)) },
+                            trailingIcon = if (toolSearch.isNotEmpty()) {
+                                {
+                                    IconButton(
+                                        onClick = { toolSearch = "" },
+                                        modifier = Modifier.size(28.dp).testTag("side_drawer_tool_search_clear")
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(14.dp))
+                                    }
+                                }
+                            } else null,
+                            singleLine = true,
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = palette.accent,
+                                unfocusedBorderColor = palette.border,
+                                focusedTextColor = palette.textPrimary,
+                                unfocusedTextColor = palette.textPrimary
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(bottom = 6.dp)
+                                .testTag("side_drawer_tool_search")
+                        )
+
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -237,37 +281,121 @@ fun ChartSideDrawer(
                                 .padding(bottom = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            listOf(
-                                0 to strings.drawCatAll,
-                                1 to strings.drawCatLines,
-                                2 to strings.drawCatFibChannel,
-                                3 to strings.drawCatPatterns,
-                                4 to strings.drawCatShapes,
-                                5 to strings.drawCatMeasurePos
-                            ).forEach { (catIdx, catLabel) ->
-                                val sel = toolCategory == catIdx
+                            FilterChip(
+                                selected = toolCategory == null,
+                                onClick = { toolCategory = null },
+                                label = { Text(strings.drawCatAll, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = palette.accentDim,
+                                    selectedLabelColor = palette.accent
+                                ),
+                                modifier = Modifier.testTag("drawer_tool_cat_ALL")
+                            )
+                            val catChips = listOf(
+                                DrawingToolCategory.LINES to strings.drawCatLines,
+                                DrawingToolCategory.GANN_FIB to strings.drawCatGannFib,
+                                DrawingToolCategory.CHANNELS_PITCHFORK to strings.drawCatChannelsPitchfork,
+                                DrawingToolCategory.PATTERNS_ELLIOTT to strings.drawCatPatterns,
+                                DrawingToolCategory.PROJECTION_RISK_MEASURE to strings.drawCatProjectionMeasure,
+                                DrawingToolCategory.SHAPES_BRUSHES to strings.drawCatShapesBrushes,
+                                DrawingToolCategory.TEXT_NOTES_STICKERS to strings.drawCatTextStickers
+                            )
+                            catChips.forEach { (cat, catLabel) ->
+                                val sel = toolCategory == cat
                                 FilterChip(
                                     selected = sel,
-                                    onClick = { toolCategory = catIdx },
+                                    onClick = { toolCategory = cat },
                                     label = { Text(catLabel, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)) },
                                     colors = FilterChipDefaults.filterChipColors(
                                         selectedContainerColor = palette.accentDim,
                                         selectedLabelColor = palette.accent
-                                    )
+                                    ),
+                                    modifier = Modifier.testTag("drawer_tool_cat_${cat.name}")
                                 )
                             }
                         }
 
-                        val shownTools = remember(favOnly, favoriteDrawingTools, toolCategory) {
-                            val base = when (toolCategory) {
-                                1 -> DrawingToolType.lineTools
-                                2 -> DrawingToolType.fibAndChannelTools
-                                3 -> DrawingToolType.patternAndWaveTools
-                                4 -> DrawingToolType.shapeAndTextTools
-                                5 -> DrawingToolType.measureAndPositionTools
-                                else -> DrawingToolType.allDrawableTools
+                        val recentTools = remember(recentDrawingTools) {
+                            recentDrawingTools
+                                .mapNotNull { name -> DrawingToolType.entries.firstOrNull { it.name == name && it != DrawingToolType.NONE } }
+                                .distinct()
+                                .take(6)
+                        }
+                        if (!favOnly && toolSearch.isBlank() && toolCategory == null && recentTools.isNotEmpty()) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(bottom = 6.dp)
+                                    .testTag("drawer_recent_tools_row"),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = strings.drawRecentsStripLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    recentTools.forEach { rTool ->
+                                        val rMeta = drawingToolUiMeta(rTool, strings)
+                                        val isSel = activeTool == rTool
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .testTag("drawer_recent_tool_${rTool.name}")
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (isSel) palette.accentDim else palette.card)
+                                                .border(1.dp, if (isSel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                                .clickable {
+                                                    onSelectDrawingTool(rTool)
+                                                    onToggleOpen()
+                                                }
+                                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = rMeta.icon,
+                                                contentDescription = rMeta.label,
+                                                tint = if (isSel) palette.accent else palette.textPrimary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = rMeta.label,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = palette.textPrimary
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                            base.filter { !favOnly || it.name in favoriteDrawingTools }
+                        }
+
+                        val shownTools = remember(favOnly, favoriteDrawingTools, toolCategory, toolSearch, strings) {
+                            val q = toolSearch.trim()
+                            val base = when (toolCategory) {
+                                null -> DrawingToolType.allDrawableTools
+                                DrawingToolCategory.LINES -> DrawingToolType.lineTools
+                                DrawingToolCategory.GANN_FIB -> DrawingToolType.gannAndFibTools
+                                DrawingToolCategory.CHANNELS_PITCHFORK -> DrawingToolType.channelAndPitchforkTools
+                                DrawingToolCategory.PATTERNS_ELLIOTT -> DrawingToolType.patternAndWaveTools
+                                DrawingToolCategory.PROJECTION_RISK_MEASURE -> DrawingToolType.projectionAndMeasureTools
+                                DrawingToolCategory.SHAPES_BRUSHES -> DrawingToolType.shapeAndBrushTools
+                                DrawingToolCategory.TEXT_NOTES_STICKERS -> DrawingToolType.textAndStickerTools
+                            }
+                            base.filter { tool ->
+                                val matchFav = !favOnly || tool.name in favoriteDrawingTools
+                                val meta = drawingToolUiMeta(tool, strings)
+                                val matchQuery = q.isEmpty() ||
+                                    meta.label.contains(q, ignoreCase = true) ||
+                                    tool.searchAliases.contains(q, ignoreCase = true) ||
+                                    tool.name.contains(q, ignoreCase = true)
+                                matchFav && matchQuery
+                            }
                         }
                         LazyColumn(
                             modifier = Modifier.weight(1f),
@@ -296,7 +424,7 @@ fun ChartSideDrawer(
                                     Column(modifier = Modifier.weight(1f)) {
                                         Text(meta.label, style = MaterialTheme.typography.labelMedium, color = palette.textPrimary, fontWeight = FontWeight.SemiBold)
                                         Text(
-                                            text = if (tool.isSinglePoint) "1 tap" else "2 pts",
+                                            text = tool.badgeLabel(strings.language == AppLanguage.ES),
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                             color = palette.textMuted
                                         )
@@ -313,6 +441,76 @@ fun ChartSideDrawer(
                                         )
                                     }
                                 }
+                            }
+                        }
+
+                        HorizontalDivider(color = palette.border, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("drawer_tools_footer"),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            IconButton(
+                                onClick = onToggleMagnet,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (magnetEnabled) palette.accentDim else palette.card)
+                                    .testTag("drawer_footer_magnet")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MyLocation,
+                                    contentDescription = strings.crosshairMagnetLabel,
+                                    tint = if (magnetEnabled) palette.accent else palette.textSecondary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onToggleLockAll,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (lockAllDrawings) WarnOrange.copy(alpha = 0.22f) else palette.card)
+                                    .testTag("drawer_footer_lock_all")
+                            ) {
+                                Icon(
+                                    imageVector = if (lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                    contentDescription = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
+                                    tint = if (lockAllDrawings) WarnOrange else palette.textSecondary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onToggleHideAll,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(if (hideAllDrawings) palette.accentDim else palette.card)
+                                    .testTag("drawer_footer_hide_all")
+                            ) {
+                                Icon(
+                                    imageVector = if (hideAllDrawings) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                    contentDescription = if (hideAllDrawings) strings.drawShowAllDesc else strings.drawHideAllDesc,
+                                    tint = if (hideAllDrawings) palette.accent else palette.textSecondary,
+                                    modifier = Modifier.size(17.dp)
+                                )
+                            }
+                            IconButton(
+                                onClick = onClearAllDrawings,
+                                modifier = Modifier
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.bear.copy(alpha = 0.16f))
+                                    .testTag("drawer_footer_clear_all")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteSweep,
+                                    contentDescription = strings.drawClearAll,
+                                    tint = palette.bear,
+                                    modifier = Modifier.size(17.dp)
+                                )
                             }
                         }
                     } else {

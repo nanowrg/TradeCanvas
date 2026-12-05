@@ -25,7 +25,9 @@ import com.example.model.Timeframe
 import com.example.ui.chart.ChartGeometry
 import com.example.ui.chart.ChartSeriesTransformer
 import com.example.ui.chart.ChartViewportState
+import com.example.ui.chart.DrawingJsonCodec
 import com.example.ui.chart.DrawingMath
+import com.example.ui.chart.DrawingStyleConfig
 import com.example.ui.chart.DrawingToolType
 import com.example.ui.chart.SubpaneGroupInput
 import com.example.ui.chart.SubpaneSlotGeometry
@@ -160,7 +162,7 @@ class ConnectorAndDrawingTest {
                 createdAtMs = 1L
             )
 
-        assertEquals(39, DrawingToolType.allDrawableTools.size)
+        assertEquals(71, DrawingToolType.allDrawableTools.size)
 
         val hRay = entity("hray", DrawingToolType.HORIZONTAL_RAY, 8, 105.0)
         val yRay = geo.priceToMainY(105.0)
@@ -856,5 +858,164 @@ class ConnectorAndDrawingTest {
         )
         assertEquals(initialGeo.minPrice, pannedGeo.minPrice, 1e-9)
         assertEquals(initialGeo.maxPrice, pannedGeo.maxPrice, 1e-9)
+    }
+
+    @Test
+    fun module2And3_multipointCodecHitTestTfVisibilityAndBackup() {
+        val tf = 300_000L
+        val base = 1_700_000_000_000L
+        val candles = (0 until 30).map { i ->
+            Candle(base + i * tf, 100.0 + i, 108.0 + i, 92.0 + i, 101.0 + i, 25.0 + i, true)
+        }
+        val vp = ChartViewportState(rightOffsetBars = 2f, barSpacingPx = 18f, autoFit = true)
+        val geo = ChartGeometry.compute(
+            candles = candles,
+            viewport = vp,
+            plotLeft = 0f,
+            plotRight = 580f,
+            mainTop = 0f,
+            mainBottom = 420f,
+            subTop = 440f,
+            subBottom = 540f
+        )
+
+        // 1. DrawingJsonCodec points round-trip & shift
+        val xabcdPts = listOf(
+            candles[2].openTimeMs to 100.0,
+            candles[6].openTimeMs to 118.0,
+            candles[10].openTimeMs to 106.0,
+            candles[14].openTimeMs to 116.0,
+            candles[18].openTimeMs to 102.0
+        )
+        val ptsJson = DrawingJsonCodec.encodePointsJson(xabcdPts)
+        val decodedPts = DrawingJsonCodec.decodePointsJson(ptsJson)
+        assertEquals(5, decodedPts.size)
+        assertEquals(118.0, decodedPts[1].second, 1e-4)
+        val shiftedJson = DrawingJsonCodec.shiftPointsJson(ptsJson, tf * 2L, 5.0)
+        val shiftedPts = DrawingJsonCodec.decodePointsJson(shiftedJson)
+        assertEquals(candles[4].openTimeMs, shiftedPts[0].first)
+        assertEquals(105.0, shiftedPts[0].second, 1e-4)
+
+        // 2. DrawingStyleConfig JSON round-trip
+        val cfg = DrawingStyleConfig(
+            fillAlpha = 0.32f,
+            extendLeft = true,
+            extendRight = true,
+            showMidline = false,
+            showLabels = false
+        )
+        val parsedCfg = DrawingStyleConfig.fromJson(cfg.toJson())
+        assertEquals(0.32f, parsedCfg.fillAlpha, 1e-3f)
+        assertTrue(parsedCfg.extendLeft)
+        assertTrue(parsedCfg.extendRight)
+        assertFalse(parsedCfg.showMidline)
+        assertFalse(parsedCfg.showLabels)
+
+        // 3. Timeframe visibility filter
+        val tfJson = DrawingJsonCodec.encodeTimeframeVisibility(listOf("LE_1H", "4h"))
+        assertTrue(DrawingMath.isVisibleOnTimeframe(tfJson, Timeframe.M5))
+        assertTrue(DrawingMath.isVisibleOnTimeframe(tfJson, Timeframe.H1))
+        assertTrue(DrawingMath.isVisibleOnTimeframe(tfJson, Timeframe.H4))
+        assertFalse(DrawingMath.isVisibleOnTimeframe(tfJson, Timeframe.D1))
+        assertTrue(DrawingMath.isVisibleOnTimeframe("[]", Timeframe.D1))
+
+        // 4. 5-point XABCD per-vertex hit testing (anchors 1..5 & segment body 0)
+        val xabcdEntity = ChartDrawingEntity(
+            id = "xabcd_real",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.XABCD_PATTERN.name,
+            timeMs1 = xabcdPts.first().first,
+            price1 = xabcdPts.first().second,
+            timeMs2 = xabcdPts.last().first,
+            price2 = xabcdPts.last().second,
+            colorHex = 0xFFCCFF00L,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "",
+            createdAtMs = 10L,
+            pointsJson = ptsJson,
+            styleConfigJson = cfg.toJson(),
+            paneId = "main",
+            zOrder = 5,
+            timeframeVisibilityJson = tfJson
+        )
+        val hitVertex3 = DrawingMath.hitTestDrawings(
+            listOf(xabcdEntity),
+            Offset(geo.barToX(10f), geo.priceToMainY(106.0)),
+            candles,
+            geo,
+            tf
+        )
+        assertEquals("xabcd_real", hitVertex3?.drawingId)
+        assertEquals(3, hitVertex3?.anchorIndex)
+
+        val hitVertex5 = DrawingMath.hitTestDrawings(
+            listOf(xabcdEntity),
+            Offset(geo.barToX(18f), geo.priceToMainY(102.0)),
+            candles,
+            geo,
+            tf
+        )
+        assertEquals(5, hitVertex5?.anchorIndex)
+
+        // Segment midpoint between A (bar 6, 118) and B (bar 10, 106) -> bar 8, price 112
+        val hitSeg = DrawingMath.hitTestDrawings(
+            listOf(xabcdEntity),
+            Offset(geo.barToX(8f), geo.priceToMainY(112.0)),
+            candles,
+            geo,
+            tf
+        )
+        assertEquals(0, hitSeg?.anchorIndex)
+
+        // 5. Uncapped freehand stroke > 200 pts resolved from pointsJson
+        val longStroke = (0 until 220).map { idx ->
+            val t = base + (idx.toLong() * tf) / 10L
+            t to (100.0 + (idx % 12))
+        }
+        val brushEntity = ChartDrawingEntity(
+            id = "brush_uncapped",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.BRUSH.name,
+            timeMs1 = longStroke.first().first,
+            price1 = longStroke.first().second,
+            timeMs2 = longStroke.last().first,
+            price2 = longStroke.last().second,
+            colorHex = 0xFF2962FFL,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "",
+            createdAtMs = 11L,
+            pointsJson = DrawingJsonCodec.encodePointsJson(longStroke)
+        )
+        assertEquals(220, DrawingMath.resolveFreehandPoints(brushEntity).size)
+
+        // 6. Anchored Volume Profile bins + POC calculation
+        val (bins, poc) = DrawingMath.computeAnchoredVolumeProfile(candles, startBar = 5, endBar = 20, numBins = 12)
+        assertEquals(12, bins.size)
+        assertTrue(poc > 90.0 && poc < 140.0)
+
+        // 7. LocalBackupManager round-trip for recentDrawingTools + 5 new drawing fields
+        val prefs = AppPrefs(
+            recentDrawingTools = listOf("XABCD_PATTERN", "POLYLINE", "SCHIFF_PITCHFORK")
+        )
+        val backupJson = LocalBackupManager.exportToJson(
+            prefs = prefs,
+            pineScripts = emptyList(),
+            watchlist = emptyList(),
+            customProviders = emptyList(),
+            alertRules = emptyList(),
+            drawings = listOf(xabcdEntity)
+        )
+        val parsed = LocalBackupManager.parseBackupJson(backupJson)!!
+        assertEquals(listOf("XABCD_PATTERN", "POLYLINE", "SCHIFF_PITCHFORK"), parsed.prefs.recentDrawingTools)
+        val restored = parsed.drawings.first()
+        assertEquals(ptsJson, restored.pointsJson)
+        assertEquals(5, restored.zOrder)
+        assertEquals("main", restored.paneId)
+        assertEquals(tfJson, restored.timeframeVisibilityJson)
+        assertEquals(0.32f, DrawingStyleConfig.fromJson(restored.styleConfigJson).fillAlpha, 1e-3f)
     }
 }

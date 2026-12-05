@@ -63,7 +63,8 @@ object LocalBackupManager {
             "directDrawMode" to prefs.directDrawMode,
             "drawingStrokeWidth" to prefs.drawingStrokeWidth.toDouble(),
             "drawingAngleSnap" to prefs.drawingAngleSnap,
-            "showFloatingDrawingRail" to prefs.showFloatingDrawingRail
+            "showFloatingDrawingRail" to prefs.showFloatingDrawingRail,
+            "recentDrawingTools" to prefs.recentDrawingTools.take(6)
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -150,7 +151,12 @@ object LocalBackupManager {
                 "createdAtMs" to d.createdAtMs,
                 "price3" to d.price3,
                 "isLocked" to d.isLocked,
-                "timeMs3" to d.timeMs3
+                "timeMs3" to d.timeMs3,
+                "pointsJson" to d.pointsJson,
+                "styleConfigJson" to d.styleConfigJson,
+                "paneId" to d.paneId,
+                "zOrder" to d.zOrder,
+                "timeframeVisibilityJson" to d.timeframeVisibilityJson
             )
         }
 
@@ -229,7 +235,8 @@ object LocalBackupManager {
                         .toFloat()
                         .coerceIn(1f, 8f),
                     drawingAngleSnap = pObj.optBoolean("drawingAngleSnap", fallbackPrefs.drawingAngleSnap),
-                    showFloatingDrawingRail = pObj.optBoolean("showFloatingDrawingRail", fallbackPrefs.showFloatingDrawingRail)
+                    showFloatingDrawingRail = pObj.optBoolean("showFloatingDrawingRail", fallbackPrefs.showFloatingDrawingRail),
+                    recentDrawingTools = pObj.optStringList("recentDrawingTools")?.take(6) ?: fallbackPrefs.recentDrawingTools
                 )
             } else fallbackPrefs
 
@@ -358,7 +365,12 @@ object LocalBackupManager {
                             createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
                             price3 = o.optDouble("price3", 0.0),
                             isLocked = o.optBoolean("isLocked", false),
-                            timeMs3 = o.optLong("timeMs3", 0L)
+                            timeMs3 = o.optLong("timeMs3", 0L),
+                            pointsJson = o.optString("pointsJson", "[]"),
+                            styleConfigJson = o.optString("styleConfigJson", "{}"),
+                            paneId = o.optString("paneId", "main"),
+                            zOrder = o.optInt("zOrder", 0),
+                            timeframeVisibilityJson = o.optString("timeframeVisibilityJson", "[]")
                         )
                     )
                 }
