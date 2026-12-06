@@ -13,12 +13,15 @@ import com.example.R
 import com.example.data.local.AlertDao
 import com.example.data.local.AlertEventEntity
 import com.example.data.local.AlertRuleEntity
+import com.example.data.local.ChartDrawingEntity
 import com.example.data.network.NetworkClient
 import com.example.data.security.UrlSecurityValidator
 import com.example.engine.pine.IndicatorRenderModel
 import com.example.engine.pine.PineAlertTrigger
 import com.example.engine.pine.PineTechnicalLib
 import com.example.model.Candle
+import com.example.ui.chart.DrawingMath
+import com.example.ui.chart.DrawingToolType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
@@ -95,6 +98,26 @@ class AlertDispatcher(
         )
     }
 
+    suspend fun addDrawingRule(
+        providerId: String,
+        symbol: String,
+        conditionType: String = "DRAWING_CROSS",
+        drawing: ChartDrawingEntity
+    ) = withContext(Dispatchers.IO) {
+        alertDao.upsertRule(
+            AlertRuleEntity(
+                exchange = providerId,
+                symbol = symbol,
+                conditionType = conditionType,
+                thresholdPrice = drawing.price1,
+                signalName = encodeDrawingSignal(drawing),
+                enabled = true,
+                lastTriggeredAtMs = null,
+                createdAtMs = System.currentTimeMillis()
+            )
+        )
+    }
+
     suspend fun toggleRule(rule: AlertRuleEntity, enabled: Boolean) = withContext(Dispatchers.IO) {
         alertDao.upsertRule(rule.copy(enabled = enabled))
     }
@@ -122,7 +145,8 @@ class AlertDispatcher(
             .filter {
                 it.exchange == providerId &&
                     it.symbol.equals(symbol, ignoreCase = true) &&
-                    !isIndicatorCondition(it.conditionType)
+                    !isIndicatorCondition(it.conditionType) &&
+                    !isDrawingCondition(it.conditionType)
             }
         var latestEvent: AlertEventEntity? = null
         val now = System.currentTimeMillis()
@@ -182,6 +206,67 @@ class AlertDispatcher(
                 val msg = "${rule.conditionType} ($thresholdText) | Now: ${String.format(Locale.US, "%.2f", curInd)}"
                 latestEvent = dispatchAlert(symbol, providerShortName, title, msg, webhookUrl, soundEnabled, vibrateEnabled)
                 alertDao.upsertRule(rule.copy(enabled = false, lastTriggeredAtMs = now))
+            }
+        }
+        latestEvent
+    }
+
+    suspend fun evaluateDrawingAlerts(
+        providerId: String,
+        providerShortName: String,
+        symbol: String,
+        candles: List<Candle>,
+        drawings: List<ChartDrawingEntity>,
+        webhookUrl: String,
+        soundEnabled: Boolean = true,
+        vibrateEnabled: Boolean = true
+    ): AlertEventEntity? = withContext(Dispatchers.IO) {
+        if (candles.size < 2) return@withContext null
+        val enabled = alertDao.getEnabledRules()
+            .filter {
+                it.exchange == providerId &&
+                    it.symbol.equals(symbol, ignoreCase = true) &&
+                    isDrawingCondition(it.conditionType)
+            }
+        if (enabled.isEmpty()) return@withContext null
+
+        val prevBar = candles[candles.lastIndex - 1]
+        val curBar = candles.last()
+        var latestEvent: AlertEventEntity? = null
+        val now = System.currentTimeMillis()
+
+        for (rule in enabled) {
+            val spec = parseDrawingSignal(rule.signalName) ?: continue
+            val liveDrawing = drawings.firstOrNull { it.id == spec.drawingId }
+            if (liveDrawing != null && liveDrawing.paneId != "main") continue
+
+            val tool = DrawingToolType.fromName(liveDrawing?.toolType ?: spec.toolType)
+            val t1 = liveDrawing?.timeMs1 ?: spec.timeMs1
+            val p1 = liveDrawing?.price1 ?: spec.price1
+            val t2 = liveDrawing?.timeMs2 ?: spec.timeMs2
+            val p2 = liveDrawing?.price2 ?: spec.price2
+
+            val prevLinePrice = DrawingMath.evaluateDrawingLinePriceAtTime(tool, t1, p1, t2, p2, prevBar.openTimeMs) ?: continue
+            val curLinePrice = DrawingMath.evaluateDrawingLinePriceAtTime(tool, t1, p1, t2, p2, curBar.openTimeMs) ?: continue
+
+            val crossed = when (rule.conditionType) {
+                "DRAWING_ABOVE" -> prevBar.close < prevLinePrice && curBar.close >= curLinePrice
+                "DRAWING_BELOW" -> prevBar.close > prevLinePrice && curBar.close <= curLinePrice
+                "DRAWING_CROSS" -> (prevBar.close < prevLinePrice && curBar.close >= curLinePrice) ||
+                    (prevBar.close > prevLinePrice && curBar.close <= curLinePrice)
+                else -> false
+            }
+            if (crossed) {
+                val title = "$symbol • ${tool.name} Alert"
+                val msg = "${rule.conditionType} @ ${String.format(Locale.US, "%.4f", curLinePrice)} (Close: ${curBar.close})"
+                latestEvent = dispatchAlert(symbol, providerShortName, title, msg, webhookUrl, soundEnabled, vibrateEnabled)
+                alertDao.upsertRule(
+                    rule.copy(
+                        thresholdPrice = curLinePrice,
+                        enabled = false,
+                        lastTriggeredAtMs = now
+                    )
+                )
             }
         }
         latestEvent
@@ -317,6 +402,35 @@ class AlertDispatcher(
                 "" to raw
             }
         }
+
+        data class DrawingSignalSpec(
+            val drawingId: String,
+            val toolType: String,
+            val timeMs1: Long,
+            val price1: Double,
+            val timeMs2: Long,
+            val price2: Double
+        )
+
+        fun encodeDrawingSignal(drawing: ChartDrawingEntity): String =
+            "DRAWING::${drawing.id}::${drawing.toolType}::${drawing.timeMs1}::${drawing.price1}::${drawing.timeMs2}::${drawing.price2}"
+
+        fun parseDrawingSignal(signalName: String?): DrawingSignalSpec? {
+            val raw = signalName?.trim().orEmpty()
+            if (!raw.startsWith("DRAWING::")) return null
+            val parts = raw.split("::")
+            if (parts.size < 7) return null
+            val drawingId = parts[1].takeIf { it.isNotBlank() } ?: return null
+            val toolType = parts[2].takeIf { it.isNotBlank() } ?: return null
+            val t1 = parts[3].toLongOrNull() ?: return null
+            val p1 = parts[4].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+            val t2 = parts[5].toLongOrNull() ?: return null
+            val p2 = parts[6].toDoubleOrNull()?.takeIf { it.isFinite() } ?: return null
+            return DrawingSignalSpec(drawingId, toolType, t1, p1, t2, p2)
+        }
+
+        fun isDrawingCondition(conditionType: String): Boolean =
+            conditionType.startsWith("DRAWING_")
 
         fun isIndicatorCondition(conditionType: String): Boolean =
             conditionType.startsWith("INDICATOR_") || conditionType.startsWith("PRICE_CROSS_IND_")

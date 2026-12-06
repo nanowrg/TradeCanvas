@@ -103,6 +103,7 @@ import com.example.data.local.AppPrefs
 import com.example.data.local.CustomProviderEntity
 import com.example.data.network.ProviderCatalog
 import com.example.data.repository.AlertDispatcher
+import com.example.ui.chart.DrawingToolType
 import com.example.ui.chart.MagnetMode
 import com.example.engine.pine.IndicatorRenderModel
 import com.example.engine.pine.PineTechnicalLib
@@ -786,23 +787,33 @@ fun AlertsSheet(
                 }
                 items(displayedRules, key = { "rule_${it.id}" }) { r ->
                     val isInd = AlertDispatcher.isIndicatorCondition(r.conditionType)
+                    val isDraw = AlertDispatcher.isDrawingCondition(r.conditionType)
                     val (_, plotTitle) = AlertDispatcher.parseIndicatorSignal(r.signalName)
+                    val drawSpec = if (isDraw) AlertDispatcher.parseDrawingSignal(r.signalName) else null
                     val condLabel = when (r.conditionType) {
-                        "PRICE_ABOVE", "INDICATOR_ABOVE" -> strings.conditionAbove
-                        "PRICE_BELOW", "INDICATOR_BELOW" -> strings.conditionBelow
+                        "PRICE_ABOVE", "INDICATOR_ABOVE", "DRAWING_ABOVE" -> strings.conditionAbove
+                        "PRICE_BELOW", "INDICATOR_BELOW", "DRAWING_BELOW" -> strings.conditionBelow
                         "PRICE_CROSS", "INDICATOR_CROSS" -> strings.alertConditionCross
+                        "DRAWING_CROSS" -> strings.alertDrawingCross
                         "PRICE_CROSS_IND_ABOVE" -> strings.alertPriceCrossIndAbove
                         "PRICE_CROSS_IND_BELOW" -> strings.alertPriceCrossIndBelow
                         else -> r.conditionType
                     }
-                    val targetDesc = if (isInd) {
-                        if (AlertDispatcher.isPriceCrossIndicatorCondition(r.conditionType)) {
-                            "$plotTitle · $condLabel"
-                        } else {
-                            "$plotTitle · $condLabel ${r.thresholdPrice?.let { String.format(Locale.US, "%.2f", it) } ?: ""}"
+                    val targetDesc = when {
+                        isDraw && drawSpec != null -> {
+                            val toolLbl = drawingToolUiMeta(DrawingToolType.fromName(drawSpec.toolType), strings).label
+                            val p1Fmt = String.format(Locale.US, "%.2f", drawSpec.price1)
+                            val p2Fmt = String.format(Locale.US, "%.2f", drawSpec.price2)
+                            if (drawSpec.price2 != drawSpec.price1) "$toolLbl · $p1Fmt → $p2Fmt" else "$toolLbl · $p1Fmt"
                         }
-                    } else {
-                        "${r.thresholdPrice ?: r.signalName}"
+                        isInd -> {
+                            if (AlertDispatcher.isPriceCrossIndicatorCondition(r.conditionType)) {
+                                "$plotTitle · $condLabel"
+                            } else {
+                                "$plotTitle · $condLabel ${r.thresholdPrice?.let { String.format(Locale.US, "%.2f", it) } ?: ""}"
+                            }
+                        }
+                        else -> "${r.thresholdPrice ?: r.signalName}"
                     }
                     val statusText = when {
                         r.enabled -> strings.alertStatusActiveBadge
@@ -813,6 +824,21 @@ fun AlertsSheet(
                         r.enabled -> palette.bull
                         r.lastTriggeredAtMs != null -> WarnOrange
                         else -> palette.textMuted
+                    }
+                    val badgeBg = when {
+                        isDraw -> palette.accent.copy(alpha = 0.2f)
+                        isInd -> InfoBlue.copy(alpha = 0.2f)
+                        else -> WarnOrange.copy(alpha = 0.2f)
+                    }
+                    val badgeFg = when {
+                        isDraw -> palette.accent
+                        isInd -> InfoBlue
+                        else -> WarnOrange
+                    }
+                    val badgeText = when {
+                        isDraw -> strings.alertDrawingBadge
+                        isInd -> strings.alertIndicatorBadge
+                        else -> strings.alertPriceBadge
                     }
                     Row(
                         modifier = Modifier
@@ -831,13 +857,13 @@ fun AlertsSheet(
                                 Box(
                                     modifier = Modifier
                                         .clip(RoundedCornerShape(4.dp))
-                                        .background(if (isInd) InfoBlue.copy(alpha = 0.2f) else WarnOrange.copy(alpha = 0.2f))
+                                        .background(badgeBg)
                                         .padding(horizontal = 5.dp, vertical = 1.dp)
                                 ) {
                                     Text(
-                                        text = if (isInd) strings.alertIndicatorBadge else strings.alertPriceBadge,
+                                        text = badgeText,
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = if (isInd) InfoBlue else WarnOrange,
+                                        color = badgeFg,
                                         fontWeight = FontWeight.Bold
                                     )
                                 }
@@ -859,7 +885,7 @@ fun AlertsSheet(
                             val trigNote = r.lastTriggeredAtMs?.let { " · ${timeFmt.format(java.util.Date(it))}" } ?: ""
                             Text("$targetDesc$trigNote", style = MaterialTheme.typography.labelSmall, color = palette.accent)
                         }
-                        if (r.thresholdPrice != null) {
+                        if (!isDraw && r.thresholdPrice != null) {
                             IconButton(
                                 onClick = { editingRule = r },
                                 modifier = Modifier.size(34.dp).testTag("edit_alert_${r.id}")

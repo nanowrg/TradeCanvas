@@ -540,6 +540,20 @@ sealed interface AppStrings {
     val pinePlotStylesTitle: String
     val pinePlotVisibleLabel: String
     val pinePlotWidthLabel: String
+    // Module 5: Subpane Drawings, Unified Object Tree & Dynamic Drawing Alerts
+    val objectsTabAll: String
+    val objectsTabDrawings: String
+    val objectsTabIndicators: String
+    val paneMainLabel: String
+    val paneSubLabel: String
+    val drawHideDrawing: String
+    val drawShowDrawing: String
+    val alertDrawingBadge: String
+    val drawAddLineAlert: String
+    val alertDrawingCross: String
+    val drawTpAlertShort: String
+    val drawSlAlertShort: String
+    val indObjectsEmpty: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1031,6 +1045,19 @@ object SpanishStrings : AppStrings {
     override val pinePlotStylesTitle = "Estilo visual de trazos"
     override val pinePlotVisibleLabel = "Visible"
     override val pinePlotWidthLabel = "Grosor"
+    override val objectsTabAll = "Todos"
+    override val objectsTabDrawings = "Dibujos"
+    override val objectsTabIndicators = "Indicadores"
+    override val paneMainLabel = "Principal"
+    override val paneSubLabel = "Subpanel"
+    override val drawHideDrawing = "Ocultar dibujo"
+    override val drawShowDrawing = "Mostrar dibujo"
+    override val alertDrawingBadge = "DIBUJO"
+    override val drawAddLineAlert = "Alerta línea"
+    override val alertDrawingCross = "Cruce de dibujo"
+    override val drawTpAlertShort = "+TP"
+    override val drawSlAlertShort = "+SL"
+    override val indObjectsEmpty = "No hay indicadores activos."
 }
 
 object EnglishStrings : AppStrings {
@@ -1522,6 +1549,19 @@ object EnglishStrings : AppStrings {
     override val pinePlotStylesTitle = "Plot Visual Styles"
     override val pinePlotVisibleLabel = "Visible"
     override val pinePlotWidthLabel = "Width"
+    override val objectsTabAll = "All"
+    override val objectsTabDrawings = "Drawings"
+    override val objectsTabIndicators = "Indicators"
+    override val paneMainLabel = "Main"
+    override val paneSubLabel = "Subpane"
+    override val drawHideDrawing = "Hide drawing"
+    override val drawShowDrawing = "Show drawing"
+    override val alertDrawingBadge = "DRAWING"
+    override val drawAddLineAlert = "Line alert"
+    override val alertDrawingCross = "Drawing cross"
+    override val drawTpAlertShort = "+TP"
+    override val drawSlAlertShort = "+SL"
+    override val indObjectsEmpty = "No active indicators."
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

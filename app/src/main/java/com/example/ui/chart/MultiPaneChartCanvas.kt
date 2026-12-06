@@ -167,6 +167,21 @@ private data class PaneLayout(
     val subBottom: Float
 )
 
+private data class ResolvedPaneTarget(
+    val paneId: String,
+    val top: Float,
+    val bottom: Float,
+    val valueToY: (Double) -> Float,
+    val yToValue: (Float) -> Double
+)
+
+private fun DrawingToolType.isMainPaneOnlyTool(): Boolean =
+    this == DrawingToolType.ANCHORED_VWAP ||
+        this == DrawingToolType.ANCHORED_VOLUME_PROFILE ||
+        this == DrawingToolType.GHOST_FEED ||
+        this == DrawingToolType.BARS_PATTERN ||
+        this == DrawingToolType.REGRESSION_CHANNEL
+
 private fun computePaneLayout(
     totalW: Float,
     totalH: Float,
@@ -239,6 +254,7 @@ fun MultiPaneChartCanvas(
     onDraftStepChanged: (Int) -> Unit = {},
     priceAlerts: List<AlertRuleEntity> = emptyList(),
     indicatorAlerts: List<AlertRuleEntity> = emptyList(),
+    drawingAlerts: List<AlertRuleEntity> = emptyList(),
     onMovePriceAlert: (ruleId: Long, newPrice: Double) -> Unit = { _, _ -> },
     onCreateAlertAtPrice: (Double) -> Unit = {},
     onCreateAlertAtPriceWithCondition: (conditionType: String, price: Double) -> Unit = { _, p -> onCreateAlertAtPrice(p) },
@@ -321,6 +337,10 @@ fun MultiPaneChartCanvas(
     var liveMovedAlert by remember { mutableStateOf<Pair<Long, Double>?>(null) }
     var aimTargetPos by remember { mutableStateOf<Offset?>(null) }
     var aimMagnetTag by remember { mutableStateOf("") }
+    var activeAimPaneId by remember { mutableStateOf("main") }
+    val activeDrawingAlertIds = remember(drawingAlerts) {
+        drawingAlerts.mapNotNull { AlertDispatcher.parseDrawingSignal(it.signalName)?.drawingId }.toSet()
+    }
     var replayPickBarIndex by remember { mutableStateOf<Int?>(null) }
     var loupeFocusPos by remember { mutableStateOf<Offset?>(null) }
     var loupeFocusBarFloat by remember { mutableFloatStateOf(0f) }
@@ -420,6 +440,7 @@ fun MultiPaneChartCanvas(
     var plotWidthPx by remember { mutableFloatStateOf(800f) }
 
     val latestCandles by rememberUpdatedState(renderCandles)
+    val latestCandlesRaw by rememberUpdatedState(candles)
     val latestChartSeries by rememberUpdatedState(chartSeries)
     val latestChartType by rememberUpdatedState(chartType)
     val latestStaticViewport by rememberUpdatedState(viewport)
@@ -451,6 +472,80 @@ fun MultiPaneChartCanvas(
     val latestIsRulerActive by rememberUpdatedState(isRulerActive)
     val latestHideAllDrawings by rememberUpdatedState(hideAllDrawings)
     val latestLockAllDrawings by rememberUpdatedState(lockAllDrawings)
+
+    fun computeSlotsFor(
+        c: List<Candle>,
+        layout: PaneLayout,
+        geo: ChartGeometry,
+        showSub: Boolean,
+        groups: List<SubpaneGroupInput>,
+        srcIdx: IntArray?
+    ): List<SubpaneSlotGeometry> {
+        if (!showSub || groups.isEmpty() || c.isEmpty()) return emptyList()
+        val visRange = geo.visibleRange()
+        val mappedLeft = srcIdx?.getOrNull(visRange.first.coerceAtLeast(0)) ?: visRange.first
+        val mappedRight = srcIdx?.getOrNull(visRange.last.coerceIn(0, c.lastIndex)) ?: visRange.last
+        val rawTotalBars = latestCandlesRaw.size.coerceAtLeast(c.size)
+        return ChartGeometry.computeSubpaneSlots(
+            totalBars = rawTotalBars,
+            leftIdx = mappedLeft,
+            rightIdx = mappedRight,
+            subTop = layout.subTop,
+            subBottom = layout.subBottom,
+            groups = groups,
+            gapPx = subpaneSlotGapPx
+        )
+    }
+
+    fun resolvePaneForY(
+        y: Float,
+        layout: PaneLayout,
+        geo: ChartGeometry,
+        slots: List<SubpaneSlotGeometry>,
+        forcedPaneId: String? = null
+    ): ResolvedPaneTarget {
+        if (forcedPaneId != null) {
+            if (forcedPaneId != "main") {
+                val slot = slots.firstOrNull { it.scriptId == forcedPaneId }
+                if (slot != null) {
+                    return ResolvedPaneTarget(
+                        paneId = slot.scriptId,
+                        top = slot.top,
+                        bottom = slot.bottom,
+                        valueToY = { v -> slot.valueToY(v) },
+                        yToValue = { py -> slot.yToValue(py) }
+                    )
+                }
+            }
+            return ResolvedPaneTarget(
+                paneId = "main",
+                top = layout.mainTop,
+                bottom = layout.mainBottom,
+                valueToY = { p -> geo.priceToMainY(p) },
+                yToValue = { py -> geo.mainYToPrice(py) }
+            )
+        }
+        if (y > layout.mainBottom && slots.isNotEmpty()) {
+            val slot = slots.firstOrNull { y in it.top..it.bottom }
+                ?: slots.minByOrNull { abs(y - (it.top + it.bottom) * 0.5f) }
+            if (slot != null) {
+                return ResolvedPaneTarget(
+                    paneId = slot.scriptId,
+                    top = slot.top,
+                    bottom = slot.bottom,
+                    valueToY = { v -> slot.valueToY(v) },
+                    yToValue = { py -> slot.yToValue(py) }
+                )
+            }
+        }
+        return ResolvedPaneTarget(
+            paneId = "main",
+            top = layout.mainTop,
+            bottom = layout.mainBottom,
+            valueToY = { p -> geo.priceToMainY(p) },
+            yToValue = { py -> geo.mainYToPrice(py) }
+        )
+    }
 
     fun applyCrosshairAt(
         offset: Offset,
@@ -544,6 +639,7 @@ fun MultiPaneChartCanvas(
         draftDrawing = null
         draftStep = 1
         activeAngleSnapDeg = null
+        activeAimPaneId = "main"
         loupeFocusPos = null
         if (activeDrawingTool != DrawingToolType.NONE || isReplayPickingCut) {
             isRulerActive = false
@@ -807,25 +903,47 @@ fun MultiPaneChartCanvas(
                                 !latestActiveTool.isFreehand &&
                                 c.isNotEmpty() &&
                                 offset.x <= layout.plotRight &&
-                                offset.y in layout.mainTop..layout.mainBottom
+                                offset.y in layout.mainTop..(if (latestShowSubpane && !latestActiveTool.isMainPaneOnlyTool()) layout.subBottom else layout.mainBottom)
                             ) {
+                                val tapSlots = computeSlotsFor(
+                                    c = c,
+                                    layout = layout,
+                                    geo = geo,
+                                    showSub = latestShowSubpane,
+                                    groups = latestSubpaneGroupInputs,
+                                    srcIdx = latestChartSeries.sourceBarIndices
+                                )
+                                val forcedPane = draftDrawing?.paneId
+                                    ?: if (latestActiveTool.isMainPaneOnlyTool()) "main" else null
+                                val pane = resolvePaneForY(
+                                    y = offset.y,
+                                    layout = layout,
+                                    geo = geo,
+                                    slots = tapSlots,
+                                    forcedPaneId = forcedPane
+                                )
+                                activeAimPaneId = pane.paneId
                                 val clampedX = offset.x.coerceIn(layout.plotLeft, layout.plotRight)
-                                val clampedY = offset.y.coerceIn(layout.mainTop, layout.mainBottom)
+                                val clampedY = offset.y.coerceIn(pane.top, pane.bottom)
                                 val aimBarF = geo.xToBarFloat(clampedX)
                                 val aimBarIdx = geo.xToBarIndex(clampedX)
                                 val aimTime = DrawingMath.barFloatToTime(c, aimBarF, latestTimeframe.ms)
-                                val rawPrice = geo.mainYToPrice(clampedY)
-                                val magnetMode = if (latestAppearance.crosshairMagnet) latestAppearance.magnetMode else MagnetMode.OFF
-                                val (snappedPrice, snapTag) = DrawingMath.snapPriceWithMagnetMode(
-                                    candles = c,
-                                    barIdx = aimBarIdx,
-                                    rawPrice = rawPrice,
-                                    touchYPx = clampedY,
-                                    geo = geo,
-                                    magnetMode = magnetMode
-                                )
+                                val rawPrice = pane.yToValue(clampedY)
+                                val magnetMode = if (pane.paneId == "main" && latestAppearance.crosshairMagnet) latestAppearance.magnetMode else MagnetMode.OFF
+                                val (snappedPrice, snapTag) = if (pane.paneId == "main") {
+                                    DrawingMath.snapPriceWithMagnetMode(
+                                        candles = c,
+                                        barIdx = aimBarIdx,
+                                        rawPrice = rawPrice,
+                                        touchYPx = clampedY,
+                                        geo = geo,
+                                        magnetMode = magnetMode
+                                    )
+                                } else {
+                                    rawPrice to ""
+                                }
                                 val didSnap = snapTag.isNotEmpty() && snappedPrice != rawPrice
-                                val snappedPos = Offset(clampedX, geo.priceToMainY(snappedPrice).coerceIn(layout.mainTop, layout.mainBottom))
+                                val snappedPos = Offset(clampedX, pane.valueToY(snappedPrice).coerceIn(pane.top, pane.bottom))
 
                                 if (latestDirectDrawMode) {
                                     val curDraft = draftDrawing
@@ -840,12 +958,14 @@ fun MultiPaneChartCanvas(
                                                         price1 = nextPts.first().second,
                                                         timeMs2 = nextPts.last().first,
                                                         price2 = nextPts.last().second,
-                                                        strokePoints = nextPts
+                                                        strokePoints = nextPts,
+                                                        paneId = pane.paneId
                                                     )
                                                 )
                                                 draftDrawing = null
                                                 draftStep = 1
                                                 activeAngleSnapDeg = null
+                                                activeAimPaneId = "main"
                                                 aimTargetPos = null
                                                 aimMagnetTag = ""
                                             } else {
@@ -855,7 +975,8 @@ fun MultiPaneChartCanvas(
                                                     price1 = nextPts.first().second,
                                                     timeMs2 = nextPts.last().first,
                                                     price2 = nextPts.last().second,
-                                                    strokePoints = nextPts
+                                                    strokePoints = nextPts,
+                                                    paneId = pane.paneId
                                                 )
                                                 draftStep = nextPts.size + 1
                                                 aimTargetPos = snappedPos
@@ -870,7 +991,8 @@ fun MultiPaneChartCanvas(
                                                 price1 = nextPts.first().second,
                                                 timeMs2 = nextPts.last().first,
                                                 price2 = nextPts.last().second,
-                                                strokePoints = nextPts
+                                                strokePoints = nextPts,
+                                                paneId = pane.paneId
                                             )
                                             draftStep = nextPts.size + 1
                                             aimTargetPos = snappedPos
@@ -895,6 +1017,7 @@ fun MultiPaneChartCanvas(
                                             draftDrawing = null
                                             draftStep = 1
                                             activeAngleSnapDeg = null
+                                            activeAimPaneId = "main"
                                             aimTargetPos = null
                                             aimMagnetTag = ""
                                         }
@@ -915,7 +1038,8 @@ fun MultiPaneChartCanvas(
                                                     price1 = snappedPrice,
                                                     timeMs2 = t2,
                                                     price2 = tp,
-                                                    price3 = sl
+                                                    price3 = sl,
+                                                    paneId = pane.paneId
                                                 )
                                             )
                                         }
@@ -926,7 +1050,8 @@ fun MultiPaneChartCanvas(
                                                     timeMs1 = aimTime,
                                                     price1 = snappedPrice,
                                                     timeMs2 = aimTime,
-                                                    price2 = snappedPrice
+                                                    price2 = snappedPrice,
+                                                    paneId = pane.paneId
                                                 )
                                             )
                                         }
@@ -960,6 +1085,14 @@ fun MultiPaneChartCanvas(
                                 val hit = if (latestHideAllDrawings) {
                                     null
                                 } else {
+                                    val tapSlots = computeSlotsFor(
+                                        c = c,
+                                        layout = layout,
+                                        geo = geo,
+                                        showSub = latestShowSubpane,
+                                        groups = latestSubpaneGroupInputs,
+                                        srcIdx = latestChartSeries.sourceBarIndices
+                                    )
                                     val tfVisibleDrawings = latestDrawings.filter {
                                         DrawingMath.isVisibleOnTimeframe(it.timeframeVisibilityJson, latestTimeframe)
                                     }
@@ -969,7 +1102,8 @@ fun MultiPaneChartCanvas(
                                         candles = c,
                                         geo = geo,
                                         timeframeMs = latestTimeframe.ms,
-                                        minTick = latestMinTick
+                                        minTick = latestMinTick,
+                                        subpaneSlots = tapSlots
                                     )
                                 }
                                 latestOnSelectDrawing(hit?.drawingId)
@@ -1064,11 +1198,17 @@ fun MultiPaneChartCanvas(
                         )
 
                         // Thumb-free aim coordinate: 60dp above touch point so finger never occludes anchor
-                        fun thumbFreeAim(touch: Offset, layout: PaneLayout, applyOffset: Boolean = true): Offset {
+                        fun thumbFreeAim(
+                            touch: Offset,
+                            layout: PaneLayout,
+                            applyOffset: Boolean = true,
+                            minY: Float = layout.mainTop,
+                            maxY: Float = layout.mainBottom
+                        ): Offset {
                             val offset = if (applyOffset) drawingThumbOffsetPx else 0f
                             return Offset(
                                 x = touch.x.coerceIn(layout.plotLeft, layout.plotRight),
-                                y = (touch.y - offset).coerceIn(layout.mainTop, layout.mainBottom)
+                                y = (touch.y - offset).coerceIn(minY, maxY)
                             )
                         }
 
@@ -1103,6 +1243,15 @@ fun MultiPaneChartCanvas(
                             return Triple(snapped, if (didSnap) tag else "", didSnap)
                         }
 
+                        val initialSlots = computeSlotsFor(
+                            c = latestCandles,
+                            layout = initialLayout,
+                            geo = initialGeo,
+                            showSub = latestShowSubpane,
+                            groups = latestSubpaneGroupInputs,
+                            srcIdx = latestChartSeries.sourceBarIndices
+                        )
+
                         // Check if dragging an anchor handle (1..3) or whole drawing body (0) of the selected unlocked drawing
                         var editingTarget: Pair<ChartDrawingEntity, Int>? = null
                         var downBarFloat = 0f
@@ -1125,12 +1274,20 @@ fun MultiPaneChartCanvas(
                                     timeframeMs = latestTimeframe.ms,
                                     minTick = latestMinTick,
                                     tolerancePx = 44f,
-                                    handleTolerancePx = 54f
+                                    handleTolerancePx = 54f,
+                                    subpaneSlots = initialSlots
                                 )
                                 if (hit != null) {
+                                    val editDownPane = resolvePaneForY(
+                                        y = down.position.y,
+                                        layout = initialLayout,
+                                        geo = initialGeo,
+                                        slots = initialSlots,
+                                        forcedPaneId = selectedEntity.paneId
+                                    )
                                     editingTarget = selectedEntity to hit.anchorIndex
                                     downBarFloat = initialGeo.xToBarFloat(down.position.x)
-                                    downPrice = initialGeo.mainYToPrice(down.position.y)
+                                    downPrice = editDownPane.yToValue(down.position.y.coerceIn(editDownPane.top, editDownPane.bottom))
                                     origBar1 = DrawingMath.timeToBarFloat(latestCandles, selectedEntity.timeMs1, latestTimeframe.ms)
                                     origBar2 = DrawingMath.timeToBarFloat(latestCandles, selectedEntity.timeMs2, latestTimeframe.ms)
                                     origBar3 = if (selectedEntity.timeMs3 > 0L) {
@@ -1186,6 +1343,7 @@ fun MultiPaneChartCanvas(
                         }
 
                         // Active drawing gesture: Freehand (BRUSH/HIGHLIGHTER) draws directly; non-freehand moves the persistent '+' crosshair
+                        val maxDrawBottomInitial = if (latestShowSubpane && !latestActiveTool.isMainPaneOnlyTool()) maxPaneBottomInitial else initialLayout.mainBottom
                         val isActiveDrawingGesture = !isDividerDrag &&
                             !isTimeAxisDrag &&
                             !isAxisDrag &&
@@ -1196,7 +1354,7 @@ fun MultiPaneChartCanvas(
                             latestActiveTool != DrawingToolType.NONE &&
                             latestCandles.isNotEmpty() &&
                             down.position.x <= initialLayout.plotRight &&
-                            down.position.y <= initialLayout.mainBottom
+                            down.position.y <= maxDrawBottomInitial
 
                         val activeDrawTool = if (isActiveDrawingGesture) latestActiveTool else DrawingToolType.NONE
                         val isBrushDraw = isActiveDrawingGesture && activeDrawTool.isFreehand
@@ -1206,6 +1364,13 @@ fun MultiPaneChartCanvas(
                             !activeDrawTool.isMultiVertexPattern &&
                             !activeDrawTool.isVariablePolyline
                         val isAimCrosshairDrag = isActiveDrawingGesture && !isBrushDraw && !isDirectNonBrushDraw
+                        val initialDrawPane = if (isActiveDrawingGesture) {
+                            val forced = draftDrawing?.paneId ?: if (activeDrawTool.isMainPaneOnlyTool()) "main" else null
+                            resolvePaneForY(down.position.y, initialLayout, initialGeo, initialSlots, forcedPaneId = forced)
+                        } else {
+                            ResolvedPaneTarget("main", initialLayout.mainTop, initialLayout.mainBottom, { p -> initialGeo.priceToMainY(p) }, { py -> initialGeo.mainYToPrice(py) })
+                        }
+                        val activeBrushPaneId = initialDrawPane.paneId
                         var aimDragMoved = false
                         var aimCancelledByPinch = false
                         var directDragStarted = false
@@ -1213,7 +1378,7 @@ fun MultiPaneChartCanvas(
                         var prevAimDragTouch = down.position
                         var curAimRawPos = aimTargetPos ?: Offset(
                             down.position.x.coerceIn(initialLayout.plotLeft, initialLayout.plotRight),
-                            down.position.y.coerceIn(initialLayout.mainTop, initialLayout.mainBottom)
+                            down.position.y.coerceIn(initialDrawPane.top, initialDrawPane.bottom)
                         )
                         var drawAnchor1TimeMs = 0L
                         var drawAnchor1Price = 0.0
@@ -1221,7 +1386,7 @@ fun MultiPaneChartCanvas(
                         val brushPoints = if (isBrushDraw) {
                             val b0 = initialGeo.xToBarFloat(down.position.x)
                             val t0 = DrawingMath.barFloatToTime(latestCandles, b0, latestTimeframe.ms)
-                            val p0 = initialGeo.mainYToPrice(down.position.y.coerceIn(initialLayout.mainTop, initialLayout.mainBottom))
+                            val p0 = initialDrawPane.yToValue(down.position.y.coerceIn(initialDrawPane.top, initialDrawPane.bottom))
                             drawAnchor1TimeMs = t0
                             drawAnchor1Price = p0
                             mutableListOf(t0 to p0)
@@ -1235,7 +1400,8 @@ fun MultiPaneChartCanvas(
                                 price1 = drawAnchor1Price,
                                 timeMs2 = drawAnchor1TimeMs,
                                 price2 = drawAnchor1Price,
-                                strokePoints = brushPoints.toList()
+                                strokePoints = brushPoints.toList(),
+                                paneId = activeBrushPaneId
                             )
                         }
 
@@ -1329,15 +1495,34 @@ fun MultiPaneChartCanvas(
                                     )
                                     val (origEnt, anchorIdx) = editingTarget
                                     val isHandleDrag = anchorIdx != 0
-                                    val aim = thumbFreeAim(pos, layout, applyOffset = isHandleDrag)
-                                    val curBarFloat = geo.xToBarFloat(aim.x)
-                                    val rawPrice = geo.mainYToPrice(aim.y)
-                                    val (snappedPrice, snapTag, didSnap) = resolveSnapWithHaptic(
-                                        c,
-                                        geo,
-                                        aim,
-                                        allowMagnet = isHandleDrag && latestAppearance.crosshairMagnet
+                                    val curSlots = computeSlotsFor(
+                                        c = c,
+                                        layout = layout,
+                                        geo = geo,
+                                        showSub = latestShowSubpane,
+                                        groups = latestSubpaneGroupInputs,
+                                        srcIdx = latestChartSeries.sourceBarIndices
                                     )
+                                    val editPane = resolvePaneForY(
+                                        y = pos.y,
+                                        layout = layout,
+                                        geo = geo,
+                                        slots = curSlots,
+                                        forcedPaneId = origEnt.paneId
+                                    )
+                                    val aim = thumbFreeAim(pos, layout, applyOffset = isHandleDrag, minY = editPane.top, maxY = editPane.bottom)
+                                    val curBarFloat = geo.xToBarFloat(aim.x)
+                                    val rawPrice = editPane.yToValue(aim.y)
+                                    val (snappedPrice, snapTag, didSnap) = if (origEnt.paneId == "main") {
+                                        resolveSnapWithHaptic(
+                                            c,
+                                            geo,
+                                            aim,
+                                            allowMagnet = isHandleDrag && latestAppearance.crosshairMagnet
+                                        )
+                                    } else {
+                                        Triple(rawPrice, "", false)
+                                    }
 
                                     var displayAim = aim
                                     var displayBarFloat = curBarFloat
@@ -1399,7 +1584,7 @@ fun MultiPaneChartCanvas(
                                         anchorIdx == 2 -> {
                                             val newT2: Long
                                             val newP2: Double
-                                            if (latestAngleSnapEnabled && dragTool.supportsAngleSnap) {
+                                            if (origEnt.paneId == "main" && latestAngleSnapEnabled && dragTool.supportsAngleSnap) {
                                                 val b1 = DrawingMath.timeToBarFloat(c, origEnt.timeMs1, latestTimeframe.ms)
                                                 val snapRes = DrawingMath.snapEndpointAngle45(
                                                     geo = geo,
@@ -1417,7 +1602,7 @@ fun MultiPaneChartCanvas(
                                                 activeAngleSnapDeg = snapRes.snapDegrees
                                                 displayAim = Offset(
                                                     geo.barToX(snapRes.barFloat).coerceIn(layout.plotLeft, layout.plotRight),
-                                                    geo.priceToMainY(newP2).coerceIn(layout.mainTop, layout.mainBottom)
+                                                    geo.priceToMainY(newP2).coerceIn(editPane.top, editPane.bottom)
                                                 )
                                             } else {
                                                 activeAngleSnapDeg = null
@@ -1479,9 +1664,11 @@ fun MultiPaneChartCanvas(
                                     }
                                     liveEditedDrawing = updated
                                     if (isHandleDrag) {
-                                        aimTargetPos = Offset(displayAim.x, geo.priceToMainY(displayPrice))
+                                        activeAimPaneId = editPane.paneId
+                                        aimTargetPos = Offset(displayAim.x, editPane.valueToY(displayPrice).coerceIn(editPane.top, editPane.bottom))
                                         aimMagnetTag = displaySnapTag
                                     } else {
+                                        activeAimPaneId = "main"
                                         aimTargetPos = null
                                         aimMagnetTag = ""
                                     }
@@ -1511,14 +1698,23 @@ fun MultiPaneChartCanvas(
                                     subTop = layout.subTop,
                                     subBottom = layout.subBottom
                                 )
+                                val curSlots = computeSlotsFor(
+                                    c = c,
+                                    layout = layout,
+                                    geo = geo,
+                                    showSub = latestShowSubpane,
+                                    groups = latestSubpaneGroupInputs,
+                                    srcIdx = latestChartSeries.sourceBarIndices
+                                )
                                 if (isBrushDraw && brushPoints != null) {
+                                    val brushPane = resolvePaneForY(pos.y, layout, geo, curSlots, forcedPaneId = activeBrushPaneId)
                                     val distPt = kotlin.math.hypot(pos.x - brushLastTouch.x, pos.y - brushLastTouch.y)
                                     if (distPt >= 8f) {
                                         brushLastTouch = pos
                                         val cx = pos.x.coerceIn(layout.plotLeft, layout.plotRight)
-                                        val cy = pos.y.coerceIn(layout.mainTop, layout.mainBottom)
+                                        val cy = pos.y.coerceIn(brushPane.top, brushPane.bottom)
                                         val bt = DrawingMath.barFloatToTime(c, geo.xToBarFloat(cx), latestTimeframe.ms)
-                                        val bp = geo.mainYToPrice(cy)
+                                        val bp = brushPane.yToValue(cy)
                                         brushPoints.add(bt to bp)
                                         draftDrawing = DrawingAnchorDragState(
                                             toolType = activeDrawTool,
@@ -1526,47 +1722,61 @@ fun MultiPaneChartCanvas(
                                             price1 = drawAnchor1Price,
                                             timeMs2 = bt,
                                             price2 = bp,
-                                            strokePoints = brushPoints.toList()
+                                            strokePoints = brushPoints.toList(),
+                                            paneId = activeBrushPaneId
                                         )
                                     }
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                     continue
                                 } else if (isDirectNonBrushDraw) {
+                                    val forcedPane = draftDrawing?.paneId
+                                        ?: if (activeDrawTool.isMainPaneOnlyTool()) "main" else initialDrawPane.paneId
+                                    val directPane = resolvePaneForY(pos.y, layout, geo, curSlots, forcedPaneId = forcedPane)
+                                    activeAimPaneId = directPane.paneId
                                     val moveDist = kotlin.math.hypot(pos.x - down.position.x, pos.y - down.position.y)
                                     if (!directDragStarted && moveDist > 8f) {
                                         directDragStarted = true
                                         if (draftStep != 3 || draftDrawing == null) {
-                                            val p1Pos = thumbFreeAim(down.position, layout, applyOffset = false)
+                                            val p1Pos = thumbFreeAim(down.position, layout, applyOffset = false, minY = directPane.top, maxY = directPane.bottom)
                                             val p1BarF = geo.xToBarFloat(p1Pos.x)
                                             val p1Time = DrawingMath.barFloatToTime(c, p1BarF, latestTimeframe.ms)
-                                            val (p1Price, _, _) = resolveSnapWithHaptic(
-                                                c,
-                                                geo,
-                                                p1Pos,
-                                                allowMagnet = latestAppearance.crosshairMagnet
-                                            )
+                                            val (p1Price, _, _) = if (directPane.paneId == "main") {
+                                                resolveSnapWithHaptic(
+                                                    c,
+                                                    geo,
+                                                    p1Pos,
+                                                    allowMagnet = latestAppearance.crosshairMagnet
+                                                )
+                                            } else {
+                                                Triple(directPane.yToValue(p1Pos.y), "", false)
+                                            }
                                             draftStep = 2
                                             draftDrawing = DrawingAnchorDragState(
                                                 toolType = activeDrawTool,
                                                 timeMs1 = p1Time,
                                                 price1 = p1Price,
                                                 timeMs2 = p1Time,
-                                                price2 = p1Price
+                                                price2 = p1Price,
+                                                paneId = directPane.paneId
                                             )
                                         }
                                     }
                                     if (directDragStarted) {
                                         val curDraft = draftDrawing
-                                        val aim = thumbFreeAim(pos, layout, applyOffset = false)
+                                        val aim = thumbFreeAim(pos, layout, applyOffset = false, minY = directPane.top, maxY = directPane.bottom)
                                         if (curDraft != null && draftStep == 3) {
                                             val barF3 = geo.xToBarFloat(aim.x)
                                             val rawT3 = DrawingMath.barFloatToTime(c, barF3, latestTimeframe.ms)
-                                            val (snappedP3, snapTag, didSnap) = resolveSnapWithHaptic(
-                                                c,
-                                                geo,
-                                                aim,
-                                                allowMagnet = latestAppearance.crosshairMagnet
-                                            )
+                                            val (snappedP3, snapTag, didSnap) = if (directPane.paneId == "main") {
+                                                resolveSnapWithHaptic(
+                                                    c,
+                                                    geo,
+                                                    aim,
+                                                    allowMagnet = latestAppearance.crosshairMagnet
+                                                )
+                                            } else {
+                                                Triple(directPane.yToValue(aim.y), "", false)
+                                            }
                                             val finalP3 = if (activeDrawTool.supportsFreeTimeThirdAnchor) {
                                                 snappedP3
                                             } else {
@@ -1583,7 +1793,7 @@ fun MultiPaneChartCanvas(
                                             }
                                             activeAngleSnapDeg = null
                                             draftDrawing = curDraft.copy(timeMs3 = rawT3, price3 = finalP3)
-                                            val snappedPos = Offset(aim.x, geo.priceToMainY(snappedP3).coerceIn(layout.mainTop, layout.mainBottom))
+                                            val snappedPos = Offset(aim.x, directPane.valueToY(snappedP3).coerceIn(directPane.top, directPane.bottom))
                                             aimTargetPos = snappedPos
                                             aimMagnetTag = snapTag
                                             loupeFocusPos = snappedPos
@@ -1596,7 +1806,7 @@ fun MultiPaneChartCanvas(
                                             val snapTag: String
                                             val didSnap: Boolean
                                             val snappedPos: Offset
-                                            if (latestAngleSnapEnabled && activeDrawTool.supportsAngleSnap) {
+                                            if (directPane.paneId == "main" && latestAngleSnapEnabled && activeDrawTool.supportsAngleSnap) {
                                                 val b1 = DrawingMath.timeToBarFloat(c, curDraft.timeMs1, latestTimeframe.ms)
                                                 val snapRes = DrawingMath.snapEndpointAngle45(
                                                     geo = geo,
@@ -1612,21 +1822,25 @@ fun MultiPaneChartCanvas(
                                                 activeAngleSnapDeg = snapRes.snapDegrees
                                                 snappedPos = Offset(
                                                     geo.barToX(barF2).coerceIn(layout.plotLeft, layout.plotRight),
-                                                    geo.priceToMainY(p2Price).coerceIn(layout.mainTop, layout.mainBottom)
+                                                    geo.priceToMainY(p2Price).coerceIn(directPane.top, directPane.bottom)
                                                 )
                                             } else {
                                                 activeAngleSnapDeg = null
                                                 barF2 = geo.xToBarFloat(aim.x)
-                                                val (sp, tag, snapped) = resolveSnapWithHaptic(
-                                                    c,
-                                                    geo,
-                                                    aim,
-                                                    allowMagnet = latestAppearance.crosshairMagnet
-                                                )
+                                                val (sp, tag, snapped) = if (directPane.paneId == "main") {
+                                                    resolveSnapWithHaptic(
+                                                        c,
+                                                        geo,
+                                                        aim,
+                                                        allowMagnet = latestAppearance.crosshairMagnet
+                                                    )
+                                                } else {
+                                                    Triple(directPane.yToValue(aim.y), "", false)
+                                                }
                                                 p2Price = sp
                                                 snapTag = tag
                                                 didSnap = snapped
-                                                snappedPos = Offset(aim.x, geo.priceToMainY(sp).coerceIn(layout.mainTop, layout.mainBottom))
+                                                snappedPos = Offset(aim.x, directPane.valueToY(sp).coerceIn(directPane.top, directPane.bottom))
                                             }
                                             val t2 = DrawingMath.barFloatToTime(c, barF2, latestTimeframe.ms)
                                             draftDrawing = curDraft.copy(timeMs2 = t2, price2 = p2Price)
@@ -1647,12 +1861,29 @@ fun MultiPaneChartCanvas(
                                     val moveDist = kotlin.math.hypot(pos.x - down.position.x, pos.y - down.position.y)
                                     if (aimDragMoved || moveDist > 8f) {
                                         aimDragMoved = true
+                                        val lockedPane = draftDrawing?.paneId
+                                            ?: if (activeDrawTool.isMainPaneOnlyTool()) "main" else null
+                                        val lockedBounds = if (lockedPane != null) {
+                                            val rp = resolvePaneForY(curAimRawPos.y, layout, geo, curSlots, forcedPaneId = lockedPane)
+                                            rp.top to rp.bottom
+                                        } else {
+                                            val maxAimY = if (latestShowSubpane && !activeDrawTool.isMainPaneOnlyTool()) layout.subBottom else layout.mainBottom
+                                            layout.mainTop to maxAimY
+                                        }
                                         curAimRawPos = Offset(
                                             x = (curAimRawPos.x + delta.x).coerceIn(layout.plotLeft, layout.plotRight),
-                                            y = (curAimRawPos.y + delta.y).coerceIn(layout.mainTop, layout.mainBottom)
+                                            y = (curAimRawPos.y + delta.y).coerceIn(lockedBounds.first, lockedBounds.second)
                                         )
+                                        val aimPane = resolvePaneForY(
+                                            y = curAimRawPos.y,
+                                            layout = layout,
+                                            geo = geo,
+                                            slots = curSlots,
+                                            forcedPaneId = lockedPane
+                                        )
+                                        activeAimPaneId = aimPane.paneId
                                         val curDraft = draftDrawing
-                                        if (curDraft != null && draftStep == 2 && latestAngleSnapEnabled && activeDrawTool.supportsAngleSnap) {
+                                        if (aimPane.paneId == "main" && curDraft != null && draftStep == 2 && latestAngleSnapEnabled && activeDrawTool.supportsAngleSnap) {
                                             val b1 = DrawingMath.timeToBarFloat(c, curDraft.timeMs1, latestTimeframe.ms)
                                             val snapRes = DrawingMath.snapEndpointAngle45(
                                                 geo = geo,
@@ -1663,7 +1894,7 @@ fun MultiPaneChartCanvas(
                                             )
                                             val snappedPos = Offset(
                                                 geo.barToX(snapRes.barFloat).coerceIn(layout.plotLeft, layout.plotRight),
-                                                geo.priceToMainY(snapRes.price).coerceIn(layout.mainTop, layout.mainBottom)
+                                                geo.priceToMainY(snapRes.price).coerceIn(aimPane.top, aimPane.bottom)
                                             )
                                             activeAngleSnapDeg = snapRes.snapDegrees
                                             aimTargetPos = snappedPos
@@ -1675,15 +1906,19 @@ fun MultiPaneChartCanvas(
                                         } else {
                                             activeAngleSnapDeg = null
                                             val barF = geo.xToBarFloat(curAimRawPos.x)
-                                            val (pCur, snapTag, didSnap) = resolveSnapWithHaptic(
-                                                c,
-                                                geo,
-                                                curAimRawPos,
-                                                allowMagnet = latestAppearance.crosshairMagnet
-                                            )
+                                            val (pCur, snapTag, didSnap) = if (aimPane.paneId == "main") {
+                                                resolveSnapWithHaptic(
+                                                    c,
+                                                    geo,
+                                                    curAimRawPos,
+                                                    allowMagnet = latestAppearance.crosshairMagnet
+                                                )
+                                            } else {
+                                                Triple(aimPane.yToValue(curAimRawPos.y.coerceIn(aimPane.top, aimPane.bottom)), "", false)
+                                            }
                                             val snappedPos = Offset(
                                                 curAimRawPos.x,
-                                                geo.priceToMainY(pCur).coerceIn(layout.mainTop, layout.mainBottom)
+                                                aimPane.valueToY(pCur).coerceIn(aimPane.top, aimPane.bottom)
                                             )
                                             aimTargetPos = snappedPos
                                             aimMagnetTag = snapTag
@@ -1984,6 +2219,7 @@ fun MultiPaneChartCanvas(
                             }
                             liveEditedDrawing = null
                             activeAngleSnapDeg = null
+                            activeAimPaneId = "main"
                             aimTargetPos = null
                             aimMagnetTag = ""
                             loupeFocusPos = null
@@ -1999,6 +2235,7 @@ fun MultiPaneChartCanvas(
                                 }
                                 draftDrawing = null
                                 draftStep = 1
+                                activeAimPaneId = "main"
                             } else if (isDirectNonBrushDraw && directDragStarted) {
                                 val cur = draftDrawing
                                 if (cur != null) {
@@ -2006,6 +2243,7 @@ fun MultiPaneChartCanvas(
                                         latestOnDrawingCreated(cur)
                                         draftDrawing = null
                                         draftStep = 1
+                                        activeAimPaneId = "main"
                                         aimTargetPos = null
                                         aimMagnetTag = ""
                                     } else if (directAnchor2Set && activeDrawTool.usesDirectThreePointFlow) {
@@ -2014,11 +2252,13 @@ fun MultiPaneChartCanvas(
                                         latestOnDrawingCreated(cur)
                                         draftDrawing = null
                                         draftStep = 1
+                                        activeAimPaneId = "main"
                                         aimTargetPos = null
                                         aimMagnetTag = ""
                                     } else {
                                         draftDrawing = null
                                         draftStep = 1
+                                        activeAimPaneId = "main"
                                     }
                                 }
                             }
@@ -2224,6 +2464,15 @@ fun MultiPaneChartCanvas(
                     sourceBarIndices = idxMap
                 )
 
+                val canvasSlots = computeSlotsFor(
+                    c = renderCandles,
+                    layout = layout,
+                    geo = geo,
+                    showSub = activeShowSubpane,
+                    groups = subpaneGroupInputs,
+                    srcIdx = chartSeries.sourceBarIndices
+                )
+
                 val liveAimPreview: DrawingAnchorDragState? = if (
                     activeDrawingTool != DrawingToolType.NONE &&
                     !activeDrawingTool.isFreehand &&
@@ -2231,10 +2480,12 @@ fun MultiPaneChartCanvas(
                     renderCandles.isNotEmpty()
                 ) {
                     val aimPos = aimTargetPos!!
+                    val forcedPane = draftDrawing?.paneId ?: if (activeDrawingTool.isMainPaneOnlyTool()) "main" else null
+                    val aimPane = resolvePaneForY(aimPos.y, layout, geo, canvasSlots, forcedPaneId = forcedPane)
                     val aimBarF = geo.xToBarFloat(aimPos.x)
                     val aimBarIdx = geo.xToBarIndex(aimPos.x)
                     val aimTime = DrawingMath.barFloatToTime(renderCandles, aimBarF, timeframe.ms)
-                    val aimPrice = geo.mainYToPrice(aimPos.y)
+                    val aimPrice = aimPane.yToValue(aimPos.y.coerceIn(aimPane.top, aimPane.bottom))
                     val curDraft = draftDrawing
                     when {
                         curDraft != null && (activeDrawingTool.isMultiVertexPattern || activeDrawingTool.isVariablePolyline) -> {
@@ -2278,7 +2529,8 @@ fun MultiPaneChartCanvas(
                                 price1 = aimPrice,
                                 timeMs2 = t2,
                                 price2 = tp,
-                                price3 = sl
+                                price3 = sl,
+                                paneId = aimPane.paneId
                             )
                         }
                         activeDrawingTool.isSinglePoint -> DrawingAnchorDragState(
@@ -2286,7 +2538,8 @@ fun MultiPaneChartCanvas(
                             timeMs1 = aimTime,
                             price1 = aimPrice,
                             timeMs2 = aimTime,
-                            price2 = aimPrice
+                            price2 = aimPrice,
+                            paneId = aimPane.paneId
                         )
                         else -> null
                     }
@@ -2310,7 +2563,12 @@ fun MultiPaneChartCanvas(
                     reusableChannelPath = reusableChannelPath,
                     renderCache = renderCache,
                     reusableBrushPath = reusableBrushPath,
-                    activeTimeframe = timeframe
+                    activeTimeframe = timeframe,
+                    paneId = "main",
+                    paneTop = layout.mainTop,
+                    paneBottom = layout.mainBottom,
+                    priceToY = { p -> geo.priceToMainY(p) },
+                    activeDrawingAlertIds = activeDrawingAlertIds
                 )
 
                 // Interactive On-Chart Price Alert Lines (draggable up/down)
@@ -2443,22 +2701,92 @@ fun MultiPaneChartCanvas(
             }
 
             // 3. Independent Multi-Subpane Slots (RSI / MACD / ATR / Stoch etc.)
+            val activeCanvasSlots = computeSlotsFor(
+                c = renderCandles,
+                layout = layout,
+                geo = geo,
+                showSub = activeShowSubpane,
+                groups = subpaneGroupInputs,
+                srcIdx = chartSeries.sourceBarIndices
+            )
             if (activeShowSubpane) {
-                val visRange = geo.visibleRange()
-                val mappedLeft = chartSeries.sourceBarIndices?.getOrNull(visRange.first.coerceAtLeast(0)) ?: visRange.first
-                val mappedRight = chartSeries.sourceBarIndices?.getOrNull(visRange.last.coerceIn(0, renderCandles.lastIndex.coerceAtLeast(0))) ?: visRange.last
-                val slots = ChartGeometry.computeSubpaneSlots(
-                    totalBars = candles.size,
-                    leftIdx = mappedLeft,
-                    rightIdx = mappedRight,
-                    subTop = layout.subTop,
-                    subBottom = layout.subBottom,
-                    groups = subpaneGroupInputs,
-                    gapPx = subpaneSlotGapPx
-                )
+                val subAimPreview: DrawingAnchorDragState? = if (
+                    activeDrawingTool != DrawingToolType.NONE &&
+                    !activeDrawingTool.isFreehand &&
+                    aimTargetPos != null &&
+                    renderCandles.isNotEmpty()
+                ) {
+                    val aimPos = aimTargetPos!!
+                    val forcedPane = draftDrawing?.paneId ?: if (activeDrawingTool.isMainPaneOnlyTool()) "main" else null
+                    val aimPane = resolvePaneForY(aimPos.y, layout, geo, activeCanvasSlots, forcedPaneId = forcedPane)
+                    if (aimPane.paneId != "main") {
+                        val aimBarF = geo.xToBarFloat(aimPos.x)
+                        val aimBarIdx = geo.xToBarIndex(aimPos.x)
+                        val aimTime = DrawingMath.barFloatToTime(renderCandles, aimBarF, timeframe.ms)
+                        val aimVal = aimPane.yToValue(aimPos.y.coerceIn(aimPane.top, aimPane.bottom))
+                        val curDraft = draftDrawing
+                        when {
+                            curDraft != null && (activeDrawingTool.isMultiVertexPattern || activeDrawingTool.isVariablePolyline) -> {
+                                curDraft.copy(
+                                    timeMs2 = aimTime,
+                                    price2 = aimVal,
+                                    strokePoints = curDraft.strokePoints + (aimTime to aimVal)
+                                )
+                            }
+                            curDraft != null && draftStep == 3 -> {
+                                if (activeDrawingTool.supportsFreeTimeThirdAnchor) {
+                                    curDraft.copy(timeMs3 = aimTime, price3 = aimVal)
+                                } else {
+                                    val offsetP3 = DrawingMath.computeParallelChannelOffsetPrice3(
+                                        candles = renderCandles,
+                                        timeframeMs = timeframe.ms,
+                                        timeMs1 = curDraft.timeMs1,
+                                        price1 = curDraft.price1,
+                                        timeMs2 = curDraft.timeMs2,
+                                        price2 = curDraft.price2,
+                                        rawTimeMs3 = aimTime,
+                                        rawPrice3 = aimVal
+                                    )
+                                    curDraft.copy(timeMs3 = aimTime, price3 = offsetP3)
+                                }
+                            }
+                            curDraft != null -> curDraft.copy(timeMs2 = aimTime, price2 = aimVal)
+                            activeDrawingTool.usesDefaultLongShortPlacement -> {
+                                val (tp, sl, t2) = DrawingMath.computeDefaultLongShortPlacement(
+                                    isLong = activeDrawingTool == DrawingToolType.LONG_POSITION,
+                                    entryPrice = aimVal,
+                                    timeMs1 = aimTime,
+                                    candles = renderCandles,
+                                    barIdx = aimBarIdx,
+                                    timeframeMs = timeframe.ms,
+                                    minTick = minTick
+                                )
+                                DrawingAnchorDragState(
+                                    toolType = activeDrawingTool,
+                                    timeMs1 = aimTime,
+                                    price1 = aimVal,
+                                    timeMs2 = t2,
+                                    price2 = tp,
+                                    price3 = sl,
+                                    paneId = aimPane.paneId
+                                )
+                            }
+                            activeDrawingTool.isSinglePoint -> DrawingAnchorDragState(
+                                toolType = activeDrawingTool,
+                                timeMs1 = aimTime,
+                                price1 = aimVal,
+                                timeMs2 = aimTime,
+                                price2 = aimVal,
+                                paneId = aimPane.paneId
+                            )
+                            else -> null
+                        }
+                    } else null
+                } else draftDrawing
+
                 drawMultiSubpanes(
                     geo = geo,
-                    slots = slots,
+                    slots = activeCanvasSlots,
                     models = orderedSubpaneModels,
                     indicatorAlerts = indicatorAlerts,
                     alertDashEffect = alertDashEffect,
@@ -2474,7 +2802,23 @@ fun MultiPaneChartCanvas(
                     subgridDashEffect = subgridDashEffect,
                     reusableFillPath = reusableSubFillPath,
                     reusablePlotPath = reusablePlotPath,
-                    sourceBarIndices = chartSeries.sourceBarIndices
+                    sourceBarIndices = chartSeries.sourceBarIndices,
+                    renderCandles = renderCandles,
+                    drawings = drawings,
+                    liveOverrideDrawing = liveEditedDrawing,
+                    draftDrawing = subAimPreview,
+                    draftColorHex = drawingColorHex,
+                    draftStrokeWidth = drawingStrokeWidth,
+                    draftLineStyle = drawingLineStyle,
+                    selectedDrawingId = selectedDrawingId,
+                    timeframeMs = timeframe.ms,
+                    minTick = minTick,
+                    activeTimeframe = timeframe,
+                    hideAllDrawings = hideAllDrawings,
+                    activeDrawingAlertIds = activeDrawingAlertIds,
+                    reusableChannelPath = reusableChannelPath,
+                    reusableBrushPath = reusableBrushPath,
+                    labelTextStyle = labelTextStyle
                 )
             }
 
@@ -2630,6 +2974,8 @@ fun MultiPaneChartCanvas(
             // 7. Movable Aim Reticle (+ full X/Y guides & axis badges) & Precision Magnifier Loupe
             val activeAimPos = aimTargetPos
             if (activeAimPos != null && renderCandles.isNotEmpty()) {
+                val aimForcedPane = draftDrawing?.paneId ?: if (activeDrawingTool != DrawingToolType.NONE && activeDrawingTool.isMainPaneOnlyTool()) "main" else null
+                val aimPane = resolvePaneForY(activeAimPos.y, layout, geo, activeCanvasSlots, forcedPaneId = aimForcedPane)
                 drawAimTargetReticle(
                     pos = activeAimPos,
                     magnetTag = aimMagnetTag,
@@ -2640,13 +2986,17 @@ fun MultiPaneChartCanvas(
                     renderCache = renderCache,
                     plotLeft = layout.plotLeft,
                     plotRight = layout.plotRight,
-                    mainTop = layout.mainTop,
-                    mainBottom = layout.mainBottom
+                    mainTop = aimPane.top,
+                    mainBottom = aimPane.bottom
                 )
 
                 val onAimAccent = if (accentColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
-                val aimPrice = geo.mainYToPrice(activeAimPos.y)
-                val aimPriceStr = geo.formatAxisPrice(aimPrice, minTick)
+                val aimValue = aimPane.yToValue(activeAimPos.y.coerceIn(aimPane.top, aimPane.bottom))
+                val aimPriceStr = if (aimPane.paneId == "main") {
+                    geo.formatAxisPrice(aimValue, minTick)
+                } else {
+                    formatSubAxisVal(aimValue)
+                }
                 val pm = renderCache.measure(
                     textMeasurer = textMeasurer,
                     text = aimPriceStr,
@@ -2655,7 +3005,7 @@ fun MultiPaneChartCanvas(
                     boldOverride = true
                 )
                 val pPillH = pm.size.height + 6f
-                val pPillTop = (activeAimPos.y - pPillH * 0.5f).coerceIn(layout.mainTop + 2f, layout.mainBottom - pPillH - 2f)
+                val pPillTop = (activeAimPos.y - pPillH * 0.5f).coerceIn(aimPane.top + 2f, (aimPane.bottom - pPillH - 2f).coerceAtLeast(aimPane.top + 2f))
                 drawRect(
                     color = accentColor,
                     topLeft = Offset(layout.plotRight + 2f, pPillTop),
@@ -2686,7 +3036,7 @@ fun MultiPaneChartCanvas(
             }
 
             val activeLoupePos = loupeFocusPos
-            if (activeLoupePos != null && renderCandles.isNotEmpty()) {
+            if (activeLoupePos != null && renderCandles.isNotEmpty() && activeLoupePos.y <= layout.mainBottom + 4f) {
                 drawPrecisionLoupe(
                     candles = renderCandles,
                     geo = geo,
@@ -3583,8 +3933,23 @@ fun MultiPaneChartCanvas(
                         subTop = layout.subTop,
                         subBottom = layout.subBottom
                     )
+                    val hudSlots = computeSlotsFor(
+                        c = renderCandles,
+                        layout = layout,
+                        geo = geo,
+                        showSub = hasSubpane && vp.showSubpane,
+                        groups = subpaneGroupInputs,
+                        srcIdx = chartSeries.sourceBarIndices
+                    )
+                    val hudPane = resolvePaneForY(
+                        y = aimPos.y,
+                        layout = layout,
+                        geo = geo,
+                        slots = hudSlots,
+                        forcedPaneId = curDraft.paneId
+                    )
                     val aimTime = DrawingMath.barFloatToTime(renderCandles, geo.xToBarFloat(aimPos.x), timeframe.ms)
-                    val aimPrice = geo.mainYToPrice(aimPos.y)
+                    val aimPrice = hudPane.yToValue(aimPos.y.coerceIn(hudPane.top, hudPane.bottom))
                     if (activeDrawingTool.isMultiVertexPattern || activeDrawingTool.isVariablePolyline) {
                         curDraft.copy(
                             timeMs2 = aimTime,
@@ -3786,22 +4151,43 @@ fun MultiPaneChartCanvas(
                                 subTop = layout.subTop,
                                 subBottom = layout.subBottom
                             )
+                            val btnSlots = computeSlotsFor(
+                                c = renderCandles,
+                                layout = layout,
+                                geo = geo,
+                                showSub = hasSubpane && vp.showSubpane,
+                                groups = subpaneGroupInputs,
+                                srcIdx = chartSeries.sourceBarIndices
+                            )
+                            val forcedBtnPane = draftDrawing?.paneId
+                                ?: if (activeDrawingTool.isMainPaneOnlyTool()) "main" else null
+                            val aimPane = resolvePaneForY(
+                                y = curAim.y,
+                                layout = layout,
+                                geo = geo,
+                                slots = btnSlots,
+                                forcedPaneId = forcedBtnPane
+                            )
                             val aimBarF = geo.xToBarFloat(curAim.x)
                             val aimBarIdx = geo.xToBarIndex(curAim.x)
                             val aimTime = DrawingMath.barFloatToTime(renderCandles, aimBarF, timeframe.ms)
-                            val rawP = geo.mainYToPrice(curAim.y)
-                            val confirmMagnetMode = if (appearance.crosshairMagnet) appearance.magnetMode else MagnetMode.OFF
-                            val snappedRawPrice = DrawingMath.snapPriceWithMagnetMode(
-                                candles = renderCandles,
-                                barIdx = aimBarIdx,
-                                rawPrice = rawP,
-                                touchYPx = curAim.y,
-                                geo = geo,
-                                magnetMode = confirmMagnetMode
-                            ).first
+                            val rawP = aimPane.yToValue(curAim.y.coerceIn(aimPane.top, aimPane.bottom))
+                            val confirmMagnetMode = if (aimPane.paneId == "main" && appearance.crosshairMagnet) appearance.magnetMode else MagnetMode.OFF
+                            val snappedRawPrice = if (aimPane.paneId == "main") {
+                                DrawingMath.snapPriceWithMagnetMode(
+                                    candles = renderCandles,
+                                    barIdx = aimBarIdx,
+                                    rawPrice = rawP,
+                                    touchYPx = curAim.y,
+                                    geo = geo,
+                                    magnetMode = confirmMagnetMode
+                                ).first
+                            } else rawP
 
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             val curDraft = draftDrawing
+                            val panePadTop = (aimPane.top + 12f).coerceAtMost(aimPane.bottom - 4f)
+                            val panePadBot = (aimPane.bottom - 12f).coerceAtLeast(aimPane.top + 4f)
                             when {
                                 activeDrawingTool.usesDefaultLongShortPlacement -> {
                                     val (tp, sl, t2) = DrawingMath.computeDefaultLongShortPlacement(
@@ -3820,7 +4206,8 @@ fun MultiPaneChartCanvas(
                                             price1 = snappedRawPrice,
                                             timeMs2 = t2,
                                             price2 = tp,
-                                            price3 = sl
+                                            price3 = sl,
+                                            paneId = aimPane.paneId
                                         )
                                     )
                                 }
@@ -3831,7 +4218,8 @@ fun MultiPaneChartCanvas(
                                             timeMs1 = aimTime,
                                             price1 = snappedRawPrice,
                                             timeMs2 = aimTime,
-                                            price2 = snappedRawPrice
+                                            price2 = snappedRawPrice,
+                                            paneId = aimPane.paneId
                                         )
                                     )
                                 }
@@ -3844,11 +4232,13 @@ fun MultiPaneChartCanvas(
                                             price1 = nextPts.first().second,
                                             timeMs2 = nextPts.last().first,
                                             price2 = nextPts.last().second,
-                                            strokePoints = nextPts
+                                            strokePoints = nextPts,
+                                            paneId = aimPane.paneId
                                         )
                                         draftDrawing = null
                                         draftStep = 1
                                         activeAngleSnapDeg = null
+                                        activeAimPaneId = "main"
                                         onDrawingCreated(completed)
                                     } else {
                                         draftDrawing = DrawingAnchorDragState(
@@ -3857,12 +4247,13 @@ fun MultiPaneChartCanvas(
                                             price1 = nextPts.first().second,
                                             timeMs2 = nextPts.last().first,
                                             price2 = nextPts.last().second,
-                                            strokePoints = nextPts
+                                            strokePoints = nextPts,
+                                            paneId = aimPane.paneId
                                         )
                                         draftStep = nextPts.size + 1
                                         val nextX = if (curAim.x + 68f <= layout.plotRight - 20f) curAim.x + 68f else (curAim.x - 68f).coerceAtLeast(layout.plotLeft + 20f)
                                         val zigSign = if (nextPts.size % 2 == 1) -1f else 1f
-                                        val nextY = (curAim.y + zigSign * 42f).coerceIn(layout.mainTop + 20f, layout.mainBottom - 20f)
+                                        val nextY = (curAim.y + zigSign * 36f).coerceIn(panePadTop, panePadBot)
                                         aimTargetPos = Offset(nextX, nextY)
                                         aimMagnetTag = ""
                                     }
@@ -3875,11 +4266,12 @@ fun MultiPaneChartCanvas(
                                         price1 = nextPts.first().second,
                                         timeMs2 = nextPts.last().first,
                                         price2 = nextPts.last().second,
-                                        strokePoints = nextPts
+                                        strokePoints = nextPts,
+                                        paneId = aimPane.paneId
                                     )
                                     draftStep = nextPts.size + 1
                                     val nextX = if (curAim.x + 68f <= layout.plotRight - 20f) curAim.x + 68f else (curAim.x - 68f).coerceAtLeast(layout.plotLeft + 20f)
-                                    val nextY = if (curAim.y - 34f >= layout.mainTop + 20f) curAim.y - 34f else (curAim.y + 34f).coerceAtMost(layout.mainBottom - 20f)
+                                    val nextY = if (curAim.y - 30f >= panePadTop) curAim.y - 30f else (curAim.y + 30f).coerceAtMost(panePadBot)
                                     aimTargetPos = Offset(nextX, nextY)
                                     aimMagnetTag = ""
                                 }
@@ -3889,11 +4281,12 @@ fun MultiPaneChartCanvas(
                                         timeMs1 = aimTime,
                                         price1 = snappedRawPrice,
                                         timeMs2 = aimTime,
-                                        price2 = snappedRawPrice
+                                        price2 = snappedRawPrice,
+                                        paneId = aimPane.paneId
                                     )
                                     draftStep = 2
                                     val nextX = if (curAim.x + 88f <= layout.plotRight - 20f) curAim.x + 88f else (curAim.x - 88f).coerceAtLeast(layout.plotLeft + 20f)
-                                    val nextY = if (curAim.y - 44f >= layout.mainTop + 20f) curAim.y - 44f else (curAim.y + 44f).coerceAtMost(layout.mainBottom - 20f)
+                                    val nextY = if (curAim.y - 36f >= panePadTop) curAim.y - 36f else (curAim.y + 36f).coerceAtMost(panePadBot)
                                     aimTargetPos = Offset(nextX, nextY)
                                     aimMagnetTag = ""
                                 }
@@ -3916,10 +4309,11 @@ fun MultiPaneChartCanvas(
                                     draftDrawing = null
                                     draftStep = 1
                                     activeAngleSnapDeg = null
+                                    activeAimPaneId = "main"
                                     onDrawingCreated(completed)
                                 }
                                 else -> {
-                                    val (finalT2, finalP2) = if (angleSnapEnabled && activeDrawingTool.supportsAngleSnap) {
+                                    val (finalT2, finalP2) = if (aimPane.paneId == "main" && angleSnapEnabled && activeDrawingTool.supportsAngleSnap) {
                                         val b1 = DrawingMath.timeToBarFloat(renderCandles, curDraft.timeMs1, timeframe.ms)
                                         val snapRes = DrawingMath.snapEndpointAngle45(
                                             geo = geo,
@@ -3940,7 +4334,7 @@ fun MultiPaneChartCanvas(
                                             (geo.barToX(DrawingMath.timeToBarFloat(renderCandles, curDraft.timeMs1, timeframe.ms)) + curAim.x) * 0.5f
                                         } else curAim.x
                                         val nextX = midX.coerceIn(layout.plotLeft + 20f, (layout.plotRight - 20f).coerceAtLeast(layout.plotLeft + 20f))
-                                        val nextY = if (curAim.y + 56f <= layout.mainBottom - 20f) curAim.y + 56f else (curAim.y - 56f).coerceAtLeast(layout.mainTop + 20f)
+                                        val nextY = if (curAim.y + 42f <= panePadBot) curAim.y + 42f else (curAim.y - 42f).coerceAtLeast(panePadTop)
                                         aimTargetPos = Offset(nextX, nextY)
                                         aimMagnetTag = ""
                                     } else {
@@ -3948,6 +4342,7 @@ fun MultiPaneChartCanvas(
                                         draftDrawing = null
                                         draftStep = 1
                                         activeAngleSnapDeg = null
+                                        activeAimPaneId = "main"
                                         onDrawingCreated(completed)
                                     }
                                 }
@@ -4798,7 +5193,23 @@ private fun DrawScope.drawMultiSubpanes(
     subgridDashEffect: PathEffect,
     reusableFillPath: Path,
     reusablePlotPath: Path,
-    sourceBarIndices: IntArray? = null
+    sourceBarIndices: IntArray? = null,
+    renderCandles: List<Candle> = emptyList(),
+    drawings: List<ChartDrawingEntity> = emptyList(),
+    liveOverrideDrawing: ChartDrawingEntity? = null,
+    draftDrawing: DrawingAnchorDragState? = null,
+    draftColorHex: Long = 0xFFCCFF00L,
+    draftStrokeWidth: Float = 2.5f,
+    draftLineStyle: DrawingLineStyle = DrawingLineStyle.SOLID,
+    selectedDrawingId: String? = null,
+    timeframeMs: Long = 300_000L,
+    minTick: Double = 0.01,
+    activeTimeframe: Timeframe = Timeframe.M5,
+    hideAllDrawings: Boolean = false,
+    activeDrawingAlertIds: Set<String> = emptySet(),
+    reusableChannelPath: Path = reusableFillPath,
+    reusableBrushPath: Path = reusablePlotPath,
+    labelTextStyle: TextStyle = axisStyle
 ) {
     val divH = (geo.subTop - geo.mainBottom).coerceAtLeast(4f)
     drawRect(
@@ -5017,6 +5428,72 @@ private fun DrawScope.drawMultiSubpanes(
                         cornerRadius = CornerRadius(4f, 4f)
                     )
                     drawText(pm, topLeft = Offset(pillLeft + padX, pillTop + padY))
+                }
+            }
+
+            // Subpane user drawings (filtered & mapped to slot Y-range)
+            drawUserDrawings(
+                drawings = if (hideAllDrawings) emptyList() else drawings,
+                liveOverrideDrawing = if (hideAllDrawings) null else liveOverrideDrawing,
+                draftDrawing = draftDrawing,
+                draftColorHex = draftColorHex,
+                draftStrokeWidth = draftStrokeWidth,
+                draftLineStyle = draftLineStyle,
+                selectedDrawingId = selectedDrawingId,
+                candles = renderCandles,
+                geo = geo,
+                timeframeMs = timeframeMs,
+                minTick = minTick,
+                textMeasurer = textMeasurer,
+                baseTextStyle = labelTextStyle,
+                reusableChannelPath = reusableChannelPath,
+                renderCache = renderCache,
+                reusableBrushPath = reusableBrushPath,
+                activeTimeframe = activeTimeframe,
+                paneId = slot.scriptId,
+                paneTop = slot.top,
+                paneBottom = slot.bottom,
+                priceToY = { p -> slot.valueToY(p) },
+                activeDrawingAlertIds = activeDrawingAlertIds
+            )
+
+            // Compact Subpane Header Pill (Title · latest value)
+            val firstPlot = model.subpanePlots.firstOrNull { it.visible }
+            val latestPlotVal = firstPlot?.values?.lastOrNull { it.isFinite() }
+            val headerTxt = if (latestPlotVal != null) {
+                "${model.scriptTitle} · ${formatSubAxisVal(latestPlotVal)}"
+            } else {
+                model.scriptTitle
+            }
+            if (headerTxt.isNotBlank()) {
+                val hm = renderCache.measure(
+                    textMeasurer = textMeasurer,
+                    text = headerTxt,
+                    baseStyle = axisStyle,
+                    colorOverride = firstPlot?.defaultColor ?: accentColor,
+                    boldOverride = true
+                )
+                val hPadX = 6f
+                val hPadY = 2f
+                val hw = (hm.size.width + hPadX * 2f).coerceAtMost((geo.plotRight - geo.plotLeft - 12f).coerceAtLeast(24f))
+                val hh = hm.size.height + hPadY * 2f
+                val hx = geo.plotLeft + 6f
+                val hy = slot.top + 4f
+                if (slot.bottom - slot.top > hh + 8f) {
+                    drawRoundRect(
+                        color = surfaceColor.copy(alpha = 0.85f),
+                        topLeft = Offset(hx, hy),
+                        size = Size(hw, hh),
+                        cornerRadius = CornerRadius(4f, 4f)
+                    )
+                    drawRoundRect(
+                        color = borderColor.copy(alpha = 0.65f),
+                        topLeft = Offset(hx, hy),
+                        size = Size(hw, hh),
+                        cornerRadius = CornerRadius(4f, 4f),
+                        style = Stroke(width = 1f)
+                    )
+                    drawText(hm, topLeft = Offset(hx + hPadX, hy + hPadY))
                 }
             }
         }

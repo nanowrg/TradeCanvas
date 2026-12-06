@@ -68,13 +68,22 @@ fun DrawScope.drawUserDrawings(
     reusableChannelPath: Path,
     renderCache: ChartRenderCache? = null,
     reusableBrushPath: Path = reusableChannelPath,
-    activeTimeframe: Timeframe = Timeframe.M5
+    activeTimeframe: Timeframe = Timeframe.M5,
+    paneId: String = "main",
+    paneTop: Float = geo.mainTop,
+    paneBottom: Float = geo.mainBottom,
+    priceToY: (Double) -> Float = { p -> geo.priceToMainY(p) },
+    activeDrawingAlertIds: Set<String> = emptySet()
 ) {
     if (candles.isEmpty()) return
 
     val sortedDrawings = drawings
         .map { raw -> if (liveOverrideDrawing != null && raw.id == liveOverrideDrawing.id) liveOverrideDrawing else raw }
-        .filter { DrawingMath.isVisibleOnTimeframe(it.timeframeVisibilityJson, activeTimeframe) }
+        .filter {
+            it.paneId == paneId &&
+                !DrawingStyleConfig.fromJson(it.styleConfigJson).isHidden &&
+                DrawingMath.isVisibleOnTimeframe(it.timeframeVisibilityJson, activeTimeframe)
+        }
         .sortedWith(compareBy<ChartDrawingEntity> { it.zOrder }.thenBy { it.createdAtMs })
 
     for (d in sortedDrawings) {
@@ -102,8 +111,12 @@ fun DrawScope.drawUserDrawings(
             strokePoints = storedPts,
             isSelected = d.id == selectedDrawingId,
             isLocked = d.isLocked,
+            hasActiveAlert = d.id in activeDrawingAlertIds,
             candles = candles,
             geo = geo,
+            paneTop = paneTop,
+            paneBottom = paneBottom,
+            priceToY = priceToY,
             timeframeMs = timeframeMs,
             minTick = minTick,
             textMeasurer = textMeasurer,
@@ -114,7 +127,7 @@ fun DrawScope.drawUserDrawings(
         )
     }
 
-    if (draftDrawing != null) {
+    if (draftDrawing != null && draftDrawing.paneId == paneId) {
         renderSingleDrawing(
             tool = draftDrawing.toolType,
             timeMs1 = draftDrawing.timeMs1,
@@ -131,8 +144,12 @@ fun DrawScope.drawUserDrawings(
             strokePoints = draftDrawing.strokePoints,
             isSelected = true,
             isLocked = false,
+            hasActiveAlert = false,
             candles = candles,
             geo = geo,
+            paneTop = paneTop,
+            paneBottom = paneBottom,
+            priceToY = priceToY,
             timeframeMs = timeframeMs,
             minTick = minTick,
             textMeasurer = textMeasurer,
@@ -178,8 +195,12 @@ private fun DrawScope.renderSingleDrawing(
     strokePoints: List<Pair<Long, Double>>,
     isSelected: Boolean,
     isLocked: Boolean,
+    hasActiveAlert: Boolean,
     candles: List<Candle>,
     geo: ChartGeometry,
+    paneTop: Float,
+    paneBottom: Float,
+    priceToY: (Double) -> Float,
     timeframeMs: Long,
     minTick: Double,
     textMeasurer: TextMeasurer,
@@ -191,9 +212,9 @@ private fun DrawScope.renderSingleDrawing(
     val b1 = DrawingMath.timeToBarFloat(candles, timeMs1, timeframeMs)
     val b2 = DrawingMath.timeToBarFloat(candles, timeMs2, timeframeMs)
     val x1 = geo.barToX(b1)
-    val y1 = geo.priceToMainY(price1)
+    val y1 = priceToY(price1)
     val x2 = geo.barToX(b2)
-    val y2 = geo.priceToMainY(price2)
+    val y2 = priceToY(price2)
     val freeX3 = if (timeMs3 > 0L && tool.supportsFreeTimeThirdAnchor) {
         geo.barToX(DrawingMath.timeToBarFloat(candles, timeMs3, timeframeMs))
     } else null
@@ -226,19 +247,19 @@ private fun DrawScope.renderSingleDrawing(
         }
 
         DrawingToolType.VERTICAL_LINE -> {
-            drawLine(color = color, start = Offset(x1, geo.mainTop), end = Offset(x1, geo.mainBottom), strokeWidth = strokeWidth, pathEffect = effect)
+            drawLine(color = color, start = Offset(x1, paneTop), end = Offset(x1, paneBottom), strokeWidth = strokeWidth, pathEffect = effect)
             if (labelText.isNotBlank() && styleConfig.showLabels) {
                 val measured = measureCached(renderCache, textMeasurer, labelText, baseTextStyle, onTagColor, 9f, bold = true)
                 val tagW = measured.size.width + 10f
                 val tagH = measured.size.height + 4f
-                drawRoundRect(color = color, topLeft = Offset(x1 - tagW / 2f, geo.mainTop + 6f), size = Size(tagW, tagH), cornerRadius = CornerRadius(4f, 4f))
-                drawText(measured, topLeft = Offset(x1 - measured.size.width / 2f, geo.mainTop + 8f))
+                drawRoundRect(color = color, topLeft = Offset(x1 - tagW / 2f, paneTop + 6f), size = Size(tagW, tagH), cornerRadius = CornerRadius(4f, 4f))
+                drawText(measured, topLeft = Offset(x1 - measured.size.width / 2f, paneTop + 8f))
             }
         }
 
         DrawingToolType.CROSS_LINE -> {
             drawLine(color = color, start = Offset(geo.plotLeft, y1), end = Offset(geo.plotRight, y1), strokeWidth = strokeWidth, pathEffect = effect)
-            drawLine(color = color, start = Offset(x1, geo.mainTop), end = Offset(x1, geo.mainBottom), strokeWidth = strokeWidth, pathEffect = effect)
+            drawLine(color = color, start = Offset(x1, paneTop), end = Offset(x1, paneBottom), strokeWidth = strokeWidth, pathEffect = effect)
         }
 
         DrawingToolType.TREND_LINE -> {
@@ -316,8 +337,8 @@ private fun DrawScope.renderSingleDrawing(
                 customRatios = styleConfig.effectiveFibLevels(isExtension = false)
             )
             for (idx in 0 until levels.lastIndex) {
-                val yA = geo.priceToMainY(levels[idx].second)
-                val yB = geo.priceToMainY(levels[idx + 1].second)
+                val yA = priceToY(levels[idx].second)
+                val yB = priceToY(levels[idx + 1].second)
                 val lc = FIB_LEVEL_COLORS.getOrElse(idx) { color }
                 drawRect(
                     color = lc.copy(alpha = (fillAlpha * 0.45f).coerceIn(0f, 0.25f)),
@@ -326,7 +347,7 @@ private fun DrawScope.renderSingleDrawing(
                 )
             }
             levels.forEachIndexed { idx, (ratio, levelPrice) ->
-                val ly = geo.priceToMainY(levelPrice)
+                val ly = priceToY(levelPrice)
                 val lc = FIB_LEVEL_COLORS.getOrElse(idx) { color }
                 drawLine(
                     color = lc,
@@ -335,7 +356,7 @@ private fun DrawScope.renderSingleDrawing(
                     strokeWidth = if (ratio == 0.5 || ratio == 0.618) strokeWidth + 0.8f else strokeWidth * 0.85f,
                     pathEffect = if (ratio == 0.0 || ratio == 1.0) null else DRAW_FIB_DASH_EFFECT
                 )
-                if (styleConfig.showLabels && ly in geo.mainTop..geo.mainBottom) {
+                if (styleConfig.showLabels && ly in paneTop..paneBottom) {
                     val lbl = "${"%.3f".format(Locale.US, ratio)} (${PineTechnicalLib.formatPrice(levelPrice, minTick)})"
                     val m = measureCached(renderCache, textMeasurer, lbl, baseTextStyle, lc, 8.5f, bold = false)
                     drawText(m, topLeft = Offset((left + 4f).coerceAtLeast(geo.plotLeft + 2f), ly - m.size.height - 1f))
@@ -346,7 +367,7 @@ private fun DrawScope.renderSingleDrawing(
 
         DrawingToolType.FIB_EXTENSION -> {
             val p3Actual = if (price3 != 0.0) price3 else (price1 + price2) * 0.5
-            val y3 = geo.priceToMainY(p3Actual)
+            val y3 = priceToY(p3Actual)
             val p3X = freeX3 ?: ((x1 + x2) * 0.5f)
             val baseLeft = minOf(x1, x2, p3X)
             val baseRight = maxOf(x1, x2, p3X).coerceAtLeast(baseLeft + 80f)
@@ -359,7 +380,7 @@ private fun DrawScope.renderSingleDrawing(
                 customRatios = styleConfig.effectiveFibLevels(isExtension = true)
             )
             levels.forEachIndexed { idx, (ratio, levelPrice) ->
-                val ly = geo.priceToMainY(levelPrice)
+                val ly = priceToY(levelPrice)
                 val lc = FIB_LEVEL_COLORS.getOrElse(idx) { color }
                 drawLine(
                     color = lc,
@@ -368,7 +389,7 @@ private fun DrawScope.renderSingleDrawing(
                     strokeWidth = if (ratio == 1.0 || ratio == 1.618) strokeWidth + 0.8f else strokeWidth * 0.85f,
                     pathEffect = if (ratio == 0.0 || ratio == 1.0) null else DRAW_FIB_DASH_EFFECT
                 )
-                if (styleConfig.showLabels && ly in geo.mainTop..geo.mainBottom) {
+                if (styleConfig.showLabels && ly in paneTop..paneBottom) {
                     val lbl = "Ext ${"%.3f".format(Locale.US, ratio)} (${PineTechnicalLib.formatPrice(levelPrice, minTick)})"
                     val m = measureCached(renderCache, textMeasurer, lbl, baseTextStyle, lc, 8.5f, bold = false)
                     drawText(m, topLeft = Offset((left + 4f).coerceAtLeast(geo.plotLeft + 2f), ly - m.size.height - 1f))
@@ -386,8 +407,8 @@ private fun DrawScope.renderSingleDrawing(
                 listOf(0.0, 0.382, 0.5, 0.618, 1.0, 1.618)
             }
             ratios.forEachIndexed { idx, r ->
-                val ya = geo.priceToMainY(price1 + deltaPrice * r)
-                val yb = geo.priceToMainY(price2 + deltaPrice * r)
+                val ya = priceToY(price1 + deltaPrice * r)
+                val yb = priceToY(price2 + deltaPrice * r)
                 val lc = FIB_LEVEL_COLORS.getOrElse(idx) { color }
                 drawExtendableLine(
                     start = Offset(x1, ya),
@@ -409,14 +430,14 @@ private fun DrawScope.renderSingleDrawing(
                     val lc = FIB_LEVEL_COLORS.getOrElse(idx % FIB_LEVEL_COLORS.size) { color }
                     drawLine(
                         color = lc,
-                        start = Offset(lx, geo.mainTop),
-                        end = Offset(lx, geo.mainBottom),
+                        start = Offset(lx, paneTop),
+                        end = Offset(lx, paneBottom),
                         strokeWidth = if (fib <= 1) strokeWidth else 1.15f,
                         pathEffect = if (fib == 0 || fib == 1) null else DRAW_FIB_DASH_EFFECT
                     )
                     if (styleConfig.showLabels) {
                         val m = measureCached(renderCache, textMeasurer, "$fib", baseTextStyle, lc, 8.5f, bold = true)
-                        drawText(m, topLeft = Offset(lx + 3f, geo.mainTop + 6f))
+                        drawText(m, topLeft = Offset(lx + 3f, paneTop + 6f))
                     }
                 }
             }
@@ -426,7 +447,7 @@ private fun DrawScope.renderSingleDrawing(
         DrawingToolType.TREND_BASED_FIB_TIME -> {
             val baseX3 = freeX3 ?: x2
             val p3Price = if (price3 != 0.0) price3 else price2
-            val y3 = geo.priceToMainY(p3Price)
+            val y3 = priceToY(p3Price)
             val b3 = DrawingMath.timeToBarFloat(candles, if (timeMs3 > 0L) timeMs3 else timeMs2, timeframeMs)
             val spanB = abs(b2 - b1).coerceAtLeast(2f)
             val timeRatios = listOf(0.0, 0.382, 0.5, 0.618, 1.0, 1.618, 2.618)
@@ -436,14 +457,14 @@ private fun DrawScope.renderSingleDrawing(
                     val lc = FIB_LEVEL_COLORS.getOrElse(idx % FIB_LEVEL_COLORS.size) { color }
                     drawLine(
                         color = lc,
-                        start = Offset(lx, geo.mainTop),
-                        end = Offset(lx, geo.mainBottom),
+                        start = Offset(lx, paneTop),
+                        end = Offset(lx, paneBottom),
                         strokeWidth = if (r == 0.0 || r == 1.0) strokeWidth else 1.15f,
                         pathEffect = if (r == 0.0) null else DRAW_FIB_DASH_EFFECT
                     )
                     if (styleConfig.showLabels) {
                         val m = measureCached(renderCache, textMeasurer, "${"%.3f".format(Locale.US, r)}", baseTextStyle, lc, 8.5f, bold = true)
-                        drawText(m, topLeft = Offset(lx + 3f, geo.mainTop + 6f))
+                        drawText(m, topLeft = Offset(lx + 3f, paneTop + 6f))
                     }
                 }
             }
@@ -491,7 +512,7 @@ private fun DrawScope.renderSingleDrawing(
 
         DrawingToolType.FIB_WEDGE -> {
             val p3Actual = if (price3 != 0.0) price3 else (price1 + price2) * 0.5 + abs(price2 - price1) * 0.35
-            val y3 = geo.priceToMainY(p3Actual)
+            val y3 = priceToY(p3Actual)
             val x3 = freeX3 ?: x2
             drawLine(color = color, start = Offset(x1, y1), end = Offset(x2, y2), strokeWidth = strokeWidth, pathEffect = effect)
             drawLine(color = color, start = Offset(x1, y1), end = Offset(x3, y3), strokeWidth = strokeWidth, pathEffect = effect)
@@ -559,7 +580,7 @@ private fun DrawScope.renderSingleDrawing(
                 )
                 if (styleConfig.showLabels) {
                     val tx = (x1 + dx * 0.9f).coerceIn(geo.plotLeft + 8f, geo.plotRight - 28f)
-                    val ty = (y1 + dy * ratio * 0.9f).coerceIn(geo.mainTop + 8f, geo.mainBottom - 16f)
+                    val ty = (y1 + dy * ratio * 0.9f).coerceIn(paneTop + 8f, paneBottom - 16f)
                     val m = measureCached(renderCache, textMeasurer, tag, baseTextStyle, lc, 8f, bold = tag == "1x1")
                     drawText(m, topLeft = Offset(tx, ty))
                 }
@@ -597,8 +618,8 @@ private fun DrawScope.renderSingleDrawing(
         // 3. Channels & Pitchfork (8)
         DrawingToolType.PARALLEL_CHANNEL -> {
             val deltaPrice = DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
-            val y1b = geo.priceToMainY(price1 + deltaPrice)
-            val y2b = geo.priceToMainY(price2 + deltaPrice)
+            val y1b = priceToY(price1 + deltaPrice)
+            val y2b = priceToY(price2 + deltaPrice)
             reusableChannelPath.reset()
             reusableChannelPath.moveTo(x1, y1)
             reusableChannelPath.lineTo(x2, y2)
@@ -621,12 +642,12 @@ private fun DrawScope.renderSingleDrawing(
                 val pStartMid = reg.intercept
                 val pEndMid = reg.intercept + reg.slope * (reg.endBar - reg.startBar)
                 val band = reg.stdDev * 2.0
-                val yS = geo.priceToMainY(pStartMid)
-                val yE = geo.priceToMainY(pEndMid)
-                val ySTop = geo.priceToMainY(pStartMid + band)
-                val yETop = geo.priceToMainY(pEndMid + band)
-                val ySBot = geo.priceToMainY(pStartMid - band)
-                val yEBot = geo.priceToMainY(pEndMid - band)
+                val yS = priceToY(pStartMid)
+                val yE = priceToY(pEndMid)
+                val ySTop = priceToY(pStartMid + band)
+                val yETop = priceToY(pEndMid + band)
+                val ySBot = priceToY(pStartMid - band)
+                val yEBot = priceToY(pEndMid - band)
                 reusableChannelPath.reset()
                 reusableChannelPath.moveTo(sx, ySTop)
                 reusableChannelPath.lineTo(ex, yETop)
@@ -647,7 +668,7 @@ private fun DrawScope.renderSingleDrawing(
         DrawingToolType.DISJOINT_CHANNEL -> {
             val p3Actual = if (price3 != 0.0) price3 else price1 + DrawingMath.computeChannelDeltaPrice(price1, price2, 0.0)
             val x3 = freeX3 ?: x1
-            val y3 = geo.priceToMainY(p3Actual)
+            val y3 = priceToY(p3Actual)
             val mirroredY2 = y3 - (y2 - y1)
             reusableChannelPath.reset()
             reusableChannelPath.moveTo(x1, y1)
@@ -665,7 +686,7 @@ private fun DrawScope.renderSingleDrawing(
 
         DrawingToolType.FLAT_TOP_BOTTOM_CHANNEL -> {
             val deltaPrice = DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
-            val flatY = geo.priceToMainY(price1 + deltaPrice)
+            val flatY = priceToY(price1 + deltaPrice)
             reusableChannelPath.reset()
             reusableChannelPath.moveTo(x1, y1)
             reusableChannelPath.lineTo(x2, y2)
@@ -687,7 +708,7 @@ private fun DrawScope.renderSingleDrawing(
             val useFreeTime3 = timeMs3 > 0L && price3 != 0.0
             val p3Price = if (useFreeTime3) price3 else price1 + DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
             val x3 = freeX3 ?: x2
-            val y3 = geo.priceToMainY(p3Price)
+            val y3 = priceToY(p3Price)
             val (origin, midHandle) = DrawingMath.computePitchforkBasePoints(tool, x1, y1, x2, y2, x3, y3)
             val dx = midHandle.x - origin.x
             val dy = midHandle.y - origin.y
@@ -725,11 +746,11 @@ private fun DrawScope.renderSingleDrawing(
                 val labels = DrawingMath.vertexLabelsForTool(tool, strokePoints.size)
                 strokePoints.mapIndexed { idx, (vt, vp) ->
                     val vx = geo.barToX(DrawingMath.timeToBarFloat(candles, vt, timeframeMs))
-                    val vy = geo.priceToMainY(vp)
+                    val vy = priceToY(vp)
                     Offset(vx, vy) to labels.getOrElse(idx) { "P${idx + 1}" }
                 }
             } else {
-                val p3Y = if (price3 != 0.0) geo.priceToMainY(price3) else y1
+                val p3Y = if (price3 != 0.0) priceToY(price3) else y1
                 DrawingMath.computePatternVertices(tool, x1, y1, x2, y2, p3Y)
             }
             if (verts.size >= 2) {
@@ -790,7 +811,7 @@ private fun DrawScope.renderSingleDrawing(
             while (k <= 48 && count < 60) {
                 val lx = startRef + k * stepPx
                 if (lx in geo.plotLeft..geo.plotRight) {
-                    drawLine(color = color, start = Offset(lx, geo.mainTop), end = Offset(lx, geo.mainBottom), strokeWidth = if (k == 0 || k == 1) strokeWidth else 1.2f, pathEffect = effect ?: DRAW_DASH_EFFECT)
+                    drawLine(color = color, start = Offset(lx, paneTop), end = Offset(lx, paneBottom), strokeWidth = if (k == 0 || k == 1) strokeWidth else 1.2f, pathEffect = effect ?: DRAW_DASH_EFFECT)
                     count++
                 }
                 k++
@@ -800,7 +821,7 @@ private fun DrawScope.renderSingleDrawing(
         DrawingToolType.TIME_CYCLES -> {
             val stepPx = max(16f, abs(x2 - x1))
             val rad = stepPx * 0.5f
-            val baseY = max(y1, y2).coerceIn(geo.mainTop + 20f, geo.mainBottom - 6f)
+            val baseY = max(y1, y2).coerceIn(paneTop + 20f, paneBottom - 6f)
             val startRef = min(x1, x2)
             var count = 0
             for (k in -10..36) {
@@ -829,9 +850,9 @@ private fun DrawScope.renderSingleDrawing(
             val entry = price1
             val (slPrice, tpPrice) = DrawingMath.computeLongShortTargets(isLong, entry, price2, price3, minTick)
 
-            val yEntry = geo.priceToMainY(entry)
-            val ySl = geo.priceToMainY(slPrice)
-            val yTp = geo.priceToMainY(tpPrice)
+            val yEntry = priceToY(entry)
+            val ySl = priceToY(slPrice)
+            val yTp = priceToY(tpPrice)
             val boxW = right - left
 
             drawRect(color = BullGreen.copy(alpha = fillAlpha.coerceAtLeast(0.10f)), topLeft = Offset(left, min(yEntry, yTp)), size = Size(boxW, abs(yTp - yEntry)))
@@ -890,9 +911,9 @@ private fun DrawScope.renderSingleDrawing(
             val w = right - left
             val barsDelta = abs(b2 - b1).roundToInt()
             val durStr = formatDurationCompact(abs(timeMs2 - timeMs1))
-            drawRect(color = InfoBlue.copy(alpha = fillAlpha.coerceAtLeast(0.08f)), topLeft = Offset(left, geo.mainTop + 8f), size = Size(w, (geo.mainBottom - geo.mainTop - 16f).coerceAtLeast(24f)))
-            drawLine(color = InfoBlue, start = Offset(left, geo.mainTop + 8f), end = Offset(left, geo.mainBottom - 8f), strokeWidth = 1.4f, pathEffect = DRAW_DASH_EFFECT)
-            drawLine(color = InfoBlue, start = Offset(right, geo.mainTop + 8f), end = Offset(right, geo.mainBottom - 8f), strokeWidth = 1.4f, pathEffect = DRAW_DASH_EFFECT)
+            drawRect(color = InfoBlue.copy(alpha = fillAlpha.coerceAtLeast(0.08f)), topLeft = Offset(left, paneTop + 8f), size = Size(w, (paneBottom - paneTop - 16f).coerceAtLeast(24f)))
+            drawLine(color = InfoBlue, start = Offset(left, paneTop + 8f), end = Offset(left, paneBottom - 8f), strokeWidth = 1.4f, pathEffect = DRAW_DASH_EFFECT)
+            drawLine(color = InfoBlue, start = Offset(right, paneTop + 8f), end = Offset(right, paneBottom - 8f), strokeWidth = 1.4f, pathEffect = DRAW_DASH_EFFECT)
             if (styleConfig.showLabels) {
                 val txt = "${barsDelta} velas · $durStr"
                 drawTagPill(txt, Offset((left + right) * 0.5f - 28f, (y1 + y2) * 0.5f), alignRight = false, color = InfoBlue, textColor = Color.White, textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
@@ -934,7 +955,7 @@ private fun DrawScope.renderSingleDrawing(
 
         DrawingToolType.PROJECTION -> {
             val p3Actual = if (price3 != 0.0) price3 else price1 + (price2 - price1) * 0.5
-            val y3 = geo.priceToMainY(p3Actual)
+            val y3 = priceToY(p3Actual)
             val x3 = freeX3 ?: ((x1 + x2) * 0.5f)
             val rad = hypot(x2 - x1, y2 - y1).coerceAtLeast(24f)
             reusableChannelPath.reset()
@@ -977,9 +998,9 @@ private fun DrawScope.renderSingleDrawing(
                 val hP = src.high + priceShift
                 val lP = src.low + priceShift
                 val ghostCol = color.copy(alpha = 0.45f)
-                drawLine(color = ghostCol, start = Offset(bx, geo.priceToMainY(hP)), end = Offset(bx, geo.priceToMainY(lP)), strokeWidth = 1.3f, pathEffect = DRAW_DOT_EFFECT)
-                val topY = min(geo.priceToMainY(oP), geo.priceToMainY(cP))
-                val bodyH = max(2f, abs(geo.priceToMainY(oP) - geo.priceToMainY(cP)))
+                drawLine(color = ghostCol, start = Offset(bx, priceToY(hP)), end = Offset(bx, priceToY(lP)), strokeWidth = 1.3f, pathEffect = DRAW_DOT_EFFECT)
+                val topY = min(priceToY(oP), priceToY(cP))
+                val bodyH = max(2f, abs(priceToY(oP) - priceToY(cP)))
                 drawRect(color = ghostCol, topLeft = Offset(bx - bw / 2f, topY), size = Size(bw, bodyH), style = Stroke(width = 1.2f))
             }
         }
@@ -998,9 +1019,9 @@ private fun DrawScope.renderSingleDrawing(
                 val hP = targetBasePrice + (src.high - baseClose)
                 val lP = targetBasePrice + (src.low - baseClose)
                 val ghostCol = if (cP >= oP) BullGreen.copy(alpha = 0.45f) else BearRed.copy(alpha = 0.45f)
-                drawLine(color = ghostCol, start = Offset(bx, geo.priceToMainY(hP)), end = Offset(bx, geo.priceToMainY(lP)), strokeWidth = 1.4f)
-                val topY = min(geo.priceToMainY(oP), geo.priceToMainY(cP))
-                val bodyH = max(2f, abs(geo.priceToMainY(oP) - geo.priceToMainY(cP)))
+                drawLine(color = ghostCol, start = Offset(bx, priceToY(hP)), end = Offset(bx, priceToY(lP)), strokeWidth = 1.4f)
+                val topY = min(priceToY(oP), priceToY(cP))
+                val bodyH = max(2f, abs(priceToY(oP) - priceToY(cP)))
                 val bw = max(2.5f, geo.barSpacingPx * 0.65f)
                 drawRect(color = ghostCol, topLeft = Offset(bx - bw / 2f, topY), size = Size(bw, bodyH))
             }
@@ -1021,7 +1042,7 @@ private fun DrawScope.renderSingleDrawing(
                 val v = vwap[i]
                 if (!v.isFinite()) continue
                 val px = geo.barToX(i.toFloat())
-                val py = geo.priceToMainY(v)
+                val py = priceToY(v)
                 if (!started) {
                     reusableBrushPath.moveTo(px, py)
                     started = true
@@ -1030,7 +1051,7 @@ private fun DrawScope.renderSingleDrawing(
                 }
             }
             drawPath(path = reusableBrushPath, color = color, style = Stroke(width = strokeWidth + 0.6f, cap = StrokeCap.Round, pathEffect = effect))
-            drawLine(color = color.copy(alpha = 0.4f), start = Offset(x1, geo.mainTop), end = Offset(x1, geo.mainBottom), strokeWidth = 1f, pathEffect = DRAW_DOT_EFFECT)
+            drawLine(color = color.copy(alpha = 0.4f), start = Offset(x1, paneTop), end = Offset(x1, paneBottom), strokeWidth = 1f, pathEffect = DRAW_DOT_EFFECT)
             if (styleConfig.showLabels) {
                 drawTagPill("AVWAP", Offset(x1 + 4f, y1 - 14f), alignRight = false, color = color, textColor = onTagColor, textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
             }
@@ -1045,8 +1066,8 @@ private fun DrawScope.renderSingleDrawing(
             val spanW = (right - left) * 0.85f
             val maxVol = bins.maxOfOrNull { it.totalVol }?.coerceAtLeast(1e-9) ?: 1.0
             bins.forEach { bin ->
-                val yTop = geo.priceToMainY(bin.priceHigh)
-                val yBot = geo.priceToMainY(bin.priceLow)
+                val yTop = priceToY(bin.priceHigh)
+                val yBot = priceToY(bin.priceLow)
                 val bh = max(1.5f, abs(yBot - yTop) - 1f)
                 val bw = ((bin.totalVol / maxVol) * spanW).toFloat().coerceAtLeast(2f)
                 val isPoc = pocPrice in bin.priceLow..bin.priceHigh
@@ -1056,10 +1077,10 @@ private fun DrawScope.renderSingleDrawing(
                     size = Size(bw, bh)
                 )
             }
-            val pocY = geo.priceToMainY(pocPrice)
+            val pocY = priceToY(pocPrice)
             drawLine(color = WarnOrange, start = Offset(left, pocY), end = Offset(right, pocY), strokeWidth = 1.6f, pathEffect = DRAW_DASH_EFFECT)
-            drawLine(color = color.copy(alpha = 0.55f), start = Offset(left, geo.mainTop), end = Offset(left, geo.mainBottom), strokeWidth = 1f, pathEffect = DRAW_DOT_EFFECT)
-            drawLine(color = color.copy(alpha = 0.55f), start = Offset(right, geo.mainTop), end = Offset(right, geo.mainBottom), strokeWidth = 1f, pathEffect = DRAW_DOT_EFFECT)
+            drawLine(color = color.copy(alpha = 0.55f), start = Offset(left, paneTop), end = Offset(left, paneBottom), strokeWidth = 1f, pathEffect = DRAW_DOT_EFFECT)
+            drawLine(color = color.copy(alpha = 0.55f), start = Offset(right, paneTop), end = Offset(right, paneBottom), strokeWidth = 1f, pathEffect = DRAW_DOT_EFFECT)
             if (styleConfig.showLabels) {
                 drawTagPill("POC ${PineTechnicalLib.formatPrice(pocPrice, minTick)}", Offset(left + 4f, pocY - 12f), alignRight = false, color = WarnOrange, textColor = Color(0xFF0D1117), textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
             }
@@ -1080,7 +1101,7 @@ private fun DrawScope.renderSingleDrawing(
 
         DrawingToolType.ROTATED_RECTANGLE -> {
             val p3Actual = if (price3 != 0.0) price3 else (price1 + price2) * 0.5 + abs(price2 - price1) * 0.35
-            val y3 = geo.priceToMainY(p3Actual)
+            val y3 = priceToY(p3Actual)
             val x3 = freeX3 ?: ((x1 + x2) * 0.5f)
             val ux = x2 - x1
             val uy = y2 - y1
@@ -1109,7 +1130,7 @@ private fun DrawScope.renderSingleDrawing(
 
         DrawingToolType.TRIANGLE -> {
             val p3Actual = if (price3 != 0.0) price3 else (price1 + price2) * 0.5 + abs(price2 - price1) * 0.35
-            val y3 = geo.priceToMainY(p3Actual)
+            val y3 = priceToY(p3Actual)
             val p3X = freeX3 ?: ((x1 + x2) * 0.5f)
             reusableChannelPath.reset()
             reusableChannelPath.moveTo(x1, y1)
@@ -1152,7 +1173,7 @@ private fun DrawScope.renderSingleDrawing(
                 reusableBrushPath.reset()
                 strokePoints.forEachIndexed { idx, (vt, vp) ->
                     val px = geo.barToX(DrawingMath.timeToBarFloat(candles, vt, timeframeMs))
-                    val py = geo.priceToMainY(vp)
+                    val py = priceToY(vp)
                     if (idx == 0) reusableBrushPath.moveTo(px, py) else reusableBrushPath.lineTo(px, py)
                     drawCircle(color = NordSurface, radius = 5f, center = Offset(px, py))
                     drawCircle(color = color, radius = 3.5f, center = Offset(px, py), style = Stroke(1.5f))
@@ -1172,7 +1193,7 @@ private fun DrawScope.renderSingleDrawing(
                 reusableBrushPath.reset()
                 pts.forEachIndexed { idx, (t, p) ->
                     val px = geo.barToX(DrawingMath.timeToBarFloat(candles, t, timeframeMs))
-                    val py = geo.priceToMainY(p)
+                    val py = priceToY(p)
                     if (idx == 0) reusableBrushPath.moveTo(px, py) else reusableBrushPath.lineTo(px, py)
                 }
                 drawPath(
@@ -1313,12 +1334,27 @@ private fun DrawScope.renderSingleDrawing(
         DrawingToolType.NONE -> Unit
     }
 
+    if (hasActiveAlert && tool != DrawingToolType.NONE) {
+        val bx = ((x1 + x2) * 0.5f).coerceIn(geo.plotLeft + 8f, (geo.plotRight - 44f).coerceAtLeast(geo.plotLeft + 8f))
+        val by = ((y1 + y2) * 0.5f - 18f).coerceIn(paneTop + 6f, (paneBottom - 18f).coerceAtLeast(paneTop + 6f))
+        drawTagPill(
+            txt = "🔔",
+            anchor = Offset(bx, by),
+            alignRight = false,
+            color = WarnOrange,
+            textColor = Color(0xFF0D1117),
+            textMeasurer = textMeasurer,
+            baseTextStyle = baseTextStyle,
+            renderCache = renderCache
+        )
+    }
+
     if (isSelected && tool != DrawingToolType.NONE && !tool.isFreehand) {
         val handleFill = if (isLocked) WarnOrange else NeonLime
         if ((tool.isMultiVertexPattern || tool.isVariablePolyline) && strokePoints.isNotEmpty()) {
             strokePoints.forEach { (vt, vp) ->
                 val vx = geo.barToX(DrawingMath.timeToBarFloat(candles, vt, timeframeMs))
-                val vy = geo.priceToMainY(vp)
+                val vy = priceToY(vp)
                 drawSelectionHandle(Offset(vx, vy), handleFill)
             }
             return
@@ -1331,25 +1367,25 @@ private fun DrawScope.renderSingleDrawing(
             val left = min(x1, x2)
             val right = max(x1, x2).coerceAtLeast(left + 90f)
             val handleX2 = if (x2 >= x1) right else left
-            val yTp = geo.priceToMainY(tpPrice)
-            val ySl = geo.priceToMainY(slPrice)
+            val yTp = priceToY(tpPrice)
+            val ySl = priceToY(slPrice)
             drawSelectionHandle(Offset(handleX2, yTp), if (isLocked) WarnOrange else BullGreen)
             drawSelectionHandle(Offset(handleX2, ySl), if (isLocked) WarnOrange else BearRed)
         } else if (tool.supportsOffsetParallelChannel) {
             val deltaPrice = DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
-            val y1b = geo.priceToMainY(price1 + deltaPrice)
+            val y1b = priceToY(price1 + deltaPrice)
             drawSelectionHandle(Offset(x2, y2), handleFill)
             drawSelectionHandle(Offset(x1, y1b), if (isLocked) WarnOrange else color)
         } else if (tool.isPitchforkTool || tool == DrawingToolType.DISJOINT_CHANNEL) {
             val useFreeTime3 = timeMs3 > 0L && price3 != 0.0
             val p3Price = if (useFreeTime3) price3 else price1 + DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
             val x3 = freeX3 ?: x2
-            val y3 = geo.priceToMainY(p3Price)
+            val y3 = priceToY(p3Price)
             drawSelectionHandle(Offset(x2, y2), handleFill)
             drawSelectionHandle(Offset(x3, y3), if (isLocked) WarnOrange else color)
         } else if (tool.supportsFreeTimeThirdAnchor) {
             val p3Actual = if (price3 != 0.0) price3 else (price1 + price2) * 0.5
-            val y3 = geo.priceToMainY(p3Actual)
+            val y3 = priceToY(p3Actual)
             val p3X = freeX3 ?: ((x1 + x2) * 0.5f)
             drawSelectionHandle(Offset(x2, y2), handleFill)
             drawSelectionHandle(Offset(p3X, y3), if (isLocked) WarnOrange else color)

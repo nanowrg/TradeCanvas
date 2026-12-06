@@ -286,6 +286,7 @@ private fun DegenViewApp(
                 it.exchange == uiState.prefs.activeProviderId &&
                 it.symbol == uiState.activeSymbolMeta.symbol &&
                 !AlertDispatcher.isIndicatorCondition(it.conditionType) &&
+                !AlertDispatcher.isDrawingCondition(it.conditionType) &&
                 it.thresholdPrice != null
         }
     }
@@ -295,6 +296,14 @@ private fun DegenViewApp(
                 it.exchange == uiState.prefs.activeProviderId &&
                 it.symbol == uiState.activeSymbolMeta.symbol &&
                 AlertDispatcher.isIndicatorCondition(it.conditionType)
+        }
+    }
+    val activeMarketDrawingAlerts = remember(alertRules, uiState.prefs.activeProviderId, uiState.activeSymbolMeta.symbol) {
+        alertRules.filter {
+            it.enabled &&
+                it.exchange == uiState.prefs.activeProviderId &&
+                it.symbol == uiState.activeSymbolMeta.symbol &&
+                AlertDispatcher.isDrawingCondition(it.conditionType)
         }
     }
     val selectedDrawing = remember(uiState.selectedDrawingId, drawings) {
@@ -527,6 +536,7 @@ private fun DegenViewApp(
                                 selectedDrawing = selectedDrawing,
                                 activeMarketAlerts = activeMarketAlerts,
                                 activeMarketIndicatorAlerts = activeMarketIndicatorAlerts,
+                                activeMarketDrawingAlerts = activeMarketDrawingAlerts,
                                 pineScripts = pineScripts,
                                 drawingToolbarExpanded = drawingToolbarExpanded,
                                 onToggleDrawingToolbarExpanded = { drawingToolbarExpanded = !drawingToolbarExpanded },
@@ -820,6 +830,19 @@ private fun DegenViewApp(
                     onToggleLock = { id -> vm.toggleDrawingLockById(id) },
                     onDelete = { id -> vm.deleteDrawingById(id) },
                     onMoveZOrder = { id, delta -> vm.updateDrawingZOrder(id, delta) },
+                    indicators = uiState.indicatorModels,
+                    hiddenIndicatorIds = uiState.hiddenIndicatorIds,
+                    subpaneOrder = uiState.subpaneOrder,
+                    onToggleDrawingVisibility = { id -> vm.toggleDrawingVisibilityById(id) },
+                    onToggleIndicatorVisibility = { id -> vm.toggleIndicatorVisibility(id) },
+                    onMoveSubpaneIndicator = { id, delta -> vm.moveSubpaneIndicator(id, delta) },
+                    onOpenIndicatorSettings = { scriptId ->
+                        showDrawingObjectsDialog = false
+                        vm.selectStudioScript(scriptId)
+                        pineOpenMode = PineStudioOpenMode.INPUTS_ONLY
+                        activeDrawer = ActiveDrawer.PINE_STUDIO
+                    },
+                    onRemoveIndicator = { id -> vm.removeIndicatorFromChart(id) },
                     onDismiss = { showDrawingObjectsDialog = false }
                 )
             } else if (showDrawingTemplatesDialog && selectedDrawing != null) {
@@ -859,6 +882,7 @@ private fun ChartViewportSection(
     selectedDrawing: ChartDrawingEntity?,
     activeMarketAlerts: List<AlertRuleEntity>,
     activeMarketIndicatorAlerts: List<AlertRuleEntity>,
+    activeMarketDrawingAlerts: List<AlertRuleEntity> = emptyList(),
     pineScripts: List<PineScriptEntity>,
     drawingToolbarExpanded: Boolean,
     onToggleDrawingToolbarExpanded: () -> Unit,
@@ -941,6 +965,7 @@ private fun ChartViewportSection(
             onDraftStepChanged = { drawingDraftStep = it },
             priceAlerts = activeMarketAlerts,
             indicatorAlerts = activeMarketIndicatorAlerts,
+            drawingAlerts = activeMarketDrawingAlerts,
             onMovePriceAlert = { ruleId, newPrice ->
                 vm.updateAlertRulePrice(ruleId, newPrice)
             },
@@ -1093,6 +1118,9 @@ private fun ChartViewportSection(
                 onDismissSelection = { vm.selectDrawing(null) },
                 onNudge = { dBars, dTicks -> vm.nudgeSelectedDrawing(dBars, dTicks) },
                 onCreateAlertAtDrawing = { p -> vm.addQuickPriceAlertAt(p) },
+                onToggleHidden = { vm.toggleDrawingVisibilityById(selectedDrawing.id) },
+                onCreateDrawingAlert = { vm.addDrawingAlert(selectedDrawing) },
+                onCreateTargetAlert = { cond, p -> vm.addQuickPriceAlertAt(p, cond) },
                 onOpenTemplates = onOpenDrawingTemplates,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

@@ -2236,6 +2236,253 @@ class MainActivityAuditTest {
         assertEquals(1, decodedInd.size)
         assertEquals(listOf("builtin_ema_ribbon", "builtin_vwap"), decodedInd[0].indicatorIds)
     }
+
+    @Test
+    fun module5_drawingAlertsDispatcherEvaluation() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = DegenDatabase.getInstance(ctx)
+        val alertDao = db.alertDao()
+        val dispatcher = AlertDispatcher(ctx, alertDao)
+
+        val now = 1_700_000_000_000L
+        val trendDrawing = com.example.data.local.ChartDrawingEntity(
+            id = "m5_trend_1",
+            exchange = "binance_spot",
+            symbol = "ETHUSDT",
+            toolType = DrawingToolType.TREND_LINE.name,
+            timeMs1 = now,
+            price1 = 2000.0,
+            timeMs2 = now + 3_600_000L * 2L,
+            price2 = 2200.0,
+            colorHex = 0xFF00E676L,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "",
+            paneId = "main",
+            createdAtMs = now
+        )
+
+        val encoded = AlertDispatcher.encodeDrawingSignal(trendDrawing)
+        val decoded = AlertDispatcher.parseDrawingSignal(encoded)
+        assertNotNull(decoded)
+        assertEquals("m5_trend_1", decoded?.drawingId)
+        assertEquals(DrawingToolType.TREND_LINE.name, decoded?.toolType)
+        assertTrue(AlertDispatcher.isDrawingCondition("DRAWING_CROSS"))
+        assertFalse(AlertDispatcher.isDrawingCondition("PRICE_ABOVE"))
+
+        dispatcher.addDrawingRule(
+            providerId = "binance_spot",
+            symbol = "ETHUSDT",
+            conditionType = "DRAWING_CROSS",
+            drawing = trendDrawing
+        )
+        val createdRule = alertDao.getEnabledRules().firstOrNull {
+            it.symbol == "ETHUSDT" && AlertDispatcher.isDrawingCondition(it.conditionType)
+        }
+        assertNotNull(createdRule)
+
+        // At prevBar (t1): line is 2000.0, close = 1980.0 (below)
+        // At curBar (t1 + 1h): line is 2100.0, close = 2125.0 (crossed above)
+        val candles = listOf(
+            Candle(openTimeMs = now, open = 1970.0, high = 1990.0, low = 1965.0, close = 1980.0, volume = 100.0),
+            Candle(openTimeMs = now + 3_600_000L, open = 1985.0, high = 2135.0, low = 1980.0, close = 2125.0, volume = 150.0)
+        )
+        val fired = dispatcher.evaluateDrawingAlerts(
+            providerId = "binance_spot",
+            providerShortName = "BIN",
+            symbol = "ETHUSDT",
+            candles = candles,
+            drawings = listOf(trendDrawing),
+            webhookUrl = "",
+            soundEnabled = false,
+            vibrateEnabled = false
+        )
+        assertNotNull(fired)
+        assertTrue(fired!!.message.contains("DRAWING_CROSS"))
+        val stillEnabled = alertDao.getEnabledRules().any { it.id == createdRule!!.id }
+        assertFalse(stillEnabled)
+    }
+
+    @Test
+    fun module5_unifiedObjectTreeAndQuickEditBarAlerts() {
+        val now = 1_700_000_000_000L
+        val trendDrawing = com.example.data.local.ChartDrawingEntity(
+            id = "obj_trend_1",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.TREND_LINE.name,
+            timeMs1 = now,
+            price1 = 60_000.0,
+            timeMs2 = now + 3_600_000L,
+            price2 = 62_000.0,
+            colorHex = 0xFF00E676L,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "",
+            paneId = "main",
+            createdAtMs = now
+        )
+        val longPosDrawing = com.example.data.local.ChartDrawingEntity(
+            id = "obj_long_1",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.LONG_POSITION.name,
+            timeMs1 = now,
+            price1 = 60_000.0,
+            timeMs2 = now + 7_200_000L,
+            price2 = 63_000.0,
+            price3 = 58_500.0,
+            colorHex = 0xFF00E676L,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "",
+            paneId = "main",
+            createdAtMs = now
+        )
+        val emaModel = com.example.engine.pine.IndicatorRenderModel(
+            scriptId = "builtin_ema",
+            scriptTitle = "EMA Ribbon",
+            overlayPlots = listOf(
+                com.example.engine.pine.PlotSeries(
+                    id = "ema20",
+                    title = "EMA 20",
+                    values = DoubleArray(5) { 60_100.0 },
+                    defaultColor = androidx.compose.ui.graphics.Color.Cyan,
+                    style = com.example.engine.pine.PinePlotStyle.LINE,
+                    lineWidth = 2,
+                    visible = true
+                )
+            ),
+            hasSubpane = false
+        )
+        val rsiModel = com.example.engine.pine.IndicatorRenderModel(
+            scriptId = "cat_rsi",
+            scriptTitle = "RSI (14)",
+            subpanePlots = listOf(
+                com.example.engine.pine.PlotSeries(
+                    id = "rsi",
+                    title = "RSI",
+                    values = DoubleArray(5) { 54.0 },
+                    defaultColor = androidx.compose.ui.graphics.Color.Magenta,
+                    style = com.example.engine.pine.PinePlotStyle.LINE,
+                    lineWidth = 2,
+                    visible = true
+                )
+            ),
+            hasSubpane = true
+        )
+
+        var showObjectTree by mutableStateOf(true)
+        var selectedDrawing by mutableStateOf(trendDrawing)
+        var toggledDrawVisId by mutableStateOf<String?>(null)
+        var toggledIndVisId by mutableStateOf<String?>(null)
+        val movedSubpanes = mutableListOf<Pair<String, Int>>()
+        var settingsOpenedId by mutableStateOf<String?>(null)
+        var removedIndId by mutableStateOf<String?>(null)
+        var quickHiddenToggled by mutableStateOf(false)
+        var drawingAlertCreated by mutableStateOf(false)
+        val targetAlerts = mutableListOf<Pair<String, Double>>()
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                com.example.ui.components.DrawingQuickEditBar(
+                                    drawing = selectedDrawing,
+                                    minTick = 0.5,
+                                    onChangeColor = {},
+                                    onCycleLineStyle = {},
+                                    onCycleStrokeWidth = {},
+                                    onEditLabel = {},
+                                    onEditCoords = {},
+                                    onToggleLock = {},
+                                    onDuplicate = {},
+                                    onDelete = {},
+                                    onDismissSelection = {},
+                                    onToggleHidden = { quickHiddenToggled = true },
+                                    onCreateDrawingAlert = { drawingAlertCreated = true },
+                                    onCreateTargetAlert = { cond, price -> targetAlerts += cond to price }
+                                )
+                                if (showObjectTree) {
+                                    com.example.ui.components.DrawingObjectsListDialog(
+                                        drawings = listOf(trendDrawing, longPosDrawing),
+                                        selectedDrawingId = trendDrawing.id,
+                                        minTick = 0.5,
+                                        onSelect = {},
+                                        onToggleLock = {},
+                                        onDelete = {},
+                                        indicators = listOf(emaModel, rsiModel),
+                                        hiddenIndicatorIds = emptySet(),
+                                        subpaneOrder = listOf("cat_rsi"),
+                                        onToggleDrawingVisibility = { toggledDrawVisId = it },
+                                        onToggleIndicatorVisibility = { toggledIndVisId = it },
+                                        onMoveSubpaneIndicator = { id, delta -> movedSubpanes += id to delta },
+                                        onOpenIndicatorSettings = { settingsOpenedId = it },
+                                        onRemoveIndicator = { removedIndId = it },
+                                        onDismiss = { showObjectTree = false }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Unified Object Tree tabs & controls
+        composeRule.onNodeWithTag("objects_tab_ALL").assertIsDisplayed()
+        composeRule.onNodeWithTag("objects_tab_DRAWINGS").assertIsDisplayed()
+        composeRule.onNodeWithTag("objects_tab_INDICATORS").assertIsDisplayed()
+
+        composeRule.onNodeWithTag("objects_tab_INDICATORS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("object_ind_row_cat_rsi", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("object_ind_vis_cat_rsi").assertIsDisplayed()
+        composeRule.onNodeWithTag("object_ind_vis_cat_rsi").performClick()
+        composeRule.onNodeWithTag("object_ind_up_cat_rsi").performClick()
+        composeRule.onNodeWithTag("object_ind_down_cat_rsi").performClick()
+        composeRule.onNodeWithTag("object_ind_delete_builtin_ema").performClick()
+        composeRule.waitForIdle()
+        assertEquals("cat_rsi", toggledIndVisId)
+        assertEquals(listOf("cat_rsi" to -1, "cat_rsi" to 1), movedSubpanes)
+        assertEquals("builtin_ema", removedIndId)
+
+        composeRule.onNodeWithTag("objects_tab_DRAWINGS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("object_vis_obj_trend_1").performClick()
+        composeRule.waitForIdle()
+        assertEquals("obj_trend_1", toggledDrawVisId)
+
+        // Open indicator settings automatically dismisses Object Tree modal scrim
+        composeRule.onNodeWithTag("objects_tab_INDICATORS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("object_ind_settings_cat_rsi").performClick()
+        composeRule.waitForIdle()
+        assertEquals("cat_rsi", settingsOpenedId)
+        assertFalse(showObjectTree)
+
+        // Verify QuickEditBar hide + dynamic line alert on TREND_LINE
+        composeRule.onNodeWithTag("quick_edit_hide_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("quick_edit_trend_alert_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(quickHiddenToggled)
+        assertTrue(drawingAlertCreated)
+
+        // Switch selection to LONG_POSITION and verify TP / SL quick alert pills
+        selectedDrawing = longPosDrawing
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_edit_tp_alert_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("quick_edit_sl_alert_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(2, targetAlerts.size)
+        assertEquals("PRICE_ABOVE", targetAlerts[0].first)
+        assertEquals(63_000.0, targetAlerts[0].second, 0.01)
+        assertEquals("PRICE_BELOW", targetAlerts[1].first)
+        assertEquals(58_500.0, targetAlerts[1].second, 0.01)
+    }
 }
 
 

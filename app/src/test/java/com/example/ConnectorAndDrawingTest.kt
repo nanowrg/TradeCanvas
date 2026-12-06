@@ -1080,4 +1080,96 @@ class ConnectorAndDrawingTest {
         assertEquals(110.0, weakNear.first, 1e-6)
         assertEquals("H", weakNear.second)
     }
+
+    @Test
+    fun module5_subpaneHitTestingHiddenStateAndLinePriceEval() {
+        val tf = 300_000L
+        val base = 1_700_000_000_000L
+        val candles = (0 until 20).map { i ->
+            Candle(base + i * tf, 100.0 + i, 105.0 + i, 95.0 + i, 102.0 + i, 20.0, true)
+        }
+        val vp = ChartViewportState(rightOffsetBars = 2f, barSpacingPx = 20f, autoFit = true)
+        val geo = ChartGeometry.compute(
+            candles = candles,
+            viewport = vp,
+            plotLeft = 0f,
+            plotRight = 500f,
+            mainTop = 0f,
+            mainBottom = 400f,
+            subTop = 430f,
+            subBottom = 550f
+        )
+
+        // 1. DrawingStyleConfig.isHidden JSON round-trip
+        val hiddenCfg = DrawingStyleConfig(isHidden = true, fillAlpha = 0.25f)
+        val decodedHidden = DrawingStyleConfig.fromJson(hiddenCfg.toJson())
+        assertTrue(decodedHidden.isHidden)
+        assertEquals(0.25f, decodedHidden.fillAlpha, 1e-3f)
+
+        // 2. Dynamic line price evaluation across tools & time extrapolation
+        val t0 = candles[2].openTimeMs
+        val t2 = candles[4].openTimeMs
+        val t4 = candles[6].openTimeMs
+        val t6 = candles[8].openTimeMs
+        val tBefore = candles[1].openTimeMs
+        assertEquals(120.0, DrawingMath.evaluateDrawingLinePriceAtTime(DrawingToolType.TREND_LINE, t0, 100.0, t4, 140.0, t2)!!, 1e-6)
+        assertNull(DrawingMath.evaluateDrawingLinePriceAtTime(DrawingToolType.TREND_LINE, t0, 100.0, t4, 140.0, t6))
+        assertEquals(160.0, DrawingMath.evaluateDrawingLinePriceAtTime(DrawingToolType.RAY, t0, 100.0, t4, 140.0, t6)!!, 1e-6)
+        assertNull(DrawingMath.evaluateDrawingLinePriceAtTime(DrawingToolType.RAY, t0, 100.0, t4, 140.0, tBefore))
+        assertEquals(90.0, DrawingMath.evaluateDrawingLinePriceAtTime(DrawingToolType.EXTENDED_LINE, t0, 100.0, t4, 140.0, tBefore)!!, 1e-6)
+        assertEquals(100.0, DrawingMath.evaluateDrawingLinePriceAtTime(DrawingToolType.HORIZONTAL_LINE, t0, 100.0, t0, 100.0, tBefore)!!, 1e-6)
+        assertNull(DrawingMath.evaluateDrawingLinePriceAtTime(DrawingToolType.HORIZONTAL_RAY, t0, 100.0, t0, 100.0, tBefore))
+        assertEquals(100.0, DrawingMath.evaluateDrawingLinePriceAtTime(DrawingToolType.HORIZONTAL_RAY, t0, 100.0, t0, 100.0, t6)!!, 1e-6)
+
+        // 3. Hidden drawings are skipped & subpane drawings map via SubpaneSlotGeometry
+        val slot = SubpaneSlotGeometry(
+            scriptId = "cat_rsi",
+            title = "RSI",
+            top = 430f,
+            bottom = 550f,
+            minVal = 0.0,
+            maxVal = 100.0,
+            isZeroBased = false
+        )
+        val subDrawing = ChartDrawingEntity(
+            id = "sub_line_1",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.HORIZONTAL_LINE.name,
+            timeMs1 = candles[4].openTimeMs,
+            price1 = 70.0,
+            timeMs2 = candles[12].openTimeMs,
+            price2 = 70.0,
+            colorHex = 0xFFCCFF00L,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "",
+            createdAtMs = 1L,
+            paneId = "cat_rsi"
+        )
+        val subTouchY = slot.valueToY(70.0)
+        val subTouchX = geo.barToX(8f)
+        assertNull(DrawingMath.hitTestDrawings(listOf(subDrawing), Offset(subTouchX, subTouchY), candles, geo, tf))
+        val subHit = DrawingMath.hitTestDrawings(
+            drawings = listOf(subDrawing),
+            touch = Offset(subTouchX, subTouchY),
+            candles = candles,
+            geo = geo,
+            timeframeMs = tf,
+            subpaneSlots = listOf(slot)
+        )
+        assertEquals("sub_line_1", subHit?.drawingId)
+
+        val hiddenDrawing = subDrawing.copy(id = "sub_hidden", styleConfigJson = hiddenCfg.toJson())
+        assertNull(
+            DrawingMath.hitTestDrawings(
+                drawings = listOf(hiddenDrawing),
+                touch = Offset(subTouchX, subTouchY),
+                candles = candles,
+                geo = geo,
+                timeframeMs = tf,
+                subpaneSlots = listOf(slot)
+            )
+        )
+    }
 }

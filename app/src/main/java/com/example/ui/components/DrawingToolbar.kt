@@ -98,6 +98,7 @@ import androidx.compose.material.icons.rounded.Repeat
 import androidx.compose.material.icons.rounded.Schedule
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Sell
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SquareFoot
 import androidx.compose.material.icons.rounded.StackedLineChart
 import androidx.compose.material.icons.rounded.Straighten
@@ -150,6 +151,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
 import com.example.data.local.ChartDrawingEntity
+import com.example.engine.pine.IndicatorRenderModel
 import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.AppLanguage
 import com.example.i18n.AppStrings
@@ -1490,12 +1492,16 @@ fun DrawingQuickEditBar(
     onDismissSelection: () -> Unit,
     onNudge: (deltaBars: Int, deltaTicks: Int) -> Unit = { _, _ -> },
     onCreateAlertAtDrawing: (Double) -> Unit = {},
+    onToggleHidden: () -> Unit = {},
+    onCreateDrawingAlert: () -> Unit = {},
+    onCreateTargetAlert: (conditionType: String, price: Double) -> Unit = { _, _ -> },
     onOpenTemplates: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     val style = DrawingLineStyle.fromName(drawing.lineStyle)
+    val styleCfg = remember(drawing.styleConfigJson) { DrawingStyleConfig.fromJson(drawing.styleConfigJson) }
     val tool = DrawingToolType.fromName(drawing.toolType)
     val effectivelyLocked = drawing.isLocked || globalLocked
 
@@ -1535,14 +1541,36 @@ fun DrawingQuickEditBar(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
             verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            if (metricSummary.isNotBlank()) {
-                Text(
-                    text = metricSummary,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = if (effectivelyLocked) WarnOrange else palette.accent,
-                    fontWeight = FontWeight.Bold,
-                    modifier = Modifier.testTag("quick_edit_metric_summary")
-                )
+            if (metricSummary.isNotBlank() || drawing.paneId != "main") {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (metricSummary.isNotBlank()) {
+                        Text(
+                            text = metricSummary,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (effectivelyLocked) WarnOrange else palette.accent,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier.testTag("quick_edit_metric_summary")
+                        )
+                    }
+                    if (drawing.paneId != "main") {
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.accentDim)
+                                .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(6.dp))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = "${strings.paneSubLabel}: ${drawing.paneId}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.accent
+                            )
+                        }
+                    }
+                }
             }
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -1625,8 +1653,33 @@ fun DrawingQuickEditBar(
                     }
                 }
 
+                // 1-tap Hide / Show drawing
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .testTag("quick_edit_hide_button")
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (styleCfg.isHidden) palette.accentDim else palette.card)
+                        .border(1.dp, if (styleCfg.isHidden) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                        .clickable { onToggleHidden() }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    Icon(
+                        if (styleCfg.isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                        contentDescription = if (styleCfg.isHidden) strings.drawShowDrawing else strings.drawHideDrawing,
+                        tint = if (styleCfg.isHidden) palette.accent else palette.textSecondary,
+                        modifier = Modifier.size(13.dp)
+                    )
+                    Spacer(Modifier.width(3.dp))
+                    Text(
+                        text = if (styleCfg.isHidden) strings.drawShowDrawing else strings.drawHideDrawing,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (styleCfg.isHidden) palette.accent else palette.textPrimary
+                    )
+                }
+
                 // 1-tap Alert at drawing level
-                if (tool != DrawingToolType.VERTICAL_LINE && tool != DrawingToolType.DATE_RANGE) {
+                if (drawing.paneId == "main" && tool != DrawingToolType.VERTICAL_LINE && tool != DrawingToolType.DATE_RANGE) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -1640,6 +1693,76 @@ fun DrawingQuickEditBar(
                         Icon(Icons.Rounded.AddAlert, contentDescription = strings.drawAddAlertHere, tint = WarnOrange, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(3.dp))
                         Text(strings.drawAddAlertHere, style = MaterialTheme.typography.labelSmall, color = WarnOrange, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Dynamic alert on sloped trendline / ray / channel
+                val supportsLineAlert = drawing.paneId == "main" && (
+                    tool == DrawingToolType.TREND_LINE ||
+                        tool == DrawingToolType.RAY ||
+                        tool == DrawingToolType.EXTENDED_LINE ||
+                        tool == DrawingToolType.INFO_LINE ||
+                        tool == DrawingToolType.TREND_ANGLE ||
+                        tool == DrawingToolType.ARROW_LINE ||
+                        tool == DrawingToolType.HORIZONTAL_RAY ||
+                        tool == DrawingToolType.PARALLEL_CHANNEL
+                    )
+                if (supportsLineAlert) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .testTag("quick_edit_trend_alert_button")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.accentDim)
+                            .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .clickable { onCreateDrawingAlert() }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Icon(Icons.Rounded.NotificationsActive, contentDescription = strings.drawAddLineAlert, tint = palette.accent, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(strings.drawAddLineAlert, style = MaterialTheme.typography.labelSmall, color = palette.accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // Quick TP / SL alerts on Long/Short Position
+                if (drawing.paneId == "main" && (tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION)) {
+                    val isLongPos = tool == DrawingToolType.LONG_POSITION
+                    val (slTarget, tpTarget) = DrawingMath.computeLongShortTargets(
+                        isLongPos,
+                        drawing.price1,
+                        drawing.price2,
+                        drawing.price3,
+                        minTick
+                    )
+                    val tpCond = if (tpTarget >= drawing.price1) "PRICE_ABOVE" else "PRICE_BELOW"
+                    val slCond = if (slTarget <= drawing.price1) "PRICE_BELOW" else "PRICE_ABOVE"
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .testTag("quick_edit_tp_alert_button")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.bull.copy(alpha = 0.16f))
+                            .border(1.dp, palette.bull.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .clickable { onCreateTargetAlert(tpCond, tpTarget) }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Icon(Icons.Rounded.AddAlert, contentDescription = strings.drawTpAlertShort, tint = palette.bull, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(strings.drawTpAlertShort, style = MaterialTheme.typography.labelSmall, color = palette.bull, fontWeight = FontWeight.Bold)
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .testTag("quick_edit_sl_alert_button")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.bear.copy(alpha = 0.16f))
+                            .border(1.dp, palette.bear.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .clickable { onCreateTargetAlert(slCond, slTarget) }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Icon(Icons.Rounded.AddAlert, contentDescription = strings.drawSlAlertShort, tint = palette.bear, modifier = Modifier.size(13.dp))
+                        Spacer(Modifier.width(3.dp))
+                        Text(strings.drawSlAlertShort, style = MaterialTheme.typography.labelSmall, color = palette.bear, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -2472,11 +2595,20 @@ fun DrawingObjectsListDialog(
     onToggleLock: (String) -> Unit,
     onDelete: (String) -> Unit,
     onMoveZOrder: (String, Int) -> Unit = { _, _ -> },
+    indicators: List<IndicatorRenderModel> = emptyList(),
+    hiddenIndicatorIds: Set<String> = emptySet(),
+    subpaneOrder: List<String> = emptyList(),
+    onToggleDrawingVisibility: (String) -> Unit = {},
+    onToggleIndicatorVisibility: (String) -> Unit = {},
+    onMoveSubpaneIndicator: (String, Int) -> Unit = { _, _ -> },
+    onOpenIndicatorSettings: (String) -> Unit = {},
+    onRemoveIndicator: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     var searchQuery by remember { mutableStateOf("") }
+    var activeTab by remember { mutableIntStateOf(0) } // 0 = All, 1 = Drawings, 2 = Indicators
 
     val filteredDrawings = remember(drawings, searchQuery, strings, minTick) {
         val rev = drawings.reversed()
@@ -2489,7 +2621,29 @@ fun DrawingObjectsListDialog(
             val priceStr = PineTechnicalLib.formatPrice(item.price1, minTick)
             meta.label.contains(q, ignoreCase = true) ||
                 note.contains(q, ignoreCase = true) ||
-                priceStr.contains(q, ignoreCase = true)
+                priceStr.contains(q, ignoreCase = true) ||
+                item.paneId.contains(q, ignoreCase = true)
+        }
+    }
+
+    val orderedIndicators = remember(indicators, subpaneOrder) {
+        val overlays = indicators.filter { !it.hasSubpane }
+        val subs = indicators.filter { it.hasSubpane }
+        val orderedSubs = if (subpaneOrder.isEmpty()) subs else {
+            val byId = subs.associateBy { it.scriptId }
+            val head = subpaneOrder.mapNotNull { byId[it] }
+            val tail = subs.filter { it.scriptId !in subpaneOrder }
+            head + tail
+        }
+        overlays + orderedSubs
+    }
+
+    val filteredIndicators = remember(orderedIndicators, searchQuery, strings) {
+        val q = searchQuery.trim()
+        if (q.isEmpty()) orderedIndicators
+        else orderedIndicators.filter { m ->
+            val paneLabel = if (m.hasSubpane) strings.paneSubLabel else strings.paneMainLabel
+            m.scriptTitle.contains(q, ignoreCase = true) || paneLabel.contains(q, ignoreCase = true)
         }
     }
 
@@ -2514,7 +2668,7 @@ fun DrawingObjectsListDialog(
             shape = RoundedCornerShape(16.dp),
             shadowElevation = 10.dp,
             modifier = Modifier
-                .widthIn(min = 280.dp, max = 440.dp)
+                .widthIn(min = 280.dp, max = 460.dp)
                 .fillMaxWidth()
                 .border(1.dp, palette.border, RoundedCornerShape(16.dp))
                 .clickable(
@@ -2534,7 +2688,7 @@ fun DrawingObjectsListDialog(
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Text(
-                        text = "${strings.drawObjectsListTitle} (${drawings.size})",
+                        text = "${strings.drawObjectsListTitle} (${drawings.size + indicators.size})",
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.textPrimary,
                         fontWeight = FontWeight.Bold
@@ -2548,6 +2702,32 @@ fun DrawingObjectsListDialog(
                             contentDescription = "Close",
                             tint = palette.textSecondary,
                             modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+
+                // Category tabs: All / Drawings / Indicators
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
+                ) {
+                    val tabs = listOf(
+                        Triple(0, "${strings.objectsTabAll} (${drawings.size + indicators.size})", "objects_tab_ALL"),
+                        Triple(1, "${strings.objectsTabDrawings} (${drawings.size})", "objects_tab_DRAWINGS"),
+                        Triple(2, "${strings.objectsTabIndicators} (${indicators.size})", "objects_tab_INDICATORS")
+                    )
+                    tabs.forEach { (idx, label, tag) ->
+                        FilterChip(
+                            selected = activeTab == idx,
+                            onClick = { activeTab = idx },
+                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = palette.accentDim,
+                                selectedLabelColor = palette.accent
+                            ),
+                            modifier = Modifier.testTag(tag)
                         )
                     }
                 }
@@ -2604,7 +2784,7 @@ fun DrawingObjectsListDialog(
                     }
                 }
 
-                if (drawings.isNotEmpty()) {
+                if (drawings.isNotEmpty() || indicators.isNotEmpty()) {
                     OutlinedTextField(
                         value = searchQuery,
                         onValueChange = { searchQuery = it },
@@ -2625,161 +2805,314 @@ fun DrawingObjectsListDialog(
                     )
                 }
 
-                if (filteredDrawings.isEmpty()) {
-                    Text(strings.drawObjectsEmpty, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
+                val showDrawings = activeTab == 0 || activeTab == 1
+                val showIndicators = activeTab == 0 || activeTab == 2
+                val visibleDrawingsCount = if (showDrawings) filteredDrawings.size else 0
+                val visibleIndicatorsCount = if (showIndicators) filteredIndicators.size else 0
+
+                if (visibleDrawingsCount == 0 && visibleIndicatorsCount == 0) {
+                    val emptyMsg = if (activeTab == 2) strings.indObjectsEmpty else strings.drawObjectsEmpty
+                    Text(emptyMsg, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
                 } else {
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .heightIn(max = 320.dp),
+                            .heightIn(max = 340.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        items(filteredDrawings, key = { it.id }) { item ->
-                            val tool = DrawingToolType.fromName(item.toolType)
-                            val meta = drawingToolUiMeta(tool, strings)
-                            val isSel = item.id == selectedDrawingId
-                            val note = DrawingMath.extractDisplayLabel(item.labelText)
-                            val priceSummary = if (tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION) {
-                                val (sl, tp) = DrawingMath.computeLongShortTargets(
-                                    tool == DrawingToolType.LONG_POSITION,
-                                    item.price1,
-                                    item.price2,
-                                    item.price3,
-                                    minTick
-                                )
-                                "${PineTechnicalLib.formatPrice(item.price1, minTick)} · ${DrawingMath.formatRR(item.price1, sl, tp)}"
-                            } else if (!tool.isSinglePoint && item.price2 != item.price1) {
-                                "${PineTechnicalLib.formatPrice(item.price1, minTick)} → ${PineTechnicalLib.formatPrice(item.price2, minTick)}"
-                            } else {
-                                PineTechnicalLib.formatPrice(item.price1, minTick)
-                            }
-                            val titleLine = if (note.isNotBlank()) "${meta.label} · $note" else meta.label
+                        if (showIndicators) {
+                            items(filteredIndicators, key = { "ind_${it.scriptId}" }) { model ->
+                                val isHiddenInd = model.scriptId in hiddenIndicatorIds
+                                val firstPlot = model.overlayPlots.firstOrNull { it.visible }
+                                    ?: model.subpanePlots.firstOrNull { it.visible }
+                                    ?: model.overlayPlots.firstOrNull()
+                                    ?: model.subpanePlots.firstOrNull()
+                                val dotColor = firstPlot?.defaultColor ?: palette.accent
+                                val paneTag = if (model.hasSubpane) strings.paneSubLabel else strings.paneMainLabel
+                                val plotCount = model.overlayPlots.size + model.subpanePlots.size
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("object_row_${item.id}")
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isSel) palette.accentDim else palette.card)
-                                    .border(1.dp, if (isSel) palette.accent else palette.border, RoundedCornerShape(10.dp))
-                                    .clickable {
-                                        onSelect(item.id)
-                                        onDismiss()
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("object_ind_row_${model.scriptId}")
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.card)
+                                        .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isHiddenInd) palette.textMuted else dotColor)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(
+                                        Icons.Rounded.StackedLineChart,
+                                        contentDescription = model.scriptTitle,
+                                        tint = if (isHiddenInd) palette.textMuted else palette.accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = model.scriptTitle,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isHiddenInd) palette.textMuted else palette.textPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                        Text(
+                                            text = "$paneTag · $plotCount plots",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.textSecondary,
+                                            maxLines = 1
+                                        )
                                     }
-                                    .padding(horizontal = 8.dp, vertical = 6.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(10.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(item.colorHex))
-                                )
-                                Spacer(Modifier.width(6.dp))
-                                Icon(meta.icon, contentDescription = meta.label, tint = if (isSel) palette.accent else palette.textSecondary, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = titleLine,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = palette.textPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1
-                                    )
-                                    val tfTags = DrawingJsonCodec.decodeTimeframeVisibility(item.timeframeVisibilityJson)
-                                    val tfBadge = if (tfTags.isNotEmpty()) " · TF:${tfTags.joinToString(",")}" else ""
-                                    Text(
-                                        text = "$priceSummary · Z:${item.zOrder}$tfBadge",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.textSecondary,
-                                        maxLines = 1
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onMoveZOrder(item.id, 1) },
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .testTag("object_z_up_${item.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.KeyboardArrowUp,
-                                        contentDescription = strings.drawLayerFrontBtn,
-                                        tint = palette.textSecondary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = { onMoveZOrder(item.id, -1) },
-                                    modifier = Modifier
-                                        .size(26.dp)
-                                        .testTag("object_z_down_${item.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.KeyboardArrowDown,
-                                        contentDescription = strings.drawLayerBackBtn,
-                                        tint = palette.textSecondary,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                                IconButton(
-                                    onClick = {
-                                        onJumpToDrawing(item.id)
-                                        onDismiss()
-                                    },
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .testTag("object_jump_${item.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.CenterFocusStrong,
-                                        contentDescription = strings.drawLocateOnChartDesc,
-                                        tint = palette.accent,
-                                        modifier = Modifier.size(14.dp)
-                                    )
-                                }
-                                if (!tool.isFreehand) {
+                                    IconButton(
+                                        onClick = { onToggleIndicatorVisibility(model.scriptId) },
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .testTag("object_ind_vis_${model.scriptId}")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isHiddenInd) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (isHiddenInd) strings.drawShowDrawing else strings.drawHideDrawing,
+                                            tint = if (isHiddenInd) palette.textMuted else palette.accent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                    if (model.hasSubpane) {
+                                        IconButton(
+                                            onClick = { onMoveSubpaneIndicator(model.scriptId, -1) },
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .testTag("object_ind_up_${model.scriptId}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                                contentDescription = strings.drawLayerFrontBtn,
+                                                tint = palette.textSecondary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                        IconButton(
+                                            onClick = { onMoveSubpaneIndicator(model.scriptId, 1) },
+                                            modifier = Modifier
+                                                .size(26.dp)
+                                                .testTag("object_ind_down_${model.scriptId}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                contentDescription = strings.drawLayerBackBtn,
+                                                tint = palette.textSecondary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
                                     IconButton(
                                         onClick = {
                                             onDismiss()
-                                            onEditLabel(item.id)
+                                            onOpenIndicatorSettings(model.scriptId)
                                         },
                                         modifier = Modifier
                                             .size(28.dp)
-                                            .testTag("object_label_${item.id}")
+                                            .testTag("object_ind_settings_${model.scriptId}")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Edit,
-                                            contentDescription = strings.drawEditLabel,
+                                            imageVector = Icons.Rounded.Settings,
+                                            contentDescription = model.scriptTitle,
                                             tint = palette.textSecondary,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }
+                                    IconButton(
+                                        onClick = { onRemoveIndicator(model.scriptId) },
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .testTag("object_ind_delete_${model.scriptId}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Delete,
+                                            contentDescription = strings.drawDeleteSelected,
+                                            tint = palette.bear,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                 }
-                                IconButton(
-                                    onClick = { onToggleLock(item.id) },
-                                    modifier = Modifier
-                                        .size(28.dp)
-                                        .testTag("object_lock_${item.id}")
-                                ) {
-                                    Icon(
-                                        imageVector = if (item.isLocked || lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                        contentDescription = if (item.isLocked || lockAllDrawings) strings.drawUnlock else strings.drawLock,
-                                        tint = if (item.isLocked || lockAllDrawings) WarnOrange else palette.textMuted,
-                                        modifier = Modifier.size(14.dp)
+                            }
+                        }
+
+                        if (showDrawings) {
+                            items(filteredDrawings, key = { it.id }) { item ->
+                                val tool = DrawingToolType.fromName(item.toolType)
+                                val meta = drawingToolUiMeta(tool, strings)
+                                val isSel = item.id == selectedDrawingId
+                                val styleCfgItem = DrawingStyleConfig.fromJson(item.styleConfigJson)
+                                val isHiddenItem = styleCfgItem.isHidden
+                                val note = DrawingMath.extractDisplayLabel(item.labelText)
+                                val priceSummary = if (tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION) {
+                                    val (sl, tp) = DrawingMath.computeLongShortTargets(
+                                        tool == DrawingToolType.LONG_POSITION,
+                                        item.price1,
+                                        item.price2,
+                                        item.price3,
+                                        minTick
                                     )
+                                    "${PineTechnicalLib.formatPrice(item.price1, minTick)} · ${DrawingMath.formatRR(item.price1, sl, tp)}"
+                                } else if (!tool.isSinglePoint && item.price2 != item.price1) {
+                                    "${PineTechnicalLib.formatPrice(item.price1, minTick)} → ${PineTechnicalLib.formatPrice(item.price2, minTick)}"
+                                } else {
+                                    PineTechnicalLib.formatPrice(item.price1, minTick)
                                 }
-                                IconButton(
-                                    onClick = { onDelete(item.id) },
+                                val titleLine = if (note.isNotBlank()) "${meta.label} · $note" else meta.label
+
+                                Row(
                                     modifier = Modifier
-                                        .size(28.dp)
-                                        .testTag("object_delete_${item.id}")
+                                        .fillMaxWidth()
+                                        .testTag("object_row_${item.id}")
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (isSel) palette.accentDim else palette.card)
+                                        .border(1.dp, if (isSel) palette.accent else palette.border, RoundedCornerShape(10.dp))
+                                        .clickable {
+                                            onSelect(item.id)
+                                            onDismiss()
+                                        }
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(
-                                        Icons.Rounded.Delete,
-                                        contentDescription = strings.drawDeleteSelected,
-                                        tint = palette.bear,
-                                        modifier = Modifier.size(14.dp)
+                                    Box(
+                                        modifier = Modifier
+                                            .size(10.dp)
+                                            .clip(CircleShape)
+                                            .background(if (isHiddenItem) palette.textMuted else Color(item.colorHex))
                                     )
+                                    Spacer(Modifier.width(6.dp))
+                                    Icon(
+                                        meta.icon,
+                                        contentDescription = meta.label,
+                                        tint = if (isHiddenItem) palette.textMuted else if (isSel) palette.accent else palette.textSecondary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(6.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = titleLine,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = if (isHiddenItem) palette.textMuted else palette.textPrimary,
+                                            fontWeight = FontWeight.Bold,
+                                            maxLines = 1
+                                        )
+                                        val tfTags = DrawingJsonCodec.decodeTimeframeVisibility(item.timeframeVisibilityJson)
+                                        val tfBadge = if (tfTags.isNotEmpty()) " · TF:${tfTags.joinToString(",")}" else ""
+                                        val paneBadge = if (item.paneId != "main") " · ${strings.paneSubLabel}:${item.paneId}" else ""
+                                        Text(
+                                            text = "$priceSummary · Z:${item.zOrder}$tfBadge$paneBadge",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.textSecondary,
+                                            maxLines = 1
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onToggleDrawingVisibility(item.id) },
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .testTag("object_vis_${item.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isHiddenItem) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (isHiddenItem) strings.drawShowDrawing else strings.drawHideDrawing,
+                                            tint = if (isHiddenItem) palette.textMuted else palette.accent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onMoveZOrder(item.id, 1) },
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .testTag("object_z_up_${item.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                                            contentDescription = strings.drawLayerFrontBtn,
+                                            tint = palette.textSecondary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onMoveZOrder(item.id, -1) },
+                                        modifier = Modifier
+                                            .size(26.dp)
+                                            .testTag("object_z_down_${item.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            contentDescription = strings.drawLayerBackBtn,
+                                            tint = palette.textSecondary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = {
+                                            onJumpToDrawing(item.id)
+                                            onDismiss()
+                                        },
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .testTag("object_jump_${item.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.CenterFocusStrong,
+                                            contentDescription = strings.drawLocateOnChartDesc,
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                    if (!tool.isFreehand) {
+                                        IconButton(
+                                            onClick = {
+                                                onDismiss()
+                                                onEditLabel(item.id)
+                                            },
+                                            modifier = Modifier
+                                                .size(28.dp)
+                                                .testTag("object_label_${item.id}")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Edit,
+                                                contentDescription = strings.drawEditLabel,
+                                                tint = palette.textSecondary,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                        }
+                                    }
+                                    IconButton(
+                                        onClick = { onToggleLock(item.id) },
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .testTag("object_lock_${item.id}")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (item.isLocked || lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                            contentDescription = if (item.isLocked || lockAllDrawings) strings.drawUnlock else strings.drawLock,
+                                            tint = if (item.isLocked || lockAllDrawings) WarnOrange else palette.textMuted,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
+                                    IconButton(
+                                        onClick = { onDelete(item.id) },
+                                        modifier = Modifier
+                                            .size(28.dp)
+                                            .testTag("object_delete_${item.id}")
+                                    ) {
+                                        Icon(
+                                            Icons.Rounded.Delete,
+                                            contentDescription = strings.drawDeleteSelected,
+                                            tint = palette.bear,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                    }
                                 }
                             }
                         }

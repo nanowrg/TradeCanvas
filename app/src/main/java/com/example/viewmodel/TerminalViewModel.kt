@@ -536,6 +536,21 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     if (alertEvent != null) {
                         _uiState.update { it.copy(latestAlertBanner = alertEvent) }
                     }
+                    if (mergedCandles.size >= 2) {
+                        val drawEvent = alertDispatcher.evaluateDrawingAlerts(
+                            providerId = providerId,
+                            providerShortName = meta.providerShortName,
+                            symbol = meta.symbol,
+                            candles = mergedCandles,
+                            drawings = currentDrawings.value,
+                            webhookUrl = prefs.webhookUrl,
+                            soundEnabled = prefs.alertSoundEnabled,
+                            vibrateEnabled = prefs.alertVibrateEnabled
+                        )
+                        if (drawEvent != null) {
+                            _uiState.update { it.copy(latestAlertBanner = drawEvent) }
+                        }
+                    }
                     lastTickPrice = latestBar.close
                 }
                 evalRequests.trySend(Unit)
@@ -1475,6 +1490,17 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun toggleDrawingLockById(id: String) {
         val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
         val updated = existing.copy(isLocked = !existing.isLocked)
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun toggleDrawingVisibilityById(id: String) {
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val cfg = DrawingStyleConfig.fromJson(existing.styleConfigJson)
+        val updated = existing.copy(styleConfigJson = cfg.copy(isHidden = !cfg.isHidden).toJson())
         pushUndo(DrawingUndoAction.Updated(existing, updated))
         viewModelScope.launch(Dispatchers.IO) {
             db.drawingDao().upsert(updated)
@@ -2573,10 +2599,27 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun addDrawingAlert(drawing: ChartDrawingEntity, conditionType: String = "DRAWING_CROSS") {
+        val state = _uiState.value
+        val meta = state.activeSymbolMeta
+        if (drawing.paneId != "main") return
+        val msgPrefix = if (state.prefs.language == AppLanguage.ES) "Alerta en dibujo:" else "Drawing alert:"
+        val formatted = com.example.engine.pine.PineTechnicalLib.formatPrice(drawing.price1, meta.minTick)
+        viewModelScope.launch {
+            alertDispatcher.addDrawingRule(
+                providerId = meta.providerId,
+                symbol = meta.symbol,
+                conditionType = conditionType,
+                drawing = drawing
+            )
+            _uiState.update { it.copy(toastMessage = "$msgPrefix $formatted", hasUnsavedSessionChanges = true) }
+        }
+    }
+
     fun updateAlertRule(rule: AlertRuleEntity, conditionType: String, newThreshold: Double?) {
-        val isPrice = !AlertDispatcher.isIndicatorCondition(conditionType)
+        val isPrice = !AlertDispatcher.isIndicatorCondition(conditionType) && !AlertDispatcher.isDrawingCondition(conditionType)
         if (isPrice && (newThreshold == null || newThreshold <= 0.0)) return
-        if (!isPrice && !AlertDispatcher.isPriceCrossIndicatorCondition(conditionType) && newThreshold == null) return
+        if (!isPrice && !AlertDispatcher.isPriceCrossIndicatorCondition(conditionType) && !AlertDispatcher.isDrawingCondition(conditionType) && newThreshold == null) return
         viewModelScope.launch(Dispatchers.IO) {
             db.alertDao().upsertRule(
                 rule.copy(

@@ -325,7 +325,8 @@ data class DrawingStyleConfig(
     val showMidline: Boolean = true,
     val showLabels: Boolean = true,
     val fibPresetId: String = "STANDARD",
-    val customFibLevels: List<Double> = emptyList()
+    val customFibLevels: List<Double> = emptyList(),
+    val isHidden: Boolean = false
 ) {
     fun effectiveFibLevels(isExtension: Boolean = false): List<Double> {
         if (customFibLevels.isNotEmpty()) return customFibLevels
@@ -337,7 +338,7 @@ data class DrawingStyleConfig(
         val alphaStr = String.format(Locale.US, "%.2f", fillAlpha.coerceIn(0f, 0.85f))
         val safePreset = fibPresetId.replace("\"", "").ifBlank { "STANDARD" }
         val levelsStr = customFibLevels.joinToString(",") { String.format(Locale.US, "%.4f", it) }
-        return "{\"fillAlpha\":$alphaStr,\"extendLeft\":$extendLeft,\"extendRight\":$extendRight,\"showMidline\":$showMidline,\"showLabels\":$showLabels,\"fibPresetId\":\"$safePreset\",\"customFibLevels\":[$levelsStr]}"
+        return "{\"fillAlpha\":$alphaStr,\"extendLeft\":$extendLeft,\"extendRight\":$extendRight,\"showMidline\":$showMidline,\"showLabels\":$showLabels,\"fibPresetId\":\"$safePreset\",\"customFibLevels\":[$levelsStr],\"isHidden\":$isHidden}"
     }
 
     companion object {
@@ -348,6 +349,7 @@ data class DrawingStyleConfig(
         private val showLabelsRx = Regex("\"showLabels\"\\s*:\\s*(true|false)")
         private val fibPresetRx = Regex("\"fibPresetId\"\\s*:\\s*\"([^\"]+)\"")
         private val customFibRx = Regex("\"customFibLevels\"\\s*:\\s*\\[([^\\]]*)\\]")
+        private val isHiddenRx = Regex("\"isHidden\"\\s*:\\s*(true|false)")
 
         fun fromJson(raw: String): DrawingStyleConfig {
             if (raw.isBlank() || raw == "{}") return DrawingStyleConfig()
@@ -357,6 +359,7 @@ data class DrawingStyleConfig(
             val showMidline = showMidlineRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
             val showLabels = showLabelsRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
             val fibPresetId = fibPresetRx.find(raw)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "STANDARD"
+            val isHidden = isHiddenRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: false
             val customFibLevels = customFibRx.find(raw)?.groupValues?.getOrNull(1)
                 ?.split(',')
                 ?.mapNotNull { it.trim().toDoubleOrNull()?.takeIf { d -> d.isFinite() } }
@@ -370,7 +373,8 @@ data class DrawingStyleConfig(
                 showMidline = showMidline,
                 showLabels = showLabels,
                 fibPresetId = fibPresetId,
-                customFibLevels = customFibLevels
+                customFibLevels = customFibLevels,
+                isHidden = isHidden
             )
         }
     }

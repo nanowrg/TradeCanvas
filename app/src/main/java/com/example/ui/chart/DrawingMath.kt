@@ -630,6 +630,76 @@ object DrawingMath {
         val anchorIndex: Int // 0 = whole drawing, 1..N = vertex/anchor handle
     )
 
+    fun evaluateDrawingLinePriceAtTime(
+        tool: DrawingToolType,
+        timeMs1: Long,
+        price1: Double,
+        timeMs2: Long,
+        price2: Double,
+        queryTimeMs: Long
+    ): Double? {
+        if (!price1.isFinite()) return null
+        return when (tool) {
+            DrawingToolType.HORIZONTAL_LINE -> price1
+            DrawingToolType.HORIZONTAL_RAY -> if (queryTimeMs >= timeMs1) price1 else null
+            DrawingToolType.RAY -> {
+                if (!price2.isFinite()) return null
+                val dt = timeMs2 - timeMs1
+                if (dt == 0L) {
+                    if (queryTimeMs == timeMs1) price1 else null
+                } else {
+                    val forward = if (dt > 0L) queryTimeMs >= timeMs1 else queryTimeMs <= timeMs1
+                    if (!forward) null
+                    else price1 + (price2 - price1) * ((queryTimeMs - timeMs1).toDouble() / dt.toDouble())
+                }
+            }
+            DrawingToolType.EXTENDED_LINE -> {
+                if (!price2.isFinite()) return null
+                val dt = timeMs2 - timeMs1
+                if (dt == 0L) price1
+                else price1 + (price2 - price1) * ((queryTimeMs - timeMs1).toDouble() / dt.toDouble())
+            }
+            DrawingToolType.TREND_LINE,
+            DrawingToolType.TREND_ANGLE,
+            DrawingToolType.INFO_LINE,
+            DrawingToolType.ARROW_LINE,
+            DrawingToolType.PARALLEL_CHANNEL,
+            DrawingToolType.FIB_CHANNEL,
+            DrawingToolType.DISJOINT_CHANNEL,
+            DrawingToolType.FLAT_TOP_BOTTOM_CHANNEL,
+            DrawingToolType.REGRESSION_CHANNEL -> {
+                if (!price2.isFinite()) return null
+                val minT = min(timeMs1, timeMs2)
+                val maxT = max(timeMs1, timeMs2)
+                if (queryTimeMs < minT || queryTimeMs > maxT) return null
+                val dt = timeMs2 - timeMs1
+                if (dt == 0L) price1
+                else price1 + (price2 - price1) * ((queryTimeMs - timeMs1).toDouble() / dt.toDouble())
+            }
+            else -> null
+        }
+    }
+
+    private data class PaneHitMapping(
+        val top: Float,
+        val bottom: Float,
+        val priceToY: (Double) -> Float
+    )
+
+    private fun resolvePaneHitMapping(
+        drawing: ChartDrawingEntity,
+        geo: ChartGeometry,
+        subpaneSlots: List<SubpaneSlotGeometry>
+    ): PaneHitMapping? {
+        if (DrawingStyleConfig.fromJson(drawing.styleConfigJson).isHidden) return null
+        return if (drawing.paneId == "main") {
+            PaneHitMapping(geo.mainTop, geo.mainBottom) { p -> geo.priceToMainY(p) }
+        } else {
+            val slot = subpaneSlots.firstOrNull { it.scriptId == drawing.paneId } ?: return null
+            PaneHitMapping(slot.top, slot.bottom) { p -> slot.valueToY(p) }
+        }
+    }
+
     fun hitTestDrawings(
         drawings: List<ChartDrawingEntity>,
         touch: Offset,
@@ -638,7 +708,8 @@ object DrawingMath {
         timeframeMs: Long,
         minTick: Double = 0.01,
         tolerancePx: Float = 44f,
-        handleTolerancePx: Float = max(tolerancePx, 52f)
+        handleTolerancePx: Float = max(tolerancePx, 52f),
+        subpaneSlots: List<SubpaneSlotGeometry> = emptyList()
     ): HitResult? {
         if (candles.isEmpty()) return null
 
@@ -647,13 +718,16 @@ object DrawingMath {
             val d = drawings[i]
             val tool = DrawingToolType.fromName(d.toolType)
             if (tool == DrawingToolType.NONE || tool.isFreehand) continue
+            val pane = resolvePaneHitMapping(d, geo, subpaneSlots) ?: continue
+            if (touch.y !in (pane.top - handleTolerancePx)..(pane.bottom + handleTolerancePx)) continue
+            val priceToY = pane.priceToY
 
             if (tool.isMultiVertexPattern || tool.isVariablePolyline) {
                 val verts = resolveStoredVertices(d)
                 if (verts.isNotEmpty()) {
                     verts.forEachIndexed { idx, (vt, vp) ->
                         val vx = geo.barToX(timeToBarFloat(candles, vt, timeframeMs))
-                        val vy = geo.priceToMainY(vp)
+                        val vy = priceToY(vp)
                         if (hypot(touch.x - vx, touch.y - vy) <= handleTolerancePx) {
                             return HitResult(d.id, idx + 1)
                         }
@@ -663,15 +737,15 @@ object DrawingMath {
             }
 
             val x1 = geo.barToX(timeToBarFloat(candles, d.timeMs1, timeframeMs))
-            val y1 = geo.priceToMainY(d.price1)
+            val y1 = priceToY(d.price1)
             val x2 = geo.barToX(timeToBarFloat(candles, d.timeMs2, timeframeMs))
-            val y2 = geo.priceToMainY(d.price2)
+            val y2 = priceToY(d.price2)
 
             if (tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION) {
                 val isLong = tool == DrawingToolType.LONG_POSITION
                 val (slPrice, tpPrice) = computeLongShortTargets(isLong, d.price1, d.price2, d.price3, minTick)
-                val ySl = geo.priceToMainY(slPrice)
-                val yTp = geo.priceToMainY(tpPrice)
+                val ySl = priceToY(slPrice)
+                val yTp = priceToY(tpPrice)
                 val left = min(x1, x2)
                 val right = max(x1, x2).coerceAtLeast(left + 90f)
                 val handleX2 = if (x2 >= x1) right else left
@@ -680,7 +754,7 @@ object DrawingMath {
                 if (hypot(touch.x - handleX2, touch.y - ySl) <= handleTolerancePx) return HitResult(d.id, 3)
             } else if (tool.supportsOffsetParallelChannel) {
                 val deltaPrice = computeChannelDeltaPrice(d.price1, d.price2, d.price3)
-                val y1b = geo.priceToMainY(d.price1 + deltaPrice)
+                val y1b = priceToY(d.price1 + deltaPrice)
                 if (hypot(touch.x - x1, touch.y - y1) <= handleTolerancePx) return HitResult(d.id, 1)
                 if (hypot(touch.x - x2, touch.y - y2) <= handleTolerancePx) return HitResult(d.id, 2)
                 if (hypot(touch.x - x1, touch.y - y1b) <= handleTolerancePx) return HitResult(d.id, 3)
@@ -688,13 +762,13 @@ object DrawingMath {
                 val useFreeTime3 = d.timeMs3 > 0L && d.price3 != 0.0
                 val p3Actual = if (useFreeTime3) d.price3 else d.price1 + computeChannelDeltaPrice(d.price1, d.price2, d.price3)
                 val x3 = if (d.timeMs3 > 0L) geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs)) else x2
-                val y3 = geo.priceToMainY(p3Actual)
+                val y3 = priceToY(p3Actual)
                 if (hypot(touch.x - x1, touch.y - y1) <= handleTolerancePx) return HitResult(d.id, 1)
                 if (hypot(touch.x - x2, touch.y - y2) <= handleTolerancePx) return HitResult(d.id, 2)
                 if (hypot(touch.x - x3, touch.y - y3) <= handleTolerancePx) return HitResult(d.id, 3)
             } else if (tool.supportsFreeTimeThirdAnchor) {
                 val p3Actual = if (d.price3 != 0.0) d.price3 else (d.price1 + d.price2) * 0.5
-                val y3 = geo.priceToMainY(p3Actual)
+                val y3 = priceToY(p3Actual)
                 val x3 = if (d.timeMs3 > 0L) geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs)) else (x1 + x2) * 0.5f
                 if (hypot(touch.x - x1, touch.y - y1) <= handleTolerancePx) return HitResult(d.id, 1)
                 if (hypot(touch.x - x2, touch.y - y2) <= handleTolerancePx) return HitResult(d.id, 2)
@@ -711,12 +785,16 @@ object DrawingMath {
         for (i in drawings.lastIndex downTo 0) {
             val d = drawings[i]
             val tool = DrawingToolType.fromName(d.toolType)
+            val pane = resolvePaneHitMapping(d, geo, subpaneSlots) ?: continue
+            if (touch.y !in (pane.top - tolerancePx)..(pane.bottom + tolerancePx)) continue
+            val priceToY = pane.priceToY
+
             val b1 = timeToBarFloat(candles, d.timeMs1, timeframeMs)
             val b2 = timeToBarFloat(candles, d.timeMs2, timeframeMs)
             val x1 = geo.barToX(b1)
-            val y1 = geo.priceToMainY(d.price1)
+            val y1 = priceToY(d.price1)
             val x2 = geo.barToX(b2)
-            val y2 = geo.priceToMainY(d.price2)
+            val y2 = priceToY(d.price2)
 
             if (tool.isMultiVertexPattern || tool.isVariablePolyline) {
                 val verts = resolveStoredVertices(d)
@@ -724,7 +802,7 @@ object DrawingMath {
                     var hitSeg = false
                     var prev: Offset? = null
                     for ((vt, vp) in verts) {
-                        val cur = Offset(geo.barToX(timeToBarFloat(candles, vt, timeframeMs)), geo.priceToMainY(vp))
+                        val cur = Offset(geo.barToX(timeToBarFloat(candles, vt, timeframeMs)), priceToY(vp))
                         if (prev != null && pointToSegmentDist(touch, prev, cur) <= tolerancePx) {
                             hitSeg = true
                             break
@@ -740,8 +818,8 @@ object DrawingMath {
                 tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION -> {
                     val isLong = tool == DrawingToolType.LONG_POSITION
                     val (slPrice, tpPrice) = computeLongShortTargets(isLong, d.price1, d.price2, d.price3, minTick)
-                    val ySl = geo.priceToMainY(slPrice)
-                    val yTp = geo.priceToMainY(tpPrice)
+                    val ySl = priceToY(slPrice)
+                    val yTp = priceToY(tpPrice)
                     val left = min(x1, x2)
                     val right = max(x1, x2).coerceAtLeast(left + 90f)
                     val top = minOf(y1, ySl, yTp) - 14f
@@ -750,8 +828,8 @@ object DrawingMath {
                 }
                 tool.supportsOffsetParallelChannel -> {
                     val deltaPrice = computeChannelDeltaPrice(d.price1, d.price2, d.price3)
-                    val y1b = geo.priceToMainY(d.price1 + deltaPrice)
-                    val y2b = geo.priceToMainY(d.price2 + deltaPrice)
+                    val y1b = priceToY(d.price1 + deltaPrice)
+                    val y2b = priceToY(d.price2 + deltaPrice)
                     val hitMain = pointToSegmentDist(touch, Offset(x1, y1), Offset(x2, y2)) <= tolerancePx
                     val hitPar = pointToSegmentDist(touch, Offset(x1, y1b), Offset(x2, y2b)) <= tolerancePx
                     val inside = touch.x in (min(x1, x2) - 12f)..(max(x1, x2) + 12f) &&
@@ -761,7 +839,7 @@ object DrawingMath {
                 tool == DrawingToolType.DISJOINT_CHANNEL -> {
                     val x3 = if (d.timeMs3 > 0L) geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs)) else x1
                     val p3Actual = if (d.price3 != 0.0) d.price3 else d.price1 + computeChannelDeltaPrice(d.price1, d.price2, 0.0)
-                    val y3 = geo.priceToMainY(p3Actual)
+                    val y3 = priceToY(p3Actual)
                     val hit1 = pointToSegmentDist(touch, Offset(x1, y1), Offset(x2, y2)) <= tolerancePx
                     val hit2 = pointToSegmentDist(touch, Offset(x3, y3), Offset(x2, y3)) <= tolerancePx
                     val inside = touch.x in (minOf(x1, x2, x3) - 14f)..(maxOf(x1, x2, x3) + 14f) &&
@@ -772,7 +850,7 @@ object DrawingMath {
                     val useFreeTime3 = d.timeMs3 > 0L && d.price3 != 0.0
                     val p3Actual = if (useFreeTime3) d.price3 else d.price1 + computeChannelDeltaPrice(d.price1, d.price2, d.price3)
                     val x3 = if (d.timeMs3 > 0L) geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs)) else x2
-                    val y3 = geo.priceToMainY(p3Actual)
+                    val y3 = priceToY(p3Actual)
                     val (origin, mid) = computePitchforkBasePoints(tool, x1, y1, x2, y2, x3, y3)
                     val hitBase = pointToSegmentDist(touch, Offset(x2, y2), Offset(x3, y3)) <= tolerancePx
                     val hitMed = pointToSegmentDist(touch, origin, mid) <= tolerancePx
@@ -780,17 +858,24 @@ object DrawingMath {
                         touch.y in (minOf(y1, y2, y3) - 14f)..(maxOf(y1, y2, y3) + 14f)
                     hitBase || hitMed || inside
                 }
-                tool == DrawingToolType.HORIZONTAL_LINE -> abs(touch.y - y1) <= tolerancePx
-                tool == DrawingToolType.HORIZONTAL_RAY -> touch.x >= x1 - tolerancePx && abs(touch.y - y1) <= tolerancePx
-                tool == DrawingToolType.VERTICAL_LINE -> abs(touch.x - x1) <= tolerancePx
+                tool == DrawingToolType.HORIZONTAL_LINE ->
+                    touch.y in pane.top..pane.bottom && abs(touch.y - y1) <= tolerancePx
+                tool == DrawingToolType.HORIZONTAL_RAY ->
+                    touch.y in pane.top..pane.bottom && touch.x >= x1 - tolerancePx && abs(touch.y - y1) <= tolerancePx
+                tool == DrawingToolType.VERTICAL_LINE ->
+                    touch.y in pane.top..pane.bottom && abs(touch.x - x1) <= tolerancePx
                 tool == DrawingToolType.ANCHORED_VWAP -> {
-                    val vwap = computeAnchoredVwap(candles, b1.roundToInt().coerceIn(0, candles.lastIndex))
-                    val barT = geo.xToBarIndex(touch.x)
-                    if (barT in vwap.indices && vwap[barT].isFinite()) {
-                        abs(touch.y - geo.priceToMainY(vwap[barT])) <= tolerancePx
-                    } else abs(touch.x - x1) <= tolerancePx
+                    if (d.paneId != "main") false
+                    else {
+                        val vwap = computeAnchoredVwap(candles, b1.roundToInt().coerceIn(0, candles.lastIndex))
+                        val barT = geo.xToBarIndex(touch.x)
+                        if (barT in vwap.indices && vwap[barT].isFinite()) {
+                            abs(touch.y - priceToY(vwap[barT])) <= tolerancePx
+                        } else abs(touch.x - x1) <= tolerancePx
+                    }
                 }
-                tool == DrawingToolType.CROSS_LINE -> abs(touch.x - x1) <= tolerancePx || abs(touch.y - y1) <= tolerancePx
+                tool == DrawingToolType.CROSS_LINE ->
+                    touch.y in pane.top..pane.bottom && (abs(touch.x - x1) <= tolerancePx || abs(touch.y - y1) <= tolerancePx)
                 tool == DrawingToolType.TEXT_NOTE ||
                     tool == DrawingToolType.ANCHORED_TEXT ||
                     tool == DrawingToolType.PRICE_LABEL ||
@@ -845,8 +930,8 @@ object DrawingMath {
                     val botP = levels.minOf { it.second }
                     val left = minOf(x1, x2, x3) - 14f
                     val right = maxOf(x1, x2, x3) + 50f
-                    val top = minOf(y1, y2, geo.priceToMainY(topP)) - 14f
-                    val bot = maxOf(y1, y2, geo.priceToMainY(botP)) + 14f
+                    val top = minOf(y1, y2, priceToY(topP)) - 14f
+                    val bot = maxOf(y1, y2, priceToY(botP)) + 14f
                     touch.x in left..right && touch.y in top..bot
                 }
                 tool.isFreehand -> {
@@ -857,7 +942,7 @@ object DrawingMath {
                         var hitSeg = false
                         var prev: Offset? = null
                         for ((t, p) in pts) {
-                            val cur = Offset(geo.barToX(timeToBarFloat(candles, t, timeframeMs)), geo.priceToMainY(p))
+                            val cur = Offset(geo.barToX(timeToBarFloat(candles, t, timeframeMs)), priceToY(p))
                             if (prev != null && pointToSegmentDist(touch, prev, cur) <= tolerancePx) {
                                 hitSeg = true
                                 break
@@ -872,7 +957,7 @@ object DrawingMath {
                     val extraX = if (tool.supportsFreeTimeThirdAnchor && d.timeMs3 > 0L) {
                         geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs))
                     } else x1
-                    val extraY = if (tool.supportsFreeTimeThirdAnchor && d.price3 != 0.0) geo.priceToMainY(d.price3) else y1
+                    val extraY = if (tool.supportsFreeTimeThirdAnchor && d.price3 != 0.0) priceToY(d.price3) else y1
                     val left = minOf(x1, x2, extraX) - 18f
                     val right = maxOf(x1, x2, extraX) + 32f
                     val top = minOf(y1, y2, extraY) - 18f
