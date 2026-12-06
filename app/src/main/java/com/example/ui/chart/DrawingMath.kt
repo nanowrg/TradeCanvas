@@ -22,6 +22,21 @@ data class VolumeProfileBin(
     val totalVol: Double
 )
 
+enum class PositionOutcome {
+    OPEN,
+    TP_HIT,
+    SL_HIT
+}
+
+data class PositionRiskMetrics(
+    val qty: Double,
+    val riskUsd: Double,
+    val rewardUsd: Double,
+    val rrRatio: Double,
+    val tpPct: Double,
+    val slPct: Double
+)
+
 object DrawingMath {
 
     private const val BRUSH_PREFIX = "BRUSH:"
@@ -987,4 +1002,95 @@ object DrawingMath {
         val reward = abs(tp - entry)
         return "1:${((reward / risk) * 10.0).roundToInt() / 10.0}"
     }
+
+    fun computePositionRiskMetrics(
+        isLong: Boolean,
+        entry: Double,
+        price2: Double,
+        price3: Double,
+        minTick: Double,
+        accountSize: Double,
+        riskPercent: Double
+    ): PositionRiskMetrics {
+        val (slPrice, tpPrice) = computeLongShortTargets(isLong, entry, price2, price3, minTick)
+        val safeAcct = accountSize.takeIf { it.isFinite() && it > 0.0 } ?: 10_000.0
+        val safeRiskPct = riskPercent.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(0.01, 100.0) ?: 1.0
+        val riskUsd = safeAcct * (safeRiskPct / 100.0)
+        val stopDist = abs(entry - slPrice)
+        val tpDist = abs(tpPrice - entry)
+        val qty = if (stopDist > 1e-12) riskUsd / stopDist else 0.0
+        val rewardUsd = qty * tpDist
+        val rrRatio = if (stopDist > 1e-12) tpDist / stopDist else 0.0
+        val tpPct = if (abs(entry) > 1e-12) tpDist / abs(entry) * 100.0 else 0.0
+        val slPct = if (abs(entry) > 1e-12) stopDist / abs(entry) * 100.0 else 0.0
+        return PositionRiskMetrics(
+            qty = qty,
+            riskUsd = riskUsd,
+            rewardUsd = rewardUsd,
+            rrRatio = rrRatio,
+            tpPct = tpPct,
+            slPct = slPct
+        )
+    }
+
+    fun evaluatePositionOutcome(
+        isLong: Boolean,
+        entryTimeMs: Long,
+        endTimeMs: Long,
+        slPrice: Double,
+        tpPrice: Double,
+        candles: List<Candle>
+    ): PositionOutcome {
+        if (candles.isEmpty()) return PositionOutcome.OPEN
+        val startMs = min(entryTimeMs, endTimeMs)
+        val maxEndMs = max(entryTimeMs, endTimeMs)
+        val scanLimitMs = if (maxEndMs > startMs) maxEndMs else Long.MAX_VALUE
+        for (c in candles) {
+            if (c.openTimeMs <= startMs) continue
+            if (c.openTimeMs > scanLimitMs) break
+            if (isLong) {
+                if (c.low <= slPrice) return PositionOutcome.SL_HIT
+                if (c.high >= tpPrice) return PositionOutcome.TP_HIT
+            } else {
+                if (c.high >= slPrice) return PositionOutcome.SL_HIT
+                if (c.low <= tpPrice) return PositionOutcome.TP_HIT
+            }
+        }
+        return PositionOutcome.OPEN
+    }
+
+    fun formatCompactQty(qty: Double): String {
+        if (!qty.isFinite() || qty <= 0.0) return "0"
+        return when {
+            qty >= 1000.0 -> String.format(Locale.US, "%.0f", qty)
+            qty >= 10.0 -> String.format(Locale.US, "%.2f", qty)
+            qty >= 0.1 -> String.format(Locale.US, "%.3f", qty)
+            else -> String.format(Locale.US, "%.4f", qty)
+        }
+    }
+
+    fun toggleTimeframeScope(currentJson: String, activeTimeframe: Timeframe): String {
+        val current = DrawingJsonCodec.decodeTimeframeVisibility(currentJson)
+        if (current.isNotEmpty()) return "[]"
+        val code = when {
+            activeTimeframe.minutes <= 15 -> "LE_15M"
+            activeTimeframe.minutes <= 60 -> "LE_1H"
+            activeTimeframe.minutes >= 240 -> "GE_4H"
+            else -> "GE_1H"
+        }
+        return DrawingJsonCodec.encodeTimeframeVisibility(listOf(code))
+    }
+
+    fun supportsExtendRightQuickToggle(tool: DrawingToolType): Boolean =
+        tool == DrawingToolType.TREND_LINE ||
+            tool == DrawingToolType.RAY ||
+            tool == DrawingToolType.EXTENDED_LINE ||
+            tool == DrawingToolType.INFO_LINE ||
+            tool == DrawingToolType.TREND_ANGLE ||
+            tool == DrawingToolType.ARROW_LINE ||
+            tool == DrawingToolType.HORIZONTAL_RAY ||
+            tool.isChannelTool ||
+            tool == DrawingToolType.FIB_RETRACEMENT ||
+            tool == DrawingToolType.FIB_EXTENSION ||
+            tool == DrawingToolType.HEAD_SHOULDERS
 }

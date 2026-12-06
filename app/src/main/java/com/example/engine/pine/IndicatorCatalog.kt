@@ -413,3 +413,79 @@ plot(m, title="MOM", color=#00E676, linewidth=2, force_overlay=false)
     fun findById(id: String): BuiltInIndicatorSpec? =
         allIndicators.firstOrNull { it.id == id }
 }
+
+data class PineV6SnippetSpec(
+    val id: String,
+    val labelEs: String,
+    val labelEn: String,
+    val source: String
+)
+
+object PineV6Snippets {
+    val snippets: List<PineV6SnippetSpec> = listOf(
+        PineV6SnippetSpec(
+            id = "ema_cross",
+            labelEs = "Cruce EMA 9/21",
+            labelEn = "EMA 9/21 Cross",
+            source = """
+//@version=6
+indicator("EMA 9/21 Cross", overlay=true)
+fast = input.int(9, "EMA Fast", minval=1)
+slow = input.int(21, "EMA Slow", minval=1)
+eFast = ta.ema(close, fast)
+eSlow = ta.ema(close, slow)
+plot(eFast, title="EMA Fast", color=#00E676, linewidth=2, force_overlay=true)
+plot(eSlow, title="EMA Slow", color=#FF3B69, linewidth=2, force_overlay=true)
+alertcondition(ta.crossover(eFast, eSlow), "Bull Cross", "EMA Fast crossed above Slow")
+alertcondition(ta.crossunder(eFast, eSlow), "Bear Cross", "EMA Fast crossed below Slow")
+            """.trimIndent()
+        ),
+        PineV6SnippetSpec(
+            id = "rsi_zones",
+            labelEs = "RSI Zonas 70/30",
+            labelEn = "RSI 70/30 Zones",
+            source = """
+//@version=6
+indicator("RSI Zonas", overlay=false)
+len = input.int(14, "RSI Length", minval=2)
+ob = input.int(70, "Overbought", minval=50, maxval=95)
+os = input.int(30, "Oversold", minval=5, maxval=50)
+r = ta.rsi(close, len)
+plot(r, title="RSI", color=#CCFF00, linewidth=2, force_overlay=false)
+hline(ob, "Overbought", color=#FF3B69)
+hline(os, "Oversold", color=#00E676)
+            """.trimIndent()
+        ),
+        PineV6SnippetSpec(
+            id = "bb_squeeze",
+            labelEs = "Bollinger 20",
+            labelEn = "Bollinger 20",
+            source = """
+//@version=6
+indicator("Bollinger Bands", overlay=true)
+len = input.int(20, "BB Length", minval=2)
+mult = input.float(2.0, "StdDev", minval=0.5, step=0.1)
+[mid, upper, lower] = ta.bb(close, len, mult)
+plot(mid, title="BB Basis", color=#FACC15, linewidth=1, force_overlay=true)
+plot(upper, title="BB Upper", color=#2962FF, linewidth=2, force_overlay=true)
+plot(lower, title="BB Lower", color=#2962FF, linewidth=2, force_overlay=true)
+            """.trimIndent()
+        ),
+        PineV6SnippetSpec(
+            id = "supertrend_sig",
+            labelEs = "SuperTrend",
+            labelEn = "SuperTrend",
+            source = """
+//@version=6
+indicator("SuperTrend Signals", overlay=true)
+atrLen = input.int(10, "ATR Length", minval=1)
+factor = input.float(3.0, "Factor", minval=0.5, step=0.1)
+[st, dir] = ta.supertrend(factor, atrLen)
+plot(st, title="SuperTrend", color=#CCFF00, linewidth=2, force_overlay=true)
+alertcondition(ta.crossover(close, st), "Flip Long", "Price crossed above SuperTrend")
+alertcondition(ta.crossunder(close, st), "Flip Short", "Price crossed below SuperTrend")
+            """.trimIndent()
+        )
+    )
+}
+

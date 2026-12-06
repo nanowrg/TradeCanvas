@@ -554,6 +554,19 @@ sealed interface AppStrings {
     val drawTpAlertShort: String
     val drawSlAlertShort: String
     val indObjectsEmpty: String
+    // Module 6: Position Risk Calculator, Replay Outcomes, Quick Toggles & Pine v6 Snippets
+    val drawAccountSizeLabel: String
+    val drawRiskPercentLabel: String
+    val drawPositionQtyLabel: String
+    val drawExtendRightShort: String
+    val drawTfScopeShort: String
+    val drawTfAllShort: String
+    val drawOutcomeTpHit: String
+    val drawOutcomeSlHit: String
+    val drawOutcomeOpen: String
+    val pineSnippetsLabel: String
+    val pineValidateBtn: String
+    val pineValidateOkMsg: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1058,6 +1071,18 @@ object SpanishStrings : AppStrings {
     override val drawTpAlertShort = "+TP"
     override val drawSlAlertShort = "+SL"
     override val indObjectsEmpty = "No hay indicadores activos."
+    override val drawAccountSizeLabel = "Capital ($)"
+    override val drawRiskPercentLabel = "Riesgo (%)"
+    override val drawPositionQtyLabel = "Cant."
+    override val drawExtendRightShort = "Ext. →"
+    override val drawTfScopeShort = "Solo TF"
+    override val drawTfAllShort = "Todas TF"
+    override val drawOutcomeTpHit = "TP ✓"
+    override val drawOutcomeSlHit = "SL ✕"
+    override val drawOutcomeOpen = "Abierta"
+    override val pineSnippetsLabel = "Plantillas Pine v6"
+    override val pineValidateBtn = "Validar"
+    override val pineValidateOkMsg = "Sintaxis Pine v6 válida (0 errores)"
 }
 
 object EnglishStrings : AppStrings {
@@ -1562,6 +1587,18 @@ object EnglishStrings : AppStrings {
     override val drawTpAlertShort = "+TP"
     override val drawSlAlertShort = "+SL"
     override val indObjectsEmpty = "No active indicators."
+    override val drawAccountSizeLabel = "Account ($)"
+    override val drawRiskPercentLabel = "Risk (%)"
+    override val drawPositionQtyLabel = "Qty"
+    override val drawExtendRightShort = "Ext. →"
+    override val drawTfScopeShort = "TF Scope"
+    override val drawTfAllShort = "All TF"
+    override val drawOutcomeTpHit = "TP ✓"
+    override val drawOutcomeSlHit = "SL ✕"
+    override val drawOutcomeOpen = "Open"
+    override val pineSnippetsLabel = "Pine v6 Snippets"
+    override val pineValidateBtn = "Validate"
+    override val pineValidateOkMsg = "Valid Pine v6 syntax (0 errors)"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

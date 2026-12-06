@@ -326,7 +326,9 @@ data class DrawingStyleConfig(
     val showLabels: Boolean = true,
     val fibPresetId: String = "STANDARD",
     val customFibLevels: List<Double> = emptyList(),
-    val isHidden: Boolean = false
+    val isHidden: Boolean = false,
+    val accountSize: Double = 10_000.0,
+    val riskPercent: Double = 1.0
 ) {
     fun effectiveFibLevels(isExtension: Boolean = false): List<Double> {
         if (customFibLevels.isNotEmpty()) return customFibLevels
@@ -338,7 +340,11 @@ data class DrawingStyleConfig(
         val alphaStr = String.format(Locale.US, "%.2f", fillAlpha.coerceIn(0f, 0.85f))
         val safePreset = fibPresetId.replace("\"", "").ifBlank { "STANDARD" }
         val levelsStr = customFibLevels.joinToString(",") { String.format(Locale.US, "%.4f", it) }
-        return "{\"fillAlpha\":$alphaStr,\"extendLeft\":$extendLeft,\"extendRight\":$extendRight,\"showMidline\":$showMidline,\"showLabels\":$showLabels,\"fibPresetId\":\"$safePreset\",\"customFibLevels\":[$levelsStr],\"isHidden\":$isHidden}"
+        val safeAcct = accountSize.takeIf { it.isFinite() && it > 0.0 } ?: 10_000.0
+        val safeRisk = riskPercent.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(0.01, 100.0) ?: 1.0
+        val acctStr = String.format(Locale.US, "%.2f", safeAcct)
+        val riskStr = String.format(Locale.US, "%.2f", safeRisk)
+        return "{\"fillAlpha\":$alphaStr,\"extendLeft\":$extendLeft,\"extendRight\":$extendRight,\"showMidline\":$showMidline,\"showLabels\":$showLabels,\"fibPresetId\":\"$safePreset\",\"customFibLevels\":[$levelsStr],\"isHidden\":$isHidden,\"accountSize\":$acctStr,\"riskPercent\":$riskStr}"
     }
 
     companion object {
@@ -350,6 +356,8 @@ data class DrawingStyleConfig(
         private val fibPresetRx = Regex("\"fibPresetId\"\\s*:\\s*\"([^\"]+)\"")
         private val customFibRx = Regex("\"customFibLevels\"\\s*:\\s*\\[([^\\]]*)\\]")
         private val isHiddenRx = Regex("\"isHidden\"\\s*:\\s*(true|false)")
+        private val accountSizeRx = Regex("\"accountSize\"\\s*:\\s*([-0-9eE.+]+)")
+        private val riskPercentRx = Regex("\"riskPercent\"\\s*:\\s*([-0-9eE.+]+)")
 
         fun fromJson(raw: String): DrawingStyleConfig {
             if (raw.isBlank() || raw == "{}") return DrawingStyleConfig()
@@ -360,6 +368,10 @@ data class DrawingStyleConfig(
             val showLabels = showLabelsRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
             val fibPresetId = fibPresetRx.find(raw)?.groupValues?.getOrNull(1)?.takeIf { it.isNotBlank() } ?: "STANDARD"
             val isHidden = isHiddenRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: false
+            val accountSize = accountSizeRx.find(raw)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it > 0.0 } ?: 10_000.0
+            val riskPercent = riskPercentRx.find(raw)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
+                ?.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(0.01, 100.0) ?: 1.0
             val customFibLevels = customFibRx.find(raw)?.groupValues?.getOrNull(1)
                 ?.split(',')
                 ?.mapNotNull { it.trim().toDoubleOrNull()?.takeIf { d -> d.isFinite() } }
@@ -374,7 +386,9 @@ data class DrawingStyleConfig(
                 showLabels = showLabels,
                 fibPresetId = fibPresetId,
                 customFibLevels = customFibLevels,
-                isHidden = isHidden
+                isHidden = isHidden,
+                accountSize = accountSize,
+                riskPercent = riskPercent
             )
         }
     }

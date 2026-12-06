@@ -2483,7 +2483,170 @@ class MainActivityAuditTest {
         assertEquals("PRICE_BELOW", targetAlerts[1].first)
         assertEquals(58_500.0, targetAlerts[1].second, 0.01)
     }
+
+    @Test
+    fun module6_positionRiskCalculatorQuickTogglesAndPineSnippets() {
+        val now = 1_700_000_000_000L
+        val longDrawing = com.example.data.local.ChartDrawingEntity(
+            id = "m6_long_1",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.LONG_POSITION.name,
+            timeMs1 = now,
+            price1 = 60_000.0,
+            timeMs2 = now + 7_200_000L,
+            price2 = 63_000.0,
+            price3 = 58_500.0,
+            colorHex = 0xFF00E676L,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "",
+            paneId = "main",
+            createdAtMs = now
+        )
+        val trendDrawing = com.example.data.local.ChartDrawingEntity(
+            id = "m6_trend_1",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.TREND_LINE.name,
+            timeMs1 = now,
+            price1 = 60_000.0,
+            timeMs2 = now + 3_600_000L,
+            price2 = 62_000.0,
+            colorHex = 0xFF00E676L,
+            strokeWidth = 2.5f,
+            lineStyle = "SOLID",
+            labelText = "",
+            paneId = "main",
+            createdAtMs = now
+        )
+
+        var selectedDrawing by mutableStateOf(longDrawing)
+        var riskCycled by mutableStateOf(false)
+        var extendToggled by mutableStateOf(false)
+        var tfScopeToggled by mutableStateOf(false)
+        var savedAccountSize by mutableStateOf(0.0)
+        var savedRiskPercent by mutableStateOf(0.0)
+        var showCoordsDialog by mutableStateOf(true)
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                com.example.ui.components.DrawingQuickEditBar(
+                                    drawing = selectedDrawing,
+                                    minTick = 0.5,
+                                    onChangeColor = {},
+                                    onCycleLineStyle = {},
+                                    onCycleStrokeWidth = {},
+                                    onEditLabel = {},
+                                    onEditCoords = {},
+                                    onToggleLock = {},
+                                    onDuplicate = {},
+                                    onDelete = {},
+                                    onDismissSelection = {},
+                                    onCycleRiskPercent = { riskCycled = true },
+                                    onToggleExtendRight = { extendToggled = true },
+                                    onToggleTimeframeScope = { tfScopeToggled = true }
+                                )
+                                if (showCoordsDialog) {
+                                    com.example.ui.components.DrawingCoordinatesDialog(
+                                        drawing = longDrawing,
+                                        minTick = 0.5,
+                                        onConfirmFull = { _, _, _, _, _, _, _, _, _, styleCfg ->
+                                            savedAccountSize = styleCfg.accountSize
+                                            savedRiskPercent = styleCfg.riskPercent
+                                            showCoordsDialog = false
+                                        },
+                                        onDismiss = { showCoordsDialog = false }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. Edit Account Size and Risk % in DrawingCoordinatesDialog
+        composeRule.onNodeWithTag("coords_scroll_container").performScrollToNode(hasTestTag("coords_position_preview"))
+        composeRule.onNodeWithTag("coords_position_preview").assertIsDisplayed()
+        composeRule.onNodeWithTag("coords_scroll_container").performScrollToNode(hasTestTag("coords_account_size_input"))
+        composeRule.onNodeWithTag("coords_account_size_input").performTextClearance()
+        composeRule.onNodeWithTag("coords_account_size_input").performTextInput("25000")
+        composeRule.onNodeWithTag("coords_risk_pct_input").performTextClearance()
+        composeRule.onNodeWithTag("coords_risk_pct_input").performTextInput("2")
+        composeRule.onNodeWithTag("coords_save_btn").performClick()
+        composeRule.waitForIdle()
+        assertFalse(showCoordsDialog)
+        assertEquals(25_000.0, savedAccountSize, 0.01)
+        assertEquals(2.0, savedRiskPercent, 0.01)
+
+        // 2. Verify QuickEditBar Risk % + Qty metric summary + TF Scope pill on LONG_POSITION
+        composeRule.onNodeWithTag("quick_edit_metric_summary").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_risk_pct_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("quick_edit_tf_scope_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(riskCycled)
+        assertTrue(tfScopeToggled)
+
+        // 3. Switch to TREND_LINE and verify 1-tap Extend -> toggle
+        selectedDrawing = trendDrawing
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_edit_extend_right_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(extendToggled)
+
+        // 4. Verify Pine Studio Snippets & 1-tap Syntax Validate in Fullscreen Editor
+        val customScript = com.example.data.local.PineScriptEntity(
+            id = "user_m6_script",
+            title = "M6 Test Script",
+            sourceCode = "//@version=6\nindicator(\"Empty\", overlay=true)",
+            isBuiltIn = false,
+            isActive = true,
+            inputOverridesJson = "{}",
+            updatedAtMs = now
+        )
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            com.example.ui.components.PineStudioSheet(
+                                scripts = listOf(customScript),
+                                selectedScriptId = customScript.id,
+                                openMode = com.example.ui.components.PineStudioOpenMode.SETTINGS_HUB,
+                                getInputsForScript = { emptyList() },
+                                onSelectScript = {},
+                                onToggleScriptActive = {},
+                                onUpdateInput = { _, _, _ -> },
+                                onResetInputs = {},
+                                onCreateUserPineScript = { _, _ -> },
+                                onUpdateUserPineAndExit = { _, _, _ -> },
+                                onDuplicateScript = {},
+                                onDeleteCustomScript = {},
+                                onNotifyMessage = {},
+                                onDismiss = {}
+                            )
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("pine_hub_edit_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_editor_snippet_ema_cross").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pine_editor_validate_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_editor_validation_badge").assertIsDisplayed()
+    }
 }
+
 
 
 

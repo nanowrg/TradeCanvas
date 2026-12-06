@@ -1764,6 +1764,44 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun cycleSelectedDrawingRiskPercent() {
+        val id = _uiState.value.selectedDrawingId ?: return
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val cfg = DrawingStyleConfig.fromJson(existing.styleConfigJson)
+        val nextRisk = when {
+            cfg.riskPercent < 0.8 -> 1.0
+            cfg.riskPercent < 1.5 -> 2.0
+            cfg.riskPercent < 3.5 -> 5.0
+            else -> 0.5
+        }
+        applyStyleConfigToSelectedDrawing(cfg.copy(riskPercent = nextRisk))
+    }
+
+    fun toggleSelectedDrawingExtendRight() {
+        val id = _uiState.value.selectedDrawingId ?: return
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val cfg = DrawingStyleConfig.fromJson(existing.styleConfigJson)
+        applyStyleConfigToSelectedDrawing(cfg.copy(extendRight = !cfg.extendRight))
+    }
+
+    fun toggleSelectedDrawingTimeframeScope() {
+        val id = _uiState.value.selectedDrawingId ?: return
+        if (_uiState.value.prefs.lockAllDrawings) return
+        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        if (existing.isLocked) return
+        val nextJson = DrawingMath.toggleTimeframeScope(
+            currentJson = existing.timeframeVisibilityJson,
+            activeTimeframe = _uiState.value.prefs.activeTimeframe
+        )
+        val updated = existing.copy(timeframeVisibilityJson = nextJson)
+        if (updated == existing) return
+        pushUndo(DrawingUndoAction.Updated(existing, updated))
+        viewModelScope.launch(Dispatchers.IO) {
+            db.drawingDao().upsert(updated)
+            _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
     fun applyDrawingTemplateToSelected(template: DrawingTemplate) {
         val state = _uiState.value
         val msgPrefix = com.example.i18n.stringsFor(state.prefs.language).drawTemplateAppliedMsg

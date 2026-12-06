@@ -849,6 +849,23 @@ private fun DrawScope.renderSingleDrawing(
             val right = max(x1, x2).coerceAtLeast(left + 90f)
             val entry = price1
             val (slPrice, tpPrice) = DrawingMath.computeLongShortTargets(isLong, entry, price2, price3, minTick)
+            val riskMetrics = DrawingMath.computePositionRiskMetrics(
+                isLong = isLong,
+                entry = entry,
+                price2 = price2,
+                price3 = price3,
+                minTick = minTick,
+                accountSize = styleConfig.accountSize,
+                riskPercent = styleConfig.riskPercent
+            )
+            val outcome = DrawingMath.evaluatePositionOutcome(
+                isLong = isLong,
+                entryTimeMs = min(timeMs1, timeMs2),
+                endTimeMs = max(timeMs1, timeMs2),
+                slPrice = slPrice,
+                tpPrice = tpPrice,
+                candles = candles
+            )
 
             val yEntry = priceToY(entry)
             val ySl = priceToY(slPrice)
@@ -862,12 +879,22 @@ private fun DrawScope.renderSingleDrawing(
             drawLine(color = NeonLime, start = Offset(left, yEntry), end = Offset(right, yEntry), strokeWidth = 1.8f)
 
             if (styleConfig.showLabels) {
-                val tpPct = if (abs(entry) > 1e-12) abs(tpPrice - entry) / entry * 100.0 else 0.0
-                val slPct = if (abs(entry) > 1e-12) abs(entry - slPrice) / entry * 100.0 else 0.0
-                val rrTxt = "${if (isLong) "LONG" else "SHORT"} ${DrawingMath.formatRR(entry, slPrice, tpPrice)}"
+                val qtyStr = DrawingMath.formatCompactQty(riskMetrics.qty)
+                val outcomeTag = when (outcome) {
+                    PositionOutcome.TP_HIT -> " · TP ✓"
+                    PositionOutcome.SL_HIT -> " · SL ✕"
+                    PositionOutcome.OPEN -> ""
+                }
+                val qtySuffix = if (boxW >= 115f && riskMetrics.qty > 0.0) " · Qty $qtyStr" else ""
+                val rrTxt = "${if (isLong) "LONG" else "SHORT"} ${DrawingMath.formatRR(entry, slPrice, tpPrice)}$qtySuffix$outcomeTag"
+                val pillBg = when (outcome) {
+                    PositionOutcome.TP_HIT -> BullGreen
+                    PositionOutcome.SL_HIT -> BearRed
+                    PositionOutcome.OPEN -> if (isLong) BullGreen else BearRed
+                }
                 val measured = measureCached(renderCache, textMeasurer, rrTxt, baseTextStyle, Color(0xFF0D1117), 9f, bold = true)
                 drawRoundRect(
-                    color = if (isLong) BullGreen else BearRed,
+                    color = pillBg,
                     topLeft = Offset(left + 4f, yEntry - measured.size.height - 6f),
                     size = Size(measured.size.width + 10f, measured.size.height + 4f),
                     cornerRadius = CornerRadius(4f, 4f)
@@ -875,12 +902,14 @@ private fun DrawScope.renderSingleDrawing(
                 drawText(measured, topLeft = Offset(left + 9f, yEntry - measured.size.height - 4f))
 
                 if (boxW >= 72f) {
-                    val tpTxt = "TP ${PineTechnicalLib.formatPrice(tpPrice, minTick)} (+${"%.2f".format(Locale.US, tpPct)}%)"
+                    val rewardStr = if (riskMetrics.rewardUsd >= 1.0) " · +$${riskMetrics.rewardUsd.roundToInt()}" else ""
+                    val riskStr = if (riskMetrics.riskUsd >= 1.0) " · -$${riskMetrics.riskUsd.roundToInt()}" else ""
+                    val tpTxt = "TP ${PineTechnicalLib.formatPrice(tpPrice, minTick)} (+${"%.2f".format(Locale.US, riskMetrics.tpPct)}%)$rewardStr"
                     val tpM = measureCached(renderCache, textMeasurer, tpTxt, baseTextStyle, BullGreen, 8f, bold = false)
                     val tpLabelY = if (yTp < yEntry) yTp + 2f else yTp - tpM.size.height - 2f
                     drawText(tpM, topLeft = Offset(left + 4f, tpLabelY))
 
-                    val slTxt = "SL ${PineTechnicalLib.formatPrice(slPrice, minTick)} (-${"%.2f".format(Locale.US, slPct)}%)"
+                    val slTxt = "SL ${PineTechnicalLib.formatPrice(slPrice, minTick)} (-${"%.2f".format(Locale.US, riskMetrics.slPct)}%)$riskStr"
                     val slM = measureCached(renderCache, textMeasurer, slTxt, baseTextStyle, BearRed, 8f, bold = false)
                     val slLabelY = if (ySl > yEntry) ySl - slM.size.height - 2f else ySl + 2f
                     drawText(slM, topLeft = Offset(left + 4f, slLabelY))

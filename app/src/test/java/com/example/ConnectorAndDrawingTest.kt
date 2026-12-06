@@ -14,8 +14,11 @@ import com.example.data.network.ProviderCatalog
 import com.example.data.network.SymbolCatalogService
 import com.example.data.repository.AlertDispatcher
 import com.example.data.security.UrlSecurityValidator
+import com.example.engine.pine.DiagnosticSeverity
 import com.example.engine.pine.IndicatorRenderModel
+import com.example.engine.pine.PineInterpreter
 import com.example.engine.pine.PinePlotStyle
+import com.example.engine.pine.PineV6Snippets
 import com.example.engine.pine.PlotSeries
 import com.example.i18n.AppLanguage
 import com.example.model.Candle
@@ -31,6 +34,7 @@ import com.example.ui.chart.DrawingStyleConfig
 import com.example.ui.chart.DrawingToolType
 import com.example.ui.chart.FibRatioPreset
 import com.example.ui.chart.MagnetMode
+import com.example.ui.chart.PositionOutcome
 import com.example.ui.chart.SubpaneGroupInput
 import com.example.ui.chart.SubpaneSlotGeometry
 import androidx.compose.ui.graphics.Color
@@ -1171,5 +1175,80 @@ class ConnectorAndDrawingTest {
                 subpaneSlots = listOf(slot)
             )
         )
+    }
+
+    @Test
+    fun module6_riskCalculatorOutcomesTogglesAndPineSnippets() {
+        // 1. DrawingStyleConfig accountSize & riskPercent JSON round-trip
+        val cfg = DrawingStyleConfig(accountSize = 25_000.0, riskPercent = 2.5, extendRight = true)
+        val decoded = DrawingStyleConfig.fromJson(cfg.toJson())
+        assertEquals(25_000.0, decoded.accountSize, 1e-6)
+        assertEquals(2.5, decoded.riskPercent, 1e-6)
+        assertTrue(decoded.extendRight)
+
+        // 2. Position size & Risk/Reward math (Long & Short) + compact qty formatting
+        val longRisk = DrawingMath.computePositionRiskMetrics(
+            isLong = true,
+            entry = 60_000.0,
+            price2 = 63_000.0,
+            price3 = 58_500.0,
+            minTick = 0.5,
+            accountSize = 20_000.0,
+            riskPercent = 1.5
+        )
+        // riskUsd = 20000 * 0.015 = 300; stopDist = 1500 => qty = 0.2; rewardUsd = 0.2 * 3000 = 600
+        assertEquals(300.0, longRisk.riskUsd, 1e-6)
+        assertEquals(0.2, longRisk.qty, 1e-6)
+        assertEquals(600.0, longRisk.rewardUsd, 1e-6)
+        assertEquals(2.0, longRisk.rrRatio, 1e-6)
+        assertEquals(5.0, longRisk.tpPct, 1e-4)
+        assertEquals(2.5, longRisk.slPct, 1e-4)
+        assertEquals("0.200", DrawingMath.formatCompactQty(longRisk.qty))
+        assertEquals("1250", DrawingMath.formatCompactQty(1250.4))
+        assertEquals("15.50", DrawingMath.formatCompactQty(15.5))
+
+        // 3. Replay / live trade outcome evaluation (TP_HIT, SL_HIT, OPEN) for Long & Short
+        val tf = 300_000L
+        val base = 1_700_000_000_000L
+        val replayCandles = listOf(
+            Candle(base + 0 * tf, 60_000.0, 60_200.0, 59_800.0, 60_050.0, 10.0, true),
+            Candle(base + 1 * tf, 60_050.0, 61_000.0, 59_900.0, 60_800.0, 10.0, true),
+            Candle(base + 2 * tf, 60_800.0, 63_200.0, 60_500.0, 63_050.0, 10.0, true), // Long TP hit
+            Candle(base + 3 * tf, 63_050.0, 63_100.0, 58_200.0, 58_400.0, 10.0, true)  // Short TP / Long SL later
+        )
+        assertEquals(
+            PositionOutcome.OPEN,
+            DrawingMath.evaluatePositionOutcome(true, base, base + 1 * tf, 58_500.0, 63_000.0, replayCandles)
+        )
+        assertEquals(
+            PositionOutcome.TP_HIT,
+            DrawingMath.evaluatePositionOutcome(true, base, base + 3 * tf, 58_500.0, 63_000.0, replayCandles)
+        )
+        assertEquals(
+            PositionOutcome.SL_HIT,
+            DrawingMath.evaluatePositionOutcome(false, base, base + 3 * tf, 62_500.0, 57_000.0, replayCandles)
+        )
+        assertEquals(
+            PositionOutcome.TP_HIT,
+            DrawingMath.evaluatePositionOutcome(false, base + 2 * tf, base + 3 * tf, 64_000.0, 58_500.0, replayCandles)
+        )
+
+        // 4. Quick Timeframe Scope & Extend Right toggles
+        assertEquals("[\"LE_15M\"]", DrawingMath.toggleTimeframeScope("[]", Timeframe.M5))
+        assertEquals("[\"LE_1H\"]", DrawingMath.toggleTimeframeScope("[]", Timeframe.H1))
+        assertEquals("[\"GE_4H\"]", DrawingMath.toggleTimeframeScope("[]", Timeframe.H4))
+        assertEquals("[]", DrawingMath.toggleTimeframeScope("[\"LE_15M\"]", Timeframe.M5))
+        assertTrue(DrawingMath.supportsExtendRightQuickToggle(DrawingToolType.TREND_LINE))
+        assertTrue(DrawingMath.supportsExtendRightQuickToggle(DrawingToolType.FIB_RETRACEMENT))
+        assertFalse(DrawingMath.supportsExtendRightQuickToggle(DrawingToolType.BRUSH))
+
+        // 5. All Pine v6 snippets compile cleanly without syntax errors
+        val interpreter = PineInterpreter()
+        assertTrue(PineV6Snippets.snippets.size >= 4)
+        PineV6Snippets.snippets.forEach { snippet ->
+            val analysis = interpreter.analyzeOnly(snippet.source)
+            val errors = analysis.diagnostics.filter { it.severity == DiagnosticSeverity.ERROR }
+            assertTrue("Snippet ${snippet.id} had errors: $errors", errors.isEmpty())
+        }
     }
 }

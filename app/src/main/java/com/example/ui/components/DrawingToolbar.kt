@@ -1495,6 +1495,9 @@ fun DrawingQuickEditBar(
     onToggleHidden: () -> Unit = {},
     onCreateDrawingAlert: () -> Unit = {},
     onCreateTargetAlert: (conditionType: String, price: Double) -> Unit = { _, _ -> },
+    onCycleRiskPercent: () -> Unit = {},
+    onToggleExtendRight: () -> Unit = {},
+    onToggleTimeframeScope: () -> Unit = {},
     onOpenTemplates: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -1502,17 +1505,28 @@ fun DrawingQuickEditBar(
     val palette = LocalDegenColors.current
     val style = DrawingLineStyle.fromName(drawing.lineStyle)
     val styleCfg = remember(drawing.styleConfigJson) { DrawingStyleConfig.fromJson(drawing.styleConfigJson) }
+    val tfScopeTags = remember(drawing.timeframeVisibilityJson) {
+        DrawingJsonCodec.decodeTimeframeVisibility(drawing.timeframeVisibilityJson)
+    }
     val tool = DrawingToolType.fromName(drawing.toolType)
     val effectivelyLocked = drawing.isLocked || globalLocked
 
-    val metricSummary = remember(drawing, tool, minTick) {
+    val metricSummary = remember(drawing, styleCfg, tool, minTick) {
         when (tool) {
             DrawingToolType.LONG_POSITION, DrawingToolType.SHORT_POSITION -> {
                 val isLong = tool == DrawingToolType.LONG_POSITION
                 val (sl, tp) = DrawingMath.computeLongShortTargets(isLong, drawing.price1, drawing.price2, drawing.price3, minTick)
-                val tpPct = if (kotlin.math.abs(drawing.price1) > 1e-12) kotlin.math.abs(tp - drawing.price1) / drawing.price1 * 100.0 else 0.0
-                val slPct = if (kotlin.math.abs(drawing.price1) > 1e-12) kotlin.math.abs(drawing.price1 - sl) / drawing.price1 * 100.0 else 0.0
-                "${if (isLong) "LONG" else "SHORT"} ${DrawingMath.formatRR(drawing.price1, sl, tp)} · TP +${"%.2f".format(Locale.US, tpPct)}% · SL -${"%.2f".format(Locale.US, slPct)}%"
+                val rm = DrawingMath.computePositionRiskMetrics(
+                    isLong = isLong,
+                    entry = drawing.price1,
+                    price2 = drawing.price2,
+                    price3 = drawing.price3,
+                    minTick = minTick,
+                    accountSize = styleCfg.accountSize,
+                    riskPercent = styleCfg.riskPercent
+                )
+                val qtyStr = DrawingMath.formatCompactQty(rm.qty)
+                "${if (isLong) "LONG" else "SHORT"} ${DrawingMath.formatRR(drawing.price1, sl, tp)} · ${strings.drawPositionQtyLabel} $qtyStr (-$${rm.riskUsd.roundToInt()} / +$${rm.rewardUsd.roundToInt()})"
             }
             DrawingToolType.PRICE_RANGE, DrawingToolType.DATE_PRICE_RANGE, DrawingToolType.FORECAST -> {
                 val diff = drawing.price2 - drawing.price1
@@ -1764,6 +1778,58 @@ fun DrawingQuickEditBar(
                         Spacer(Modifier.width(3.dp))
                         Text(strings.drawSlAlertShort, style = MaterialTheme.typography.labelSmall, color = palette.bear, fontWeight = FontWeight.Bold)
                     }
+                    // 1-tap Risk % cycle pill (0.5% -> 1% -> 2% -> 5%)
+                    val riskText = String.format(Locale.US, "%.1f", styleCfg.riskPercent).trimEnd('0').trimEnd('.')
+                    Box(
+                        modifier = Modifier
+                            .testTag("quick_edit_risk_pct_button")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.accentDim)
+                            .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .clickable { onCycleRiskPercent() }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text("${riskText}%", style = MaterialTheme.typography.labelSmall, color = palette.accent, fontWeight = FontWeight.Bold)
+                    }
+                }
+
+                // 1-tap Extend Right toggle for lines / channels / fibs
+                if (DrawingMath.supportsExtendRightQuickToggle(tool)) {
+                    Box(
+                        modifier = Modifier
+                            .testTag("quick_edit_extend_right_button")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (styleCfg.extendRight) palette.accentDim else palette.card)
+                            .border(1.dp, if (styleCfg.extendRight) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                            .clickable { onToggleExtendRight() }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = strings.drawExtendRightShort,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (styleCfg.extendRight) palette.accent else palette.textPrimary,
+                            fontWeight = if (styleCfg.extendRight) FontWeight.Bold else FontWeight.Normal
+                        )
+                    }
+                }
+
+                // 1-tap Timeframe Scope toggle
+                val tfScoped = tfScopeTags.isNotEmpty()
+                Box(
+                    modifier = Modifier
+                        .testTag("quick_edit_tf_scope_button")
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (tfScoped) palette.accentDim else palette.card)
+                        .border(1.dp, if (tfScoped) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                        .clickable { onToggleTimeframeScope() }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = if (tfScoped) tfScopeTags.joinToString(",") else strings.drawTfScopeShort,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (tfScoped) palette.accent else palette.textSecondary,
+                        fontWeight = if (tfScoped) FontWeight.Bold else FontWeight.Normal
+                    )
                 }
 
                 // Line style chip
@@ -2069,6 +2135,12 @@ fun DrawingCoordinatesDialog(
     var styleConfig by remember(drawing.id) {
         mutableStateOf(DrawingStyleConfig.fromJson(drawing.styleConfigJson))
     }
+    var accountSizeText by remember(drawing.id) {
+        mutableStateOf(String.format(Locale.US, "%.0f", styleConfig.accountSize))
+    }
+    var riskPctText by remember(drawing.id) {
+        mutableStateOf(String.format(Locale.US, "%.2f", styleConfig.riskPercent).trimEnd('0').trimEnd('.'))
+    }
 
     val parsedPrices = vertices.map { it.priceText.trim().replace(",", ".").toDoubleOrNull() }
     val allPricesValid = parsedPrices.isNotEmpty() && parsedPrices.all { it != null }
@@ -2242,12 +2314,73 @@ fun DrawingCoordinatesDialog(
                         val p3v = parsedPrices[2]
                         if (p1v != null && p2v != null && p3v != null) {
                             item(key = "coords_rr") {
-                                Text(
-                                    text = "R:R ${DrawingMath.formatRR(p1v, p3v, p2v)}",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = palette.accent,
-                                    fontWeight = FontWeight.Bold
+                                val rm = DrawingMath.computePositionRiskMetrics(
+                                    isLong = tool == DrawingToolType.LONG_POSITION,
+                                    entry = p1v,
+                                    price2 = p2v,
+                                    price3 = p3v,
+                                    minTick = minTick,
+                                    accountSize = styleConfig.accountSize,
+                                    riskPercent = styleConfig.riskPercent
                                 )
+                                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    Text(
+                                        text = "R:R ${DrawingMath.formatRR(p1v, p3v, p2v)} · ${strings.drawPositionQtyLabel} ${DrawingMath.formatCompactQty(rm.qty)} · -$${rm.riskUsd.roundToInt()} / +$${rm.rewardUsd.roundToInt()}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.accent,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.testTag("coords_position_preview")
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        OutlinedTextField(
+                                            value = accountSizeText,
+                                            onValueChange = { next ->
+                                                accountSizeText = next
+                                                val parsed = next.trim().replace(",", ".").toDoubleOrNull()
+                                                if (parsed != null && parsed.isFinite() && parsed > 0.0) {
+                                                    styleConfig = styleConfig.copy(accountSize = parsed)
+                                                }
+                                            },
+                                            label = { Text(strings.drawAccountSizeLabel) },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = palette.accent,
+                                                unfocusedBorderColor = palette.border,
+                                                focusedTextColor = palette.textPrimary,
+                                                unfocusedTextColor = palette.textPrimary
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("coords_account_size_input")
+                                        )
+                                        OutlinedTextField(
+                                            value = riskPctText,
+                                            onValueChange = { next ->
+                                                riskPctText = next
+                                                val parsed = next.trim().replace(",", ".").toDoubleOrNull()
+                                                if (parsed != null && parsed.isFinite() && parsed > 0.0) {
+                                                    styleConfig = styleConfig.copy(riskPercent = parsed.coerceIn(0.01, 100.0))
+                                                }
+                                            },
+                                            label = { Text(strings.drawRiskPercentLabel) },
+                                            singleLine = true,
+                                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                            colors = OutlinedTextFieldDefaults.colors(
+                                                focusedBorderColor = palette.accent,
+                                                unfocusedBorderColor = palette.border,
+                                                focusedTextColor = palette.textPrimary,
+                                                unfocusedTextColor = palette.textPrimary
+                                            ),
+                                            modifier = Modifier
+                                                .weight(0.85f)
+                                                .testTag("coords_risk_pct_input")
+                                        )
+                                    }
+                                }
                             }
                         }
                     }

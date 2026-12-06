@@ -1121,6 +1121,9 @@ private fun ChartViewportSection(
                 onToggleHidden = { vm.toggleDrawingVisibilityById(selectedDrawing.id) },
                 onCreateDrawingAlert = { vm.addDrawingAlert(selectedDrawing) },
                 onCreateTargetAlert = { cond, p -> vm.addQuickPriceAlertAt(p, cond) },
+                onCycleRiskPercent = { vm.cycleSelectedDrawingRiskPercent() },
+                onToggleExtendRight = { vm.toggleSelectedDrawingExtendRight() },
+                onToggleTimeframeScope = { vm.toggleSelectedDrawingTimeframeScope() },
                 onOpenTemplates = onOpenDrawingTemplates,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)

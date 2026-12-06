@@ -80,14 +80,21 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.PineScriptEntity
+import com.example.engine.pine.DiagnosticSeverity
 import com.example.engine.pine.IndicatorRenderModel
 import com.example.engine.pine.PineInputDef
 import com.example.engine.pine.PineInputType
+import com.example.engine.pine.PineInterpreter
+import com.example.engine.pine.PineV6Snippets
 import com.example.engine.pine.PlotStyleOverrides
+import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
 import com.example.ui.chart.DrawingColors
+import com.example.ui.theme.BearRed
+import com.example.ui.theme.BullGreen
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalDegenColors
+import com.example.ui.theme.WarnOrange
 import org.json.JSONObject
 import java.util.Locale
 
@@ -568,6 +575,35 @@ private fun PineAddWizardStep2Code(
                 Text(strings.pastePineClipboard, fontWeight = FontWeight.Bold)
             }
 
+            // Ready-to-use Pine v6 Snippets
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = strings.pineSnippetsLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    PineV6Snippets.snippets.forEach { snip ->
+                        val lbl = if (strings.language == AppLanguage.ES) snip.labelEs else snip.labelEn
+                        Box(
+                            modifier = Modifier
+                                .testTag("pine_wizard_snippet_${snip.id}")
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.card)
+                                .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                                .clickable { onCodeChange(snip.source) }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        ) {
+                            Text(lbl, style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                        }
+                    }
+                }
+            }
+
             OutlinedTextField(
                 value = code,
                 onValueChange = onCodeChange,
@@ -821,6 +857,9 @@ private fun PineFullscreenEditorScreen(
     var code by remember(script.id) { mutableStateOf(script.sourceCode) }
     val undoStack = remember(script.id) { mutableStateListOf<String>() }
     var showSwitchMenu by remember { mutableStateOf(false) }
+    val validator = remember { PineInterpreter() }
+    var validationMessage by remember(script.id) { mutableStateOf<String?>(null) }
+    var validationHasError by remember(script.id) { mutableStateOf(false) }
 
     fun pushUndo(prev: String) {
         if (undoStack.lastOrNull() != prev) {
@@ -925,6 +964,71 @@ private fun PineFullscreenEditorScreen(
             }
         }
 
+        // Snippet chips & Syntax Validate strip for custom scripts
+        if (!script.isBuiltIn) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(palette.surface.copy(alpha = 0.7f))
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 10.dp, vertical = 6.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Box(
+                    modifier = Modifier
+                        .testTag("pine_editor_validate_btn")
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.accentDim)
+                        .border(1.dp, palette.accent, RoundedCornerShape(8.dp))
+                        .clickable {
+                            val res = validator.analyzeOnly(code)
+                            val firstErr = res.diagnostics.firstOrNull { it.severity == DiagnosticSeverity.ERROR }
+                            if (firstErr == null) {
+                                validationHasError = false
+                                validationMessage = strings.pineValidateOkMsg
+                            } else {
+                                validationHasError = true
+                                validationMessage = "L${firstErr.line}: ${firstErr.message}"
+                            }
+                        }
+                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                ) {
+                    Text(strings.pineValidateBtn, style = MaterialTheme.typography.labelSmall, color = palette.accent, fontWeight = FontWeight.Bold)
+                }
+                PineV6Snippets.snippets.forEach { snip ->
+                    val lbl = if (strings.language == AppLanguage.ES) snip.labelEs else snip.labelEn
+                    Box(
+                        modifier = Modifier
+                            .testTag("pine_editor_snippet_${snip.id}")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.card)
+                            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                            .clickable {
+                                pushUndo(code)
+                                code = snip.source
+                                validationMessage = null
+                            }
+                            .padding(horizontal = 9.dp, vertical = 5.dp)
+                    ) {
+                        Text(lbl, style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
+                    }
+                }
+            }
+            if (validationMessage != null) {
+                Text(
+                    text = validationMessage!!,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (validationHasError) BearRed else BullGreen,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 12.dp, vertical = 4.dp)
+                        .testTag("pine_editor_validation_badge")
+                )
+            }
+        }
+
         // Fullscreen Monospace Code Field
         OutlinedTextField(
             value = code,
@@ -932,6 +1036,7 @@ private fun PineFullscreenEditorScreen(
                 if (!script.isBuiltIn) {
                     pushUndo(code)
                     code = next
+                    validationMessage = null
                 }
             },
             readOnly = script.isBuiltIn,
