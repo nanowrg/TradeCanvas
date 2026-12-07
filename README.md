@@ -74,10 +74,6 @@ La cobertura de símbolos, temporalidades, credenciales y actualización en vivo
 - Las credenciales de proveedores se cifran localmente con AES-GCM y Android Keystore. **No incluyas claves privadas en capturas, informes o archivos compartidos.**
 - Interfaz disponible en español e inglés.
 
-## Capturas
-
-![TradeCanvas en Android](public/assets/aistudio/Screenshot_20261203-020700_289a7fdd.png)
-
 ## Descargar e instalar
 
 Descarga el APK publicado en [Releases](https://github.com/nanowrg/TradeCanvas/releases/latest) e instálalo en un dispositivo Android compatible. Android puede solicitar autorización para instalar aplicaciones descargadas fuera de Play Store.
