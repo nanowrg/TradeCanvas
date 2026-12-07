@@ -196,3 +196,15 @@ jobs:
           generate_release_notes: true
           make_latest: "true"
           files: app/build/outputs/apk/release/${{ env.APP_NAME }}-${{ steps.version.outputs.tag }}.apk
+      - name: Upload APK to Telegram
+        env:
+          TELEGRAM_BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          TELEGRAM_CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          APK_FILE: app/build/outputs/apk/release/${{ env.APP_NAME }}-${{ steps.version.outputs.tag }}.apk
+        run: |
+          set -euo pipefail
+          RESPONSE=$(curl -sS -F "chat_id=${TELEGRAM_CHAT_ID}" \
+            -F "document=@${APK_FILE}" \
+            -F "caption=🚀 ${APP_NAME} ${{ steps.version.outputs.tag }} | https://github.com/${{ github.repository }}/releases/tag/${{ steps.version.outputs.tag }}" \
+            "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument")
+          echo "$RESPONSE" | grep -q '"ok":true' || { echo "Telegram upload failed: $RESPONSE" >&2; exit 1; }
