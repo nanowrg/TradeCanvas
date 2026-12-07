@@ -682,6 +682,34 @@ class PineInterpreter {
                     val len = evalScalarInt(args.getOrElse(1) { "12" }, scalarEnv, 12)
                     PineTechnicalLib.roc(src, len)
                 }
+                "ta.cmf" -> {
+                    val len = evalScalarInt(args.getOrElse(0) { "20" }, scalarEnv, 20)
+                    PineTechnicalLib.cmf(
+                        seriesEnv["high"] ?: DoubleArray(n),
+                        seriesEnv["low"] ?: DoubleArray(n),
+                        seriesEnv["close"] ?: DoubleArray(n),
+                        seriesEnv["volume"] ?: DoubleArray(n),
+                        len
+                    )
+                }
+                "ta.adl" -> {
+                    PineTechnicalLib.adl(
+                        seriesEnv["high"] ?: DoubleArray(n),
+                        seriesEnv["low"] ?: DoubleArray(n),
+                        seriesEnv["close"] ?: DoubleArray(n),
+                        seriesEnv["volume"] ?: DoubleArray(n)
+                    )
+                }
+                "ta.ao" -> {
+                    val fast = evalScalarInt(args.getOrElse(0) { "5" }, scalarEnv, 5)
+                    val slow = evalScalarInt(args.getOrElse(1) { "34" }, scalarEnv, 34)
+                    PineTechnicalLib.awesomeOscillator(
+                        seriesEnv["high"] ?: DoubleArray(n),
+                        seriesEnv["low"] ?: DoubleArray(n),
+                        fast,
+                        slow
+                    )
+                }
                 "ta.rsi" -> {
                     val src = evalSeriesExpr(args.getOrElse(0) { "close" }, n, seriesEnv, boolEnv, scalarEnv, candles)
                     val len = evalScalarInt(args.getOrElse(1) { "14" }, scalarEnv, 14)
@@ -823,6 +851,19 @@ class PineInterpreter {
             "ta.pivots" -> {
                 val times = LongArray(n) { candles[it].openTimeMs }
                 PineTechnicalLib.dailyPivotPoints(high, low, close, times)
+            }
+            "ta.camarilla" -> {
+                val times = LongArray(n) { candles[it].openTimeMs }
+                PineTechnicalLib.camarillaPivotPoints(high, low, close, times)
+            }
+            "ta.squeeze" -> {
+                val bbLen = evalScalarInt(args.getOrElse(0) { "20" }, scalarEnv, 20)
+                val bbMult = evalScalarDouble(args.getOrElse(1) { "2.0" }, scalarEnv, 2.0)
+                val kcLen = evalScalarInt(args.getOrElse(2) { "20" }, scalarEnv, 20)
+                val kcMult = evalScalarDouble(args.getOrElse(3) { "1.5" }, scalarEnv, 1.5)
+                val (mom, sqz) = PineTechnicalLib.bollingerSqueeze(high, low, close, bbLen, bbMult, kcLen, kcMult)
+                val sqzNum = DoubleArray(n) { i -> if (sqz[i]) 1.0 else 0.0 }
+                listOf(mom, sqzNum)
             }
             else -> emptyList()
         }

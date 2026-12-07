@@ -67,7 +67,12 @@ object LocalBackupManager {
             "recentDrawingTools" to prefs.recentDrawingTools.take(6),
             "magnetMode" to prefs.resolvedMagnetMode.code,
             "customDrawingTemplatesJson" to prefs.customDrawingTemplatesJson,
-            "customIndicatorTemplatesJson" to prefs.customIndicatorTemplatesJson
+            "customIndicatorTemplatesJson" to prefs.customIndicatorTemplatesJson,
+            "chartBoxSizingMode" to prefs.chartBoxSizingMode,
+            "chartBoxAtrLength" to prefs.chartBoxAtrLength,
+            "chartBoxFixedSize" to prefs.chartBoxFixedSize,
+            "chartBoxReversalAmount" to prefs.chartBoxReversalAmount,
+            "chartLineBreakCount" to prefs.chartLineBreakCount
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -246,7 +251,14 @@ object LocalBackupManager {
                         if (!magnetBool) "OFF" else com.example.ui.chart.MagnetMode.fromCode(rawMode).code
                     },
                     customDrawingTemplatesJson = pObj.optString("customDrawingTemplatesJson", fallbackPrefs.customDrawingTemplatesJson),
-                    customIndicatorTemplatesJson = pObj.optString("customIndicatorTemplatesJson", fallbackPrefs.customIndicatorTemplatesJson)
+                    customIndicatorTemplatesJson = pObj.optString("customIndicatorTemplatesJson", fallbackPrefs.customIndicatorTemplatesJson),
+                    chartBoxSizingMode = com.example.model.BoxSizingMode.fromCode(
+                        pObj.optString("chartBoxSizingMode", fallbackPrefs.chartBoxSizingMode)
+                    ).code,
+                    chartBoxAtrLength = pObj.optInt("chartBoxAtrLength", fallbackPrefs.chartBoxAtrLength).coerceIn(2, 200),
+                    chartBoxFixedSize = pObj.optDouble("chartBoxFixedSize", fallbackPrefs.chartBoxFixedSize).coerceAtLeast(0.0),
+                    chartBoxReversalAmount = pObj.optInt("chartBoxReversalAmount", fallbackPrefs.chartBoxReversalAmount).coerceIn(1, 10),
+                    chartLineBreakCount = pObj.optInt("chartLineBreakCount", fallbackPrefs.chartLineBreakCount).coerceIn(1, 10)
                 )
             } else fallbackPrefs
 

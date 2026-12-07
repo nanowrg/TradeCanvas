@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
@@ -56,6 +57,7 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -119,8 +121,14 @@ fun ChartSideDrawer(
     var toolCategory by remember { mutableStateOf<DrawingToolCategory?>(null) }
     var toolSearch by remember { mutableStateOf("") }
     var indicatorCategoryFilter by remember { mutableStateOf("ALL") } // "ALL", "ACTIVE", or IndicatorCategory.name
+    var indicatorPanelFilter by remember { mutableStateOf("ALL") } // "ALL", "OVERLAY", "SUBPANEL"
     var search by remember { mutableStateOf("") }
     val userScripts = remember(pineScripts) { pineScripts.filter { !it.isBuiltIn } }
+    val userScriptMeta = remember(userScripts) {
+        userScripts.associate { script ->
+            script.id to (inferPineScriptIsOverlay(script.sourceCode) to extractPineDefaultParamsPreview(script.sourceCode))
+        }
+    }
 
     if (isOpen) {
         BackHandler { onToggleOpen() }
@@ -139,7 +147,7 @@ fun ChartSideDrawer(
                 color = palette.surface.copy(alpha = 0.98f),
                 tonalElevation = 8.dp,
                 modifier = Modifier
-                    .width(284.dp)
+                    .width(304.dp)
                     .fillMaxHeight()
                     .border(1.dp, palette.border)
                     .imePadding()
@@ -196,7 +204,11 @@ fun ChartSideDrawer(
 
                     Spacer(Modifier.height(6.dp))
 
-                    // Favorites / All filter row
+                    val activeIndicatorCount = remember(pineScripts) {
+                        pineScripts.count { it.isActive }
+                    }
+
+                    // Favorites / All filter row + Active instance counter
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -221,6 +233,28 @@ fun ChartSideDrawer(
                                 selectedLabelColor = palette.accent
                             )
                         )
+                        if (selectedTab == 1) {
+                            Spacer(Modifier.weight(1f))
+                            Surface(
+                                color = if (activeIndicatorCount > 0) palette.accentDim else palette.card,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .testTag("ind_active_counter_badge")
+                                    .border(
+                                        1.dp,
+                                        if (activeIndicatorCount > 0) palette.accent else palette.border,
+                                        RoundedCornerShape(999.dp)
+                                    )
+                            ) {
+                                Text(
+                                    text = "${strings.indActiveCounterPrefix}: $activeIndicatorCount",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = if (activeIndicatorCount > 0) palette.accent else palette.textSecondary,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                                )
+                            }
+                        }
                     }
 
                     if (selectedTab == 1) {
@@ -528,9 +562,35 @@ fun ChartSideDrawer(
                         val activeMap = remember(pineScripts) {
                             pineScripts.associateBy { it.id }
                         }
-                        val activeIndicatorCount = remember(pineScripts) {
-                            pineScripts.count { it.isActive }
+                        // Panel filters: Todos / Overlay / Subpanel
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState()),
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            listOf(
+                                "ALL" to strings.indPanelAll,
+                                "OVERLAY" to strings.indPanelOverlay,
+                                "SUBPANEL" to strings.indPanelSubpanel
+                            ).forEach { (key, label) ->
+                                val sel = indicatorPanelFilter == key
+                                FilterChip(
+                                    selected = sel,
+                                    onClick = { indicatorPanelFilter = key },
+                                    label = { Text(label, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp)) },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = palette.accentDim,
+                                        selectedLabelColor = palette.accent
+                                    ),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("ind_panel_$key")
+                                )
+                            }
                         }
+                        // Category filters
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -560,19 +620,32 @@ fun ChartSideDrawer(
                                 )
                             }
                         }
-                        val shownUserScripts = remember(userScripts, favOnly, favoriteIndicatorIds, search, indicatorCategoryFilter) {
+                        val shownUserScripts = remember(userScripts, userScriptMeta, favOnly, favoriteIndicatorIds, search, indicatorCategoryFilter, indicatorPanelFilter) {
                             val q = search.trim()
                             if (indicatorCategoryFilter != "ALL" && indicatorCategoryFilter != "ACTIVE") {
                                 emptyList()
                             } else {
                                 userScripts.filter { s ->
+                                    val (isOverlay, paramsPreview) = userScriptMeta[s.id] ?: (true to "")
+                                    val matchPanel = when (indicatorPanelFilter) {
+                                        "OVERLAY" -> isOverlay
+                                        "SUBPANEL" -> !isOverlay
+                                        else -> true
+                                    }
+                                    val panelKeyword = if (isOverlay) "overlay" else "subpanel"
+                                    val matchQ = q.isEmpty() ||
+                                        s.title.contains(q, true) ||
+                                        paramsPreview.contains(q, true) ||
+                                        "pine v6".contains(q, true) ||
+                                        panelKeyword.contains(q, true)
                                     (!favOnly || s.id in favoriteIndicatorIds) &&
                                         (indicatorCategoryFilter != "ACTIVE" || s.isActive) &&
-                                        (q.isEmpty() || s.title.contains(q, true))
+                                        matchPanel &&
+                                        matchQ
                                 }
                             }
                         }
-                        val shownIndicators = remember(favOnly, favoriteIndicatorIds, search, indicatorCategoryFilter, activeMap) {
+                        val shownIndicators = remember(favOnly, favoriteIndicatorIds, search, indicatorCategoryFilter, indicatorPanelFilter, activeMap) {
                             val q = search.trim()
                             IndicatorCatalog.allIndicators.filter { spec ->
                                 val matchFav = !favOnly || spec.id in favoriteIndicatorIds
@@ -581,11 +654,22 @@ fun ChartSideDrawer(
                                     "ACTIVE" -> activeMap[spec.id]?.isActive == true
                                     else -> spec.category.name == indicatorCategoryFilter
                                 }
+                                val matchPanel = when (indicatorPanelFilter) {
+                                    "OVERLAY" -> spec.isOverlay
+                                    "SUBPANEL" -> !spec.isOverlay
+                                    else -> true
+                                }
+                                val engineKeyword = if (spec.isNative) "nativo native" else "pine v6"
+                                val panelKeyword = if (spec.isOverlay) "overlay" else "subpanel"
                                 val matchQ = q.isEmpty() ||
                                     spec.title.contains(q, true) ||
                                     spec.descEs.contains(q, true) ||
-                                    spec.descEn.contains(q, true)
-                                matchFav && matchCat && matchQ
+                                    spec.descEn.contains(q, true) ||
+                                    spec.defaultParamsEs.contains(q, true) ||
+                                    spec.defaultParamsEn.contains(q, true) ||
+                                    engineKeyword.contains(q, true) ||
+                                    panelKeyword.contains(q, true)
+                                matchFav && matchCat && matchPanel && matchQ
                             }
                         }
                         val customCombos = remember(customIndicatorTemplatesJson) {
@@ -708,7 +792,12 @@ fun ChartSideDrawer(
                                 }
                             }
                         }
+                        val indicatorListState = rememberLazyListState()
+                        LaunchedEffect(indicatorCategoryFilter, indicatorPanelFilter, favOnly, search) {
+                            indicatorListState.scrollToItem(0)
+                        }
                         LazyColumn(
+                            state = indicatorListState,
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
@@ -734,7 +823,9 @@ fun ChartSideDrawer(
                                 }
                                 items(shownUserScripts, key = { "user_${it.id}" }) { script ->
                                     val isFav = script.id in favoriteIndicatorIds
-                                    Row(
+                                    val (isOverlay, paramsPreview) = userScriptMeta[script.id] ?: (true to "")
+                                    val panelLabel = if (isOverlay) strings.indPanelOverlay else strings.indPanelSubpanel
+                                    Column(
                                         modifier = Modifier
                                             .fillMaxWidth()
                                             .testTag("drawer_user_indicator_${script.id}")
@@ -743,37 +834,82 @@ fun ChartSideDrawer(
                                             .border(1.dp, if (script.isActive) palette.accent else palette.border, RoundedCornerShape(8.dp))
                                             .clickable { onToggleUserScriptActive(script) }
                                             .padding(horizontal = 8.dp, vertical = 6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(script.title, style = MaterialTheme.typography.labelMedium, color = palette.textPrimary, fontWeight = FontWeight.Bold)
-                                            Text("Pine v6", style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = palette.accent)
-                                        }
-                                        IconButton(
-                                            onClick = { onToggleFavoriteIndicator(script.id) },
-                                            modifier = Modifier.size(30.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-                                                contentDescription = "Favorite indicator",
-                                                tint = if (isFav) palette.accent else palette.textMuted,
-                                                modifier = Modifier.size(16.dp)
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Text(
+                                                text = script.title,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = palette.textPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Switch(
+                                                checked = script.isActive,
+                                                onCheckedChange = { onToggleUserScriptActive(script) },
+                                                colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
                                             )
                                         }
-                                        IconButton(
-                                            onClick = {
-                                                onToggleOpen()
-                                                onOpenIndicatorSettings(script.id)
-                                            },
-                                            modifier = Modifier.size(30.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.Tune, contentDescription = "Configure", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                                        if (paramsPreview.isNotBlank()) {
+                                            Text(
+                                                text = "${strings.indDefaultParamsPrefix}: $paramsPreview",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                color = palette.textMuted,
+                                                maxLines = 2
+                                            )
                                         }
-                                        Switch(
-                                            checked = script.isActive,
-                                            onCheckedChange = { onToggleUserScriptActive(script) },
-                                            colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
-                                        )
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Row(
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                IndicatorMetaBadge(
+                                                    text = strings.indBadgePineV6,
+                                                    bgColor = palette.accentDim,
+                                                    textColor = palette.accent,
+                                                    tag = "ind_user_engine_badge_${script.id}"
+                                                )
+                                                IndicatorMetaBadge(
+                                                    text = panelLabel,
+                                                    bgColor = InfoBlue.copy(alpha = 0.14f),
+                                                    textColor = InfoBlue
+                                                )
+                                                if (script.isActive) {
+                                                    IndicatorMetaBadge(
+                                                        text = strings.indInstanceActiveLabel,
+                                                        bgColor = palette.bull.copy(alpha = 0.18f),
+                                                        textColor = palette.bull
+                                                    )
+                                                }
+                                            }
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                IconButton(
+                                                    onClick = { onToggleFavoriteIndicator(script.id) },
+                                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                                                        contentDescription = "Favorite indicator",
+                                                        tint = if (isFav) palette.accent else palette.textMuted,
+                                                        modifier = Modifier.size(18.dp)
+                                                    )
+                                                }
+                                                IconButton(
+                                                    onClick = {
+                                                        onToggleOpen()
+                                                        onOpenIndicatorSettings(script.id)
+                                                    },
+                                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                                ) {
+                                                    Icon(Icons.Rounded.Tune, contentDescription = "Configure", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -783,6 +919,9 @@ fun ChartSideDrawer(
                                 val isFav = spec.id in favoriteIndicatorIds
                                 val catLabel = if (strings.language == AppLanguage.ES) spec.category.labelEs else spec.category.labelEn
                                 val desc = if (strings.language == AppLanguage.ES) spec.descEs else spec.descEn
+                                val defaultParams = if (strings.language == AppLanguage.ES) spec.defaultParamsEs else spec.defaultParamsEn
+                                val engineBadge = if (spec.isNative) strings.indBadgeNative else strings.indBadgePineV6
+                                val panelBadge = if (spec.isOverlay) strings.indPanelOverlay else strings.indPanelSubpanel
 
                                 Column(
                                     modifier = Modifier
@@ -792,38 +931,17 @@ fun ChartSideDrawer(
                                         .background(if (isActive) palette.accentDim else palette.card)
                                         .border(1.dp, if (isActive) palette.accent else palette.border, RoundedCornerShape(8.dp))
                                         .clickable { onToggleCatalogIndicator(spec) }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                                        .padding(horizontal = 8.dp, vertical = 6.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp)
                                 ) {
                                     Row(verticalAlignment = Alignment.CenterVertically) {
                                         Column(modifier = Modifier.weight(1f)) {
                                             Text(spec.title, style = MaterialTheme.typography.labelMedium, color = palette.textPrimary, fontWeight = FontWeight.Bold)
                                             Text(
-                                                text = "$catLabel · ${if (spec.isOverlay) "Overlay" else "Panel"}",
+                                                text = catLabel,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                                color = InfoBlue
+                                                color = palette.textMuted
                                             )
-                                        }
-                                        IconButton(
-                                            onClick = { onToggleFavoriteIndicator(spec.id) },
-                                            modifier = Modifier.size(30.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-                                                contentDescription = "Favorite indicator",
-                                                tint = if (isFav) palette.accent else palette.textMuted,
-                                                modifier = Modifier.size(16.dp)
-                                            )
-                                        }
-                                        if (existing != null) {
-                                            IconButton(
-                                                onClick = {
-                                                    onToggleOpen()
-                                                    onOpenIndicatorSettings(spec.id)
-                                                },
-                                                modifier = Modifier.size(30.dp)
-                                            ) {
-                                                Icon(Icons.Rounded.Tune, contentDescription = "Configure", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
-                                            }
                                         }
                                         Switch(
                                             checked = isActive,
@@ -832,6 +950,70 @@ fun ChartSideDrawer(
                                         )
                                     }
                                     Text(desc, style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp), color = palette.textSecondary, maxLines = 2)
+                                    if (defaultParams.isNotBlank()) {
+                                        Text(
+                                            text = "${strings.indDefaultParamsPrefix}: $defaultParams",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = palette.textMuted,
+                                            maxLines = 2,
+                                            modifier = Modifier.testTag("ind_params_preview_${spec.id}")
+                                        )
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            IndicatorMetaBadge(
+                                                text = engineBadge,
+                                                bgColor = if (spec.isNative) palette.bull.copy(alpha = 0.16f) else palette.accentDim,
+                                                textColor = if (spec.isNative) palette.bull else palette.accent,
+                                                tag = "ind_engine_badge_${spec.id}"
+                                            )
+                                            IndicatorMetaBadge(
+                                                text = panelBadge,
+                                                bgColor = InfoBlue.copy(alpha = 0.14f),
+                                                textColor = InfoBlue,
+                                                tag = "ind_panel_badge_${spec.id}"
+                                            )
+                                            if (isActive) {
+                                                IndicatorMetaBadge(
+                                                    text = strings.indInstanceActiveLabel,
+                                                    bgColor = palette.accentDim,
+                                                    textColor = palette.accent
+                                                )
+                                            }
+                                        }
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            IconButton(
+                                                onClick = { onToggleFavoriteIndicator(spec.id) },
+                                                modifier = Modifier.minimumInteractiveComponentSize()
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                                                    contentDescription = "Favorite indicator",
+                                                    tint = if (isFav) palette.accent else palette.textMuted,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                            }
+                                            if (existing != null) {
+                                                IconButton(
+                                                    onClick = {
+                                                        onToggleOpen()
+                                                        onOpenIndicatorSettings(spec.id)
+                                                    },
+                                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                                ) {
+                                                    Icon(Icons.Rounded.Tune, contentDescription = "Configure", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                                                }
+                                            }
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -860,4 +1042,54 @@ fun ChartSideDrawer(
             }
         }
     }
+}
+
+@Composable
+private fun IndicatorMetaBadge(
+    text: String,
+    bgColor: androidx.compose.ui.graphics.Color,
+    textColor: androidx.compose.ui.graphics.Color,
+    tag: String? = null
+) {
+    Surface(
+        color = bgColor,
+        shape = RoundedCornerShape(4.dp),
+        modifier = if (tag != null) Modifier.testTag(tag) else Modifier
+    ) {
+        Text(
+            text = text,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+            color = textColor,
+            fontWeight = FontWeight.SemiBold,
+            modifier = Modifier.padding(horizontal = 5.dp, vertical = 2.dp)
+        )
+    }
+}
+
+private val PINE_HEADER_OVERLAY_REGEX = Regex("""overlay\s*=\s*(true|false)""", RegexOption.IGNORE_CASE)
+private val PINE_INPUT_PREVIEW_REGEX = Regex("""input(?:\.\w+)?\s*\(\s*([^,\n]+?)\s*(?:,\s*"([^"\n]+)")?""")
+
+private fun inferPineScriptIsOverlay(sourceCode: String): Boolean {
+    val header = sourceCode.lineSequence().firstOrNull { line ->
+        val t = line.trim()
+        t.startsWith("indicator(") || t.startsWith("strategy(") || t.startsWith("study(")
+    } ?: return true
+    val match = PINE_HEADER_OVERLAY_REGEX.find(header)
+    return match?.groupValues?.get(1)?.equals("true", ignoreCase = true) ?: true
+}
+
+private fun extractPineDefaultParamsPreview(sourceCode: String): String {
+    val parts = mutableListOf<String>()
+    for (line in sourceCode.lineSequence()) {
+        val trimmed = line.trim()
+        if (!trimmed.contains("input")) continue
+        val m = PINE_INPUT_PREVIEW_REGEX.find(trimmed) ?: continue
+        val defVal = m.groupValues[1].trim().removePrefix("defval=").trim().removeSurrounding("\"")
+        val title = m.groupValues.getOrNull(2)?.trim().orEmpty()
+        if (defVal.isNotEmpty() && !defVal.startsWith("#")) {
+            parts.add(if (title.isNotEmpty()) "$title: $defVal" else defVal)
+        }
+        if (parts.size >= 3) break
+    }
+    return parts.joinToString(" · ")
 }

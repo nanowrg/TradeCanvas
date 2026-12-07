@@ -2645,8 +2645,177 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pine_editor_validation_badge").assertIsDisplayed()
     }
+
+    @Test
+    fun module6_chartTypesBoxConfigAndIndicatorDrawerParity() {
+        val strings = stringsFor(AppLanguage.ES)
+        val now = 1_700_000_000_000L
+        var selectedChartType by mutableStateOf(com.example.model.ChartType.RENKO)
+        var boxConfig by mutableStateOf(com.example.model.ChartBoxConfig())
+        var drawerOpen by mutableStateOf(false)
+        var showBoxDialog by mutableStateOf(false)
+        val scripts = listOf(
+            com.example.data.local.PineScriptEntity(
+                id = com.example.engine.pine.NativeIndicatorEvaluator.ID_VOL_TURNOVER,
+                title = "Volumen + Vol MA + Turnover ($)",
+                sourceCode = com.example.engine.pine.IndicatorCatalog.findById(
+                    com.example.engine.pine.NativeIndicatorEvaluator.ID_VOL_TURNOVER
+                )!!.pineSource,
+                isBuiltIn = true,
+                isActive = true,
+                inputOverridesJson = "{}",
+                updatedAtMs = now
+            ),
+            com.example.data.local.PineScriptEntity(
+                id = "cat_cmf",
+                title = "Chaikin Money Flow (CMF 20)",
+                sourceCode = com.example.engine.pine.IndicatorCatalog.findById("cat_cmf")!!.pineSource,
+                isBuiltIn = true,
+                isActive = true,
+                inputOverridesJson = "{}",
+                updatedAtMs = now
+            )
+        )
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                com.example.i18n.LocalStrings provides strings
+                            ) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    com.example.ui.components.TopTerminalBar(
+                                        symbolMeta = com.example.model.SymbolMeta(
+                                            com.example.model.ExchangeId.BITGET_FUTURES,
+                                            "BTCUSDT",
+                                            "BTC/USDT",
+                                            "Bitcoin",
+                                            com.example.model.AssetClass.CRYPTO,
+                                            "UTC",
+                                            0.1
+                                        ),
+                                        candles = listOf(
+                                            Candle(now - 300_000L, 61000.0, 61500.0, 60800.0, 61400.0, 100.0, true),
+                                            Candle(now, 61400.0, 62600.0, 61300.0, 62500.0, 140.0, true)
+                                        ),
+                                        activeTickerQuote = null,
+                                        isActiveFavorite = true,
+                                        canCycleSymbols = true,
+                                        timeframe = Timeframe.M5,
+                                        favoriteTimeframes = setOf("5m", "1h"),
+                                        chartType = selectedChartType,
+                                        chartBoxConfig = boxConfig,
+                                        streamHealth = com.example.model.StreamHealth.LIVE_WS,
+                                        isReplayActive = false,
+                                        isReplayPicking = false,
+                                        isZenMode = false,
+                                        isIndicatorsDrawerOpen = drawerOpen,
+                                        activeIndicatorCount = 2,
+                                        activeAlertCount = 0,
+                                        hasUnsavedChanges = false,
+                                        isLoadingOlderHistory = false,
+                                        onOpenWatchlist = {},
+                                        onPrevSymbol = {},
+                                        onNextSymbol = {},
+                                        onToggleActiveFavorite = {},
+                                        onSelectTimeframe = {},
+                                        onToggleFavoriteTimeframe = {},
+                                        onSelectChartType = { selectedChartType = it },
+                                        onUpdateChartBoxConfig = { boxConfig = it },
+                                        onOpenBoxConfig = { showBoxDialog = true },
+                                        onToggleIndicators = { drawerOpen = !drawerOpen },
+                                        onToggleReplay = {},
+                                        onSaveSession = {},
+                                        onCaptureSnapshot = {},
+                                        onOpenAlerts = {},
+                                        onToggleZenMode = {},
+                                        onRetryStream = {}
+                                    )
+                                    com.example.ui.components.ChartSideDrawer(
+                                        isOpen = drawerOpen,
+                                        activeTool = DrawingToolType.NONE,
+                                        favoriteDrawingTools = emptySet(),
+                                        favoriteIndicatorIds = emptySet(),
+                                        pineScripts = scripts,
+                                        onToggleOpen = { drawerOpen = !drawerOpen },
+                                        onSelectDrawingTool = {},
+                                        onToggleFavoriteDrawingTool = {},
+                                        onToggleCatalogIndicator = {},
+                                        onToggleFavoriteIndicator = {},
+                                        onOpenIndicatorSettings = {},
+                                        selectedTab = 1,
+                                        onSelectTab = {}
+                                    )
+                                    if (showBoxDialog) {
+                                        com.example.ui.components.ChartBoxConfigDialog(
+                                            chartType = selectedChartType,
+                                            initialConfig = boxConfig,
+                                            strings = strings,
+                                            onApply = {
+                                                boxConfig = it
+                                                showBoxDialog = false
+                                            },
+                                            onDismiss = { showBoxDialog = false }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. Open chart type dropdown -> open ChartBoxConfigDialog -> apply fixed box size -> reopen & check 18 chart types
+        composeRule.onNodeWithTag("chart_type_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chart_box_config_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("chart_box_config_dialog").assertIsDisplayed()
+        composeRule.onNodeWithTag("chart_box_mode_fixed").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chart_box_fixed_input").performTextClearance()
+        composeRule.onNodeWithTag("chart_box_fixed_input").performTextInput("15.5")
+        composeRule.onNodeWithTag("chart_box_apply_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(com.example.model.BoxSizingMode.FIXED, boxConfig.sizingMode)
+        assertEquals(15.5, boxConfig.fixedBoxSize, 1e-4)
+
+        composeRule.onNodeWithTag("chart_type_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chart_type_item_${com.example.model.ChartType.LINE_BREAK.code}").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("chart_type_item_${com.example.model.ChartType.POINT_FIGURE.code}").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("chart_type_item_${com.example.model.ChartType.POINT_FIGURE.code}").performClick()
+        composeRule.waitForIdle()
+        assertEquals(com.example.model.ChartType.POINT_FIGURE, selectedChartType)
+
+        // 2. Open Indicators Drawer -> check active counter, panel filter chips, Nativo vs Pine v6 badges, & default params
+        drawerOpen = true
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ind_active_counter_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("ind_panel_ALL").assertIsDisplayed()
+        composeRule.onNodeWithTag("ind_panel_OVERLAY").assertIsDisplayed()
+        composeRule.onNodeWithTag("ind_panel_SUBPANEL").assertIsDisplayed()
+
+        // Search VPVR (overlay native) -> verify Nativo badge & default params preview
+        composeRule.onNodeWithTag("side_drawer_indicator_search").performTextInput("VPVR")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_indicator_cat_vpvr").assertIsDisplayed()
+        composeRule.onNodeWithTag("ind_engine_badge_cat_vpvr", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("ind_params_preview_cat_vpvr", useUnmergedTree = true).assertIsDisplayed()
+
+        // Filter to SUBPANEL -> VPVR (overlay) disappears; clear search & verify subpanel CMF shows Pine v6 badge
+        composeRule.onNodeWithTag("ind_panel_SUBPANEL").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_indicator_cat_vpvr").assertDoesNotExist()
+        composeRule.onNodeWithTag("side_drawer_search_clear").performClick()
+        composeRule.onNodeWithTag("side_drawer_indicator_search").performTextInput("Chaikin")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_indicator_cat_cmf").assertIsDisplayed()
+        composeRule.onNodeWithTag("ind_engine_badge_cat_cmf", useUnmergedTree = true).assertIsDisplayed()
+    }
 }
-
-
-
-

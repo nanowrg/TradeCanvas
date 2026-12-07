@@ -5,6 +5,7 @@ import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.PreferenceDataStoreFactory
 import androidx.datastore.preferences.core.Preferences
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.intPreferencesKey
@@ -13,6 +14,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.core.stringSetPreferencesKey
 import androidx.datastore.preferences.preferencesDataStoreFile
 import com.example.i18n.AppLanguage
+import com.example.model.BoxSizingMode
+import com.example.model.ChartBoxConfig
 import com.example.model.ChartType
 import com.example.model.ExchangeId
 import com.example.model.Timeframe
@@ -119,13 +122,28 @@ data class AppPrefs(
     // Module 4: Smart magnet mode & custom templates
     val magnetMode: String = "STRONG",
     val customDrawingTemplatesJson: String = "[]",
-    val customIndicatorTemplatesJson: String = "[]"
+    val customIndicatorTemplatesJson: String = "[]",
+    // Module 6: Configurable chart box / ATR sizing for Renko, Kagi, Line Break, P&F, Range Bars
+    val chartBoxSizingMode: String = "ATR",
+    val chartBoxAtrLength: Int = 14,
+    val chartBoxFixedSize: Double = 0.0,
+    val chartBoxReversalAmount: Int = 3,
+    val chartLineBreakCount: Int = 3
 ) {
     val resolvedMagnetMode: MagnetMode
         get() = if (!crosshairMagnet) MagnetMode.OFF else MagnetMode.fromCode(magnetMode)
 
     val activeExchange: ExchangeId
         get() = ExchangeId.fromId(activeProviderId)
+
+    val chartBoxConfig: ChartBoxConfig
+        get() = ChartBoxConfig(
+            sizingMode = BoxSizingMode.fromCode(chartBoxSizingMode),
+            atrLength = chartBoxAtrLength.coerceIn(2, 200),
+            fixedBoxSize = chartBoxFixedSize.coerceAtLeast(0.0),
+            reversalAmount = chartBoxReversalAmount.coerceIn(1, 10),
+            lineBreakCount = chartLineBreakCount.coerceIn(1, 10)
+        )
 }
 
 class PreferencesStore(private val context: Context) {
@@ -177,6 +195,11 @@ class PreferencesStore(private val context: Context) {
         val MAGNET_MODE = stringPreferencesKey("magnet_mode")
         val CUSTOM_DRAWING_TEMPLATES = stringPreferencesKey("custom_drawing_templates")
         val CUSTOM_INDICATOR_TEMPLATES = stringPreferencesKey("custom_indicator_templates")
+        val CHART_BOX_SIZING_MODE = stringPreferencesKey("chart_box_sizing_mode")
+        val CHART_BOX_ATR_LENGTH = intPreferencesKey("chart_box_atr_length")
+        val CHART_BOX_FIXED_SIZE = doublePreferencesKey("chart_box_fixed_size")
+        val CHART_BOX_REVERSAL_AMOUNT = intPreferencesKey("chart_box_reversal_amount")
+        val CHART_LINE_BREAK_COUNT = intPreferencesKey("chart_line_break_count")
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -245,7 +268,12 @@ class PreferencesStore(private val context: Context) {
                 ?: emptyList(),
             magnetMode = resolvedMode.code,
             customDrawingTemplatesJson = p[Keys.CUSTOM_DRAWING_TEMPLATES] ?: "[]",
-            customIndicatorTemplatesJson = p[Keys.CUSTOM_INDICATOR_TEMPLATES] ?: "[]"
+            customIndicatorTemplatesJson = p[Keys.CUSTOM_INDICATOR_TEMPLATES] ?: "[]",
+            chartBoxSizingMode = BoxSizingMode.fromCode(p[Keys.CHART_BOX_SIZING_MODE] ?: "ATR").code,
+            chartBoxAtrLength = (p[Keys.CHART_BOX_ATR_LENGTH] ?: 14).coerceIn(2, 200),
+            chartBoxFixedSize = (p[Keys.CHART_BOX_FIXED_SIZE] ?: 0.0).coerceAtLeast(0.0),
+            chartBoxReversalAmount = (p[Keys.CHART_BOX_REVERSAL_AMOUNT] ?: 3).coerceIn(1, 10),
+            chartLineBreakCount = (p[Keys.CHART_LINE_BREAK_COUNT] ?: 3).coerceIn(1, 10)
         )
     }
 
@@ -431,6 +459,11 @@ class PreferencesStore(private val context: Context) {
             it[Keys.MAGNET_MODE] = currentPrefs.resolvedMagnetMode.code
             it[Keys.CUSTOM_DRAWING_TEMPLATES] = currentPrefs.customDrawingTemplatesJson
             it[Keys.CUSTOM_INDICATOR_TEMPLATES] = currentPrefs.customIndicatorTemplatesJson
+            it[Keys.CHART_BOX_SIZING_MODE] = currentPrefs.chartBoxSizingMode
+            it[Keys.CHART_BOX_ATR_LENGTH] = currentPrefs.chartBoxAtrLength.coerceIn(2, 200)
+            it[Keys.CHART_BOX_FIXED_SIZE] = currentPrefs.chartBoxFixedSize.coerceAtLeast(0.0)
+            it[Keys.CHART_BOX_REVERSAL_AMOUNT] = currentPrefs.chartBoxReversalAmount.coerceIn(1, 10)
+            it[Keys.CHART_LINE_BREAK_COUNT] = currentPrefs.chartLineBreakCount.coerceIn(1, 10)
         }
     }
 
@@ -530,6 +563,16 @@ class PreferencesStore(private val context: Context) {
         context.dataStore.edit { it[Keys.CHART_TYPE] = chartType.code }
     }
 
+    suspend fun setChartBoxConfig(config: ChartBoxConfig) {
+        context.dataStore.edit {
+            it[Keys.CHART_BOX_SIZING_MODE] = config.sizingMode.code
+            it[Keys.CHART_BOX_ATR_LENGTH] = config.atrLength.coerceIn(2, 200)
+            it[Keys.CHART_BOX_FIXED_SIZE] = config.fixedBoxSize.coerceAtLeast(0.0)
+            it[Keys.CHART_BOX_REVERSAL_AMOUNT] = config.reversalAmount.coerceIn(1, 10)
+            it[Keys.CHART_LINE_BREAK_COUNT] = config.lineBreakCount.coerceIn(1, 10)
+        }
+    }
+
     suspend fun setProviderHidden(providerId: String, hidden: Boolean) {
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.HIDDEN_PROVIDER_IDS]?.toMutableSet() ?: mutableSetOf()
@@ -614,6 +657,11 @@ class PreferencesStore(private val context: Context) {
             it[Keys.MAGNET_MODE] = restored.resolvedMagnetMode.code
             it[Keys.CUSTOM_DRAWING_TEMPLATES] = restored.customDrawingTemplatesJson
             it[Keys.CUSTOM_INDICATOR_TEMPLATES] = restored.customIndicatorTemplatesJson
+            it[Keys.CHART_BOX_SIZING_MODE] = restored.chartBoxSizingMode
+            it[Keys.CHART_BOX_ATR_LENGTH] = restored.chartBoxAtrLength.coerceIn(2, 200)
+            it[Keys.CHART_BOX_FIXED_SIZE] = restored.chartBoxFixedSize.coerceAtLeast(0.0)
+            it[Keys.CHART_BOX_REVERSAL_AMOUNT] = restored.chartBoxReversalAmount.coerceIn(1, 10)
+            it[Keys.CHART_LINE_BREAK_COUNT] = restored.chartLineBreakCount.coerceIn(1, 10)
         }
     }
 }

@@ -116,6 +116,7 @@ import com.example.ui.chart.MultiPaneChartCanvas
 import com.example.ui.components.AlertsSheet
 import com.example.ui.components.BottomChartWheelBar
 import com.example.ui.components.BrokerConnectionsSheet
+import com.example.ui.components.ChartBoxConfigDialog
 import com.example.ui.components.ChartDrawingToolbarOverlay
 import com.example.ui.components.ChartSideDrawer
 import com.example.ui.components.DrawingCoordinatesDialog
@@ -229,6 +230,7 @@ private fun DegenViewApp(
     var showDrawingObjectsDialog by remember { mutableStateOf(false) }
     var showDrawingTemplatesDialog by remember { mutableStateOf(false) }
     var showTerminalLogDialog by remember { mutableStateOf(false) }
+    var showChartBoxConfigDialog by remember { mutableStateOf(false) }
     var openGoToDateRequestTick by remember { mutableIntStateOf(0) }
     var toggleRulerRequestTick by remember { mutableIntStateOf(0) }
     var sideDrawerOpen by remember { mutableStateOf(false) }
@@ -478,6 +480,8 @@ private fun DegenViewApp(
                                     onRetryStream = { vm.retryMarketStream() },
                                     chartType = uiState.prefs.chartType,
                                     onSelectChartType = { vm.setChartType(it) },
+                                    chartBoxConfig = uiState.prefs.chartBoxConfig,
+                                    onUpdateChartBoxConfig = { vm.setChartBoxConfig(it) },
                                     onCaptureSnapshot = {
                                         coroutineScope.launch { captureAndSaveSnapshot() }
                                     },
@@ -521,7 +525,8 @@ private fun DegenViewApp(
                                     activeTickerQuote = activeTickerQuote,
                                     isActiveFavorite = isActiveFavorite,
                                     onToggleActiveFavorite = { vm.toggleActiveSymbolFavorite() },
-                                    minimalHeaderMode = true
+                                    minimalHeaderMode = true,
+                                    onOpenBoxConfig = { showChartBoxConfigDialog = true }
                                 )
                             }
 
@@ -866,6 +871,17 @@ private fun DegenViewApp(
                     onDismiss = { showTerminalLogDialog = false }
                 )
             }
+            if (showChartBoxConfigDialog) {
+                ChartBoxConfigDialog(
+                    chartType = uiState.prefs.chartType,
+                    initialConfig = uiState.prefs.chartBoxConfig,
+                    onApply = { cfg ->
+                        vm.setChartBoxConfig(cfg)
+                        showChartBoxConfigDialog = false
+                    },
+                    onDismiss = { showChartBoxConfigDialog = false }
+                )
+            }
         }
     }
 }
@@ -992,6 +1008,7 @@ private fun ChartViewportSection(
                 if (!sideDrawerOpen) onToggleSideDrawer()
             },
             chartType = uiState.prefs.chartType,
+            chartBoxConfig = uiState.prefs.chartBoxConfig,
             isCapturingSnapshot = isCapturingSnapshot,
             symbolLabel = uiState.activeSymbolMeta.displayName,
             hideAllDrawings = uiState.prefs.hideAllDrawings,

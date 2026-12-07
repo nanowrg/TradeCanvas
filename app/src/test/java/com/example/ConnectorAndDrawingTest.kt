@@ -16,12 +16,17 @@ import com.example.data.repository.AlertDispatcher
 import com.example.data.security.UrlSecurityValidator
 import com.example.engine.pine.DiagnosticSeverity
 import com.example.engine.pine.IndicatorRenderModel
+import com.example.engine.pine.MewEvoSource
+import com.example.engine.pine.NativeIndicatorEvaluator
 import com.example.engine.pine.PineInterpreter
 import com.example.engine.pine.PinePlotStyle
+import com.example.engine.pine.PineTechnicalLib
 import com.example.engine.pine.PineV6Snippets
 import com.example.engine.pine.PlotSeries
 import com.example.i18n.AppLanguage
+import com.example.model.BoxSizingMode
 import com.example.model.Candle
+import com.example.model.ChartBoxConfig
 import com.example.model.ChartType
 import com.example.model.ExchangeId
 import com.example.model.Timeframe
@@ -1242,13 +1247,128 @@ class ConnectorAndDrawingTest {
         assertTrue(DrawingMath.supportsExtendRightQuickToggle(DrawingToolType.FIB_RETRACEMENT))
         assertFalse(DrawingMath.supportsExtendRightQuickToggle(DrawingToolType.BRUSH))
 
-        // 5. All Pine v6 snippets compile cleanly without syntax errors
+        // 5. All 9 Pine v6 snippets compile cleanly without syntax errors
         val interpreter = PineInterpreter()
-        assertTrue(PineV6Snippets.snippets.size >= 4)
+        assertEquals(9, PineV6Snippets.snippets.size)
         PineV6Snippets.snippets.forEach { snippet ->
             val analysis = interpreter.analyzeOnly(snippet.source)
             val errors = analysis.diagnostics.filter { it.severity == DiagnosticSeverity.ERROR }
             assertTrue("Snippet ${snippet.id} had errors: $errors", errors.isEmpty())
         }
+    }
+
+    @Test
+    fun module6_chartTypesBoxConfigNativeIndicatorsAndBundledParity() {
+        val tf = 300_000L
+        val base = 1_700_000_000_000L
+        val candles = (0 until 180).map { i ->
+            val wave = kotlin.math.sin(i / 5.0) * 45.0 + (i % 11 - 5) * 4.0
+            val open = 1000.0 + i * 1.4 + wave
+            val close = open + ((i % 7) - 3) * 5.5
+            val high = maxOf(open, close) + 8.0 + (i % 4)
+            val low = minOf(open, close) - 8.0 - (i % 3)
+            val vol = if (i % 25 == 0) 800.0 else 120.0 + (i % 20) * 5.0
+            Candle(base + i * tf, open, high, low, close, vol, true)
+        }
+
+        // 1. All 18 chart types transform cleanly without crashes
+        assertEquals(18, ChartType.entries.size)
+        val atrBoxCfg = ChartBoxConfig(sizingMode = BoxSizingMode.ATR, atrLength = 14, reversalAmount = 3, lineBreakCount = 3)
+        ChartType.entries.forEach { ct ->
+            val series = ChartSeriesTransformer.transform(candles, ct, atrBoxCfg)
+            assertTrue("ChartType ${ct.code} produced empty series", series.displayCandles.isNotEmpty())
+        }
+
+        // 2. Configurable BoxSizingMode (FIXED vs ATR) affects Renko, Kagi, 3-LB, P&F, Range
+        val fixedSmall = ChartBoxConfig(sizingMode = BoxSizingMode.FIXED, fixedBoxSize = 4.0, reversalAmount = 2, lineBreakCount = 2)
+        val fixedLarge = ChartBoxConfig(sizingMode = BoxSizingMode.FIXED, fixedBoxSize = 25.0, reversalAmount = 3, lineBreakCount = 4)
+        val renkoSmall = ChartSeriesTransformer.transform(candles, ChartType.RENKO, fixedSmall)
+        val renkoLarge = ChartSeriesTransformer.transform(candles, ChartType.RENKO, fixedLarge)
+        assertTrue(renkoSmall.displayCandles.size > renkoLarge.displayCandles.size)
+
+        val pfSmall = ChartSeriesTransformer.transform(candles, ChartType.POINT_FIGURE, fixedSmall)
+        assertTrue(pfSmall.displayCandles.isNotEmpty())
+        assertEquals(4.0, pfSmall.pnfBoxSize, 1e-6)
+        val lbSeries = ChartSeriesTransformer.transform(candles, ChartType.LINE_BREAK, fixedSmall)
+        assertTrue(lbSeries.displayCandles.isNotEmpty())
+        val rangeSeries = ChartSeriesTransformer.transform(candles, ChartType.RANGE_BARS, fixedSmall)
+        assertTrue(rangeSeries.displayCandles.isNotEmpty())
+
+        // 3. LocalBackupManager round-trips ChartBoxConfig
+        val backupJson = LocalBackupManager.exportToJson(
+            prefs = AppPrefs(
+                chartType = ChartType.POINT_FIGURE,
+                chartBoxSizingMode = fixedSmall.sizingMode.code,
+                chartBoxAtrLength = fixedSmall.atrLength,
+                chartBoxFixedSize = fixedSmall.fixedBoxSize,
+                chartBoxReversalAmount = fixedSmall.reversalAmount,
+                chartLineBreakCount = fixedSmall.lineBreakCount
+            ),
+            pineScripts = emptyList(),
+            watchlist = emptyList(),
+            customProviders = emptyList(),
+            alertRules = emptyList(),
+            drawings = emptyList()
+        )
+        val parsedBackup = LocalBackupManager.parseBackupJson(backupJson)
+        assertNotNull(parsedBackup)
+        assertEquals(ChartType.POINT_FIGURE, parsedBackup!!.prefs.chartType)
+        assertEquals(BoxSizingMode.FIXED, parsedBackup.prefs.chartBoxConfig.sizingMode)
+        assertEquals(4.0, parsedBackup.prefs.chartBoxConfig.fixedBoxSize, 1e-6)
+        assertEquals(2, parsedBackup.prefs.chartBoxConfig.reversalAmount)
+        assertEquals(2, parsedBackup.prefs.chartBoxConfig.lineBreakCount)
+
+        // 4. PineTechnicalLib new functions: cmf, adl, awesomeOscillator, camarillaPivotPoints, bollingerSqueeze
+        val high = DoubleArray(candles.size) { candles[it].high }
+        val low = DoubleArray(candles.size) { candles[it].low }
+        val close = DoubleArray(candles.size) { candles[it].close }
+        val vol = DoubleArray(candles.size) { candles[it].volume }
+        val times = LongArray(candles.size) { candles[it].openTimeMs }
+
+        val cmf = PineTechnicalLib.cmf(high, low, close, vol, 20)
+        assertTrue(cmf.last() in -1.0..1.0)
+        val adl = PineTechnicalLib.adl(high, low, close, vol)
+        assertFalse(adl.last().isNaN())
+        val ao = PineTechnicalLib.awesomeOscillator(high, low, 5, 34)
+        assertFalse(ao.last().isNaN())
+        val cam = PineTechnicalLib.camarillaPivotPoints(high, low, close, times)
+        assertEquals(5, cam.size)
+        val (sqzMom, sqzOn) = PineTechnicalLib.bollingerSqueeze(high, low, close, 20, 2.0, 20, 1.5)
+        assertEquals(candles.size, sqzMom.size)
+        assertEquals(candles.size, sqzOn.size)
+        assertFalse(sqzMom.last().isNaN())
+
+        // 5. All 11 NativeIndicatorEvaluator indicators produce rich visual outputs
+        val nativeIds = listOf(
+            NativeIndicatorEvaluator.ID_VOL_TURNOVER,
+            NativeIndicatorEvaluator.ID_TREND_FLIPS,
+            NativeIndicatorEvaluator.ID_VPVR,
+            NativeIndicatorEvaluator.ID_VOL_SPIKE,
+            NativeIndicatorEvaluator.ID_WILLIAMS_FRACTALS,
+            NativeIndicatorEvaluator.ID_FVG,
+            NativeIndicatorEvaluator.ID_SMC_OB,
+            NativeIndicatorEvaluator.ID_LIQ_SWEEP,
+            NativeIndicatorEvaluator.ID_BB_SQUEEZE,
+            NativeIndicatorEvaluator.ID_HTF_EMA,
+            NativeIndicatorEvaluator.ID_STATS_TABLE
+        )
+        nativeIds.forEach { id ->
+            val model = NativeIndicatorEvaluator.evaluate(id, id, candles, Timeframe.M5, "{}")
+            assertNotNull("Expected non-null render model for $id", model)
+            val m = model!!
+            val hasOutput = m.overlayPlots.isNotEmpty() ||
+                m.subpanePlots.isNotEmpty() ||
+                m.boxes.isNotEmpty() ||
+                m.lines.isNotEmpty() ||
+                m.labels.isNotEmpty() ||
+                m.tables.isNotEmpty()
+            assertTrue("Native indicator $id produced empty model", hasOutput)
+        }
+        val statsModel = NativeIndicatorEvaluator.evaluate(NativeIndicatorEvaluator.ID_STATS_TABLE, "Stats", candles, Timeframe.M5, "{}")!!
+        assertEquals(1, statsModel.tables.size)
+
+        // 6. All 9 Bundled sample scripts in MewEvoSource are distinct and valid
+        assertEquals(9, MewEvoSource.BUNDLED_SAMPLE_SCRIPTS.size)
+        assertEquals(9, MewEvoSource.BUNDLED_SAMPLE_SCRIPTS.map { it.id }.distinct().size)
     }
 }

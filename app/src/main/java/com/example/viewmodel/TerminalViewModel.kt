@@ -29,6 +29,7 @@ import com.example.engine.pine.IndicatorCatalog
 import com.example.engine.pine.IndicatorRenderModel
 import com.example.engine.pine.MewEvoEvaluator
 import com.example.engine.pine.MewEvoSource
+import com.example.engine.pine.NativeIndicatorEvaluator
 import com.example.engine.pine.PineDiagnostic
 import com.example.engine.pine.PineInputDef
 import com.example.engine.pine.PineInterpreter
@@ -36,6 +37,7 @@ import com.example.engine.pine.PlotStyleOverrides
 import com.example.i18n.AppLanguage
 import com.example.model.AssetClass
 import com.example.model.Candle
+import com.example.model.ChartBoxConfig
 import com.example.model.ChartType
 import com.example.model.ExchangeId
 import com.example.model.StreamHealth
@@ -631,20 +633,29 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         overridesJson = script.inputOverridesJson
                     )
                 } else {
-                    val evaluated = pineInterpreter.evaluate(
+                    val nativeModel = NativeIndicatorEvaluator.evaluate(
                         scriptId = script.id,
-                        source = script.sourceCode,
+                        scriptTitle = script.title,
                         candles = candles,
-                        symbolMeta = meta,
                         timeframe = tf,
-                        overridesJson = script.inputOverridesJson,
-                        h1Candles = h1,
-                        fallbackTitle = script.title
+                        overridesJson = script.inputOverridesJson
                     )
-                    if (!script.isBuiltIn && script.title.isNotBlank()) {
-                        evaluated.copy(scriptTitle = script.title)
-                    } else {
-                        evaluated
+                    nativeModel ?: run {
+                        val evaluated = pineInterpreter.evaluate(
+                            scriptId = script.id,
+                            source = script.sourceCode,
+                            candles = candles,
+                            symbolMeta = meta,
+                            timeframe = tf,
+                            overridesJson = script.inputOverridesJson,
+                            h1Candles = h1,
+                            fallbackTitle = script.title
+                        )
+                        if (!script.isBuiltIn && script.title.isNotBlank()) {
+                            evaluated.copy(scriptTitle = script.title)
+                        } else {
+                            evaluated
+                        }
                     }
                 }
                 PlotStyleOverrides.applyToModel(rawModel, script.inputOverridesJson)
@@ -1057,6 +1068,30 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             prefsStore.setChartType(type)
             _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun setChartBoxConfig(config: ChartBoxConfig) {
+        val sanitized = config.copy(
+            atrLength = config.atrLength.coerceIn(2, 100),
+            fixedBoxSize = config.fixedBoxSize.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0,
+            reversalAmount = config.reversalAmount.coerceIn(1, 20),
+            lineBreakCount = config.lineBreakCount.coerceIn(1, 10)
+        )
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(
+                    chartBoxSizingMode = sanitized.sizingMode.code,
+                    chartBoxAtrLength = sanitized.atrLength,
+                    chartBoxFixedSize = sanitized.fixedBoxSize,
+                    chartBoxReversalAmount = sanitized.reversalAmount,
+                    chartLineBreakCount = sanitized.lineBreakCount
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.setChartBoxConfig(sanitized)
         }
     }
 
@@ -2053,10 +2088,11 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun getInputsForScript(script: PineScriptEntity): List<PineInputDef> {
-        return if (script.id == MewEvoSource.MEW_EVO_ID) {
-            MewEvoSource.MEW_EVO_INPUT_DEFS
-        } else {
-            pineInterpreter.analyzeOnly(script.sourceCode).inputDefs
+        return when {
+            script.id == MewEvoSource.MEW_EVO_ID -> MewEvoSource.MEW_EVO_INPUT_DEFS
+            NativeIndicatorEvaluator.isNativeIndicator(script.id) ->
+                NativeIndicatorEvaluator.getInputsFor(script.id).orEmpty()
+            else -> pineInterpreter.analyzeOnly(script.sourceCode).inputDefs
         }
     }
 
@@ -2080,10 +2116,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun compileAndSaveScript(script: PineScriptEntity, newSource: String, newTitle: String) {
         viewModelScope.launch(Dispatchers.IO) {
-            val analysis = if (script.id == MewEvoSource.MEW_EVO_ID) {
-                PineInterpreter.ParseResult(MewEvoSource.MEW_EVO_INPUT_DEFS, emptyList(), script.title, false)
-            } else {
-                pineInterpreter.analyzeOnly(newSource)
+            val nativeDefs = NativeIndicatorEvaluator.getInputsFor(script.id)
+            val analysis = when {
+                script.id == MewEvoSource.MEW_EVO_ID ->
+                    PineInterpreter.ParseResult(MewEvoSource.MEW_EVO_INPUT_DEFS, emptyList(), script.title, false)
+                nativeDefs != null ->
+                    PineInterpreter.ParseResult(nativeDefs, emptyList(), script.title, false)
+                else -> pineInterpreter.analyzeOnly(newSource)
             }
             _uiState.update { it.copy(editorDiagnostics = analysis.diagnostics) }
             val resolvedTitle = newTitle.ifBlank { analysis.indicatorTitle }
@@ -3063,7 +3102,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 val filesDir = getApplication<Application>().filesDir
                 if (!filesDir.exists()) filesDir.mkdirs()
                 val sessionFile = java.io.File(filesDir, "degenview_local_session.json")
-                sessionFile.writeText(json)
+                val tmpFile = java.io.File(filesDir, "degenview_local_session.json.tmp")
+                tmpFile.writeText(json)
+                if (!tmpFile.renameTo(sessionFile)) {
+                    sessionFile.writeText(json)
+                    tmpFile.delete()
+                }
                 true
             }.getOrDefault(false)
             prefsWriteMutex.withLock {

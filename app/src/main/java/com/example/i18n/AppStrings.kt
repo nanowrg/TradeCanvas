@@ -567,6 +567,34 @@ sealed interface AppStrings {
     val pineSnippetsLabel: String
     val pineValidateBtn: String
     val pineValidateOkMsg: String
+    // Module 6 (Catalog & Chart Types Parity): 18 Chart Types, Box/ATR config & Indicator Drawer Filters
+    val chartHighLow: String
+    val chartColumns: String
+    val chartLineMarkers: String
+    val chartStepLine: String
+    val chartHlcArea: String
+    val chartVolumeCandles: String
+    val chartLineBreak: String
+    val chartPointFigure: String
+    val chartRangeBars: String
+    val chartBoxConfigBtn: String
+    val chartBoxConfigTitle: String
+    val chartBoxModeAtr: String
+    val chartBoxModeFixed: String
+    val chartBoxAtrLenLabel: String
+    val chartBoxFixedSizeLabel: String
+    val chartBoxReversalLabel: String
+    val chartBoxLineBreakLabel: String
+    val chartBoxApplyBtn: String
+    val chartBoxResetBtn: String
+    val indPanelAll: String
+    val indPanelOverlay: String
+    val indPanelSubpanel: String
+    val indBadgeNative: String
+    val indBadgePineV6: String
+    val indActiveCounterPrefix: String
+    val indDefaultParamsPrefix: String
+    val indInstanceActiveLabel: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1083,6 +1111,33 @@ object SpanishStrings : AppStrings {
     override val pineSnippetsLabel = "Plantillas Pine v6"
     override val pineValidateBtn = "Validar"
     override val pineValidateOkMsg = "Sintaxis Pine v6 válida (0 errores)"
+    override val chartHighLow = "Máximo-Mínimo"
+    override val chartColumns = "Columnas"
+    override val chartLineMarkers = "Línea con marcadores"
+    override val chartStepLine = "Línea escalonada"
+    override val chartHlcArea = "Área HLC"
+    override val chartVolumeCandles = "Velas de volumen"
+    override val chartLineBreak = "Salto de línea (3-LB)"
+    override val chartPointFigure = "Punto y Figura (X/O)"
+    override val chartRangeBars = "Barras de rango"
+    override val chartBoxConfigBtn = "Configurar caja / ATR"
+    override val chartBoxConfigTitle = "Parámetros de caja / ATR"
+    override val chartBoxModeAtr = "ATR automático"
+    override val chartBoxModeFixed = "Tamaño fijo"
+    override val chartBoxAtrLenLabel = "Periodo ATR"
+    override val chartBoxFixedSizeLabel = "Tamaño de caja fijo"
+    override val chartBoxReversalLabel = "Reversión (cajas)"
+    override val chartBoxLineBreakLabel = "Líneas de ruptura"
+    override val chartBoxApplyBtn = "Aplicar"
+    override val chartBoxResetBtn = "Auto ATR"
+    override val indPanelAll = "Todos"
+    override val indPanelOverlay = "Overlay"
+    override val indPanelSubpanel = "Subpanel"
+    override val indBadgeNative = "Nativo"
+    override val indBadgePineV6 = "Pine v6"
+    override val indActiveCounterPrefix = "Activos"
+    override val indDefaultParamsPrefix = "Por defecto"
+    override val indInstanceActiveLabel = "Activo"
 }
 
 object EnglishStrings : AppStrings {
@@ -1599,6 +1654,33 @@ object EnglishStrings : AppStrings {
     override val pineSnippetsLabel = "Pine v6 Snippets"
     override val pineValidateBtn = "Validate"
     override val pineValidateOkMsg = "Valid Pine v6 syntax (0 errors)"
+    override val chartHighLow = "High-Low"
+    override val chartColumns = "Columns"
+    override val chartLineMarkers = "Line with markers"
+    override val chartStepLine = "Step line"
+    override val chartHlcArea = "HLC area"
+    override val chartVolumeCandles = "Volume candles"
+    override val chartLineBreak = "Line break (3-LB)"
+    override val chartPointFigure = "Point & Figure (X/O)"
+    override val chartRangeBars = "Range bars"
+    override val chartBoxConfigBtn = "Box / ATR settings"
+    override val chartBoxConfigTitle = "Box / ATR Sizing"
+    override val chartBoxModeAtr = "Auto ATR"
+    override val chartBoxModeFixed = "Fixed size"
+    override val chartBoxAtrLenLabel = "ATR length"
+    override val chartBoxFixedSizeLabel = "Fixed box size"
+    override val chartBoxReversalLabel = "Reversal (boxes)"
+    override val chartBoxLineBreakLabel = "Line break count"
+    override val chartBoxApplyBtn = "Apply"
+    override val chartBoxResetBtn = "Auto ATR"
+    override val indPanelAll = "All"
+    override val indPanelOverlay = "Overlay"
+    override val indPanelSubpanel = "Subpanel"
+    override val indBadgeNative = "Native"
+    override val indBadgePineV6 = "Pine v6"
+    override val indActiveCounterPrefix = "Active"
+    override val indDefaultParamsPrefix = "Defaults"
+    override val indInstanceActiveLabel = "Active"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

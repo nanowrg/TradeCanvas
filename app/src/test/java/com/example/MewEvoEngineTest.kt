@@ -4,6 +4,7 @@ import com.example.engine.pine.DiagnosticSeverity
 import com.example.engine.pine.IndicatorCatalog
 import com.example.engine.pine.MewEvoEvaluator
 import com.example.engine.pine.MewEvoSource
+import com.example.engine.pine.NativeIndicatorEvaluator
 import com.example.engine.pine.PineInterpreter
 import com.example.engine.pine.PineLineStyle
 import com.example.engine.pine.PineTablePosition
@@ -159,8 +160,8 @@ class MewEvoEngineTest {
     }
 
     @Test
-    fun indicatorCatalog_all24BuiltInsCompileAndEvaluateWithoutErrors() {
-        assertEquals(24, IndicatorCatalog.allIndicators.size)
+    fun indicatorCatalog_allBuiltInsAndBundledScriptsCompileAndEvaluateWithoutErrors() {
+        assertTrue(IndicatorCatalog.allIndicators.size >= 39)
         val interpreter = PineInterpreter()
         val evaluator = MewEvoEvaluator()
         val candles = generateSyntheticCandles(260)
@@ -172,12 +173,40 @@ class MewEvoEngineTest {
                 val model = evaluator.evaluate(spec.id, spec.title, candles, h1, meta, Timeframe.M5, "{}")
                 assertTrue("Mew Evo must produce plots", model.overlayPlots.isNotEmpty() || model.subpanePlots.isNotEmpty())
             } else {
+                if (NativeIndicatorEvaluator.isNativeIndicator(spec.id)) {
+                    val nativeModel = NativeIndicatorEvaluator.evaluate(spec.id, spec.title, candles, Timeframe.M5, "{}")
+                    val hasVisual = nativeModel != null && (
+                        nativeModel.overlayPlots.isNotEmpty() ||
+                            nativeModel.subpanePlots.isNotEmpty() ||
+                            nativeModel.boxes.isNotEmpty() ||
+                            nativeModel.lines.isNotEmpty() ||
+                            nativeModel.labels.isNotEmpty() ||
+                            nativeModel.tables.isNotEmpty()
+                        )
+                    assertTrue("Native indicator '${spec.id}' produced no visual output", hasVisual)
+                }
                 val model = interpreter.evaluate(spec.id, spec.pineSource, candles, meta, Timeframe.M5, "{}")
                 val errors = model.diagnostics.filter { it.severity == DiagnosticSeverity.ERROR }
                 assertTrue("Catalog indicator '${spec.id}' failed with errors: $errors", errors.isEmpty())
-                val hasPlots = model.overlayPlots.isNotEmpty() || model.subpanePlots.isNotEmpty() || model.lines.isNotEmpty()
+                val hasPlots = model.overlayPlots.isNotEmpty() ||
+                    model.subpanePlots.isNotEmpty() ||
+                    model.lines.isNotEmpty() ||
+                    model.boxes.isNotEmpty() ||
+                    model.labels.isNotEmpty() ||
+                    model.tables.isNotEmpty()
                 assertTrue("Catalog indicator '${spec.id}' produced no visible plots/lines", hasPlots)
             }
+        }
+
+        assertEquals(9, MewEvoSource.BUNDLED_SAMPLE_SCRIPTS.size)
+        MewEvoSource.BUNDLED_SAMPLE_SCRIPTS.forEach { sample ->
+            val model = interpreter.evaluate(sample.id, sample.sourceCode, candles, meta, Timeframe.M5, "{}")
+            val errors = model.diagnostics.filter { it.severity == DiagnosticSeverity.ERROR }
+            assertTrue("Bundled script '${sample.id}' failed with errors: $errors", errors.isEmpty())
+            assertTrue(
+                "Bundled script '${sample.id}' produced no plots",
+                model.overlayPlots.isNotEmpty() || model.subpanePlots.isNotEmpty()
+            )
         }
     }
 

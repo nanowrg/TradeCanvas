@@ -142,6 +142,14 @@ atrLen = input.int(14, "ATR", minval=5, maxval=50, group="ORB · ATR")
 // Puedes ajustar todos los parámetros en la pestaña Parámetros o crear scripts Pine v6 propios.
 """.trimIndent()
 
+    const val SUPERTREND_SAMPLE_ID = "builtin_supertrend_sample"
+    const val BB_SQUEEZE_SAMPLE_ID = "builtin_bb_squeeze_sample"
+    const val VWAP_BANDS_SAMPLE_ID = "builtin_vwap_bands_sample"
+    const val MACD_MOMENTUM_SAMPLE_ID = "builtin_macd_momentum_sample"
+    const val CMF_FLOW_SAMPLE_ID = "builtin_cmf_flow_sample"
+    const val AWESOME_OSC_SAMPLE_ID = "builtin_awesome_osc_sample"
+    const val DONCHIAN_BREAKOUT_SAMPLE_ID = "builtin_donchian_breakout_sample"
+
     val SAMPLE_EMA_RIBBON_RSI = """
 //@version=6
 indicator("EMA Ribbon & RSI Momentum", overlay=true)
@@ -182,4 +190,96 @@ plot(basis, title="Basis SMA", color=#CCFF00, linewidth=2, force_overlay=true)
 plot(upper, title="Upper Band", color=#00E676, linewidth=1, force_overlay=true)
 plot(lower, title="Lower Band", color=#FF3B69, linewidth=1, force_overlay=true)
 """.trimIndent()
+
+    val SAMPLE_SUPERTREND_SIGNALS = """
+//@version=6
+indicator("SuperTrend Flip Signals", overlay=true)
+atrPeriod = input.int(10, "ATR Length", minval=2)
+factor = input.float(3.0, "ATR Factor", minval=0.5, step=0.1)
+[st, dir] = ta.supertrend(factor, atrPeriod)
+plot(st, title="SuperTrend", color=#CCFF00, linewidth=2, force_overlay=true)
+alertcondition(ta.crossover(close, st), "SuperTrend Long", "Price flipped above SuperTrend")
+alertcondition(ta.crossunder(close, st), "SuperTrend Short", "Price flipped below SuperTrend")
+""".trimIndent()
+
+    val SAMPLE_BB_SQUEEZE = """
+//@version=6
+indicator("BB Squeeze Momentum", overlay=false)
+bbLen = input.int(20, "BB Length", minval=5)
+kcLen = input.int(20, "KC Length", minval=5)
+[mom, sqz] = ta.squeeze(bbLen, 2.0, kcLen, 1.5)
+plot(mom, title="Squeeze Momentum", color=#00E676, style=plot.style_histogram, force_overlay=false)
+hline(0, title="Zero", color=#6B7488)
+""".trimIndent()
+
+    val SAMPLE_VWAP_BANDS = """
+//@version=6
+indicator("Session VWAP + StDev Bands", overlay=true)
+devLen = input.int(20, "StDev Period", minval=5)
+v = ta.vwap(hlc3)
+d = ta.stdev(close, devLen)
+plot(v, title="VWAP", color=#FACC15, linewidth=2, force_overlay=true)
+plot(v + d, title="VWAP +1SD", color=#38BDF8, linewidth=1, force_overlay=true)
+plot(v - d, title="VWAP -1SD", color=#38BDF8, linewidth=1, force_overlay=true)
+""".trimIndent()
+
+    val SAMPLE_MACD_MOMENTUM = """
+//@version=6
+indicator("MACD Institutional Momentum", overlay=false)
+fast = input.int(12, "Fast", minval=2)
+slow = input.int(26, "Slow", minval=5)
+sig = input.int(9, "Signal", minval=2)
+[m, s, h] = ta.macd(close, fast, slow, sig)
+plot(m, title="MACD", color=#2962FF, linewidth=2, force_overlay=false)
+plot(s, title="Signal", color=#FF9800, linewidth=2, force_overlay=false)
+plot(h, title="Histogram", color=#CCFF00, style=plot.style_histogram, force_overlay=false)
+""".trimIndent()
+
+    val SAMPLE_CMF_FLOW = """
+//@version=6
+indicator("Chaikin Money Flow (20)", overlay=false)
+len = input.int(20, "CMF Period", minval=2)
+c = ta.cmf(len)
+plot(c, title="CMF", color=#00E676, style=plot.style_histogram, force_overlay=false)
+hline(0, title="Zero", color=#6B7488)
+""".trimIndent()
+
+    val SAMPLE_AWESOME_OSC = """
+//@version=6
+indicator("Awesome Oscillator (5/34)", overlay=false)
+fast = input.int(5, "Fast SMA", minval=2)
+slow = input.int(34, "Slow SMA", minval=5)
+ao = ta.ao(fast, slow)
+plot(ao, title="AO", color=#CCFF00, style=plot.style_histogram, force_overlay=false)
+hline(0, title="Zero", color=#6B7488)
+""".trimIndent()
+
+    val SAMPLE_DONCHIAN_BREAKOUT = """
+//@version=6
+indicator("Donchian Breakout (20)", overlay=true)
+len = input.int(20, "Channel Length", minval=2)
+[mid, up, lo] = ta.donchian(len)
+plot(up, title="Upper Channel", color=#00E676, linewidth=2, force_overlay=true)
+plot(mid, title="Mid Channel", color=#9BA4B8, linewidth=1, force_overlay=true)
+plot(lo, title="Lower Channel", color=#FF3B69, linewidth=2, force_overlay=true)
+alertcondition(ta.crossover(close, up[1]), "Breakout High", "Price broke Donchian Upper")
+""".trimIndent()
+
+    data class BundledSampleScript(
+        val id: String,
+        val title: String,
+        val sourceCode: String
+    )
+
+    val BUNDLED_SAMPLE_SCRIPTS: List<BundledSampleScript> = listOf(
+        BundledSampleScript(EMA_RSI_SAMPLE_ID, "EMA Ribbon & RSI Momentum", SAMPLE_EMA_RIBBON_RSI),
+        BundledSampleScript(ORB_SIMPLE_SAMPLE_ID, "ATR Volatility Channel", SAMPLE_ATR_BANDS),
+        BundledSampleScript(SUPERTREND_SAMPLE_ID, "SuperTrend Flip Signals", SAMPLE_SUPERTREND_SIGNALS),
+        BundledSampleScript(BB_SQUEEZE_SAMPLE_ID, "BB Squeeze Momentum", SAMPLE_BB_SQUEEZE),
+        BundledSampleScript(VWAP_BANDS_SAMPLE_ID, "Session VWAP + StDev Bands", SAMPLE_VWAP_BANDS),
+        BundledSampleScript(MACD_MOMENTUM_SAMPLE_ID, "MACD Institutional Momentum", SAMPLE_MACD_MOMENTUM),
+        BundledSampleScript(CMF_FLOW_SAMPLE_ID, "Chaikin Money Flow (20)", SAMPLE_CMF_FLOW),
+        BundledSampleScript(AWESOME_OSC_SAMPLE_ID, "Awesome Oscillator (5/34)", SAMPLE_AWESOME_OSC),
+        BundledSampleScript(DONCHIAN_BREAKOUT_SAMPLE_ID, "Donchian Breakout (20)", SAMPLE_DONCHIAN_BREAKOUT)
+    )
 }

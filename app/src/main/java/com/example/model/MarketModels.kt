@@ -54,17 +54,47 @@ enum class ChartType(val code: String) {
     HOLLOW_CANDLES("HOLLOW_CANDLES"),
     HEIKIN_ASHI("HEIKIN_ASHI"),
     OHLC_BARS("OHLC_BARS"),
+    HIGH_LOW("HIGH_LOW"),
+    COLUMNS("COLUMNS"),
     LINE("LINE"),
+    LINE_MARKERS("LINE_MARKERS"),
+    STEP_LINE("STEP_LINE"),
     AREA("AREA"),
+    HLC_AREA("HLC_AREA"),
     BASELINE("BASELINE"),
+    VOLUME_CANDLES("VOLUME_CANDLES"),
     RENKO("RENKO"),
-    KAGI("KAGI");
+    KAGI("KAGI"),
+    LINE_BREAK("LINE_BREAK"),
+    POINT_FIGURE("POINT_FIGURE"),
+    RANGE_BARS("RANGE_BARS");
+
+    val supportsBoxConfig: Boolean
+        get() = this == RENKO || this == KAGI || this == LINE_BREAK || this == POINT_FIGURE || this == RANGE_BARS
 
     companion object {
         fun fromCode(code: String): ChartType =
             entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: CANDLES
     }
 }
+
+enum class BoxSizingMode(val code: String) {
+    ATR("ATR"),
+    FIXED("FIXED");
+
+    companion object {
+        fun fromCode(code: String): BoxSizingMode =
+            entries.firstOrNull { it.code.equals(code, ignoreCase = true) } ?: ATR
+    }
+}
+
+data class ChartBoxConfig(
+    val sizingMode: BoxSizingMode = BoxSizingMode.ATR,
+    val atrLength: Int = 14,
+    val fixedBoxSize: Double = 0.0,
+    val reversalAmount: Int = 3,
+    val lineBreakCount: Int = 3
+)
 
 enum class StreamHealth {
     LOADING,

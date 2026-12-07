@@ -756,6 +756,190 @@ object PineTechnicalLib {
 
     fun mom(series: DoubleArray, length: Int = 10): DoubleArray = change(series, length)
 
+    fun cmf(
+        high: DoubleArray,
+        low: DoubleArray,
+        close: DoubleArray,
+        volume: DoubleArray,
+        length: Int = 20
+    ): DoubleArray {
+        val n = close.size
+        val out = DoubleArray(n) { Double.NaN }
+        val len = length.coerceAtLeast(1)
+        if (n < len) return out
+        val mfv = DoubleArray(n)
+        val vol = DoubleArray(n)
+        for (i in 0 until n) {
+            val range = high[i] - low[i]
+            val mfm = if (range > 1e-12) ((close[i] - low[i]) - (high[i] - close[i])) / range else 0.0
+            val v = if (volume[i].isNaN() || volume[i] < 0.0) 0.0 else volume[i]
+            mfv[i] = mfm * v
+            vol[i] = v
+        }
+        var sumMfv = 0.0
+        var sumVol = 0.0
+        for (i in 0 until n) {
+            sumMfv += mfv[i]
+            sumVol += vol[i]
+            if (i >= len) {
+                sumMfv -= mfv[i - len]
+                sumVol -= vol[i - len]
+            }
+            if (i >= len - 1) {
+                out[i] = if (sumVol > 1e-12) (sumMfv / sumVol).coerceIn(-1.0, 1.0) else 0.0
+            }
+        }
+        return out
+    }
+
+    fun adl(
+        high: DoubleArray,
+        low: DoubleArray,
+        close: DoubleArray,
+        volume: DoubleArray
+    ): DoubleArray {
+        val n = close.size
+        val out = DoubleArray(n) { Double.NaN }
+        if (n == 0) return out
+        var acc = 0.0
+        for (i in 0 until n) {
+            val range = high[i] - low[i]
+            val mfm = if (range > 1e-12) ((close[i] - low[i]) - (high[i] - close[i])) / range else 0.0
+            val v = if (volume[i].isNaN() || volume[i] < 0.0) 0.0 else volume[i]
+            acc += mfm * v
+            out[i] = acc
+        }
+        return out
+    }
+
+    fun awesomeOscillator(
+        high: DoubleArray,
+        low: DoubleArray,
+        fast: Int = 5,
+        slow: Int = 34
+    ): DoubleArray {
+        val n = high.size
+        val hl2 = DoubleArray(n) { i -> (high[i] + low[i]) / 2.0 }
+        val smaFast = sma(hl2, fast.coerceAtLeast(1))
+        val smaSlow = sma(hl2, slow.coerceAtLeast(2))
+        return DoubleArray(n) { i ->
+            if (smaFast[i].isNaN() || smaSlow[i].isNaN()) Double.NaN else smaFast[i] - smaSlow[i]
+        }
+    }
+
+    fun camarillaPivotPoints(
+        high: DoubleArray,
+        low: DoubleArray,
+        close: DoubleArray,
+        timeMs: LongArray
+    ): List<DoubleArray> {
+        val n = close.size
+        val pp = DoubleArray(n) { Double.NaN }
+        val r3 = DoubleArray(n) { Double.NaN }
+        val r4 = DoubleArray(n) { Double.NaN }
+        val s3 = DoubleArray(n) { Double.NaN }
+        val s4 = DoubleArray(n) { Double.NaN }
+        if (n == 0) return listOf(pp, r3, r4, s3, s4)
+        val dayMs = 86_400_000L
+        var curDay = timeMs[0] / dayMs
+        var dayH = high[0]
+        var dayL = low[0]
+        var dayC = close[0]
+        var curP = Double.NaN
+        var curR3 = Double.NaN
+        var curR4 = Double.NaN
+        var curS3 = Double.NaN
+        var curS4 = Double.NaN
+        for (i in 0 until n) {
+            val d = timeMs[i] / dayMs
+            if (d != curDay) {
+                val range = dayH - dayL
+                curP = (dayH + dayL + dayC) / 3.0
+                curR3 = dayC + range * 1.1 / 4.0
+                curR4 = dayC + range * 1.1 / 2.0
+                curS3 = dayC - range * 1.1 / 4.0
+                curS4 = dayC - range * 1.1 / 2.0
+                curDay = d
+                dayH = high[i]
+                dayL = low[i]
+                dayC = close[i]
+            } else {
+                dayH = max(dayH, high[i])
+                dayL = min(dayL, low[i])
+                dayC = close[i]
+            }
+            pp[i] = curP
+            r3[i] = curR3
+            r4[i] = curR4
+            s3[i] = curS3
+            s4[i] = curS4
+        }
+        return listOf(pp, r3, r4, s3, s4)
+    }
+
+    fun linreg(series: DoubleArray, length: Int): DoubleArray {
+        val n = series.size
+        val out = DoubleArray(n) { Double.NaN }
+        val len = length.coerceAtLeast(2)
+        if (n < len) return out
+        val sumX = (len - 1) * len / 2.0
+        val sumX2 = (len - 1) * len * (2 * len - 1) / 6.0
+        val denom = len * sumX2 - sumX * sumX
+        for (i in (len - 1) until n) {
+            var sumY = 0.0
+            var sumXY = 0.0
+            var valid = true
+            for (k in 0 until len) {
+                val y = series[i - (len - 1 - k)]
+                if (y.isNaN()) {
+                    valid = false
+                    break
+                }
+                sumY += y
+                sumXY += k * y
+            }
+            if (valid && abs(denom) > 1e-12) {
+                val slope = (len * sumXY - sumX * sumY) / denom
+                val intercept = (sumY - slope * sumX) / len
+                out[i] = intercept + slope * (len - 1)
+            }
+        }
+        return out
+    }
+
+    fun bollingerSqueeze(
+        high: DoubleArray,
+        low: DoubleArray,
+        close: DoubleArray,
+        bbLen: Int = 20,
+        bbMult: Double = 2.0,
+        kcLen: Int = 20,
+        kcMult: Double = 1.5
+    ): Pair<DoubleArray, BooleanArray> {
+        val n = close.size
+        if (n == 0) return DoubleArray(0) to BooleanArray(0)
+        val (_, bbUpper, bbLower) = bollingerBands(close, bbLen, bbMult)
+        val (_, kcUpper, kcLower) = keltnerChannels(high, low, close, kcLen, kcMult)
+        val hh = highest(high, kcLen)
+        val ll = lowest(low, kcLen)
+        val smaClose = sma(close, kcLen)
+        val delta = DoubleArray(n) { i ->
+            if (hh[i].isNaN() || ll[i].isNaN() || smaClose[i].isNaN()) {
+                Double.NaN
+            } else {
+                val midline = (((hh[i] + ll[i]) / 2.0) + smaClose[i]) / 2.0
+                close[i] - midline
+            }
+        }
+        val momentum = linreg(delta, kcLen)
+        val squeezeOn = BooleanArray(n) { i ->
+            !bbLower[i].isNaN() && !bbUpper[i].isNaN() &&
+                !kcLower[i].isNaN() && !kcUpper[i].isNaN() &&
+                bbLower[i] > kcLower[i] && bbUpper[i] < kcUpper[i]
+        }
+        return momentum to squeezeOn
+    }
+
     fun formatPrice(value: Double, minTick: Double): String {
         if (value.isNaN() || value.isInfinite()) return "—"
         val decimals = when {

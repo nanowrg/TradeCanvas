@@ -1280,7 +1280,7 @@ fun SettingsSheet(
                 }
             }
 
-            Spacer(Modifier.height(8.dp))
+            Spacer(Modifier.height(6.dp))
 
             // Compact side-by-side Brokers Hub & Pine Studio cards
             Row(

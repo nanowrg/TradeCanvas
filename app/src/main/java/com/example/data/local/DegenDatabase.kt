@@ -187,36 +187,34 @@ abstract class DegenDatabase : RoomDatabase() {
             )
             db.watchlistDao().insertIgnore(defaultWatchlist)
 
+            val nowMs = System.currentTimeMillis()
             val fullMewSource = context?.let { loadMewEvoSource(it) } ?: MewEvoSource.MEW_EVO_SCRIPT_HEADER
-            val defaultScripts = listOf(
-                PineScriptEntity(
-                    id = MewEvoSource.MEW_EVO_ID,
-                    title = "Mew Evo (Mew + ORB Evo v4)",
-                    sourceCode = fullMewSource,
-                    isBuiltIn = true,
-                    isActive = true,
-                    inputOverridesJson = "{}",
-                    updatedAtMs = System.currentTimeMillis()
-                ),
-                PineScriptEntity(
-                    id = MewEvoSource.EMA_RSI_SAMPLE_ID,
-                    title = "EMA Ribbon & RSI Momentum",
-                    sourceCode = MewEvoSource.SAMPLE_EMA_RIBBON_RSI,
-                    isBuiltIn = false,
-                    isActive = false,
-                    inputOverridesJson = "{}",
-                    updatedAtMs = System.currentTimeMillis() - 1000L
-                ),
-                PineScriptEntity(
-                    id = MewEvoSource.ORB_SIMPLE_SAMPLE_ID,
-                    title = "ATR Volatility Channel",
-                    sourceCode = MewEvoSource.SAMPLE_ATR_BANDS,
-                    isBuiltIn = false,
-                    isActive = false,
-                    inputOverridesJson = "{}",
-                    updatedAtMs = System.currentTimeMillis() - 2000L
+            val defaultScripts = buildList {
+                add(
+                    PineScriptEntity(
+                        id = MewEvoSource.MEW_EVO_ID,
+                        title = "Mew Evo (Mew + ORB Evo v4)",
+                        sourceCode = fullMewSource,
+                        isBuiltIn = true,
+                        isActive = true,
+                        inputOverridesJson = "{}",
+                        updatedAtMs = nowMs
+                    )
                 )
-            )
+                MewEvoSource.BUNDLED_SAMPLE_SCRIPTS.forEachIndexed { idx, sample ->
+                    add(
+                        PineScriptEntity(
+                            id = sample.id,
+                            title = sample.title,
+                            sourceCode = sample.sourceCode,
+                            isBuiltIn = false,
+                            isActive = false,
+                            inputOverridesJson = "{}",
+                            updatedAtMs = nowMs - ((idx + 1) * 1000L)
+                        )
+                    )
+                }
+            }
             db.pineScriptDao().insertIgnore(defaultScripts)
             if (fullMewSource.length > 3000) {
                 db.pineScriptDao().updateBuiltInSource(MewEvoSource.MEW_EVO_ID, fullMewSource)

@@ -1,23 +1,30 @@
 package com.example.ui.components
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectHorizontalDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -25,6 +32,7 @@ import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.CandlestickChart
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FastRewind
 import androidx.compose.material.icons.rounded.Fullscreen
 import androidx.compose.material.icons.rounded.FullscreenExit
@@ -34,6 +42,9 @@ import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -41,8 +52,12 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,19 +67,25 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.zIndex
 import com.example.data.local.DEFAULT_FAVORITE_TIMEFRAMES
 import com.example.data.network.MarketTickerQuote
 import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.AppStrings
 import com.example.i18n.LocalStrings
+import com.example.model.BoxSizingMode
 import com.example.model.Candle
+import com.example.model.ChartBoxConfig
 import com.example.model.ChartType
 import com.example.model.StreamHealth
 import com.example.model.SymbolMeta
@@ -89,6 +110,8 @@ fun TopTerminalBar(
     onRetryStream: () -> Unit = {},
     chartType: ChartType = ChartType.CANDLES,
     onSelectChartType: (ChartType) -> Unit = {},
+    chartBoxConfig: ChartBoxConfig = ChartBoxConfig(),
+    onUpdateChartBoxConfig: (ChartBoxConfig) -> Unit = {},
     onCaptureSnapshot: () -> Unit = {},
     hasUnsavedChanges: Boolean = false,
     onSaveSession: () -> Unit = {},
@@ -112,12 +135,17 @@ fun TopTerminalBar(
     activeTickerQuote: MarketTickerQuote? = null,
     isActiveFavorite: Boolean = false,
     onToggleActiveFavorite: () -> Unit = {},
-    minimalHeaderMode: Boolean = false
+    minimalHeaderMode: Boolean = false,
+    onOpenBoxConfig: (() -> Unit)? = null
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     var chartMenuOpen by remember { mutableStateOf(false) }
+    var chartBoxDialogOpen by remember { mutableStateOf(false) }
     var tfMenuOpen by remember { mutableStateOf(false) }
+    val triggerBoxConfig: () -> Unit = {
+        if (onOpenBoxConfig != null) onOpenBoxConfig() else chartBoxDialogOpen = true
+    }
 
     val lastCandle = candles.lastOrNull()
     val prevClose = if (candles.size >= 2) candles[candles.size - 2].close else lastCandle?.open
@@ -165,6 +193,7 @@ fun TopTerminalBar(
                             chartMenuOpen = chartMenuOpen,
                             onSetChartMenuOpen = { chartMenuOpen = it },
                             onSelectChartType = onSelectChartType,
+                            onOpenBoxConfig = triggerBoxConfig,
                             strings = strings
                         )
                     }
@@ -233,6 +262,7 @@ fun TopTerminalBar(
                         chartMenuOpen = chartMenuOpen,
                         onSetChartMenuOpen = { chartMenuOpen = it },
                         onSelectChartType = onSelectChartType,
+                        onOpenBoxConfig = triggerBoxConfig,
                         strings = strings,
                         modifier = Modifier.weight(1f)
                     )
@@ -325,6 +355,7 @@ fun TopTerminalBar(
                             chartMenuOpen = chartMenuOpen,
                             onSetChartMenuOpen = { chartMenuOpen = it },
                             onSelectChartType = onSelectChartType,
+                            onOpenBoxConfig = triggerBoxConfig,
                             strings = strings,
                             modifier = Modifier.weight(1f)
                         )
@@ -351,6 +382,21 @@ fun TopTerminalBar(
                 }
             }
             HorizontalDivider(color = palette.border.copy(alpha = 0.65f))
+        }
+    }
+
+    if (onOpenBoxConfig == null && chartBoxDialogOpen) {
+        Dialog(onDismissRequest = { chartBoxDialogOpen = false }) {
+            ChartBoxConfigCard(
+                chartType = chartType,
+                initialConfig = chartBoxConfig,
+                strings = strings,
+                onApply = {
+                    onUpdateChartBoxConfig(it)
+                    chartBoxDialogOpen = false
+                },
+                onDismiss = { chartBoxDialogOpen = false }
+            )
         }
     }
 }
@@ -791,11 +837,15 @@ private fun MinimalChartTypePicker(
     chartMenuOpen: Boolean,
     onSetChartMenuOpen: (Boolean) -> Unit,
     onSelectChartType: (ChartType) -> Unit,
+    onOpenBoxConfig: () -> Unit,
     strings: AppStrings
 ) {
     val palette = LocalDegenColors.current
     val isLineFamily = chartType == ChartType.LINE ||
+        chartType == ChartType.LINE_MARKERS ||
+        chartType == ChartType.STEP_LINE ||
         chartType == ChartType.AREA ||
+        chartType == ChartType.HLC_AREA ||
         chartType == ChartType.BASELINE ||
         chartType == ChartType.KAGI
     Box {
@@ -816,37 +866,96 @@ private fun MinimalChartTypePicker(
                 modifier = Modifier.size(16.dp)
             )
         }
-        DropdownMenu(
+        ChartTypeDropdownMenu(
+            chartType = chartType,
             expanded = chartMenuOpen,
-            onDismissRequest = { onSetChartMenuOpen(false) },
-            modifier = Modifier.background(palette.surface)
-        ) {
-            ChartType.entries.forEach { ct ->
-                val selectedCt = ct == chartType
-                DropdownMenuItem(
-                    text = {
+            onDismiss = { onSetChartMenuOpen(false) },
+            onSelectChartType = onSelectChartType,
+            onOpenBoxConfig = onOpenBoxConfig,
+            strings = strings
+        )
+    }
+}
+
+@Composable
+private fun ChartTypeDropdownMenu(
+    chartType: ChartType,
+    expanded: Boolean,
+    onDismiss: () -> Unit,
+    onSelectChartType: (ChartType) -> Unit,
+    onOpenBoxConfig: () -> Unit,
+    strings: AppStrings
+) {
+    val palette = LocalDegenColors.current
+    DropdownMenu(
+        expanded = expanded,
+        onDismissRequest = onDismiss,
+        modifier = Modifier
+            .background(palette.surface)
+            .heightIn(max = 420.dp)
+    ) {
+        DropdownMenuItem(
+            text = {
+                Text(
+                    text = strings.chartBoxConfigBtn,
+                    color = palette.accent,
+                    fontWeight = FontWeight.SemiBold,
+                    style = MaterialTheme.typography.labelMedium
+                )
+            },
+            leadingIcon = {
+                Icon(
+                    imageVector = Icons.Rounded.Tune,
+                    contentDescription = strings.chartBoxConfigBtn,
+                    tint = palette.accent,
+                    modifier = Modifier.size(16.dp)
+                )
+            },
+            onClick = {
+                onDismiss()
+                onOpenBoxConfig()
+            },
+            modifier = Modifier.testTag("chart_box_config_button")
+        )
+        HorizontalDivider(color = palette.border)
+        ChartType.entries.forEach { ct ->
+            val selectedCt = ct == chartType
+            DropdownMenuItem(
+                text = {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
                         Text(
                             text = chartTypeLabel(ct, strings),
                             color = if (selectedCt) palette.accent else palette.textPrimary,
                             fontWeight = if (selectedCt) FontWeight.Bold else FontWeight.Normal
                         )
-                    },
-                    trailingIcon = if (selectedCt) {
-                        {
-                            Icon(
-                                imageVector = Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = palette.accent,
-                                modifier = Modifier.size(16.dp)
+                        if (ct.supportsBoxConfig) {
+                            Text(
+                                text = "ATR",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                color = palette.textMuted
                             )
                         }
-                    } else null,
-                    onClick = {
-                        onSelectChartType(ct)
-                        onSetChartMenuOpen(false)
                     }
-                )
-            }
+                },
+                trailingIcon = if (selectedCt) {
+                    {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                } else null,
+                onClick = {
+                    onSelectChartType(ct)
+                    onDismiss()
+                },
+                modifier = Modifier.testTag("chart_type_item_${ct.code}")
+            )
         }
     }
 }
@@ -864,6 +973,7 @@ private fun TimeframeAndTypeStrip(
     chartMenuOpen: Boolean,
     onSetChartMenuOpen: (Boolean) -> Unit,
     onSelectChartType: (ChartType) -> Unit,
+    onOpenBoxConfig: () -> Unit,
     strings: AppStrings,
     modifier: Modifier = Modifier
 ) {
@@ -973,7 +1083,10 @@ private fun TimeframeAndTypeStrip(
         // Chart Type Selector
         Box {
             val isLineFamily = chartType == ChartType.LINE ||
+                chartType == ChartType.LINE_MARKERS ||
+                chartType == ChartType.STEP_LINE ||
                 chartType == ChartType.AREA ||
+                chartType == ChartType.HLC_AREA ||
                 chartType == ChartType.BASELINE ||
                 chartType == ChartType.KAGI
             Row(
@@ -1000,38 +1113,14 @@ private fun TimeframeAndTypeStrip(
                     color = palette.textPrimary
                 )
             }
-            DropdownMenu(
+            ChartTypeDropdownMenu(
+                chartType = chartType,
                 expanded = chartMenuOpen,
-                onDismissRequest = { onSetChartMenuOpen(false) },
-                modifier = Modifier.background(palette.surface)
-            ) {
-                ChartType.entries.forEach { ct ->
-                    val selectedCt = ct == chartType
-                    DropdownMenuItem(
-                        text = {
-                            Text(
-                                text = chartTypeLabel(ct, strings),
-                                color = if (selectedCt) palette.accent else palette.textPrimary,
-                                fontWeight = if (selectedCt) FontWeight.Bold else FontWeight.Normal
-                            )
-                        },
-                        trailingIcon = if (selectedCt) {
-                            {
-                                Icon(
-                                    imageVector = Icons.Rounded.Check,
-                                    contentDescription = null,
-                                    tint = palette.accent,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                            }
-                        } else null,
-                        onClick = {
-                            onSelectChartType(ct)
-                            onSetChartMenuOpen(false)
-                        }
-                    )
-                }
-            }
+                onDismiss = { onSetChartMenuOpen(false) },
+                onSelectChartType = onSelectChartType,
+                onOpenBoxConfig = onOpenBoxConfig,
+                strings = strings
+            )
         }
     }
 }
@@ -1238,16 +1327,259 @@ private fun ZenModeToggleButton(
     }
 }
 
+@Composable
+fun ChartBoxConfigDialog(
+    chartType: ChartType,
+    initialConfig: ChartBoxConfig,
+    strings: AppStrings = LocalStrings.current,
+    onApply: (ChartBoxConfig) -> Unit,
+    onDismiss: () -> Unit
+) {
+    BackHandler(onBack = onDismiss)
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .fillMaxSize()
+            .zIndex(32f)
+            .imePadding()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(Color.Black.copy(alpha = 0.58f))
+                .clickable(
+                    interactionSource = remember { MutableInteractionSource() },
+                    indication = null,
+                    onClick = onDismiss
+                )
+        )
+        ChartBoxConfigCard(
+            chartType = chartType,
+            initialConfig = initialConfig,
+            strings = strings,
+            onApply = onApply,
+            onDismiss = onDismiss
+        )
+    }
+}
+
+@Composable
+private fun ChartBoxConfigCard(
+    chartType: ChartType,
+    initialConfig: ChartBoxConfig,
+    strings: AppStrings,
+    onApply: (ChartBoxConfig) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val palette = LocalDegenColors.current
+    var sizingMode by remember(initialConfig) { mutableStateOf(initialConfig.sizingMode) }
+    var atrLenText by remember(initialConfig) { mutableStateOf(initialConfig.atrLength.toString()) }
+    var fixedSizeText by remember(initialConfig) {
+        mutableStateOf(
+            if (initialConfig.fixedBoxSize > 0.0) initialConfig.fixedBoxSize.toString() else ""
+        )
+    }
+    var reversalText by remember(initialConfig) { mutableStateOf(initialConfig.reversalAmount.toString()) }
+    var lineBreakText by remember(initialConfig) { mutableStateOf(initialConfig.lineBreakCount.toString()) }
+
+    Surface(
+        color = palette.surface,
+        shape = RoundedCornerShape(16.dp),
+        shadowElevation = 12.dp,
+        modifier = Modifier
+            .padding(horizontal = 16.dp, vertical = 20.dp)
+            .widthIn(min = 280.dp, max = 440.dp)
+            .fillMaxWidth()
+            .border(1.dp, palette.border, RoundedCornerShape(16.dp))
+            .pointerInput(Unit) { detectTapGestures { } }
+            .testTag("chart_box_config_dialog")
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = strings.chartBoxConfigTitle,
+                        style = MaterialTheme.typography.titleSmall,
+                        color = palette.textPrimary,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = chartTypeLabel(chartType, strings),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.accent
+                    )
+                }
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = null,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                listOf(
+                    BoxSizingMode.ATR to strings.chartBoxModeAtr to "chart_box_mode_atr",
+                    BoxSizingMode.FIXED to strings.chartBoxModeFixed to "chart_box_mode_fixed"
+                ).forEach { (pair, tag) ->
+                    val (mode, label) = pair
+                    val sel = sizingMode == mode
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag(tag)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (sel) palette.accentDim else palette.card)
+                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(10.dp))
+                            .clickable { sizingMode = mode }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (sel) palette.accent else palette.textSecondary,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                }
+            }
+
+            val fieldColors = OutlinedTextFieldDefaults.colors(
+                focusedBorderColor = palette.accent,
+                unfocusedBorderColor = palette.border,
+                focusedTextColor = palette.textPrimary,
+                unfocusedTextColor = palette.textPrimary,
+                focusedLabelColor = palette.accent,
+                unfocusedLabelColor = palette.textSecondary
+            )
+
+            if (sizingMode == BoxSizingMode.ATR) {
+                OutlinedTextField(
+                    value = atrLenText,
+                    onValueChange = { atrLenText = it.filter { ch -> ch.isDigit() } },
+                    label = { Text(strings.chartBoxAtrLenLabel) },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("chart_box_atr_input")
+                )
+            } else {
+                OutlinedTextField(
+                    value = fixedSizeText,
+                    onValueChange = { fixedSizeText = it.replace(',', '.') },
+                    label = { Text(strings.chartBoxFixedSizeLabel) },
+                    placeholder = { Text("10.0") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                    colors = fieldColors,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("chart_box_fixed_input")
+                )
+            }
+
+            OutlinedTextField(
+                value = reversalText,
+                onValueChange = { reversalText = it.filter { ch -> ch.isDigit() } },
+                label = { Text(strings.chartBoxReversalLabel) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors = fieldColors,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("chart_box_reversal_input")
+            )
+            OutlinedTextField(
+                value = lineBreakText,
+                onValueChange = { lineBreakText = it.filter { ch -> ch.isDigit() } },
+                label = { Text(strings.chartBoxLineBreakLabel) },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                colors = fieldColors,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("chart_box_linebreak_input")
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(
+                    onClick = { onApply(ChartBoxConfig()) },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("chart_box_reset_button")
+                ) {
+                    Text(strings.chartBoxResetBtn, color = palette.textSecondary)
+                }
+                Spacer(Modifier.width(8.dp))
+                Button(
+                    onClick = {
+                        onApply(
+                            ChartBoxConfig(
+                                sizingMode = sizingMode,
+                                atrLength = (atrLenText.toIntOrNull() ?: 14).coerceIn(2, 100),
+                                fixedBoxSize = (fixedSizeText.toDoubleOrNull() ?: 0.0).coerceAtLeast(0.0),
+                                reversalAmount = (reversalText.toIntOrNull() ?: 3).coerceIn(1, 20),
+                                lineBreakCount = (lineBreakText.toIntOrNull() ?: 3).coerceIn(1, 10)
+                            )
+                        )
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = palette.bgVoid
+                    ),
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("chart_box_apply_button")
+                ) {
+                    Text(strings.chartBoxApplyBtn, fontWeight = FontWeight.Bold)
+                }
+            }
+        }
+    }
+}
+
 private fun chartTypeLabel(type: ChartType, strings: AppStrings): String = when (type) {
     ChartType.CANDLES -> strings.chartCandles
     ChartType.HOLLOW_CANDLES -> strings.chartHollowCandles
     ChartType.HEIKIN_ASHI -> strings.chartHeikinAshi
     ChartType.OHLC_BARS -> strings.chartOhlcBars
+    ChartType.HIGH_LOW -> strings.chartHighLow
+    ChartType.COLUMNS -> strings.chartColumns
     ChartType.LINE -> strings.chartLine
+    ChartType.LINE_MARKERS -> strings.chartLineMarkers
+    ChartType.STEP_LINE -> strings.chartStepLine
     ChartType.AREA -> strings.chartArea
+    ChartType.HLC_AREA -> strings.chartHlcArea
     ChartType.BASELINE -> strings.chartBaseline
+    ChartType.VOLUME_CANDLES -> strings.chartVolumeCandles
     ChartType.RENKO -> strings.chartRenko
     ChartType.KAGI -> strings.chartKagi
+    ChartType.LINE_BREAK -> strings.chartLineBreak
+    ChartType.POINT_FIGURE -> strings.chartPointFigure
+    ChartType.RANGE_BARS -> strings.chartRangeBars
 }
 
 private fun chartTypeShortLabel(type: ChartType, strings: AppStrings): String = when (type) {
@@ -1255,9 +1587,18 @@ private fun chartTypeShortLabel(type: ChartType, strings: AppStrings): String = 
     ChartType.HOLLOW_CANDLES -> "Hollow"
     ChartType.HEIKIN_ASHI -> "HA"
     ChartType.OHLC_BARS -> "OHLC"
+    ChartType.HIGH_LOW -> "H-L"
+    ChartType.COLUMNS -> "Cols"
     ChartType.LINE -> strings.chartLine
+    ChartType.LINE_MARKERS -> "Line+"
+    ChartType.STEP_LINE -> "Step"
     ChartType.AREA -> strings.chartArea
+    ChartType.HLC_AREA -> "HLC"
     ChartType.BASELINE -> "Base"
+    ChartType.VOLUME_CANDLES -> "VolC"
     ChartType.RENKO -> strings.chartRenko
     ChartType.KAGI -> strings.chartKagi
+    ChartType.LINE_BREAK -> "3-LB"
+    ChartType.POINT_FIGURE -> "P&F"
+    ChartType.RANGE_BARS -> "Range"
 }
