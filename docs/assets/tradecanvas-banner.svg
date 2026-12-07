@@ -1,0 +1,52 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="360" viewBox="0 0 1200 360" role="img" aria-label="TradeCanvas banner">
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#090d18"/>
+      <stop offset="0.55" stop-color="#121827"/>
+      <stop offset="1" stop-color="#07111f"/>
+    </linearGradient>
+    <linearGradient id="line" x1="0" y1="0" x2="1" y2="0">
+      <stop offset="0" stop-color="#38bdf8"/>
+      <stop offset="0.48" stop-color="#a78bfa"/>
+      <stop offset="1" stop-color="#22c55e"/>
+    </linearGradient>
+    <filter id="glow" x="-30%" y="-30%" width="160%" height="160%">
+      <feGaussianBlur stdDeviation="7" result="b"/>
+      <feMerge><feMergeNode in="b"/><feMergeNode in="SourceGraphic"/></feMerge>
+    </filter>
+  </defs>
+
+  <rect width="1200" height="360" rx="28" fill="url(#bg)"/>
+  <g opacity="0.12" stroke="#94a3b8" stroke-width="1">
+    <path d="M0 72H1200M0 144H1200M0 216H1200M0 288H1200"/>
+    <path d="M150 0V360M300 0V360M450 0V360M600 0V360M750 0V360M900 0V360M1050 0V360"/>
+  </g>
+
+  <g transform="translate(72 62)">
+    <rect width="86" height="86" rx="24" fill="#111827" stroke="#38bdf8" stroke-width="3"/>
+    <path d="M22 64V43M35 64V28M48 64V51M61 64V21" stroke="#facc15" stroke-width="8" stroke-linecap="round"/>
+    <path d="M20 30L35 43L48 32L66 18" fill="none" stroke="#38bdf8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+  </g>
+
+  <text x="184" y="112" fill="#f8fafc" font-family="Inter, Segoe UI, sans-serif" font-size="72" font-weight="800" letter-spacing="-2">TradeCanvas</text>
+  <text x="188" y="154" fill="#94a3b8" font-family="Inter, Segoe UI, sans-serif" font-size="23" letter-spacing="1">Terminal móvil de análisis técnico</text>
+
+  <g transform="translate(590 205)">
+    <rect x="0" y="0" width="520" height="104" rx="18" fill="#0f172a" stroke="#334155"/>
+    <path d="M24 68L62 56L94 62L128 34L160 48L194 18L228 38L260 27L294 52L326 36L360 58L394 24L428 40L462 20L496 30" fill="none" stroke="url(#line)" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" filter="url(#glow)"/>
+    <g fill="#22c55e">
+      <rect x="66" y="46" width="12" height="28" rx="3"/><rect x="128" y="27" width="12" height="32" rx="3"/><rect x="224" y="18" width="12" height="30" rx="3"/>
+    </g>
+    <g fill="#ef4444">
+      <rect x="94" y="52" width="12" height="24" rx="3"/><rect x="194" y="20" width="12" height="36" rx="3"/><rect x="326" y="30" width="12" height="30" rx="3"/>
+    </g>
+  </g>
+
+  <g transform="translate(188 205)">
+    <rect width="354" height="104" rx="18" fill="#0f172a" stroke="#334155"/>
+    <circle cx="38" cy="52" r="18" fill="#38bdf8" opacity="0.16" stroke="#38bdf8"/>
+    <path d="M29 52L35 58L48 43" fill="none" stroke="#38bdf8" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <text x="72" y="46" fill="#e2e8f0" font-family="Inter, Segoe UI, sans-serif" font-size="20" font-weight="700">Gráficos + Indicadores</text>
+    <text x="72" y="72" fill="#94a3b8" font-family="Inter, Segoe UI, sans-serif" font-size="16">Pine Script · Dibujo · Alertas</text>
+  </g>
+</svg>
