@@ -100,6 +100,15 @@ private data class StreamKey(
     val historyTargetBars: Int
 )
 
+private data class SecondaryStreamKey(
+    val enabled: Boolean,
+    val providerId: String,
+    val symbol: String,
+    val timeframe: Timeframe,
+    val preferPolling: Boolean,
+    val historyTargetBars: Int
+)
+
 data class TerminalUiState(
     val prefs: AppPrefs = AppPrefs(),
     val activeSymbolMeta: SymbolMeta = SymbolMeta(
@@ -151,7 +160,22 @@ data class TerminalUiState(
     // Module 5: Local Session Save state
     val hasUnsavedSessionChanges: Boolean = false,
     // Module 1 (UI Overhaul): Zen fullscreen chart state
-    val isZenMode: Boolean = false
+    val isZenMode: Boolean = false,
+    // Module 8: Multi-Chart secondary pane state
+    val secondarySymbolMeta: SymbolMeta = SymbolMeta(
+        exchange = ExchangeId.BITGET_FUTURES,
+        symbol = "ETHUSDT",
+        displayName = "ETH/USDT",
+        description = "Ethereum USDT Perpetual",
+        assetClass = AssetClass.CRYPTO,
+        timezone = "UTC",
+        minTick = 0.01,
+        isFavorite = true
+    ),
+    val secondaryCandles: List<Candle> = emptyList(),
+    val secondaryH1Candles: List<Candle> = emptyList(),
+    val secondaryStreamHealth: StreamHealth = StreamHealth.LOADING,
+    val secondaryIndicatorModels: List<IndicatorRenderModel> = emptyList()
 )
 
 private sealed interface DrawingUndoAction {
@@ -183,6 +207,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private val _viewportState = MutableStateFlow(ChartViewportState())
     val viewportState: StateFlow<ChartViewportState> = _viewportState.asStateFlow()
 
+    private val _secondaryViewportState = MutableStateFlow(ChartViewportState())
+    val secondaryViewportState: StateFlow<ChartViewportState> = _secondaryViewportState.asStateFlow()
+
     val watchlist: StateFlow<List<WatchlistEntity>> = db.watchlistDao().observeWatchlist()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
@@ -202,16 +229,34 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val currentDrawings: StateFlow<List<ChartDrawingEntity>> = prefsStore.prefsFlow
-        .map { it.activeProviderId to it.activeSymbol }
+        .map { Triple(it.activeProviderId, it.activeSymbol, it.syncDrawingsBySymbol) }
         .distinctUntilChanged()
-        .flatMapLatest { (providerId, symbol) ->
-            db.drawingDao().observeDrawings(providerId, symbol)
+        .flatMapLatest { (providerId, symbol, syncBySymbol) ->
+            if (syncBySymbol) {
+                db.drawingDao().observeDrawingsBySymbol(symbol)
+            } else {
+                db.drawingDao().observeDrawings(providerId, symbol)
+            }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val secondaryDrawings: StateFlow<List<ChartDrawingEntity>> = prefsStore.prefsFlow
+        .map { Triple(it.secondaryProviderId, it.secondarySymbol, it.syncDrawingsBySymbol) }
+        .distinctUntilChanged()
+        .flatMapLatest { (providerId, symbol, syncBySymbol) ->
+            if (syncBySymbol) {
+                db.drawingDao().observeDrawingsBySymbol(symbol)
+            } else {
+                db.drawingDao().observeDrawings(providerId, symbol)
+            }
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     private var streamJob: Job? = null
+    private var secondaryStreamJob: Job? = null
     private var prefetchJob: Job? = null
     private var replayPlayJob: Job? = null
+    private var pendingNoteFromSecondaryPane: Boolean = false
     private var lastTickPrice: Double? = null
     private val exhaustedHistoryKeys = mutableSetOf<String>()
     private val evalRequests = Channel<Unit>(Channel.CONFLATED)
@@ -343,8 +388,70 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
 
         viewModelScope.launch {
-            pineScripts.collectLatest {
+            prefsStore.prefsFlow
+                .map {
+                    SecondaryStreamKey(
+                        enabled = it.multiChartEnabled,
+                        providerId = it.secondaryProviderId,
+                        symbol = it.secondarySymbol,
+                        timeframe = it.secondaryTimeframe,
+                        preferPolling = it.preferRestPolling,
+                        historyTargetBars = it.historyTargetBars
+                    )
+                }
+                .distinctUntilChanged()
+                .collectLatest { key ->
+                    if (!key.enabled) {
+                        secondaryStreamJob?.cancel()
+                        secondaryStreamJob = null
+                        _uiState.update {
+                            it.copy(
+                                secondaryCandles = emptyList(),
+                                secondaryH1Candles = emptyList(),
+                                secondaryIndicatorModels = emptyList(),
+                                secondaryStreamHealth = StreamHealth.LOADING
+                            )
+                        }
+                        return@collectLatest
+                    }
+                    val meta = resolveSymbolMeta(key.providerId, key.symbol)
+                    _secondaryViewportState.value = ChartViewportState(
+                        scaleMode = _viewportState.value.scaleMode,
+                        invertPriceAxis = _viewportState.value.invertPriceAxis
+                    )
+                    _uiState.update {
+                        it.copy(
+                            secondarySymbolMeta = meta,
+                            secondaryCandles = emptyList(),
+                            secondaryH1Candles = emptyList(),
+                            secondaryIndicatorModels = emptyList(),
+                            secondaryStreamHealth = StreamHealth.LOADING
+                        )
+                    }
+                    startSecondaryMarketStream(
+                        providerId = key.providerId,
+                        meta = meta,
+                        timeframe = key.timeframe,
+                        preferPolling = key.preferPolling,
+                        targetCount = key.historyTargetBars.coerceAtMost(2000)
+                    )
+                }
+        }
+
+        viewModelScope.launch {
+            pineScripts.collectLatest { scripts ->
                 evalRequests.trySend(Unit)
+                val st = _uiState.value
+                if (st.prefs.multiChartEnabled && st.secondaryCandles.isNotEmpty()) {
+                    val secModels = evaluateIndicatorsFor(
+                        scripts = scripts,
+                        candles = st.secondaryCandles,
+                        h1 = st.secondaryH1Candles,
+                        meta = st.secondarySymbolMeta,
+                        tf = st.prefs.secondaryTimeframe
+                    )
+                    _uiState.update { it.copy(secondaryIndicatorModels = secModels) }
+                }
             }
         }
 
@@ -564,6 +671,48 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun startSecondaryMarketStream(
+        providerId: String,
+        meta: SymbolMeta,
+        timeframe: Timeframe,
+        preferPolling: Boolean,
+        targetCount: Int
+    ) {
+        secondaryStreamJob?.cancel()
+        secondaryStreamJob = viewModelScope.launch {
+            marketRepo.observeMarketStream(
+                providerId = providerId,
+                symbol = meta.symbol,
+                assetClass = meta.assetClass,
+                timeframe = timeframe,
+                preferRestPolling = preferPolling,
+                targetCount = targetCount.coerceAtMost(2000)
+            ).collectLatest { update ->
+                val candles = update.candles
+                val models = if (candles.isNotEmpty()) {
+                    evaluateIndicatorsFor(
+                        scripts = pineScripts.value,
+                        candles = candles,
+                        h1 = update.h1Candles,
+                        meta = meta,
+                        tf = timeframe
+                    )
+                } else {
+                    emptyList()
+                }
+                _uiState.update { state ->
+                    if (!state.prefs.multiChartEnabled) state
+                    else state.copy(
+                        secondaryCandles = candles,
+                        secondaryH1Candles = update.h1Candles,
+                        secondaryStreamHealth = update.health,
+                        secondaryIndicatorModels = models
+                    )
+                }
+            }
+        }
+    }
+
     fun loadOlderHistoryIfNeeded() {
         val state = _uiState.value
         if (state.isLoadingOlderHistory || state.replay.isActive || state.fullCandles.isEmpty()) return
@@ -613,6 +762,54 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private suspend fun evaluateIndicatorsFor(
+        scripts: List<PineScriptEntity>,
+        candles: List<Candle>,
+        h1: List<Candle>,
+        meta: SymbolMeta,
+        tf: Timeframe
+    ): List<IndicatorRenderModel> = withContext(Dispatchers.Default) {
+        scripts.filter { it.isActive }.map { script ->
+            val rawModel = if (script.id == MewEvoSource.MEW_EVO_ID) {
+                mewEvaluator.evaluate(
+                    scriptId = script.id,
+                    scriptTitle = script.title,
+                    candles = candles,
+                    h1Candles = h1,
+                    symbolMeta = meta,
+                    timeframe = tf,
+                    overridesJson = script.inputOverridesJson
+                )
+            } else {
+                val nativeModel = NativeIndicatorEvaluator.evaluate(
+                    scriptId = script.id,
+                    scriptTitle = script.title,
+                    candles = candles,
+                    timeframe = tf,
+                    overridesJson = script.inputOverridesJson
+                )
+                nativeModel ?: run {
+                    val evaluated = pineInterpreter.evaluate(
+                        scriptId = script.id,
+                        source = script.sourceCode,
+                        candles = candles,
+                        symbolMeta = meta,
+                        timeframe = tf,
+                        overridesJson = script.inputOverridesJson,
+                        h1Candles = h1,
+                        fallbackTitle = script.title
+                    )
+                    if (!script.isBuiltIn && script.title.isNotBlank()) {
+                        evaluated.copy(scriptTitle = script.title)
+                    } else {
+                        evaluated
+                    }
+                }
+            }
+            PlotStyleOverrides.applyToModel(rawModel, script.inputOverridesJson)
+        }
+    }
+
     private suspend fun runIndicatorEvaluation(scripts: List<PineScriptEntity>) {
         val state = _uiState.value
         val candles = state.visibleCandles
@@ -620,47 +817,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val meta = state.activeSymbolMeta
         val tf = state.prefs.activeTimeframe
 
-        val models = withContext(Dispatchers.Default) {
-            scripts.filter { it.isActive }.map { script ->
-                val rawModel = if (script.id == MewEvoSource.MEW_EVO_ID) {
-                    mewEvaluator.evaluate(
-                        scriptId = script.id,
-                        scriptTitle = script.title,
-                        candles = candles,
-                        h1Candles = h1,
-                        symbolMeta = meta,
-                        timeframe = tf,
-                        overridesJson = script.inputOverridesJson
-                    )
-                } else {
-                    val nativeModel = NativeIndicatorEvaluator.evaluate(
-                        scriptId = script.id,
-                        scriptTitle = script.title,
-                        candles = candles,
-                        timeframe = tf,
-                        overridesJson = script.inputOverridesJson
-                    )
-                    nativeModel ?: run {
-                        val evaluated = pineInterpreter.evaluate(
-                            scriptId = script.id,
-                            source = script.sourceCode,
-                            candles = candles,
-                            symbolMeta = meta,
-                            timeframe = tf,
-                            overridesJson = script.inputOverridesJson,
-                            h1Candles = h1,
-                            fallbackTitle = script.title
-                        )
-                        if (!script.isBuiltIn && script.title.isNotBlank()) {
-                            evaluated.copy(scriptTitle = script.title)
-                        } else {
-                            evaluated
-                        }
-                    }
-                }
-                PlotStyleOverrides.applyToModel(rawModel, script.inputOverridesJson)
-            }
-        }
+        val models = evaluateIndicatorsFor(scripts, candles, h1, meta, tf)
 
         _uiState.update { it.copy(indicatorModels = models) }
 
@@ -847,6 +1004,74 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 if (invertChanged) prefsStore.setInvertPriceAxis(vp.invertPriceAxis)
             }
         }
+    }
+
+    // ── Module 8: Multi-Chart Split Mode & Drawing Symbol Sync ──
+    fun updateSecondaryViewport(vp: ChartViewportState) {
+        _secondaryViewportState.value = vp
+    }
+
+    fun toggleMultiChart() {
+        setMultiChartEnabled(!_uiState.value.prefs.multiChartEnabled)
+    }
+
+    fun setMultiChartEnabled(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(multiChartEnabled = enabled),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setMultiChartEnabled(enabled) }
+    }
+
+    fun setSyncDrawingsBySymbol(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(syncDrawingsBySymbol = enabled),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setSyncDrawingsBySymbol(enabled) }
+    }
+
+    fun selectSecondaryMarket(providerId: String, symbol: String) {
+        val immediateMeta = buildImmediateSymbolMeta(providerId, symbol)
+        _uiState.update { state ->
+            state.copy(
+                prefs = state.prefs.copy(secondaryProviderId = providerId, secondarySymbol = symbol),
+                secondarySymbolMeta = immediateMeta,
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            val meta = resolveSymbolMeta(providerId, symbol)
+            _uiState.update { state ->
+                if (state.prefs.secondaryProviderId == providerId &&
+                    state.prefs.secondarySymbol.equals(symbol, ignoreCase = true)
+                ) {
+                    state.copy(secondarySymbolMeta = meta)
+                } else {
+                    state
+                }
+            }
+            prefsStore.setSecondaryMarket(providerId, symbol)
+        }
+    }
+
+    fun selectSecondaryTimeframe(tf: Timeframe) {
+        _uiState.update { state ->
+            state.copy(
+                prefs = state.prefs.copy(secondaryTimeframe = tf),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setSecondaryTimeframe(tf) }
+    }
+
+    fun syncSecondaryToPrimarySymbol() {
+        val state = _uiState.value
+        selectSecondaryMarket(state.prefs.activeProviderId, state.activeSymbolMeta.symbol)
     }
 
     fun toggleFavorite(item: WatchlistEntity) {
@@ -1341,28 +1566,81 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun findDrawingById(id: String): ChartDrawingEntity? =
+        currentDrawings.value.firstOrNull { it.id == id }
+            ?: secondaryDrawings.value.firstOrNull { it.id == id }
+
     fun onDrawingCreated(anchor: DrawingAnchorDragState) {
         if (anchor.toolType.isNotePromptTool) {
+            pendingNoteFromSecondaryPane = false
             _uiState.update { it.copy(pendingNoteAnchor = anchor) }
             return
         }
         saveDrawingFromAnchor(anchor, label = "")
     }
 
+    fun onSecondaryDrawingCreated(anchor: DrawingAnchorDragState) {
+        if (anchor.toolType.isNotePromptTool) {
+            pendingNoteFromSecondaryPane = true
+            _uiState.update { it.copy(pendingNoteAnchor = anchor) }
+            return
+        }
+        val state = _uiState.value
+        saveDrawingFromAnchor(
+            anchor = anchor,
+            label = "",
+            targetProviderId = state.prefs.secondaryProviderId,
+            targetSymbol = state.secondarySymbolMeta.symbol,
+            candlesForPlacement = state.secondaryCandles,
+            tfMsOverride = state.prefs.secondaryTimeframe.ms,
+            existingDrawings = secondaryDrawings.value
+        )
+    }
+
     fun confirmTextNote(text: String) {
         val pending = _uiState.value.pendingNoteAnchor ?: return
+        val isSecondary = pendingNoteFromSecondaryPane
+        pendingNoteFromSecondaryPane = false
         _uiState.update { it.copy(pendingNoteAnchor = null) }
-        saveDrawingFromAnchor(pending, label = text.trim())
+        val state = _uiState.value
+        if (isSecondary) {
+            saveDrawingFromAnchor(
+                anchor = pending,
+                label = text.trim(),
+                targetProviderId = state.prefs.secondaryProviderId,
+                targetSymbol = state.secondarySymbolMeta.symbol,
+                candlesForPlacement = state.secondaryCandles,
+                tfMsOverride = state.prefs.secondaryTimeframe.ms,
+                existingDrawings = secondaryDrawings.value
+            )
+        } else {
+            saveDrawingFromAnchor(pending, label = text.trim())
+        }
     }
 
     fun dismissTextNote() {
+        pendingNoteFromSecondaryPane = false
         _uiState.update { it.copy(pendingNoteAnchor = null) }
     }
 
-    private fun saveDrawingFromAnchor(anchor: DrawingAnchorDragState, label: String) {
+    private fun saveDrawingFromAnchor(
+        anchor: DrawingAnchorDragState,
+        label: String,
+        targetProviderId: String = _uiState.value.prefs.activeProviderId,
+        targetSymbol: String = _uiState.value.activeSymbolMeta.symbol,
+        candlesForPlacement: List<Candle> = _uiState.value.visibleCandles,
+        tfMsOverride: Long = _uiState.value.prefs.activeTimeframe.ms,
+        existingDrawings: List<ChartDrawingEntity> = currentDrawings.value
+    ) {
         val state = _uiState.value
-        val minTick = state.activeSymbolMeta.minTick
-        val tfMs = state.prefs.activeTimeframe.ms
+        val minTick = if (targetSymbol.equals(state.secondarySymbolMeta.symbol, ignoreCase = true) &&
+            targetProviderId == state.prefs.secondaryProviderId
+        ) {
+            state.secondarySymbolMeta.minTick
+        } else {
+            state.activeSymbolMeta.minTick
+        }
+        val tfMs = tfMsOverride
         var finalT2 = anchor.timeMs2
         var finalP2 = anchor.price2
         var finalP3 = anchor.price3
@@ -1371,13 +1649,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         if (anchor.toolType == DrawingToolType.LONG_POSITION || anchor.toolType == DrawingToolType.SHORT_POSITION) {
             val isLong = anchor.toolType == DrawingToolType.LONG_POSITION
             if (anchor.price3 == 0.0 && kotlin.math.abs(anchor.price2 - anchor.price1) <= minTick) {
-                val candles = state.visibleCandles
-                val barIdx = DrawingMath.timeToBarFloat(candles, anchor.timeMs1, tfMs).toInt()
+                val barIdx = DrawingMath.timeToBarFloat(candlesForPlacement, anchor.timeMs1, tfMs).toInt()
                 val (tp, sl, t2) = DrawingMath.computeDefaultLongShortPlacement(
                     isLong = isLong,
                     entryPrice = anchor.price1,
                     timeMs1 = anchor.timeMs1,
-                    candles = candles,
+                    candles = candlesForPlacement,
                     barIdx = barIdx,
                     timeframeMs = tfMs,
                     minTick = minTick
@@ -1417,12 +1694,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         } else {
             "[]"
         }
-        val nextZOrder = (currentDrawings.value.maxOfOrNull { it.zOrder } ?: 0) + 1
+        val nextZOrder = (existingDrawings.maxOfOrNull { it.zOrder } ?: 0) + 1
 
         val entity = ChartDrawingEntity(
             id = UUID.randomUUID().toString(),
-            exchange = state.prefs.activeProviderId,
-            symbol = state.activeSymbolMeta.symbol,
+            exchange = targetProviderId,
+            symbol = targetSymbol,
             toolType = anchor.toolType.name,
             timeMs1 = anchor.timeMs1,
             price1 = anchor.price1,
@@ -1466,7 +1743,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         pointsJson: String? = null
     ) {
         if (_uiState.value.prefs.lockAllDrawings) return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         if (existing.isLocked) return
         val updatedLabel = if (DrawingToolType.fromName(existing.toolType).isFreehand && existing.labelText.startsWith("BRUSH:")) {
             DrawingMath.shiftBrushPoints(existing.labelText, t1 - existing.timeMs1, p1 - existing.price1)
@@ -1495,7 +1772,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun nudgeSelectedDrawing(deltaBars: Int, deltaTicks: Int) {
         if (_uiState.value.prefs.lockAllDrawings) return
         val id = _uiState.value.selectedDrawingId ?: return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         if (existing.isLocked) return
         val state = _uiState.value
         val candles = state.visibleCandles
@@ -1523,7 +1800,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleDrawingLockById(id: String) {
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         val updated = existing.copy(isLocked = !existing.isLocked)
         pushUndo(DrawingUndoAction.Updated(existing, updated))
         viewModelScope.launch(Dispatchers.IO) {
@@ -1533,7 +1810,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun toggleDrawingVisibilityById(id: String) {
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         val cfg = DrawingStyleConfig.fromJson(existing.styleConfigJson)
         val updated = existing.copy(styleConfigJson = cfg.copy(isHidden = !cfg.isHidden).toJson())
         pushUndo(DrawingUndoAction.Updated(existing, updated))
@@ -1544,7 +1821,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteDrawingById(id: String) {
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         pushUndo(DrawingUndoAction.Deleted(existing))
         viewModelScope.launch(Dispatchers.IO) {
             db.drawingDao().deleteById(id)
@@ -1568,7 +1845,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val id = _uiState.value.editingDrawingCoordsId ?: return
         _uiState.update { it.copy(editingDrawingCoordsId = null) }
         if (_uiState.value.prefs.lockAllDrawings) return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         if (existing.isLocked) return
         val updated = existing.copy(
             price1 = p1,
@@ -1598,7 +1875,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val id = _uiState.value.editingDrawingCoordsId ?: return
         _uiState.update { it.copy(editingDrawingCoordsId = null) }
         if (_uiState.value.prefs.lockAllDrawings) return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         if (existing.isLocked) return
         val nextPointsJson = if (points != null && points.isNotEmpty()) {
             DrawingJsonCodec.encodePointsJson(points)
@@ -1630,7 +1907,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun updateDrawingZOrder(id: String, delta: Int) {
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         val maxZ = currentDrawings.value.maxOfOrNull { it.zOrder } ?: 0
         val minZ = currentDrawings.value.minOfOrNull { it.zOrder } ?: 0
         val nextZ = when {
@@ -1653,7 +1930,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun updateSelectedDrawingColor(colorHex: Long) {
         val id = _uiState.value.selectedDrawingId ?: return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         val updated = existing.copy(colorHex = colorHex)
         pushUndo(DrawingUndoAction.Updated(existing, updated))
         viewModelScope.launch(Dispatchers.IO) {
@@ -1664,7 +1941,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun cycleSelectedDrawingLineStyle() {
         val id = _uiState.value.selectedDrawingId ?: return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         val next = when (DrawingLineStyle.fromName(existing.lineStyle)) {
             DrawingLineStyle.SOLID -> DrawingLineStyle.DASHED
             DrawingLineStyle.DASHED -> DrawingLineStyle.DOTTED
@@ -1680,7 +1957,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun cycleSelectedDrawingStrokeWidth() {
         val id = _uiState.value.selectedDrawingId ?: return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         val next = when {
             existing.strokeWidth < 2f -> 2.5f
             existing.strokeWidth < 3.5f -> 4f
@@ -1701,7 +1978,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun confirmEditDrawingNote(label: String) {
         val id = _uiState.value.editingDrawingNoteId ?: return
         _uiState.update { it.copy(editingDrawingNoteId = null) }
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         val updated = existing.copy(labelText = label.trim())
         pushUndo(DrawingUndoAction.Updated(existing, updated))
         viewModelScope.launch(Dispatchers.IO) {
@@ -1716,7 +1993,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun duplicateSelectedDrawing() {
         val id = _uiState.value.selectedDrawingId ?: return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         val candles = _uiState.value.visibleCandles
         val minP = candles.minOfOrNull { it.low } ?: existing.price1
         val maxP = candles.maxOfOrNull { it.high } ?: existing.price1
@@ -1752,7 +2029,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteSelectedDrawing() {
         val id = _uiState.value.selectedDrawingId ?: return
-        val existing = currentDrawings.value.firstOrNull { it.id == id }
+        val existing = findDrawingById(id)
         if (existing != null) {
             pushUndo(DrawingUndoAction.Deleted(existing))
         }
@@ -1788,7 +2065,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun applyStyleConfigToSelectedDrawing(styleConfig: DrawingStyleConfig) {
         val id = _uiState.value.selectedDrawingId ?: return
         if (_uiState.value.prefs.lockAllDrawings) return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         if (existing.isLocked) return
         val updated = existing.copy(styleConfigJson = styleConfig.toJson())
         if (updated == existing) return
@@ -1801,7 +2078,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun cycleSelectedDrawingRiskPercent() {
         val id = _uiState.value.selectedDrawingId ?: return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         val cfg = DrawingStyleConfig.fromJson(existing.styleConfigJson)
         val nextRisk = when {
             cfg.riskPercent < 0.8 -> 1.0
@@ -1814,7 +2091,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun toggleSelectedDrawingExtendRight() {
         val id = _uiState.value.selectedDrawingId ?: return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         val cfg = DrawingStyleConfig.fromJson(existing.styleConfigJson)
         applyStyleConfigToSelectedDrawing(cfg.copy(extendRight = !cfg.extendRight))
     }
@@ -1822,7 +2099,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun toggleSelectedDrawingTimeframeScope() {
         val id = _uiState.value.selectedDrawingId ?: return
         if (_uiState.value.prefs.lockAllDrawings) return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         if (existing.isLocked) return
         val nextJson = DrawingMath.toggleTimeframeScope(
             currentJson = existing.timeframeVisibilityJson,
@@ -1859,7 +2136,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
         val id = state.selectedDrawingId ?: return
         if (state.prefs.lockAllDrawings) return
-        val existing = currentDrawings.value.firstOrNull { it.id == id } ?: return
+        val existing = findDrawingById(id) ?: return
         if (existing.isLocked) return
         val updated = existing.copy(
             colorHex = template.colorHex,
@@ -1877,7 +2154,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun saveSelectedDrawingAsTemplate(name: String) {
         val cleanName = name.trim().ifBlank { "Plantilla" }
         val state = _uiState.value
-        val selected = state.selectedDrawingId?.let { id -> currentDrawings.value.firstOrNull { it.id == id } }
+        val selected = state.selectedDrawingId?.let { id -> findDrawingById(id) }
         val newTemplate = if (selected != null) {
             DrawingTemplate(
                 id = "custom_tpl_${UUID.randomUUID()}",
@@ -3242,5 +3519,121 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { it.copy(toastMessage = msg) }
             evalRequests.trySend(Unit)
         }
+    }
+
+    // ── Module 8: Separate Collection Export / Import (Templates, .pine, Symbol Drawings) ──
+
+    fun exportIndicatorTemplatesToJson(): String {
+        val state = _uiState.value
+        val custom = TemplateJsonCodec.decodeIndicatorTemplates(state.prefs.customIndicatorTemplatesJson)
+        val templatesToExport = custom.ifEmpty { BuiltInTemplates.indicatorTemplates }
+        return LocalBackupManager.exportIndicatorTemplatesJson(templatesToExport)
+    }
+
+    fun importIndicatorTemplatesFromJson(rawJson: String): Boolean {
+        val state = _uiState.value
+        val parsed = LocalBackupManager.parseIndicatorTemplatesImport(rawJson)
+        if (parsed == null) {
+            val err = if (state.prefs.language == AppLanguage.ES) {
+                "Portapapeles sin plantillas de indicadores válidas"
+            } else {
+                "Clipboard does not contain valid indicator templates"
+            }
+            _uiState.update { it.copy(toastMessage = err) }
+            return false
+        }
+        val existing = TemplateJsonCodec.decodeIndicatorTemplates(state.prefs.customIndicatorTemplatesJson)
+        val merged = (parsed + existing.filter { cur -> parsed.none { it.name.equals(cur.name, ignoreCase = true) } })
+        val encoded = TemplateJsonCodec.encodeIndicatorTemplates(merged)
+        val okMsg = if (state.prefs.language == AppLanguage.ES) {
+            "Plantillas importadas (${parsed.size})"
+        } else {
+            "Imported templates (${parsed.size})"
+        }
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(customIndicatorTemplatesJson = encoded),
+                hasUnsavedSessionChanges = true,
+                toastMessage = okMsg
+            )
+        }
+        launchPrefsWrite { prefsStore.setCustomIndicatorTemplatesJson(encoded) }
+        return true
+    }
+
+    fun importPineScriptText(rawText: String): Boolean {
+        val state = _uiState.value
+        val parsed = LocalBackupManager.parsePineScriptImport(rawText)
+        if (parsed == null) {
+            val err = com.example.i18n.stringsFor(state.prefs.language).pineImportScriptErrMsg
+            _uiState.update { it.copy(toastMessage = err) }
+            return false
+        }
+        val (title, normalizedCode) = parsed
+        val id = "custom_${UUID.randomUUID()}"
+        val entity = PineScriptEntity(
+            id = id,
+            title = title,
+            sourceCode = normalizedCode,
+            isBuiltIn = false,
+            isActive = true,
+            inputOverridesJson = "{}",
+            updatedAtMs = System.currentTimeMillis()
+        )
+        val okMsg = "${com.example.i18n.stringsFor(state.prefs.language).pineImportScriptOkMsg}: $title"
+        viewModelScope.launch(Dispatchers.IO) {
+            db.pineScriptDao().upsert(entity)
+            _uiState.update {
+                it.copy(
+                    selectedStudioScriptId = id,
+                    editorDiagnostics = emptyList(),
+                    hasUnsavedSessionChanges = true,
+                    toastMessage = okMsg
+                )
+            }
+            evalRequests.trySend(Unit)
+        }
+        return true
+    }
+
+    fun exportCurrentSymbolDrawingsToJson(): String {
+        val state = _uiState.value
+        return LocalBackupManager.exportSymbolDrawingsJson(
+            symbol = state.activeSymbolMeta.symbol,
+            drawings = currentDrawings.value
+        )
+    }
+
+    fun importCurrentSymbolDrawingsFromJson(rawJson: String): Boolean {
+        val state = _uiState.value
+        val parsed = LocalBackupManager.parseSymbolDrawingsImport(
+            rawJson = rawJson,
+            targetExchange = state.prefs.activeProviderId,
+            targetSymbol = state.activeSymbolMeta.symbol
+        )
+        if (parsed == null) {
+            val err = if (state.prefs.language == AppLanguage.ES) {
+                "Portapapeles sin dibujos válidos para ${state.activeSymbolMeta.symbol}"
+            } else {
+                "Clipboard has no valid drawings for ${state.activeSymbolMeta.symbol}"
+            }
+            _uiState.update { it.copy(toastMessage = err) }
+            return false
+        }
+        val okMsg = if (state.prefs.language == AppLanguage.ES) {
+            "Dibujos importados (${parsed.size})"
+        } else {
+            "Imported drawings (${parsed.size})"
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            parsed.forEach { db.drawingDao().upsert(it) }
+            _uiState.update {
+                it.copy(
+                    hasUnsavedSessionChanges = true,
+                    toastMessage = okMsg
+                )
+            }
+        }
+        return true
     }
 }

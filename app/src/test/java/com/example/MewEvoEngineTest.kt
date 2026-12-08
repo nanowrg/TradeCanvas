@@ -5,8 +5,10 @@ import com.example.engine.pine.IndicatorCatalog
 import com.example.engine.pine.MewEvoEvaluator
 import com.example.engine.pine.MewEvoSource
 import com.example.engine.pine.NativeIndicatorEvaluator
+import com.example.engine.pine.PineCodeUtils
 import com.example.engine.pine.PineInterpreter
 import com.example.engine.pine.PineLineStyle
+import com.example.engine.pine.PineStarterLibrary
 import com.example.engine.pine.PineTablePosition
 import com.example.engine.pine.PineTextSize
 import com.example.model.AssetClass
@@ -346,5 +348,88 @@ class MewEvoEngineTest {
         """.trimIndent()
         val loopModel = interpreter.evaluate("loop_guard", infiniteLoopScript, candles.take(5), meta, Timeframe.M5, "{}")
         assertTrue(loopModel.diagnostics.any { it.severity == DiagnosticSeverity.ERROR })
+    }
+
+    @Test
+    fun module7_pineStarterLibraryFormattingTokensAndStrategyBacktest() {
+        val interpreter = PineInterpreter()
+        val candles = generateSyntheticCandles(240)
+        val h1Candles = generateSyntheticCandles(80, tfMs = 3_600_000L)
+        val meta = SymbolMeta(ExchangeId.BITGET_FUTURES, "BTCUSDT", "BTC/USDT", "Bitcoin", AssetClass.CRYPTO, "UTC", 0.1)
+
+        // 1. All 9 Starter Examples exist, are unique, compile & evaluate with zero errors
+        assertEquals(9, PineStarterLibrary.examples.size)
+        assertEquals(9, PineStarterLibrary.examples.map { it.id }.distinct().size)
+        PineStarterLibrary.examples.forEach { ex ->
+            val model = interpreter.evaluate(
+                scriptId = ex.id,
+                source = ex.sourceCode,
+                candles = candles,
+                symbolMeta = meta,
+                timeframe = Timeframe.M5,
+                overridesJson = "{}",
+                h1Candles = h1Candles,
+                fallbackTitle = ex.titleEn
+            )
+            val errors = model.diagnostics.filter { it.severity == DiagnosticSeverity.ERROR }
+            assertTrue("Starter '${ex.id}' had errors: $errors", errors.isEmpty())
+            val hasOutput = model.overlayPlots.isNotEmpty() ||
+                model.subpanePlots.isNotEmpty() ||
+                model.tables.isNotEmpty() ||
+                model.labels.isNotEmpty()
+            assertTrue("Starter '${ex.id}' produced no visual output", hasOutput)
+        }
+
+        // 2. Strategy Backtest Starter produces summary metrics & chart entry/exit markers
+        val stratExample = PineStarterLibrary.examples.first { it.id == "starter_strategy_backtest" }
+        val stratModel = interpreter.evaluate(
+            scriptId = stratExample.id,
+            source = stratExample.sourceCode,
+            candles = candles,
+            symbolMeta = meta,
+            timeframe = Timeframe.M5,
+            overridesJson = "{}"
+        )
+        val summary = stratModel.strategySummary
+        assertTrue("Expected strategySummary for strategy script", summary != null)
+        assertTrue("Expected at least 1 closed trade", summary!!.totalTrades > 0)
+        assertTrue(summary.winRatePct in 0.0..100.0)
+        assertTrue(summary.profitFactor >= 0.0)
+        assertTrue(summary.maxDrawdownPct >= 0.0)
+        assertTrue(summary.trades.isNotEmpty())
+        assertTrue("Expected chart entry/exit markers", stratModel.labels.isNotEmpty())
+
+        // 3. Strategy SL/TP via strategy.exit simulates realistic stops/targets
+        val slTpStrategy = """
+            //@version=6
+            strategy("SL TP Test", overlay=true, initial_capital=5000)
+            fast = ta.ema(close, 5)
+            slow = ta.ema(close, 15)
+            if ta.crossover(fast, slow)
+                strategy.entry("L", strategy.long)
+                strategy.exit("L Exit", from_entry="L", profit=180, loss=120)
+            if ta.crossunder(fast, slow)
+                strategy.close("L")
+            plot(fast, title="Fast")
+        """.trimIndent()
+        val slTpModel = interpreter.evaluate("sl_tp", slTpStrategy, candles, meta, Timeframe.M5, "{}")
+        assertTrue(slTpModel.diagnostics.none { it.severity == DiagnosticSeverity.ERROR })
+        assertTrue((slTpModel.strategySummary?.totalTrades ?: 0) > 0)
+
+        // 4. PineCodeUtils formatting, quick tokens bar, and syntax highlighting
+        val messy = """
+            //@version=6
+            indicator("Messy", overlay=true)
+            if close > open
+            x = ta.ema(close, 14)
+            plot(x, title="EMA")
+        """.trimIndent()
+        val formatted = PineCodeUtils.formatPineCode(messy)
+        assertTrue(formatted.contains("    x = ta.ema(close, 14)"))
+        assertEquals(9, PineCodeUtils.QUICK_TOKENS.size)
+        assertTrue(PineCodeUtils.QUICK_TOKENS.any { it.insertText == "ta.ema(" })
+        assertTrue(PineCodeUtils.QUICK_TOKENS.any { it.insertText == "strategy.entry(" })
+        val highlighted = PineCodeUtils.highlightPineSyntax(formatted)
+        assertTrue(highlighted.spanStyles.isNotEmpty())
     }
 }

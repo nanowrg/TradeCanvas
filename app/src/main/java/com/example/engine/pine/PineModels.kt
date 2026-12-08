@@ -168,6 +168,29 @@ data class MewStatsSummary(
         }
 }
 
+data class StrategyTradeMarker(
+    val barIndex: Int,
+    val price: Double,
+    val direction: String, // "LONG" or "SHORT"
+    val isEntry: Boolean,
+    val label: String,
+    val pnlUsd: Double = 0.0,
+    val pnlPct: Double = 0.0
+)
+
+data class StrategyBacktestSummary(
+    val initialCapital: Double = 10_000.0,
+    val netProfit: Double = 0.0,
+    val netProfitPct: Double = 0.0,
+    val winRatePct: Double = 0.0,
+    val profitFactor: Double = 0.0,
+    val maxDrawdownPct: Double = 0.0,
+    val totalTrades: Int = 0,
+    val winningTrades: Int = 0,
+    val losingTrades: Int = 0,
+    val trades: List<StrategyTradeMarker> = emptyList()
+)
+
 data class IndicatorRenderModel(
     val scriptId: String,
     val scriptTitle: String,
@@ -182,6 +205,7 @@ data class IndicatorRenderModel(
     val diagnostics: List<PineDiagnostic> = emptyList(),
     val logs: List<PineLogEntry> = emptyList(),
     val mewStats: MewStatsSummary? = null,
+    val strategySummary: StrategyBacktestSummary? = null,
     val hasSubpane: Boolean = false
 )
 

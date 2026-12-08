@@ -595,6 +595,47 @@ sealed interface AppStrings {
     val indActiveCounterPrefix: String
     val indDefaultParamsPrefix: String
     val indInstanceActiveLabel: String
+    // Module 7: Pine Studio v6 Library, Mobile Editor, Live Preview & Strategy Tester
+    val pineHubLibraryOption: String
+    val pineHubLibraryOptionSub: String
+    val pineLibAllTab: String
+    val pineLibMyScriptsTab: String
+    val pineLibStartersTab: String
+    val pineLibBuiltInTab: String
+    val pineStarterPreviewBtn: String
+    val pineStarterCloneBtn: String
+    val pineEditorFormatBtn: String
+    val pineEditorFormattedMsg: String
+    val pineEditorLivePreviewBtn: String
+    val pineEditorLivePreviewTitle: String
+    val pineEditorLivePreviewInputsLabel: String
+    val pineEditorTabCode: String
+    val pineEditorTabStrategy: String
+    val pineStrategyNetProfit: String
+    val pineStrategyWinRate: String
+    val pineStrategyProfitFactor: String
+    val pineStrategyMaxDrawdown: String
+    val pineStrategyTotalTrades: String
+    val pineStrategyTradesLogTitle: String
+    val pineStrategyEmptyMsg: String
+    val pineExportScriptBtn: String
+    val pineImportScriptBtn: String
+    val pineExportScriptCopiedMsg: String
+    val pineImportScriptOkMsg: String
+    val pineImportScriptErrMsg: String
+    // Module 8: Quick Drag Ruler, Multi-Chart Symbol Sync & Separate Collections Export/Import
+    val quickMeasureBtnLabel: String
+    val quickMeasureDragHint: String
+    val multiChartToggleLabel: String
+    val multiChartPanePrimary: String
+    val multiChartPaneSecondary: String
+    val syncDrawingsBySymbolLabel: String
+    val syncDrawingsBySymbolSub: String
+    val exportTemplatesBtn: String
+    val importTemplatesBtn: String
+    val exportDrawingsSymbolBtn: String
+    val importDrawingsSymbolBtn: String
+    val collectionsBackupTitle: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1138,6 +1179,47 @@ object SpanishStrings : AppStrings {
     override val indActiveCounterPrefix = "Activos"
     override val indDefaultParamsPrefix = "Por defecto"
     override val indInstanceActiveLabel = "Activo"
+    // Module 7
+    override val pineHubLibraryOption = "Biblioteca y Ejemplos"
+    override val pineHubLibraryOptionSub = "Mis scripts, 9 plantillas de inicio e integrados"
+    override val pineLibAllTab = "Todos"
+    override val pineLibMyScriptsTab = "Mis Scripts"
+    override val pineLibStartersTab = "Ejemplos (9)"
+    override val pineLibBuiltInTab = "Integrados"
+    override val pineStarterPreviewBtn = "Vista previa"
+    override val pineStarterCloneBtn = "Clonar"
+    override val pineEditorFormatBtn = "Formatear"
+    override val pineEditorFormattedMsg = "Código formateado"
+    override val pineEditorLivePreviewBtn = "Preview en vivo"
+    override val pineEditorLivePreviewTitle = "Vista previa en vivo"
+    override val pineEditorLivePreviewInputsLabel = "Inputs en vivo"
+    override val pineEditorTabCode = "Código"
+    override val pineEditorTabStrategy = "Strategy Tester"
+    override val pineStrategyNetProfit = "Beneficio Neto"
+    override val pineStrategyWinRate = "Win Rate"
+    override val pineStrategyProfitFactor = "Profit Factor"
+    override val pineStrategyMaxDrawdown = "Max Drawdown"
+    override val pineStrategyTotalTrades = "Trades Totales"
+    override val pineStrategyTradesLogTitle = "Historial de operaciones"
+    override val pineStrategyEmptyMsg = "Sin operaciones cerradas en las velas actuales."
+    override val pineExportScriptBtn = "Exportar .pine"
+    override val pineImportScriptBtn = "Importar .pine"
+    override val pineExportScriptCopiedMsg = "Script .pine copiado al portapapeles"
+    override val pineImportScriptOkMsg = "Script .pine importado"
+    override val pineImportScriptErrMsg = "Portapapeles vacío o script inválido"
+    // Module 8
+    override val quickMeasureBtnLabel = "Medir"
+    override val quickMeasureDragHint = "Arrastra para medir (suelta para cerrar)"
+    override val multiChartToggleLabel = "Multi-Gráfico"
+    override val multiChartPanePrimary = "Panel 1"
+    override val multiChartPaneSecondary = "Panel 2"
+    override val syncDrawingsBySymbolLabel = "Sincronizar dibujos por símbolo"
+    override val syncDrawingsBySymbolSub = "Comparte dibujos entre paneles del mismo símbolo"
+    override val exportTemplatesBtn = "Exp. Plantillas"
+    override val importTemplatesBtn = "Imp. Plantillas"
+    override val exportDrawingsSymbolBtn = "Exp. Dibujos"
+    override val importDrawingsSymbolBtn = "Imp. Dibujos"
+    override val collectionsBackupTitle = "Exportar / Importar por colección"
 }
 
 object EnglishStrings : AppStrings {
@@ -1681,6 +1763,47 @@ object EnglishStrings : AppStrings {
     override val indActiveCounterPrefix = "Active"
     override val indDefaultParamsPrefix = "Defaults"
     override val indInstanceActiveLabel = "Active"
+    // Module 7
+    override val pineHubLibraryOption = "Library & Starters"
+    override val pineHubLibraryOptionSub = "My scripts, 9 starter examples & built-ins"
+    override val pineLibAllTab = "All"
+    override val pineLibMyScriptsTab = "My Scripts"
+    override val pineLibStartersTab = "Starters (9)"
+    override val pineLibBuiltInTab = "Built-in"
+    override val pineStarterPreviewBtn = "Preview"
+    override val pineStarterCloneBtn = "Clone"
+    override val pineEditorFormatBtn = "Format"
+    override val pineEditorFormattedMsg = "Code formatted"
+    override val pineEditorLivePreviewBtn = "Live Preview"
+    override val pineEditorLivePreviewTitle = "Live Chart Preview"
+    override val pineEditorLivePreviewInputsLabel = "Live Inputs"
+    override val pineEditorTabCode = "Code"
+    override val pineEditorTabStrategy = "Strategy Tester"
+    override val pineStrategyNetProfit = "Net Profit"
+    override val pineStrategyWinRate = "Win Rate"
+    override val pineStrategyProfitFactor = "Profit Factor"
+    override val pineStrategyMaxDrawdown = "Max Drawdown"
+    override val pineStrategyTotalTrades = "Total Trades"
+    override val pineStrategyTradesLogTitle = "Trade Execution Log"
+    override val pineStrategyEmptyMsg = "No closed trades on current candles."
+    override val pineExportScriptBtn = "Export .pine"
+    override val pineImportScriptBtn = "Import .pine"
+    override val pineExportScriptCopiedMsg = ".pine script copied to clipboard"
+    override val pineImportScriptOkMsg = ".pine script imported"
+    override val pineImportScriptErrMsg = "Clipboard empty or invalid .pine script"
+    // Module 8
+    override val quickMeasureBtnLabel = "Measure"
+    override val quickMeasureDragHint = "Drag to measure (release to dismiss)"
+    override val multiChartToggleLabel = "Multi-Chart"
+    override val multiChartPanePrimary = "Pane 1"
+    override val multiChartPaneSecondary = "Pane 2"
+    override val syncDrawingsBySymbolLabel = "Sync drawings by symbol"
+    override val syncDrawingsBySymbolSub = "Share drawings across panes of the same symbol"
+    override val exportTemplatesBtn = "Exp. Templates"
+    override val importTemplatesBtn = "Imp. Templates"
+    override val exportDrawingsSymbolBtn = "Exp. Drawings"
+    override val importDrawingsSymbolBtn = "Imp. Drawings"
+    override val collectionsBackupTitle = "Export / Import by Collection"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

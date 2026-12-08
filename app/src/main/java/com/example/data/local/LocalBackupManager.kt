@@ -3,6 +3,9 @@ package com.example.data.local
 import com.example.data.security.UrlSecurityValidator
 import com.example.i18n.AppLanguage
 import com.example.model.ChartType
+import com.example.model.Timeframe
+import com.example.ui.chart.IndicatorTemplate
+import java.util.UUID
 
 data class ParsedBackup(
     val prefs: AppPrefs,
@@ -16,6 +19,8 @@ data class ParsedBackup(
 object LocalBackupManager {
 
     private const val FORMAT_TAG = "degenview_backup_v1"
+    private const val TEMPLATES_FORMAT_TAG = "tradecanvas_indicator_templates_v1"
+    private const val SYMBOL_DRAWINGS_FORMAT_TAG = "tradecanvas_symbol_drawings_v1"
 
     fun exportToJson(
         prefs: AppPrefs,
@@ -72,7 +77,12 @@ object LocalBackupManager {
             "chartBoxAtrLength" to prefs.chartBoxAtrLength,
             "chartBoxFixedSize" to prefs.chartBoxFixedSize,
             "chartBoxReversalAmount" to prefs.chartBoxReversalAmount,
-            "chartLineBreakCount" to prefs.chartLineBreakCount
+            "chartLineBreakCount" to prefs.chartLineBreakCount,
+            "multiChartEnabled" to prefs.multiChartEnabled,
+            "syncDrawingsBySymbol" to prefs.syncDrawingsBySymbol,
+            "secondaryProviderId" to prefs.secondaryProviderId,
+            "secondarySymbol" to prefs.secondarySymbol,
+            "secondaryTimeframe" to prefs.secondaryTimeframe.code
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -258,7 +268,12 @@ object LocalBackupManager {
                     chartBoxAtrLength = pObj.optInt("chartBoxAtrLength", fallbackPrefs.chartBoxAtrLength).coerceIn(2, 200),
                     chartBoxFixedSize = pObj.optDouble("chartBoxFixedSize", fallbackPrefs.chartBoxFixedSize).coerceAtLeast(0.0),
                     chartBoxReversalAmount = pObj.optInt("chartBoxReversalAmount", fallbackPrefs.chartBoxReversalAmount).coerceIn(1, 10),
-                    chartLineBreakCount = pObj.optInt("chartLineBreakCount", fallbackPrefs.chartLineBreakCount).coerceIn(1, 10)
+                    chartLineBreakCount = pObj.optInt("chartLineBreakCount", fallbackPrefs.chartLineBreakCount).coerceIn(1, 10),
+                    multiChartEnabled = pObj.optBoolean("multiChartEnabled", fallbackPrefs.multiChartEnabled),
+                    syncDrawingsBySymbol = pObj.optBoolean("syncDrawingsBySymbol", fallbackPrefs.syncDrawingsBySymbol),
+                    secondaryProviderId = pObj.optString("secondaryProviderId", fallbackPrefs.secondaryProviderId),
+                    secondarySymbol = pObj.optString("secondarySymbol", fallbackPrefs.secondarySymbol),
+                    secondaryTimeframe = Timeframe.fromCode(pObj.optString("secondaryTimeframe", fallbackPrefs.secondaryTimeframe.code))
                 )
             } else fallbackPrefs
 
@@ -406,6 +421,184 @@ object LocalBackupManager {
                 alertRules = alertRules,
                 drawings = drawings
             )
+        }.getOrNull()
+    }
+
+    // ── Module 8: Separate Collection Export / Import Codecs ─────────────────
+
+    fun exportIndicatorTemplatesJson(templates: List<IndicatorTemplate>): String {
+        val list = templates.map { t ->
+            linkedMapOf<String, Any?>(
+                "id" to t.id,
+                "name" to t.name,
+                "descriptionEs" to t.descriptionEs,
+                "descriptionEn" to t.descriptionEn,
+                "indicatorIds" to t.indicatorIds,
+                "isBuiltIn" to t.isBuiltIn
+            )
+        }
+        val root = linkedMapOf<String, Any?>(
+            "format" to TEMPLATES_FORMAT_TAG,
+            "exportedAtMs" to System.currentTimeMillis(),
+            "templates" to list
+        )
+        return buildString(256) { writeJsonValue(this, root, indent = 0) }
+    }
+
+    fun parseIndicatorTemplatesImport(rawJson: String): List<IndicatorTemplate>? {
+        val trimmed = rawJson.trim()
+        if (trimmed.isEmpty()) return null
+        return runCatching {
+            val arrList: List<Any?> = when {
+                trimmed.startsWith("{") -> {
+                    val root = PureJsonParser(trimmed).parseObject() ?: return null
+                    val fmt = root.optString("format", "")
+                    if (fmt.isNotBlank() && fmt != TEMPLATES_FORMAT_TAG) return null
+                    root.optList("templates") ?: return null
+                }
+                trimmed.startsWith("[") -> {
+                    val wrapped = """{"templates":$trimmed}"""
+                    val root = PureJsonParser(wrapped).parseObject() ?: return null
+                    root.optList("templates") ?: return null
+                }
+                else -> return null
+            }
+            val parsed = buildList {
+                for (item in arrList) {
+                    val o = item.asStringMap() ?: continue
+                    val name = o.optString("name").trim().ifBlank { continue }
+                    val id = o.optString("id").trim().ifBlank { "tpl_${UUID.randomUUID()}" }
+                    val indicatorIds = o.optStringList("indicatorIds")
+                        ?: o.optStringList("scriptIds")
+                        ?: emptyList()
+                    add(
+                        IndicatorTemplate(
+                            id = id,
+                            name = name,
+                            descriptionEs = o.optString("descriptionEs", ""),
+                            descriptionEn = o.optString("descriptionEn", ""),
+                            indicatorIds = indicatorIds,
+                            isBuiltIn = false
+                        )
+                    )
+                }
+            }
+            parsed.takeIf { it.isNotEmpty() }
+        }.getOrNull()
+    }
+
+    fun exportPineScriptText(title: String, sourceCode: String): String {
+        val cleanTitle = title.trim().ifBlank { "TradeCanvas Script" }
+        val trimmed = sourceCode.replace("\r\n", "\n").trim()
+        val versionRegex = Regex("""^\s*//@version=\d+""", RegexOption.MULTILINE)
+        val hasDecl = Regex("""^\s*(indicator|strategy)\s*\(""", RegexOption.MULTILINE).containsMatchIn(trimmed)
+        return when {
+            trimmed.isEmpty() -> "//@version=6\nindicator(\"$cleanTitle\", overlay=true)\nplot(close, title=\"Close\")\n"
+            versionRegex.containsMatchIn(trimmed) && hasDecl -> "$trimmed\n"
+            versionRegex.containsMatchIn(trimmed) -> {
+                val normalized = versionRegex.replaceFirst(trimmed, "//@version=6")
+                "$normalized\n"
+            }
+            hasDecl -> "//@version=6\n$trimmed\n"
+            else -> "//@version=6\nindicator(\"$cleanTitle\", overlay=true)\n$trimmed\n"
+        }
+    }
+
+    fun parsePineScriptImport(rawText: String, fallbackTitle: String = "Imported Pine"): Pair<String, String>? {
+        val trimmed = rawText.replace("\r\n", "\n").trim()
+        if (trimmed.isBlank()) return null
+        // Reject raw JSON objects accidentally pasted instead of .pine text
+        if (trimmed.startsWith("{") && trimmed.endsWith("}")) return null
+        val versionRegex = Regex("""^\s*//@version=\d+""", RegexOption.MULTILINE)
+        val declRegex = Regex("""^\s*(?:indicator|strategy)\s*\(\s*["']([^"']+)["']""", RegexOption.MULTILINE)
+        val extractedTitle = declRegex.find(trimmed)?.groupValues?.getOrNull(1)?.trim()
+            ?.takeIf { it.isNotBlank() } ?: fallbackTitle
+        val normalizedCode = when {
+            versionRegex.containsMatchIn(trimmed) -> versionRegex.replaceFirst(trimmed, "//@version=6")
+            declRegex.containsMatchIn(trimmed) -> "//@version=6\n$trimmed"
+            else -> "//@version=6\nindicator(\"$extractedTitle\", overlay=true)\n$trimmed"
+        }
+        return extractedTitle to normalizedCode
+    }
+
+    fun exportSymbolDrawingsJson(symbol: String, drawings: List<ChartDrawingEntity>): String {
+        val list = drawings.map { d ->
+            linkedMapOf<String, Any?>(
+                "id" to d.id,
+                "exchange" to d.exchange,
+                "symbol" to d.symbol,
+                "toolType" to d.toolType,
+                "timeMs1" to d.timeMs1,
+                "price1" to d.price1,
+                "timeMs2" to d.timeMs2,
+                "price2" to d.price2,
+                "colorHex" to d.colorHex,
+                "strokeWidth" to d.strokeWidth.toDouble(),
+                "lineStyle" to d.lineStyle,
+                "labelText" to d.labelText,
+                "createdAtMs" to d.createdAtMs,
+                "price3" to d.price3,
+                "isLocked" to d.isLocked,
+                "timeMs3" to d.timeMs3,
+                "pointsJson" to d.pointsJson,
+                "styleConfigJson" to d.styleConfigJson,
+                "paneId" to d.paneId,
+                "zOrder" to d.zOrder,
+                "timeframeVisibilityJson" to d.timeframeVisibilityJson
+            )
+        }
+        val root = linkedMapOf<String, Any?>(
+            "format" to SYMBOL_DRAWINGS_FORMAT_TAG,
+            "symbol" to symbol,
+            "exportedAtMs" to System.currentTimeMillis(),
+            "drawings" to list
+        )
+        return buildString(512) { writeJsonValue(this, root, indent = 0) }
+    }
+
+    fun parseSymbolDrawingsImport(
+        rawJson: String,
+        targetExchange: String,
+        targetSymbol: String
+    ): List<ChartDrawingEntity>? {
+        val trimmed = rawJson.trim()
+        if (!trimmed.startsWith("{")) return null
+        return runCatching {
+            val root = PureJsonParser(trimmed).parseObject() ?: return null
+            val fmt = root.optString("format", "")
+            if (fmt != SYMBOL_DRAWINGS_FORMAT_TAG && fmt != FORMAT_TAG) return null
+            val arr = root.optList("drawings") ?: return null
+            buildList {
+                for (item in arr) {
+                    val o = item.asStringMap() ?: continue
+                    val toolType = o.optString("toolType").trim().ifBlank { continue }
+                    add(
+                        ChartDrawingEntity(
+                            id = o.optString("id").takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString(),
+                            exchange = targetExchange,
+                            symbol = targetSymbol,
+                            toolType = toolType,
+                            timeMs1 = o.optLong("timeMs1"),
+                            price1 = o.optDouble("price1"),
+                            timeMs2 = o.optLong("timeMs2"),
+                            price2 = o.optDouble("price2"),
+                            colorHex = o.optLong("colorHex", 0xFFCCFF00L),
+                            strokeWidth = o.optDouble("strokeWidth", 2.5).toFloat().coerceIn(1f, 8f),
+                            lineStyle = o.optString("lineStyle", "SOLID"),
+                            labelText = o.optString("labelText", ""),
+                            createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
+                            price3 = o.optDouble("price3", 0.0),
+                            isLocked = o.optBoolean("isLocked", false),
+                            timeMs3 = o.optLong("timeMs3", 0L),
+                            pointsJson = o.optString("pointsJson", "[]"),
+                            styleConfigJson = o.optString("styleConfigJson", "{}"),
+                            paneId = o.optString("paneId", "main"),
+                            zOrder = o.optInt("zOrder", 0),
+                            timeframeVisibilityJson = o.optString("timeframeVisibilityJson", "[]")
+                        )
+                    )
+                }
+            }
         }.getOrNull()
     }
 

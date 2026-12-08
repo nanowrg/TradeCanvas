@@ -15,6 +15,7 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -33,6 +34,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.Bookmarks
@@ -109,6 +111,7 @@ import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.LocalStrings
 import com.example.i18n.stringsFor
 import com.example.model.StreamHealth
+import com.example.model.Timeframe
 import com.example.ui.chart.ChartAppearanceConfig
 import com.example.ui.chart.ChartSnapshotHelper
 import com.example.ui.chart.DrawingToolType
@@ -216,6 +219,7 @@ private fun DegenViewApp(
     val alertRules by vm.alertRules.collectAsStateWithLifecycle()
     val alertEvents by vm.alertEvents.collectAsStateWithLifecycle()
     val drawings by vm.currentDrawings.collectAsStateWithLifecycle()
+    val secondaryDrawings by vm.secondaryDrawings.collectAsStateWithLifecycle()
     val apiConnections by vm.apiConnections.collectAsStateWithLifecycle()
     val customProviders by vm.customProviders.collectAsStateWithLifecycle()
 
@@ -526,7 +530,9 @@ private fun DegenViewApp(
                                     isActiveFavorite = isActiveFavorite,
                                     onToggleActiveFavorite = { vm.toggleActiveSymbolFavorite() },
                                     minimalHeaderMode = true,
-                                    onOpenBoxConfig = { showChartBoxConfigDialog = true }
+                                    onOpenBoxConfig = { showChartBoxConfigDialog = true },
+                                    multiChartEnabled = uiState.prefs.multiChartEnabled,
+                                    onToggleMultiChart = { vm.toggleMultiChart() }
                                 )
                             }
 
@@ -538,6 +544,7 @@ private fun DegenViewApp(
                                 drawablesSnapshotLayer = chartGraphicsLayer,
                                 isCapturingSnapshot = isCapturingSnapshot,
                                 drawings = drawings,
+                                secondaryDrawings = secondaryDrawings,
                                 selectedDrawing = selectedDrawing,
                                 activeMarketAlerts = activeMarketAlerts,
                                 activeMarketIndicatorAlerts = activeMarketIndicatorAlerts,
@@ -848,6 +855,9 @@ private fun DegenViewApp(
                         activeDrawer = ActiveDrawer.PINE_STUDIO
                     },
                     onRemoveIndicator = { id -> vm.removeIndicatorFromChart(id) },
+                    onExportSymbolDrawings = { vm.exportCurrentSymbolDrawingsToJson() },
+                    onImportSymbolDrawings = { json -> vm.importCurrentSymbolDrawingsFromJson(json) },
+                    onNotifyMessage = { msg -> vm.showToast(msg) },
                     onDismiss = { showDrawingObjectsDialog = false }
                 )
             } else if (showDrawingTemplatesDialog && selectedDrawing != null) {
@@ -895,6 +905,7 @@ private fun ChartViewportSection(
     drawablesSnapshotLayer: GraphicsLayer,
     isCapturingSnapshot: Boolean,
     drawings: List<ChartDrawingEntity>,
+    secondaryDrawings: List<ChartDrawingEntity> = emptyList(),
     selectedDrawing: ChartDrawingEntity?,
     activeMarketAlerts: List<AlertRuleEntity>,
     activeMarketIndicatorAlerts: List<AlertRuleEntity>,
@@ -934,7 +945,12 @@ private fun ChartViewportSection(
     var dismissedErrorSignature by remember { mutableStateOf<String?>(null) }
     var drawingDraftStep by remember { mutableIntStateOf(1) }
 
-    BoxWithConstraints(modifier = modifier) {
+    Column(modifier = modifier) {
+    BoxWithConstraints(
+        modifier = Modifier
+            .weight(1f)
+            .fillMaxWidth()
+    ) {
         val subpaneReserveDp by remember(hasSubpaneModel, maxHeight) {
             derivedStateOf {
                 val vp = viewportSnapshotState.value
@@ -1282,6 +1298,9 @@ private fun ChartViewportSection(
             onApplyIndicatorTemplate = { vm.applyIndicatorTemplate(it) },
             onSaveIndicatorTemplate = { vm.saveActiveIndicatorsAsTemplate(it) },
             onDeleteIndicatorTemplate = { vm.deleteIndicatorTemplate(it) },
+            onExportIndicatorTemplates = { vm.exportIndicatorTemplatesToJson() },
+            onImportIndicatorTemplates = { json -> vm.importIndicatorTemplatesFromJson(json) },
+            onNotifyMessage = { msg -> vm.showToast(msg) },
             modifier = Modifier.align(Alignment.CenterStart)
         )
 
@@ -1401,6 +1420,144 @@ private fun ChartViewportSection(
         }
         } // end if (!isCapturingSnapshot) overlays
     }
+
+    if (uiState.prefs.multiChartEnabled) {
+        val secondaryViewportSnapshotState = vm.secondaryViewportState.collectAsStateWithLifecycle()
+        val syncActive = uiState.prefs.syncDrawingsBySymbol
+        val secondaryTimeframes = remember {
+            listOf(Timeframe.M5, Timeframe.M15, Timeframe.H1, Timeframe.H4, Timeframe.D1)
+        }
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.surface)
+                .border(1.dp, palette.border.copy(alpha = 0.7f))
+                .horizontalScroll(rememberScrollState())
+                .padding(horizontal = 8.dp, vertical = 4.dp)
+                .testTag("multi_chart_control_bar")
+        ) {
+            Text(
+                text = "${strings.multiChartPaneSecondary}: ${uiState.secondarySymbolMeta.displayName}",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.accent,
+                fontWeight = FontWeight.Bold
+            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .testTag("multi_chart_match_symbol_btn")
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(palette.card)
+                    .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                    .clickable { vm.syncSecondaryToPrimarySymbol() }
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = "= ${uiState.activeSymbolMeta.symbol}",
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+            secondaryTimeframes.forEach { tf ->
+                val isSelectedTf = uiState.prefs.secondaryTimeframe == tf
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .testTag("secondary_tf_${tf.code}")
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(if (isSelectedTf) palette.accentDim else palette.card)
+                        .border(1.dp, if (isSelectedTf) palette.accent else palette.border, RoundedCornerShape(6.dp))
+                        .clickable { vm.selectSecondaryTimeframe(tf) }
+                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                ) {
+                    Text(
+                        text = tf.label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = if (isSelectedTf) palette.accent else palette.textSecondary,
+                        fontWeight = if (isSelectedTf) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .testTag("sync_drawings_symbol_toggle")
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(if (syncActive) palette.accentDim else palette.card)
+                    .border(1.dp, if (syncActive) palette.accent else palette.border, RoundedCornerShape(6.dp))
+                    .clickable { vm.setSyncDrawingsBySymbol(!syncActive) }
+                    .padding(horizontal = 7.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = strings.syncDrawingsBySymbolLabel,
+                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                    color = if (syncActive) palette.accent else palette.textSecondary,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        }
+        Box(
+            modifier = Modifier
+                .weight(0.82f)
+                .fillMaxWidth()
+                .testTag("secondary_multi_chart_container")
+        ) {
+            MultiPaneChartCanvas(
+                candles = uiState.secondaryCandles,
+                indicators = uiState.secondaryIndicatorModels,
+                minTick = uiState.secondarySymbolMeta.minTick,
+                timeframe = uiState.prefs.secondaryTimeframe,
+                viewportSnapshotState = secondaryViewportSnapshotState,
+                onViewportChange = { vm.updateSecondaryViewport(it) },
+                isReplayPickingCut = false,
+                onReplayBarPicked = {},
+                appearance = chartAppearance,
+                drawings = secondaryDrawings,
+                activeDrawingTool = uiState.activeDrawingTool,
+                drawingColorHex = uiState.prefs.drawingColorHex,
+                drawingStrokeWidth = uiState.prefs.drawingStrokeWidth,
+                drawingLineStyle = uiState.drawingLineStyle,
+                selectedDrawingId = uiState.selectedDrawingId,
+                onSelectDrawing = { vm.selectDrawing(it) },
+                onDrawingCreated = { vm.onSecondaryDrawingCreated(it) },
+                onDrawingUpdated = { id, t1, p1, t2, p2, p3 ->
+                    vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3)
+                },
+                onDrawingAnchors3Update = { id, t1, p1, t2, p2, t3, p3 ->
+                    vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3, t3)
+                },
+                onDrawingPointsUpdate = { id, t1, p1, t2, p2, t3, p3, ptsJson ->
+                    vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3, t3, ptsJson)
+                },
+                directDrawMode = uiState.prefs.directDrawMode,
+                angleSnapEnabled = uiState.prefs.drawingAngleSnap,
+                hiddenIndicatorIds = uiState.hiddenIndicatorIds,
+                subpaneOrder = uiState.subpaneOrder,
+                chartType = uiState.prefs.chartType,
+                chartBoxConfig = uiState.prefs.chartBoxConfig,
+                isCapturingSnapshot = isCapturingSnapshot,
+                symbolLabel = "${strings.multiChartPaneSecondary}: ${uiState.secondarySymbolMeta.displayName}",
+                hideAllDrawings = uiState.prefs.hideAllDrawings,
+                lockAllDrawings = uiState.prefs.lockAllDrawings,
+                showFloatingUtilityButtons = false,
+                modifier = Modifier
+                    .fillMaxSize()
+                    .testTag("secondary_multi_chart_canvas")
+            )
+            if (uiState.secondaryCandles.isEmpty() && uiState.secondaryStreamHealth == StreamHealth.LOADING) {
+                CircularProgressIndicator(
+                    color = palette.accent,
+                    modifier = Modifier
+                        .align(Alignment.Center)
+                        .size(26.dp)
+                )
+            }
+        }
+    }
+    } // end ChartViewportSection Column
 }
 
 @Composable
@@ -1468,7 +1625,11 @@ private fun DrawerSheetContent(
             onNotifyMessage = { msg -> vm.showToast(msg) },
             onDismiss = onDismiss,
             indicatorModels = uiState.indicatorModels,
-            onUpdatePlotStyle = { script, idx, c, w, v -> vm.updateIndicatorPlotStyle(script, idx, c, w, v) }
+            onUpdatePlotStyle = { script, idx, c, w, v -> vm.updateIndicatorPlotStyle(script, idx, c, w, v) },
+            candles = uiState.visibleCandles,
+            h1Candles = uiState.h1Candles,
+            symbolMeta = uiState.activeSymbolMeta,
+            timeframe = uiState.prefs.activeTimeframe
         )
         ActiveDrawer.ALERTS -> AlertsSheet(
             symbolMeta = uiState.activeSymbolMeta,
@@ -1535,7 +1696,14 @@ private fun DrawerSheetContent(
             onToggleReplayFromMenu = onToggleReplayFromMenu,
             onOpenGoToDateFromMenu = onOpenGoToDateFromMenu,
             onOpenLogFromMenu = onOpenLogFromMenu,
-            onSetMagnetMode = { vm.setMagnetMode(it) }
+            onSetMagnetMode = { vm.setMagnetMode(it) },
+            onToggleMultiChart = { vm.setMultiChartEnabled(it) },
+            onSetSyncDrawingsBySymbol = { vm.setSyncDrawingsBySymbol(it) },
+            onExportIndicatorTemplatesJson = { vm.exportIndicatorTemplatesToJson() },
+            onImportIndicatorTemplatesJson = { json -> vm.importIndicatorTemplatesFromJson(json) },
+            onExportSymbolDrawingsJson = { vm.exportCurrentSymbolDrawingsToJson() },
+            onImportSymbolDrawingsJson = { json -> vm.importCurrentSymbolDrawingsFromJson(json) },
+            onImportPineScriptText = { txt -> vm.importPineScriptText(txt) }
         )
         ActiveDrawer.BROKERS_HUB -> BrokerConnectionsSheet(
             connections = apiConnections,

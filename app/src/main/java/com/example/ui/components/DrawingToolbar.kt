@@ -61,6 +61,7 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.ClearAll
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.ControlCamera
 import androidx.compose.material.icons.rounded.CropSquare
 import androidx.compose.material.icons.rounded.Dehaze
@@ -144,7 +145,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
@@ -2736,10 +2739,14 @@ fun DrawingObjectsListDialog(
     onMoveSubpaneIndicator: (String, Int) -> Unit = { _, _ -> },
     onOpenIndicatorSettings: (String) -> Unit = {},
     onRemoveIndicator: (String) -> Unit = {},
+    onExportSymbolDrawings: () -> String = { "[]" },
+    onImportSymbolDrawings: (String) -> Unit = {},
+    onNotifyMessage: (String) -> Unit = {},
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val clipboard = LocalClipboardManager.current
     var searchQuery by remember { mutableStateOf("") }
     var activeTab by remember { mutableIntStateOf(0) } // 0 = All, 1 = Drawings, 2 = Indicators
 
@@ -2867,7 +2874,10 @@ fun DrawingObjectsListDialog(
 
                 Row(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    verticalAlignment = Alignment.CenterVertically
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState())
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -2913,6 +2923,63 @@ fun DrawingObjectsListDialog(
                             text = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
                             style = MaterialTheme.typography.labelSmall,
                             color = if (lockAllDrawings) WarnOrange else palette.textPrimary
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .testTag("object_tree_export_drawings_btn")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.card)
+                            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                            .clickable {
+                                val json = onExportSymbolDrawings()
+                                clipboard.setText(AnnotatedString(json))
+                                onNotifyMessage(strings.backupCopiedMsg)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = strings.exportDrawingsSymbolBtn,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textPrimary
+                        )
+                    }
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier
+                            .testTag("object_tree_import_drawings_btn")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(palette.card)
+                            .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                            .clickable {
+                                val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                if (clip.isBlank()) {
+                                    onNotifyMessage(strings.backupInvalidMsg)
+                                } else {
+                                    onImportSymbolDrawings(clip)
+                                }
+                            }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentPaste,
+                            contentDescription = null,
+                            tint = palette.accent,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = strings.importDrawingsSymbolBtn,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textPrimary
                         )
                     }
                 }

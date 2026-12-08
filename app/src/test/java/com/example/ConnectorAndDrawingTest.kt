@@ -1371,4 +1371,105 @@ class ConnectorAndDrawingTest {
         assertEquals(9, MewEvoSource.BUNDLED_SAMPLE_SCRIPTS.size)
         assertEquals(9, MewEvoSource.BUNDLED_SAMPLE_SCRIPTS.map { it.id }.distinct().size)
     }
+
+    @Test
+    fun module8_separateCollectionsCodecsAndMultiChartPrefsRoundTrip() {
+        // 1. Indicator Templates JSON export/import + legacy scriptIds fallback + format guard
+        val templates = listOf(
+            com.example.ui.chart.IndicatorTemplate(
+                id = "tpl_scalp",
+                name = "Scalp Combo",
+                descriptionEs = "EMA + RSI",
+                descriptionEn = "EMA + RSI",
+                indicatorIds = listOf("cat_ema_ribbon", "cat_rsi"),
+                isBuiltIn = false
+            )
+        )
+        val exportedTplJson = LocalBackupManager.exportIndicatorTemplatesJson(templates)
+        val importedTemplates = LocalBackupManager.parseIndicatorTemplatesImport(exportedTplJson)
+        assertNotNull(importedTemplates)
+        assertEquals(1, importedTemplates!!.size)
+        assertEquals("Scalp Combo", importedTemplates[0].name)
+        assertEquals(listOf("cat_ema_ribbon", "cat_rsi"), importedTemplates[0].indicatorIds)
+
+        val legacyTplJson = """[{"name":"Legacy Pack","scriptIds":["cat_macd","cat_atr"]}]"""
+        val importedLegacy = LocalBackupManager.parseIndicatorTemplatesImport(legacyTplJson)
+        assertNotNull(importedLegacy)
+        assertEquals(listOf("cat_macd", "cat_atr"), importedLegacy!![0].indicatorIds)
+        assertNull(LocalBackupManager.parseIndicatorTemplatesImport("""{"format":"wrong_tag","templates":[]}"""))
+
+        // 2. Individual .pine script export/import + v6 normalization + JSON guard
+        val exportedPine = LocalBackupManager.exportPineScriptText(
+            title = "My Trend",
+            sourceCode = "plot(ta.ema(close, 20), title=\"EMA20\")"
+        )
+        assertTrue(exportedPine.startsWith("//@version=6"))
+        assertTrue(exportedPine.contains("indicator(\"My Trend\", overlay=true)"))
+        val parsedPine = LocalBackupManager.parsePineScriptImport(
+            rawText = "//@version=5\nstrategy(\"Breakout Strategy\", overlay=true)\nplot(close)",
+            fallbackTitle = "Fallback"
+        )
+        assertNotNull(parsedPine)
+        assertEquals("Breakout Strategy", parsedPine!!.first)
+        assertTrue(parsedPine.second.startsWith("//@version=6"))
+        assertNull(LocalBackupManager.parsePineScriptImport("""{"format":"degenview_backup_v1"}"""))
+        assertNull(LocalBackupManager.parsePineScriptImport("   "))
+
+        // 3. Symbol Drawings JSON export/import + target exchange/symbol rebinding
+        val d1 = ChartDrawingEntity(
+            id = "sym_drw_1",
+            exchange = "BITGET_FUTURES",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.TREND_LINE.name,
+            timeMs1 = 1_700_000_000_000L,
+            price1 = 62_000.0,
+            timeMs2 = 1_700_003_600_000L,
+            price2 = 64_500.0,
+            colorHex = 0xFFCCFF00L,
+            strokeWidth = 3f,
+            lineStyle = "DASHED",
+            labelText = "Breakout",
+            createdAtMs = 1_700_000_000_000L,
+            paneId = "main",
+            zOrder = 4
+        )
+        val exportedDrawingsJson = LocalBackupManager.exportSymbolDrawingsJson("BTCUSDT", listOf(d1))
+        val reboundDrawings = LocalBackupManager.parseSymbolDrawingsImport(
+            rawJson = exportedDrawingsJson,
+            targetExchange = "BINANCE_SPOT",
+            targetSymbol = "BTCUSDT"
+        )
+        assertNotNull(reboundDrawings)
+        assertEquals(1, reboundDrawings!!.size)
+        assertEquals("BINANCE_SPOT", reboundDrawings[0].exchange)
+        assertEquals("BTCUSDT", reboundDrawings[0].symbol)
+        assertEquals(DrawingToolType.TREND_LINE.name, reboundDrawings[0].toolType)
+        assertEquals(64_500.0, reboundDrawings[0].price2, 1e-6)
+        assertEquals(4, reboundDrawings[0].zOrder)
+        assertNull(LocalBackupManager.parseSymbolDrawingsImport("not json", "BINANCE_SPOT", "BTCUSDT"))
+
+        // 4. Full backup Multi-Chart & Sync-by-Symbol AppPrefs round-trip
+        val multiPrefs = AppPrefs(
+            multiChartEnabled = true,
+            syncDrawingsBySymbol = false,
+            secondaryProviderId = "BINANCE_SPOT",
+            secondarySymbol = "ETHUSDT",
+            secondaryTimeframe = Timeframe.H1
+        )
+        val fullJson = LocalBackupManager.exportToJson(
+            prefs = multiPrefs,
+            pineScripts = emptyList(),
+            watchlist = emptyList(),
+            customProviders = emptyList(),
+            alertRules = emptyList(),
+            drawings = emptyList()
+        )
+        val parsedFull = LocalBackupManager.parseBackupJson(fullJson)
+        assertNotNull(parsedFull)
+        assertTrue(parsedFull!!.prefs.multiChartEnabled)
+        assertFalse(parsedFull.prefs.syncDrawingsBySymbol)
+        assertEquals("BINANCE_SPOT", parsedFull.prefs.secondaryProviderId)
+        assertEquals("ETHUSDT", parsedFull.prefs.secondarySymbol)
+        assertEquals(Timeframe.H1, parsedFull.prefs.secondaryTimeframe)
+    }
 }

@@ -354,8 +354,9 @@ fun MultiPaneChartCanvas(
     var canvasSizePx by remember { mutableStateOf(IntSize(800, 600)) }
     val nowMsState = remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    // Module 2: Temporary Ruler measurement + Go-to-Date dialog state
+    // Module 2 & 8: Temporary Ruler & Quick 1-Drag Auto-Dismiss Measure state
     var isRulerActive by remember { mutableStateOf(false) }
+    var isQuickMeasureMode by remember { mutableStateOf(false) }
     var rulerBar1 by remember { mutableStateOf<Float?>(null) }
     var rulerPrice1 by remember { mutableStateOf<Double?>(null) }
     var rulerTime1 by remember { mutableStateOf<Long?>(null) }
@@ -473,6 +474,7 @@ fun MultiPaneChartCanvas(
     val latestOrderedSubpaneModels by rememberUpdatedState(orderedSubpaneModels)
     val latestSubpaneGroupInputs by rememberUpdatedState(subpaneGroupInputs)
     val latestIsRulerActive by rememberUpdatedState(isRulerActive)
+    val latestIsQuickMeasureMode by rememberUpdatedState(isQuickMeasureMode)
     val latestHideAllDrawings by rememberUpdatedState(hideAllDrawings)
     val latestLockAllDrawings by rememberUpdatedState(lockAllDrawings)
 
@@ -902,6 +904,10 @@ fun MultiPaneChartCanvas(
                                     rulerTime2 = timeMs
                                 }
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } else if (latestIsQuickMeasureMode) {
+                                // Tapping outside while quick-measure is armed cancels it cleanly
+                                isQuickMeasureMode = false
+                                clearRulerPoints()
                             } else if (latestActiveTool != DrawingToolType.NONE &&
                                 !latestActiveTool.isFreehand &&
                                 c.isNotEmpty() &&
@@ -1178,7 +1184,16 @@ fun MultiPaneChartCanvas(
                         val isDividerDrag = latestShowSubpane &&
                             abs(down.position.y - (initialLayout.mainBottom + subpaneDividerHeightPx * 0.5f)) <= 32f
                         val isTimeAxisDrag = !isAxisDrag && !isDividerDrag && down.position.y >= maxPaneBottomInitial - 6f
-                        val isRulerCandidate = !isAxisDrag &&
+                        val isQuickMeasureCandidate = !isAxisDrag &&
+                            !isDividerDrag &&
+                            !isTimeAxisDrag &&
+                            !latestIsReplayPicking &&
+                            latestActiveTool == DrawingToolType.NONE &&
+                            latestIsQuickMeasureMode &&
+                            latestCandles.isNotEmpty() &&
+                            down.position.x <= initialLayout.plotRight &&
+                            down.position.y in initialLayout.mainTop..initialLayout.mainBottom
+                        val isAnyRulerCandidate = isQuickMeasureCandidate || (!isAxisDrag &&
                             !isDividerDrag &&
                             !isTimeAxisDrag &&
                             !latestIsReplayPicking &&
@@ -1186,7 +1201,7 @@ fun MultiPaneChartCanvas(
                             latestIsRulerActive &&
                             latestCandles.isNotEmpty() &&
                             down.position.x <= initialLayout.plotRight &&
-                            down.position.y in initialLayout.mainTop..initialLayout.mainBottom
+                            down.position.y in initialLayout.mainTop..initialLayout.mainBottom)
                         var rulerDragStarted = false
 
                         val initialGeo = ChartGeometry.compute(
@@ -1263,7 +1278,7 @@ fun MultiPaneChartCanvas(
                         var origBar2 = 0f
                         var origBar3 = 0f
                         var anchorDragStarted = false
-                        if (!isDividerDrag && !isTimeAxisDrag && !isRulerCandidate && !latestHideAllDrawings && !latestLockAllDrawings && latestActiveTool == DrawingToolType.NONE && latestSelectedDrawingId != null && !isAxisDrag && latestCandles.isNotEmpty()) {
+                        if (!isDividerDrag && !isTimeAxisDrag && !isAnyRulerCandidate && !latestHideAllDrawings && !latestLockAllDrawings && latestActiveTool == DrawingToolType.NONE && latestSelectedDrawingId != null && !isAxisDrag && latestCandles.isNotEmpty()) {
                             val selectedEntity = latestDrawings.firstOrNull { it.id == latestSelectedDrawingId }
                             if (selectedEntity != null &&
                                 !selectedEntity.isLocked &&
@@ -1308,7 +1323,7 @@ fun MultiPaneChartCanvas(
                         var alertDragStarted = false
                         if (!isDividerDrag &&
                             !isTimeAxisDrag &&
-                            !isRulerCandidate &&
+                            !isAnyRulerCandidate &&
                             editingTarget == null &&
                             latestActiveTool == DrawingToolType.NONE &&
                             !isAxisDrag &&
@@ -1350,7 +1365,7 @@ fun MultiPaneChartCanvas(
                         val isActiveDrawingGesture = !isDividerDrag &&
                             !isTimeAxisDrag &&
                             !isAxisDrag &&
-                            !isRulerCandidate &&
+                            !isAnyRulerCandidate &&
                             !latestIsReplayPicking &&
                             !isReplayLineDrag &&
                             alertDragTargetId == null &&
@@ -1961,10 +1976,11 @@ fun MultiPaneChartCanvas(
                                 continue
                             }
 
-                            if (pressedChanges.size == 1 && isRulerCandidate && c.isNotEmpty()) {
+                            if (pressedChanges.size == 1 && isAnyRulerCandidate && c.isNotEmpty()) {
                                 val pos = pressedChanges.first().position
                                 val moveDist = kotlin.math.hypot(pos.x - down.position.x, pos.y - down.position.y)
-                                if (rulerDragStarted || moveDist > 8f) {
+                                val dragThreshold = if (isQuickMeasureCandidate) 4f else 8f
+                                if (rulerDragStarted || moveDist > dragThreshold) {
                                     val geo = ChartGeometry.compute(
                                         candles = c,
                                         viewport = currentVp,
@@ -2181,6 +2197,12 @@ fun MultiPaneChartCanvas(
                             }
                         }
 
+                        if (isQuickMeasureCandidate) {
+                            // Auto-dismiss on finger lift (after drag or tap outside) without persisting any drawing object
+                            isQuickMeasureMode = false
+                            clearRulerPoints()
+                        }
+
                         if (isDividerDrag) {
                             latestOnSubpaneFractionCommitted(currentVp.subpaneHeightFraction)
                         }
@@ -2269,7 +2291,7 @@ fun MultiPaneChartCanvas(
 
                         // Horizontal inertial fling on finger lift
                         val c = latestCandles
-                        if (!isDividerDrag && !isAxisDrag && !isTimeAxisDrag && !isRulerCandidate && !wasPinching && !isActiveDrawingGesture && !isReplayLineDrag && !alertDragStarted && editingTarget == null && alertDragTargetId == null && latestCrosshairBar == null && c.isNotEmpty()) {
+                        if (!isDividerDrag && !isAxisDrag && !isTimeAxisDrag && !isAnyRulerCandidate && !wasPinching && !isActiveDrawingGesture && !isReplayLineDrag && !alertDragStarted && editingTarget == null && alertDragTargetId == null && latestCrosshairBar == null && c.isNotEmpty()) {
                             val vx = velocityTracker.calculateVelocity().x
                             if (abs(vx) > 140f) {
                                 val layout = computePaneLayout(
@@ -2599,8 +2621,8 @@ fun MultiPaneChartCanvas(
                     )
                 }
 
-                // Quick temporary Ruler overlay
-                if (isRulerActive && rulerBar1 != null && rulerPrice1 != null) {
+                // Quick temporary Ruler & 1-Drag Measure overlay
+                if ((isRulerActive || isQuickMeasureMode) && rulerBar1 != null && rulerPrice1 != null) {
                     val rx1 = geo.barToX(rulerBar1!!)
                     val ry1 = geo.priceToMainY(rulerPrice1!!)
                     val rb2 = rulerBar2
@@ -3062,8 +3084,8 @@ fun MultiPaneChartCanvas(
             }
         }
 
-        // Temporary Ruler measurement badge
-        if (!isCapturingSnapshot && isRulerActive) {
+        // Temporary Ruler / Quick 1-Drag Measure badge
+        if (!isCapturingSnapshot && (isRulerActive || isQuickMeasureMode)) {
             val rBadgeText = if (rulerBar1 != null && rulerPrice1 != null && rulerBar2 != null && rulerPrice2 != null) {
                 val dp = rulerPrice2!! - rulerPrice1!!
                 val pct = if (abs(rulerPrice1!!) > 1e-12) (dp / rulerPrice1!!) * 100.0 else 0.0
@@ -3071,6 +3093,8 @@ fun MultiPaneChartCanvas(
                 val barsCount = abs((rulerBar2!! - rulerBar1!!).roundToInt())
                 val durStr = formatRulerDuration(abs((rulerTime2 ?: 0L) - (rulerTime1 ?: 0L)))
                 "$sign${PineTechnicalLib.formatPrice(dp, minTick)} ($sign${"%.2f".format(Locale.US, pct)}%) • $barsCount ${strings.rulerBarsLabel} • $durStr"
+            } else if (isQuickMeasureMode) {
+                strings.quickMeasureDragHint
             } else if (rulerBar1 != null) {
                 strings.rulerPickP2Hint
             } else {
@@ -3113,6 +3137,7 @@ fun MultiPaneChartCanvas(
                             .clip(CircleShape)
                             .clickable {
                                 isRulerActive = false
+                                isQuickMeasureMode = false
                                 clearRulerPoints()
                             }
                             .testTag("ruler_close_button")
@@ -3128,7 +3153,7 @@ fun MultiPaneChartCanvas(
             }
         }
 
-        // BottomEnd Quick Pro Controls: Go-to-Date, Ruler, Jump-to-Latest + Y-Axis Scale Mode Pills
+        // BottomEnd Quick Pro Controls: Go-to-Date, Ruler, Quick Measure, Jump-to-Latest + Y-Axis Scale Mode Pills
         if (!isCapturingSnapshot) {
             val activeVpUi = viewportSnapshotState?.value ?: viewport
             Column(
@@ -3138,11 +3163,59 @@ fun MultiPaneChartCanvas(
                     .align(Alignment.BottomEnd)
                     .padding(end = 68.dp, bottom = subpaneReserveDp + 6.dp)
             ) {
-                if (!isReplayPickingCut && (showJumpToLatestUi || showFloatingUtilityButtons)) {
+                if (!isReplayPickingCut) {
                     Row(
                         horizontalArrangement = Arrangement.spacedBy(4.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
+                        if (activeDrawingTool == DrawingToolType.NONE) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("quick_measure_ruler_button")
+                                    .clickable {
+                                        val next = !isQuickMeasureMode
+                                        isQuickMeasureMode = next
+                                        if (next) {
+                                            isRulerActive = false
+                                            clearRulerPoints()
+                                            clearCrosshair()
+                                            draftDrawing = null
+                                        } else {
+                                            clearRulerPoints()
+                                        }
+                                    }
+                            ) {
+                                Surface(
+                                    color = if (isQuickMeasureMode) palette.accentDim else palette.card.copy(alpha = 0.92f),
+                                    shape = RoundedCornerShape(9.dp),
+                                    modifier = Modifier.border(
+                                        1.dp,
+                                        if (isQuickMeasureMode) palette.accent else palette.border.copy(alpha = 0.8f),
+                                        RoundedCornerShape(9.dp)
+                                    )
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Straighten,
+                                            contentDescription = strings.quickMeasureBtnLabel,
+                                            tint = if (isQuickMeasureMode) palette.accent else palette.textPrimary,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Text(
+                                            text = strings.quickMeasureBtnLabel,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
+                                            color = if (isQuickMeasureMode) palette.accent else palette.textSecondary
+                                        )
+                                    }
+                                }
+                            }
+                        }
                         if (showJumpToLatestUi) {
                             Box(
                                 contentAlignment = Alignment.Center,

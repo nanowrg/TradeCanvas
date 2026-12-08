@@ -43,6 +43,7 @@ import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -136,7 +137,9 @@ fun TopTerminalBar(
     isActiveFavorite: Boolean = false,
     onToggleActiveFavorite: () -> Unit = {},
     minimalHeaderMode: Boolean = false,
-    onOpenBoxConfig: (() -> Unit)? = null
+    onOpenBoxConfig: (() -> Unit)? = null,
+    multiChartEnabled: Boolean = false,
+    onToggleMultiChart: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
@@ -196,6 +199,28 @@ fun TopTerminalBar(
                             onOpenBoxConfig = triggerBoxConfig,
                             strings = strings
                         )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .testTag("multi_chart_toggle_button")
+                                .heightIn(min = 30.dp)
+                                .clip(RoundedCornerShape(7.dp))
+                                .background(if (multiChartEnabled) palette.accentDim else palette.card)
+                                .border(
+                                    1.dp,
+                                    if (multiChartEnabled) palette.accent else palette.border,
+                                    RoundedCornerShape(7.dp)
+                                )
+                                .clickable { onToggleMultiChart() }
+                                .padding(horizontal = 6.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ViewColumn,
+                                contentDescription = strings.multiChartToggleLabel,
+                                tint = if (multiChartEnabled) palette.accent else palette.textSecondary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                        }
                     }
 
                     Spacer(Modifier.width(8.dp))
@@ -281,7 +306,9 @@ fun TopTerminalBar(
                         onOpenAlerts = onOpenAlerts,
                         includeZenButton = true,
                         isZenMode = isZenMode,
-                        onToggleZenMode = onToggleZenMode
+                        onToggleZenMode = onToggleZenMode,
+                        multiChartEnabled = multiChartEnabled,
+                        onToggleMultiChart = onToggleMultiChart
                     )
                 }
             } else {
@@ -376,7 +403,9 @@ fun TopTerminalBar(
                             onOpenAlerts = onOpenAlerts,
                             includeZenButton = false,
                             isZenMode = isZenMode,
-                            onToggleZenMode = onToggleZenMode
+                            onToggleZenMode = onToggleZenMode,
+                            multiChartEnabled = multiChartEnabled,
+                            onToggleMultiChart = onToggleMultiChart
                         )
                     }
                 }
@@ -1140,7 +1169,9 @@ private fun TopActionIconsStrip(
     onOpenAlerts: () -> Unit,
     includeZenButton: Boolean,
     isZenMode: Boolean,
-    onToggleZenMode: () -> Unit
+    onToggleZenMode: () -> Unit,
+    multiChartEnabled: Boolean = false,
+    onToggleMultiChart: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
@@ -1289,6 +1320,29 @@ private fun TopActionIconsStrip(
                     )
                 }
             }
+        }
+
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .testTag("multi_chart_toggle_button")
+                .heightIn(min = 30.dp)
+                .clip(RoundedCornerShape(7.dp))
+                .background(if (multiChartEnabled) palette.accentDim else palette.card)
+                .border(
+                    1.dp,
+                    if (multiChartEnabled) palette.accent else palette.border,
+                    RoundedCornerShape(7.dp)
+                )
+                .clickable { onToggleMultiChart() }
+                .padding(horizontal = 6.dp, vertical = 5.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.ViewColumn,
+                contentDescription = strings.multiChartToggleLabel,
+                tint = if (multiChartEnabled) palette.accent else palette.textSecondary,
+                modifier = Modifier.size(15.dp)
+            )
         }
 
         if (includeZenButton) {

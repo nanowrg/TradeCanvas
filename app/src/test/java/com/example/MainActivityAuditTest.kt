@@ -2818,4 +2818,443 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("drawer_indicator_cat_cmf").assertIsDisplayed()
         composeRule.onNodeWithTag("ind_engine_badge_cat_cmf", useUnmergedTree = true).assertIsDisplayed()
     }
+
+    @Test
+    fun module7_pineStudioLibraryEditorLivePreviewAndStrategyTester() {
+        val strings = stringsFor(AppLanguage.ES)
+        val now = 1_700_000_000_000L
+        val tf = Timeframe.M5
+        val candles = (0 until 120).map { i ->
+            val wave = kotlin.math.sin(i / 4.5) * 450.0
+            val close = 42_000.0 + wave + i * 18.0
+            val open = close - (i % 5 - 2) * 35.0
+            Candle(
+                openTimeMs = now - (120 - i) * tf.ms,
+                open = open,
+                high = maxOf(open, close) + 85.0,
+                low = minOf(open, close) - 85.0,
+                close = close,
+                volume = 400.0 + (i % 12) * 30.0,
+                isConfirmed = true
+            )
+        }
+        val customList = androidx.compose.runtime.mutableStateListOf(
+            com.example.data.local.PineScriptEntity(
+                id = "user_m7_seed",
+                title = "M7 Custom EMA",
+                sourceCode = "//@version=6\nindicator(\"M7 Custom EMA\", overlay=true)\ne = ta.ema(close, 12)\nplot(e, title=\"EMA12\")",
+                isBuiltIn = false,
+                isActive = true,
+                inputOverridesJson = "{}",
+                updatedAtMs = now
+            )
+        )
+        var selectedId by mutableStateOf("user_m7_seed")
+        var lastUpdatedTitle = ""
+        var lastUpdatedCode = ""
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                com.example.i18n.LocalStrings provides strings
+                            ) {
+                                com.example.ui.components.PineStudioSheet(
+                                    scripts = customList,
+                                    selectedScriptId = selectedId,
+                                    openMode = com.example.ui.components.PineStudioOpenMode.SETTINGS_HUB,
+                                    getInputsForScript = { emptyList() },
+                                    onSelectScript = { selectedId = it },
+                                    onToggleScriptActive = {},
+                                    onUpdateInput = { _, _, _ -> },
+                                    onResetInputs = {},
+                                    onCreateUserPineScript = { name, code ->
+                                        val created = com.example.data.local.PineScriptEntity(
+                                            id = "cloned_${customList.size}",
+                                            title = name,
+                                            sourceCode = code,
+                                            isBuiltIn = false,
+                                            isActive = true,
+                                            inputOverridesJson = "{}",
+                                            updatedAtMs = now + 100L
+                                        )
+                                        customList.add(created)
+                                        selectedId = created.id
+                                    },
+                                    onUpdateUserPineAndExit = { _, title, code ->
+                                        lastUpdatedTitle = title
+                                        lastUpdatedCode = code
+                                    },
+                                    onDuplicateScript = {},
+                                    onDeleteCustomScript = {},
+                                    onNotifyMessage = {},
+                                    onDismiss = {},
+                                    candles = candles,
+                                    timeframe = tf
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1. Open Library -> verify 3-section tabs + all starter examples + Preview button opens Live Preview + Editor
+        composeRule.onNodeWithTag("pine_hub_library_btn").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_lib_tab_ALL").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_lib_tab_MY").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_lib_tab_STARTERS").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_starter_card_starter_bollinger_squeeze").assertIsDisplayed()
+
+        // Scroll to Strategy Backtest starter card, preview it first with Live Preview active
+        composeRule.onNodeWithTag("pine_library_lazy_list")
+            .performScrollToNode(hasTestTag("pine_starter_card_starter_strategy_backtest"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_starter_preview_starter_strategy_backtest").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_live_preview_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_live_preview_canvas").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_fullscreen_code_editor_gutter").assertIsDisplayed()
+
+        // Go back to Library and 1-tap Clone Strategy Backtest into editable My Scripts
+        composeRule.activity.onBackPressedDispatcher.onBackPressed()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_lib_tab_STARTERS").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_library_lazy_list")
+            .performScrollToNode(hasTestTag("pine_starter_card_starter_strategy_backtest"))
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_starter_clone_starter_strategy_backtest").performClick()
+        composeRule.waitForIdle()
+
+        // 2. Mobile Editor: Format button, Quick Tokens insertion, Live Preview input stepper & Strategy Tester tab
+        composeRule.onNodeWithTag("pine_fullscreen_code_editor_gutter").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_editor_format_btn").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pine_token_ta_ema").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Toggle Live Preview on custom strategy & tweak fastLen input
+        composeRule.onNodeWithTag("pine_editor_live_preview_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_live_preview_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_preview_inc_fastLen").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Switch to Strategy Tester tab and verify backtest metrics summary
+        composeRule.onNodeWithTag("pine_editor_tab_strategy").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_strategy_summary_card").assertIsDisplayed()
+
+        // Switch back to Code and Save & Exit
+        composeRule.onNodeWithTag("pine_editor_tab_code").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pine_update_and_exit_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue(lastUpdatedTitle.contains("Strategy"))
+        assertTrue(lastUpdatedCode.contains("ta.ema("))
+    }
+
+    @Test
+    fun module8_quickMeasureRulerMultiChartSyncAndCollections() = runTest {
+        // 1. Verify Room DrawingDao cross-exchange sync query (observeDrawingsBySymbol / getDrawingsBySymbol)
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val db = DegenDatabase.getInstance(ctx)
+        db.drawingDao().clearForMarket("BITGET_FUTURES", "BTCUSDT_M8")
+        db.drawingDao().clearForMarket("BINANCE_SPOT", "BTCUSDT_M8")
+        val now = 1_700_000_000_000L
+        db.drawingDao().upsert(
+            com.example.data.local.ChartDrawingEntity(
+                id = "m8_sync_1",
+                exchange = "BITGET_FUTURES",
+                symbol = "BTCUSDT_M8",
+                toolType = DrawingToolType.HORIZONTAL_LINE.name,
+                timeMs1 = now,
+                price1 = 63_000.0,
+                timeMs2 = now,
+                price2 = 63_000.0,
+                colorHex = 0xFFCCFF00L,
+                strokeWidth = 2f,
+                lineStyle = "SOLID",
+                labelText = "SyncLevel",
+                createdAtMs = now
+            )
+        )
+        val bySymbol = db.drawingDao().getDrawingsBySymbol("BTCUSDT_M8")
+        assertEquals(1, bySymbol.size)
+        assertEquals("m8_sync_1", bySymbol[0].id)
+        db.drawingDao().clearForMarket("BITGET_FUTURES", "BTCUSDT_M8")
+
+        // 2. Quick Measure Ruler: 1-drag shows ruler_measurement_badge, finger lift auto-dismisses with 0 persisted drawings
+        val tf = Timeframe.M5
+        val candles = (0 until 60).map { i ->
+            val p = 60_000.0 + i * 25.0
+            Candle(now - (60 - i) * tf.ms, p, p + 40.0, p - 30.0, p + 15.0, 100.0, true)
+        }
+        var vpState by mutableStateOf(com.example.ui.chart.ChartViewportState())
+        var drawingCreatedCount = 0
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                MultiPaneChartCanvas(
+                                    candles = candles,
+                                    indicators = emptyList(),
+                                    minTick = 0.5,
+                                    timeframe = tf,
+                                    viewport = vpState,
+                                    onViewportChange = { vpState = it },
+                                    isReplayPickingCut = false,
+                                    onReplayBarPicked = {},
+                                    activeDrawingTool = DrawingToolType.NONE,
+                                    onDrawingCreated = { drawingCreatedCount++ },
+                                    symbolLabel = "BTC/USDT"
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("quick_measure_ruler_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
+
+        // 1-drag gesture: hold + move across chart -> badge visible -> lift finger -> auto-dismisses
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(width * 0.25f, height * 0.65f))
+            moveBy(androidx.compose.ui.geometry.Offset(width * 0.35f, -height * 0.25f))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            up()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_measurement_badge").assertDoesNotExist()
+        assertEquals(0, drawingCreatedCount)
+
+        // Arm again and tap outside -> auto-dismisses cleanly
+        composeRule.onNodeWithTag("quick_measure_ruler_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(width * 0.50f, height * 0.50f))
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_measurement_badge").assertDoesNotExist()
+
+        // 3. Multi-Chart & Separate Collection Export/Import controls across TopTerminalBar, SettingsSheet, ChartSideDrawer & Object Tree
+        val strings = stringsFor(AppLanguage.ES)
+        var prefs by mutableStateOf(com.example.data.local.AppPrefs(multiChartEnabled = false, syncDrawingsBySymbol = true))
+        var exportedTemplatesCalled = false
+        var importedTemplatesPayload = ""
+        var exportedDrawingsCalled = false
+        var importedDrawingsPayload = ""
+        var importedPinePayload = ""
+        var viewMode by mutableStateOf(0) // 0 = Settings, 1 = Drawer, 2 = ObjectTree
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            androidx.compose.runtime.CompositionLocalProvider(
+                                com.example.i18n.LocalStrings provides strings
+                            ) {
+                                androidx.compose.foundation.layout.Column(modifier = Modifier.fillMaxSize()) {
+                                    com.example.ui.components.TopTerminalBar(
+                                        symbolMeta = com.example.model.SymbolMeta(
+                                            com.example.model.ExchangeId.BITGET_FUTURES,
+                                            "BTCUSDT",
+                                            "BTC/USDT",
+                                            "Bitcoin",
+                                            com.example.model.AssetClass.CRYPTO,
+                                            "UTC",
+                                            0.1
+                                        ),
+                                        candles = candles,
+                                        activeTickerQuote = null,
+                                        isActiveFavorite = true,
+                                        canCycleSymbols = true,
+                                        timeframe = tf,
+                                        favoriteTimeframes = setOf("5m", "1h"),
+                                        chartType = com.example.model.ChartType.CANDLES,
+                                        streamHealth = com.example.model.StreamHealth.LIVE_WS,
+                                        isReplayActive = false,
+                                        isReplayPicking = false,
+                                        isZenMode = false,
+                                        isIndicatorsDrawerOpen = false,
+                                        activeIndicatorCount = 0,
+                                        activeAlertCount = 0,
+                                        hasUnsavedChanges = false,
+                                        isLoadingOlderHistory = false,
+                                        onOpenWatchlist = {},
+                                        onPrevSymbol = {},
+                                        onNextSymbol = {},
+                                        onToggleActiveFavorite = {},
+                                        onSelectTimeframe = {},
+                                        onToggleFavoriteTimeframe = {},
+                                        onSelectChartType = {},
+                                        onToggleIndicators = {},
+                                        onToggleReplay = {},
+                                        onSaveSession = {},
+                                        onCaptureSnapshot = {},
+                                        onOpenAlerts = {},
+                                        onToggleZenMode = {},
+                                        onRetryStream = {},
+                                        multiChartEnabled = prefs.multiChartEnabled,
+                                        onToggleMultiChart = { prefs = prefs.copy(multiChartEnabled = !prefs.multiChartEnabled) }
+                                    )
+                                    Box(modifier = Modifier.weight(1f).fillMaxSize()) {
+                                        when (viewMode) {
+                                            0 -> com.example.ui.components.SettingsSheet(
+                                                prefs = prefs,
+                                                customProviders = emptyList(),
+                                                cachedCandleCount = 100,
+                                                configuredConnectionCount = 1,
+                                                onSetLanguage = {},
+                                                onSetFullScreenImmersive = {},
+                                                onSetPreferPolling = {},
+                                                onSetShowGrid = {},
+                                                onSetShowVolume = {},
+                                                onSetShowCountdown = {},
+                                                onSetShowLegendHud = {},
+                                                onSetCrosshairMagnet = {},
+                                                onSetCandleColors = { _, _ -> },
+                                                onApplyThemePreset = {},
+                                                onSetDarkMode = {},
+                                                onSetAccentColor = {},
+                                                onSetChartBgColor = {},
+                                                onSetProviderHidden = { _, _ -> },
+                                                onSetHistoryTargetBars = {},
+                                                onOpenBrokersHub = {},
+                                                onClearCandleCache = {},
+                                                onClearAllDrawings = {},
+                                                onDismiss = {},
+                                                onToggleMultiChart = { enabled -> prefs = prefs.copy(multiChartEnabled = enabled) },
+                                                onSetSyncDrawingsBySymbol = { sync -> prefs = prefs.copy(syncDrawingsBySymbol = sync) },
+                                                onExportIndicatorTemplatesJson = {
+                                                    exportedTemplatesCalled = true
+                                                    LocalBackupManager.exportIndicatorTemplatesJson(
+                                                        listOf(
+                                                            com.example.ui.chart.IndicatorTemplate(
+                                                                id = "t_m8",
+                                                                name = "M8 Pack",
+                                                                descriptionEs = "",
+                                                                descriptionEn = "",
+                                                                indicatorIds = listOf("cat_rsi")
+                                                            )
+                                                        )
+                                                    )
+                                                },
+                                                onImportIndicatorTemplatesJson = { importedTemplatesPayload = it },
+                                                onExportSymbolDrawingsJson = {
+                                                    exportedDrawingsCalled = true
+                                                    LocalBackupManager.exportSymbolDrawingsJson("BTCUSDT", emptyList())
+                                                },
+                                                onImportSymbolDrawingsJson = { importedDrawingsPayload = it },
+                                                onImportPineScriptText = { importedPinePayload = it }
+                                            )
+                                            1 -> com.example.ui.components.ChartSideDrawer(
+                                                isOpen = true,
+                                                activeTool = DrawingToolType.NONE,
+                                                favoriteDrawingTools = emptySet(),
+                                                favoriteIndicatorIds = emptySet(),
+                                                pineScripts = emptyList(),
+                                                onToggleOpen = {},
+                                                onSelectDrawingTool = {},
+                                                onToggleFavoriteDrawingTool = {},
+                                                onToggleCatalogIndicator = {},
+                                                onToggleFavoriteIndicator = {},
+                                                onOpenIndicatorSettings = {},
+                                                selectedTab = 1,
+                                                onExportIndicatorTemplates = {
+                                                    exportedTemplatesCalled = true
+                                                    LocalBackupManager.exportIndicatorTemplatesJson(emptyList())
+                                                },
+                                                onImportIndicatorTemplates = { importedTemplatesPayload = it }
+                                            )
+                                            else -> com.example.ui.components.DrawingObjectsListDialog(
+                                                drawings = emptyList(),
+                                                selectedDrawingId = null,
+                                                minTick = 0.5,
+                                                onSelect = {},
+                                                onToggleLock = {},
+                                                onDelete = {},
+                                                onExportSymbolDrawings = {
+                                                    exportedDrawingsCalled = true
+                                                    LocalBackupManager.exportSymbolDrawingsJson("BTCUSDT", emptyList())
+                                                },
+                                                onImportSymbolDrawings = { importedDrawingsPayload = it },
+                                                onDismiss = {}
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Toggle Multi-Chart from TopTerminalBar
+        composeRule.onNodeWithTag("multi_chart_toggle_button").performClick()
+        composeRule.waitForIdle()
+        assertTrue(prefs.multiChartEnabled)
+
+        // Export & Import separate collections from SettingsSheet General tab
+        composeRule.onNodeWithTag("export_templates_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(exportedTemplatesCalled)
+        composeRule.onNodeWithTag("import_templates_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(importedTemplatesPayload.contains("M8 Pack"))
+
+        composeRule.onNodeWithTag("export_symbol_drawings_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(exportedDrawingsCalled)
+        composeRule.onNodeWithTag("import_symbol_drawings_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(importedDrawingsPayload.contains("tradecanvas_symbol_drawings_v1"))
+
+        // Import Pine script from clipboard
+        val cm = ctx.getSystemService(android.content.Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+        cm.setPrimaryClip(android.content.ClipData.newPlainText("pine", "//@version=6\nindicator(\"ClipM8\")\nplot(close)"))
+        composeRule.onNodeWithTag("import_pine_clipboard_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(importedPinePayload.contains("ClipM8"))
+
+        // Switch to Chart Settings tab -> toggle syncDrawingsBySymbol off
+        composeRule.onNodeWithTag("settings_tab_1").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_sync_drawings_symbol_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertFalse(prefs.syncDrawingsBySymbol)
+
+        // Verify ChartSideDrawer Export/Import Templates buttons
+        viewMode = 1
+        exportedTemplatesCalled = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawer_export_templates_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue(exportedTemplatesCalled)
+
+        // Verify Object Tree Export/Import Symbol Drawings buttons
+        viewMode = 2
+        exportedDrawingsCalled = false
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("object_tree_export_drawings_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(exportedDrawingsCalled)
+    }
 }

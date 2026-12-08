@@ -1117,7 +1117,14 @@ fun SettingsSheet(
     onToggleReplayFromMenu: () -> Unit = {},
     onOpenGoToDateFromMenu: () -> Unit = {},
     onOpenLogFromMenu: () -> Unit = {},
-    onSetMagnetMode: (MagnetMode) -> Unit = { onSetCrosshairMagnet(it.isEnabled) }
+    onSetMagnetMode: (MagnetMode) -> Unit = { onSetCrosshairMagnet(it.isEnabled) },
+    onToggleMultiChart: (Boolean) -> Unit = {},
+    onSetSyncDrawingsBySymbol: (Boolean) -> Unit = {},
+    onExportIndicatorTemplatesJson: () -> String = { "[]" },
+    onImportIndicatorTemplatesJson: (String) -> Unit = {},
+    onExportSymbolDrawingsJson: () -> String = { "[]" },
+    onImportSymbolDrawingsJson: (String) -> Unit = {},
+    onImportPineScriptText: (String) -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -1661,6 +1668,99 @@ fun SettingsSheet(
                                     Text(strings.importBackupBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 }
                             }
+                            Spacer(Modifier.height(10.dp))
+                            HorizontalDivider(color = palette.border)
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = strings.collectionsBackupTitle,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.accent,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val json = onExportIndicatorTemplatesJson()
+                                        clipboard.setText(AnnotatedString(json))
+                                        onNotifyMessage(strings.backupCopiedMsg)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("export_templates_button")
+                                ) {
+                                    Text(strings.exportTemplatesBtn, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                        if (clip.isBlank()) {
+                                            onNotifyMessage(strings.backupInvalidMsg)
+                                        } else {
+                                            onImportIndicatorTemplatesJson(clip)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("import_templates_button")
+                                ) {
+                                    Text(strings.importTemplatesBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                OutlinedButton(
+                                    onClick = {
+                                        val json = onExportSymbolDrawingsJson()
+                                        clipboard.setText(AnnotatedString(json))
+                                        onNotifyMessage(strings.backupCopiedMsg)
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("export_symbol_drawings_button")
+                                ) {
+                                    Text(strings.exportDrawingsSymbolBtn, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                        if (clip.isBlank()) {
+                                            onNotifyMessage(strings.backupInvalidMsg)
+                                        } else {
+                                            onImportSymbolDrawingsJson(clip)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("import_symbol_drawings_button")
+                                ) {
+                                    Text(strings.importDrawingsSymbolBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall)
+                                }
+                            }
+                            Spacer(Modifier.height(6.dp))
+                            OutlinedButton(
+                                onClick = {
+                                    val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                    if (clip.isBlank()) {
+                                        onNotifyMessage(strings.pineImportScriptErrMsg)
+                                    } else {
+                                        onImportPineScriptText(clip)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("import_pine_clipboard_button")
+                            ) {
+                                Icon(Icons.Rounded.Code, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.pineImportScriptBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                            }
                         }
                     }
 
@@ -2052,6 +2152,23 @@ fun SettingsSheet(
                             }
                         }
                     }
+                    if (matches(strings.multiChartToggleLabel, strings.syncDrawingsBySymbolLabel, "multi", "chart", "sync", "dibujo", "símbolo")) {
+                        renderedCount++
+                        SettingsToggleRow(
+                            title = strings.multiChartToggleLabel,
+                            subtitle = null,
+                            checked = prefs.multiChartEnabled,
+                            onCheckedChange = onToggleMultiChart,
+                            modifier = Modifier.testTag("settings_multi_chart_toggle")
+                        )
+                        SettingsToggleRow(
+                            title = strings.syncDrawingsBySymbolLabel,
+                            subtitle = strings.syncDrawingsBySymbolSub,
+                            checked = prefs.syncDrawingsBySymbol,
+                            onCheckedChange = onSetSyncDrawingsBySymbol,
+                            modifier = Modifier.testTag("settings_sync_drawings_symbol_toggle")
+                        )
+                    }
                     if (matches(strings.settingsResetChartDefaults, "reset", "default", "restaurar", "tema", "theme", "gráfico", "chart")) {
                         renderedCount++
                         OutlinedButton(
@@ -2105,6 +2222,7 @@ private fun SettingsToggleRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(10.dp))
             .background(palette.card)
+            .clickable { onCheckedChange(!checked) }
             .padding(horizontal = 12.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween

@@ -128,7 +128,13 @@ data class AppPrefs(
     val chartBoxAtrLength: Int = 14,
     val chartBoxFixedSize: Double = 0.0,
     val chartBoxReversalAmount: Int = 3,
-    val chartLineBreakCount: Int = 3
+    val chartLineBreakCount: Int = 3,
+    // Module 8: Multi-Chart split mode & cross-panel drawing synchronization by symbol
+    val multiChartEnabled: Boolean = false,
+    val syncDrawingsBySymbol: Boolean = true,
+    val secondaryProviderId: String = ExchangeId.BITGET_FUTURES.id,
+    val secondarySymbol: String = "ETHUSDT",
+    val secondaryTimeframe: Timeframe = Timeframe.H1
 ) {
     val resolvedMagnetMode: MagnetMode
         get() = if (!crosshairMagnet) MagnetMode.OFF else MagnetMode.fromCode(magnetMode)
@@ -200,6 +206,11 @@ class PreferencesStore(private val context: Context) {
         val CHART_BOX_FIXED_SIZE = doublePreferencesKey("chart_box_fixed_size")
         val CHART_BOX_REVERSAL_AMOUNT = intPreferencesKey("chart_box_reversal_amount")
         val CHART_LINE_BREAK_COUNT = intPreferencesKey("chart_line_break_count")
+        val MULTI_CHART_ENABLED = booleanPreferencesKey("multi_chart_enabled")
+        val SYNC_DRAWINGS_BY_SYMBOL = booleanPreferencesKey("sync_drawings_by_symbol")
+        val SECONDARY_PROVIDER_ID = stringPreferencesKey("secondary_provider_id")
+        val SECONDARY_SYMBOL = stringPreferencesKey("secondary_symbol")
+        val SECONDARY_TIMEFRAME = stringPreferencesKey("secondary_timeframe")
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -273,7 +284,12 @@ class PreferencesStore(private val context: Context) {
             chartBoxAtrLength = (p[Keys.CHART_BOX_ATR_LENGTH] ?: 14).coerceIn(2, 200),
             chartBoxFixedSize = (p[Keys.CHART_BOX_FIXED_SIZE] ?: 0.0).coerceAtLeast(0.0),
             chartBoxReversalAmount = (p[Keys.CHART_BOX_REVERSAL_AMOUNT] ?: 3).coerceIn(1, 10),
-            chartLineBreakCount = (p[Keys.CHART_LINE_BREAK_COUNT] ?: 3).coerceIn(1, 10)
+            chartLineBreakCount = (p[Keys.CHART_LINE_BREAK_COUNT] ?: 3).coerceIn(1, 10),
+            multiChartEnabled = p[Keys.MULTI_CHART_ENABLED] ?: false,
+            syncDrawingsBySymbol = p[Keys.SYNC_DRAWINGS_BY_SYMBOL] ?: true,
+            secondaryProviderId = p[Keys.SECONDARY_PROVIDER_ID] ?: normalizedProvider,
+            secondarySymbol = p[Keys.SECONDARY_SYMBOL] ?: "ETHUSDT",
+            secondaryTimeframe = Timeframe.fromCode(p[Keys.SECONDARY_TIMEFRAME] ?: Timeframe.H1.code)
         )
     }
 
@@ -464,6 +480,11 @@ class PreferencesStore(private val context: Context) {
             it[Keys.CHART_BOX_FIXED_SIZE] = currentPrefs.chartBoxFixedSize.coerceAtLeast(0.0)
             it[Keys.CHART_BOX_REVERSAL_AMOUNT] = currentPrefs.chartBoxReversalAmount.coerceIn(1, 10)
             it[Keys.CHART_LINE_BREAK_COUNT] = currentPrefs.chartLineBreakCount.coerceIn(1, 10)
+            it[Keys.MULTI_CHART_ENABLED] = currentPrefs.multiChartEnabled
+            it[Keys.SYNC_DRAWINGS_BY_SYMBOL] = currentPrefs.syncDrawingsBySymbol
+            it[Keys.SECONDARY_PROVIDER_ID] = currentPrefs.secondaryProviderId
+            it[Keys.SECONDARY_SYMBOL] = currentPrefs.secondarySymbol
+            it[Keys.SECONDARY_TIMEFRAME] = currentPrefs.secondaryTimeframe.code
         }
     }
 
@@ -573,6 +594,25 @@ class PreferencesStore(private val context: Context) {
         }
     }
 
+    suspend fun setMultiChartEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.MULTI_CHART_ENABLED] = enabled }
+    }
+
+    suspend fun setSyncDrawingsBySymbol(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SYNC_DRAWINGS_BY_SYMBOL] = enabled }
+    }
+
+    suspend fun setSecondaryMarket(providerId: String, symbol: String) {
+        context.dataStore.edit {
+            it[Keys.SECONDARY_PROVIDER_ID] = providerId
+            it[Keys.SECONDARY_SYMBOL] = symbol
+        }
+    }
+
+    suspend fun setSecondaryTimeframe(tf: Timeframe) {
+        context.dataStore.edit { it[Keys.SECONDARY_TIMEFRAME] = tf.code }
+    }
+
     suspend fun setProviderHidden(providerId: String, hidden: Boolean) {
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.HIDDEN_PROVIDER_IDS]?.toMutableSet() ?: mutableSetOf()
@@ -662,6 +702,11 @@ class PreferencesStore(private val context: Context) {
             it[Keys.CHART_BOX_FIXED_SIZE] = restored.chartBoxFixedSize.coerceAtLeast(0.0)
             it[Keys.CHART_BOX_REVERSAL_AMOUNT] = restored.chartBoxReversalAmount.coerceIn(1, 10)
             it[Keys.CHART_LINE_BREAK_COUNT] = restored.chartLineBreakCount.coerceIn(1, 10)
+            it[Keys.MULTI_CHART_ENABLED] = restored.multiChartEnabled
+            it[Keys.SYNC_DRAWINGS_BY_SYMBOL] = restored.syncDrawingsBySymbol
+            it[Keys.SECONDARY_PROVIDER_ID] = restored.secondaryProviderId
+            it[Keys.SECONDARY_SYMBOL] = restored.secondarySymbol
+            it[Keys.SECONDARY_TIMEFRAME] = restored.secondaryTimeframe.code
         }
     }
 }

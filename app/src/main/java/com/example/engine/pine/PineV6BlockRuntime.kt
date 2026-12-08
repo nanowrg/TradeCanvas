@@ -112,7 +112,11 @@ internal object PineV6BlockRuntime {
         val types: Map<String, TypeDecl>,
         val functions: Map<String, FuncDecl>,
         val statements: List<Stmt>,
-        val parseErrors: List<PineDiagnostic>
+        val parseErrors: List<PineDiagnostic>,
+        val isStrategy: Boolean = false,
+        val initialCapital: Double = 10_000.0,
+        val defaultQtyValue: Double = 100.0,
+        val qtyTypeIsPercent: Boolean = true
     )
 
     // ── Value Representation ─────────────────────────────────────────────────
@@ -221,6 +225,8 @@ internal object PineV6BlockRuntime {
                 line.contains("label.") ||
                 line.contains("table.") ||
                 line.contains("request.security") ||
+                line.startsWith("strategy(") ||
+                line.contains("strategy.") ||
                 line.startsWith("var ") ||
                 line.startsWith("varip ") ||
                 line.contains(":=") ||
@@ -315,11 +321,16 @@ internal object PineV6BlockRuntime {
         val inputs = mutableListOf<PineInputDef>()
         var title = "Custom Pine v6"
         var overlay = true
+        var isStrategy = false
+        var initialCapital = 10_000.0
+        var defaultQtyValue = 100.0
+        var qtyTypeIsPercent = true
 
         val filtered = mutableListOf<RawLine>()
         for (rl in lines) {
             val t = rl.text
             if (t.startsWith("indicator(") || t.startsWith("strategy(")) {
+                if (t.startsWith("strategy(")) isStrategy = true
                 val args = PineInterpreter.extractParenArgsStatic(t)
                 val firstPositional = args.firstOrNull()?.takeIf { !it.contains("=") }
                 val namedTitle = args.firstOrNull { it.substringBefore("=").trim() == "title" }
@@ -330,8 +341,13 @@ internal object PineV6BlockRuntime {
                     ?.let { PineInterpreter.unquoteStatic(it) }?.trim()
                 if (!parsedTitle.isNullOrBlank()) title = parsedTitle
                 args.forEach { arg ->
-                    if (arg.substringBefore("=").trim() == "overlay") {
-                        overlay = arg.substringAfter("=").trim().equals("true", ignoreCase = true)
+                    val k = arg.substringBefore("=").trim()
+                    val v = arg.substringAfter("=").trim()
+                    when (k) {
+                        "overlay" -> overlay = v.equals("true", ignoreCase = true)
+                        "initial_capital" -> initialCapital = v.toDoubleOrNull()?.coerceAtLeast(1.0) ?: initialCapital
+                        "default_qty_value" -> defaultQtyValue = v.toDoubleOrNull()?.coerceAtLeast(0.0001) ?: defaultQtyValue
+                        "default_qty_type" -> qtyTypeIsPercent = v.contains("percent", ignoreCase = true)
                     }
                 }
                 continue
@@ -364,7 +380,11 @@ internal object PineV6BlockRuntime {
             types = types,
             functions = functions,
             statements = topStmts,
-            parseErrors = errors
+            parseErrors = errors,
+            isStrategy = isStrategy,
+            initialCapital = initialCapital,
+            defaultQtyValue = defaultQtyValue,
+            qtyTypeIsPercent = qtyTypeIsPercent
         )
     }
 
@@ -765,6 +785,91 @@ internal object PineV6BlockRuntime {
         var currentBar = 0
         var callDepth = 0
 
+        // Strategy Backtest Engine State
+        var cashEquity = program.initialCapital
+        var posSize = 0.0
+        var posAvgPrice = 0.0
+        var openEntryId = ""
+        var pendingSlPrice = Double.NaN
+        var pendingTpPrice = Double.NaN
+        var totalTrades = 0
+        var winningTrades = 0
+        var losingTrades = 0
+        var grossProfit = 0.0
+        var grossLoss = 0.0
+        var peakEquity = program.initialCapital
+        var maxDrawdownPct = 0.0
+        val strategyMarkers = mutableListOf<StrategyTradeMarker>()
+
+        private fun currentEquity(price: Double): Double =
+            cashEquity + if (posSize != 0.0) posSize * (price - posAvgPrice) else 0.0
+
+        private fun closeCurrentPosition(exitPrice: Double, exitLabel: String) {
+            if (posSize == 0.0) return
+            val dir = if (posSize > 0.0) "LONG" else "SHORT"
+            val pnl = posSize * (exitPrice - posAvgPrice)
+            val notional = abs(posSize) * posAvgPrice
+            val pnlPct = if (notional > 1e-12) (pnl / notional) * 100.0 else 0.0
+            cashEquity += pnl
+            totalTrades++
+            if (pnl >= 0.0) {
+                winningTrades++
+                grossProfit += pnl
+            } else {
+                losingTrades++
+                grossLoss += abs(pnl)
+            }
+            strategyMarkers.add(
+                StrategyTradeMarker(
+                    barIndex = currentBar,
+                    price = exitPrice,
+                    direction = dir,
+                    isEntry = false,
+                    label = exitLabel.ifBlank { "Exit" },
+                    pnlUsd = pnl,
+                    pnlPct = pnlPct
+                )
+            )
+            val exitColor = if (pnl >= 0.0) Color(0xFF00E676) else Color(0xFFFF3B69)
+            val sign = if (pnl >= 0.0) "+" else ""
+            dynLabels.add(
+                DynLabel(
+                    x = currentBar,
+                    y = if (posSize > 0.0) highArr[currentBar] else lowArr[currentBar],
+                    text = "$exitLabel $sign${"%.1f".format(java.util.Locale.US, pnlPct)}%",
+                    style = if (posSize > 0.0) PineLabelStyle.LABEL_DOWN else PineLabelStyle.LABEL_UP,
+                    bgColor = exitColor,
+                    textColor = Color(0xFF090B10),
+                    size = PineTextSize.TINY,
+                    forceOverlay = true
+                )
+            )
+            posSize = 0.0
+            posAvgPrice = 0.0
+            openEntryId = ""
+            pendingSlPrice = Double.NaN
+            pendingTpPrice = Double.NaN
+        }
+
+        private fun checkIntraBarExits(barIdx: Int) {
+            if (posSize == 0.0) return
+            val hi = highArr[barIdx]
+            val lo = lowArr[barIdx]
+            if (posSize > 0.0) {
+                if (!pendingSlPrice.isNaN() && lo <= pendingSlPrice) {
+                    closeCurrentPosition(pendingSlPrice, "SL")
+                } else if (!pendingTpPrice.isNaN() && hi >= pendingTpPrice) {
+                    closeCurrentPosition(pendingTpPrice, "TP")
+                }
+            } else {
+                if (!pendingSlPrice.isNaN() && hi >= pendingSlPrice) {
+                    closeCurrentPosition(pendingSlPrice, "SL")
+                } else if (!pendingTpPrice.isNaN() && lo <= pendingTpPrice) {
+                    closeCurrentPosition(pendingTpPrice, "TP")
+                }
+            }
+        }
+
         fun run(
             scriptId: String,
             diagnostics: MutableList<PineDiagnostic>,
@@ -773,7 +878,14 @@ internal object PineV6BlockRuntime {
             try {
                 for (barIdx in 0 until n) {
                     currentBar = barIdx
+                    checkIntraBarExits(barIdx)
                     execBlock(program.statements, topScope)
+                    val eq = currentEquity(closeArr[barIdx])
+                    if (eq > peakEquity) peakEquity = eq
+                    if (peakEquity > 1e-12) {
+                        val dd = ((peakEquity - eq) / peakEquity) * 100.0
+                        if (dd > maxDrawdownPct) maxDrawdownPct = dd
+                    }
                 }
             } catch (e: PineRuntimeException) {
                 diagnostics.add(PineDiagnostic(e.lineNum, e.message ?: "Pine v6 runtime error", DiagnosticSeverity.ERROR))
@@ -819,6 +931,36 @@ internal object PineV6BlockRuntime {
                 )
             }
 
+            val strategySummary = if (program.isStrategy || totalTrades > 0 || strategyMarkers.isNotEmpty()) {
+                val finalEquity = if (totalTrades > 0) {
+                    cashEquity
+                } else {
+                    currentEquity(closeArr.lastOrNull() ?: 0.0)
+                }
+                val netProfit = finalEquity - program.initialCapital
+                val netProfitPct = if (program.initialCapital > 1e-12) (netProfit / program.initialCapital) * 100.0 else 0.0
+                val winRatePct = if (totalTrades > 0) (winningTrades.toDouble() / totalTrades.toDouble()) * 100.0 else 0.0
+                val profitFactor = when {
+                    grossLoss > 1e-9 -> grossProfit / grossLoss
+                    grossProfit > 0.0 -> 99.99
+                    else -> 0.0
+                }
+                StrategyBacktestSummary(
+                    initialCapital = program.initialCapital,
+                    netProfit = netProfit,
+                    netProfitPct = netProfitPct,
+                    winRatePct = winRatePct,
+                    profitFactor = profitFactor,
+                    maxDrawdownPct = maxDrawdownPct,
+                    totalTrades = totalTrades,
+                    winningTrades = winningTrades,
+                    losingTrades = losingTrades,
+                    trades = strategyMarkers.toList()
+                )
+            } else {
+                null
+            }
+
             return IndicatorRenderModel(
                 scriptId = scriptId,
                 scriptTitle = resolvedTitle,
@@ -831,6 +973,7 @@ internal object PineV6BlockRuntime {
                 alertTriggers = alerts,
                 diagnostics = diagnostics,
                 logs = logs,
+                strategySummary = strategySummary,
                 hasSubpane = subpanePlots.isNotEmpty()
             )
         }
@@ -1182,6 +1325,20 @@ internal object PineV6BlockRuntime {
             "timeframe.isintraday" -> PBool(timeframe.minutes < 1440)
             "math.pi" -> PNum(Math.PI)
             "math.e" -> PNum(Math.E)
+            "strategy.long" -> PStr("LONG")
+            "strategy.short" -> PStr("SHORT")
+            "strategy.cash" -> PStr("CASH")
+            "strategy.percent_of_equity" -> PStr("PERCENT")
+            "strategy.position_size" -> PNum(posSize)
+            "strategy.position_avg_price" -> if (posSize == 0.0) PNa else PNum(posAvgPrice)
+            "strategy.equity" -> PNum(currentEquity(closeArr[currentBar]))
+            "strategy.netprofit" -> PNum(cashEquity - program.initialCapital)
+            "strategy.closedtrades" -> PNum(totalTrades.toDouble())
+            "strategy.wintrades" -> PNum(winningTrades.toDouble())
+            "strategy.losstrades" -> PNum(losingTrades.toDouble())
+            "plot.style_histogram" -> PStr("plot.style_histogram")
+            "plot.style_circles" -> PStr("plot.style_circles")
+            "plot.style_line" -> PStr("plot.style_line")
             else -> null
         }
 
@@ -1313,6 +1470,7 @@ internal object PineV6BlockRuntime {
                 cleanTarget.startsWith("box.") -> evalBoxOp(cleanTarget, args, lineNum, scope)
                 cleanTarget.startsWith("label.") -> evalLabelOp(cleanTarget, args, lineNum, scope)
                 cleanTarget.startsWith("table.") -> evalTableOp(cleanTarget, args, lineNum, scope)
+                cleanTarget.startsWith("strategy.") -> evalStrategyOp(cleanTarget, args, lineNum, scope)
                 cleanTarget.startsWith("ta.") -> evalTaOp(cleanTarget, args, lineNum, scope, fullCallText)
                 cleanTarget.startsWith("math.") -> evalMathOp(cleanTarget, args, lineNum, scope)
                 cleanTarget.startsWith("str.") -> evalStrOp(cleanTarget, args, lineNum, scope)
@@ -1480,6 +1638,136 @@ internal object PineV6BlockRuntime {
                 val title = args.getOrNull(1)?.let { asString(evalExpr(it, lineNum, scope)) } ?: "Alert"
                 val msg = args.getOrNull(2)?.let { asString(evalExpr(it, lineNum, scope)) } ?: title
                 alerts.add(PineAlertTrigger(title, msg, currentBar, candles[currentBar].openTimeMs))
+            }
+            return PNa
+        }
+
+        // ── Strategy Execution (entry / close / exit) ────────────────────────
+
+        private fun parseNamedOrPosArgs(args: List<String>): Pair<List<String>, Map<String, String>> {
+            val positional = mutableListOf<String>()
+            val named = linkedMapOf<String, String>()
+            for (arg in args) {
+                val eq = PineInterpreter.findTopLevelOpStatic(arg, "=")
+                if (eq > 0 && !arg.contains("==") && !arg.contains("!=") && !arg.contains(">=") && !arg.contains("<=")) {
+                    named[arg.substring(0, eq).trim()] = arg.substring(eq + 1).trim()
+                } else {
+                    positional.add(arg.trim())
+                }
+            }
+            return positional to named
+        }
+
+        private fun evalStrategyOp(fn: String, args: List<String>, lineNum: Int, scope: ScopeFrame): PVal {
+            val (posArgs, namedArgs) = parseNamedOrPosArgs(args)
+            val whenExpr = namedArgs["when"]
+            if (whenExpr != null && !asBool(evalExpr(whenExpr, lineNum, scope))) {
+                return PNa
+            }
+
+            when (fn) {
+                "strategy.entry" -> {
+                    val idRaw = namedArgs["id"] ?: posArgs.getOrElse(0) { "\"Entry\"" }
+                    val dirRaw = namedArgs["direction"] ?: posArgs.getOrElse(1) { "strategy.long" }
+                    val id = asString(evalExpr(idRaw, lineNum, scope)).ifBlank { "Entry" }
+                    val dirStr = asString(evalExpr(dirRaw, lineNum, scope)).uppercase()
+                    val isLong = !dirStr.contains("SHORT")
+                    val targetDir = if (isLong) "LONG" else "SHORT"
+
+                    // Avoid duplicate pyramiding on same side
+                    if ((isLong && posSize > 0.0) || (!isLong && posSize < 0.0)) {
+                        return PNa
+                    }
+                    val fillPrice = closeArr[currentBar]
+                    if (fillPrice <= 0.0 || fillPrice.isNaN()) return PNa
+
+                    if (posSize != 0.0) {
+                        closeCurrentPosition(fillPrice, "Rev")
+                    }
+
+                    val qtyExpr = namedArgs["qty"] ?: posArgs.getOrNull(2)
+                    val explicitQty = qtyExpr?.let { asDouble(evalExpr(it, lineNum, scope)) }?.takeIf { !it.isNaN() && it > 0.0 }
+                    val eq = currentEquity(fillPrice).coerceAtLeast(1.0)
+                    val units = explicitQty ?: if (program.qtyTypeIsPercent) {
+                        (eq * (program.defaultQtyValue / 100.0)) / fillPrice
+                    } else {
+                        program.defaultQtyValue
+                    }
+
+                    posSize = if (isLong) units else -units
+                    posAvgPrice = fillPrice
+                    openEntryId = id
+                    pendingSlPrice = Double.NaN
+                    pendingTpPrice = Double.NaN
+
+                    strategyMarkers.add(
+                        StrategyTradeMarker(
+                            barIndex = currentBar,
+                            price = fillPrice,
+                            direction = targetDir,
+                            isEntry = true,
+                            label = id
+                        )
+                    )
+                    dynLabels.add(
+                        DynLabel(
+                            x = currentBar,
+                            y = if (isLong) lowArr[currentBar] else highArr[currentBar],
+                            text = if (isLong) "▲ $id" else "▼ $id",
+                            style = if (isLong) PineLabelStyle.LABEL_UP else PineLabelStyle.LABEL_DOWN,
+                            bgColor = if (isLong) Color(0xFF00E676) else Color(0xFFFF3B69),
+                            textColor = Color(0xFF090B10),
+                            size = PineTextSize.TINY,
+                            forceOverlay = true
+                        )
+                    )
+                }
+
+                "strategy.close" -> {
+                    val idRaw = namedArgs["id"] ?: posArgs.getOrNull(0)
+                    val targetId = idRaw?.let { asString(evalExpr(it, lineNum, scope)) }.orEmpty()
+                    if (posSize != 0.0 && (targetId.isBlank() || targetId == openEntryId)) {
+                        closeCurrentPosition(closeArr[currentBar], "Close")
+                    }
+                }
+
+                "strategy.close_all" -> {
+                    if (posSize != 0.0) {
+                        closeCurrentPosition(closeArr[currentBar], "CloseAll")
+                    }
+                }
+
+                "strategy.exit" -> {
+                    if (posSize == 0.0) return PNa
+                    val fromEntry = namedArgs["from_entry"]?.let { asString(evalExpr(it, lineNum, scope)) }
+                    if (!fromEntry.isNullOrBlank() && fromEntry != openEntryId) return PNa
+
+                    val limitExpr = namedArgs["limit"]
+                    val stopExpr = namedArgs["stop"]
+                    val profitExpr = namedArgs["profit"]
+                    val lossExpr = namedArgs["loss"]
+
+                    val tick = symbolMeta.minTick.coerceAtLeast(1e-6)
+                    if (limitExpr != null) {
+                        val lv = asDouble(evalExpr(limitExpr, lineNum, scope))
+                        if (!lv.isNaN()) pendingTpPrice = lv
+                    } else if (profitExpr != null) {
+                        val pts = asDouble(evalExpr(profitExpr, lineNum, scope))
+                        if (!pts.isNaN() && pts > 0.0) {
+                            pendingTpPrice = if (posSize > 0.0) posAvgPrice + pts * tick else posAvgPrice - pts * tick
+                        }
+                    }
+
+                    if (stopExpr != null) {
+                        val sv = asDouble(evalExpr(stopExpr, lineNum, scope))
+                        if (!sv.isNaN()) pendingSlPrice = sv
+                    } else if (lossExpr != null) {
+                        val pts = asDouble(evalExpr(lossExpr, lineNum, scope))
+                        if (!pts.isNaN() && pts > 0.0) {
+                            pendingSlPrice = if (posSize > 0.0) posAvgPrice - pts * tick else posAvgPrice + pts * tick
+                        }
+                    }
+                }
             }
             return PNa
         }
@@ -2419,6 +2707,50 @@ internal object PineV6BlockRuntime {
                     }
                     val d = res[0][currentBar]
                     if (d.isNaN()) PNa else PNum(d)
+                }
+                "ta.donchian" -> {
+                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                        val len = asDouble(evalExpr(args.getOrElse(0) { "20" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
+                        val (m, u, l) = PineTechnicalLib.donchianChannels(highArr, lowArr, len)
+                        listOf(m, u, l)
+                    }
+                    PTuple(res.map { arr -> val d = arr[currentBar]; if (d.isNaN()) PNa else PNum(d) })
+                }
+                "ta.cmf" -> {
+                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                        val len = asDouble(evalExpr(args.getOrElse(0) { "20" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
+                        listOf(PineTechnicalLib.cmf(highArr, lowArr, closeArr, volArr, len))
+                    }
+                    val d = res[0][currentBar]
+                    if (d.isNaN()) PNa else PNum(d)
+                }
+                "ta.adl" -> {
+                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                        listOf(PineTechnicalLib.adl(highArr, lowArr, closeArr, volArr))
+                    }
+                    val d = res[0][currentBar]
+                    if (d.isNaN()) PNa else PNum(d)
+                }
+                "ta.ao" -> {
+                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                        val fast = asDouble(evalExpr(args.getOrElse(0) { "5" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
+                        val slow = asDouble(evalExpr(args.getOrElse(1) { "34" }, lineNum, topScope)).roundToInt().coerceAtLeast(2)
+                        listOf(PineTechnicalLib.awesomeOscillator(highArr, lowArr, fast, slow))
+                    }
+                    val d = res[0][currentBar]
+                    if (d.isNaN()) PNa else PNum(d)
+                }
+                "ta.squeeze" -> {
+                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                        val bbLen = asDouble(evalExpr(args.getOrElse(0) { "20" }, lineNum, topScope)).roundToInt().coerceAtLeast(2)
+                        val bbMult = asDouble(evalExpr(args.getOrElse(1) { "2.0" }, lineNum, topScope))
+                        val kcLen = asDouble(evalExpr(args.getOrElse(2) { "20" }, lineNum, topScope)).roundToInt().coerceAtLeast(2)
+                        val kcMult = asDouble(evalExpr(args.getOrElse(3) { "1.5" }, lineNum, topScope))
+                        val (mom, sqz) = PineTechnicalLib.bollingerSqueeze(highArr, lowArr, closeArr, bbLen, bbMult, kcLen, kcMult)
+                        val sqzArr = DoubleArray(n) { i -> if (sqz[i]) 1.0 else 0.0 }
+                        listOf(mom, sqzArr)
+                    }
+                    PTuple(res.map { arr -> val d = arr[currentBar]; if (d.isNaN()) PNa else PNum(d) })
                 }
                 else -> PNa
             }

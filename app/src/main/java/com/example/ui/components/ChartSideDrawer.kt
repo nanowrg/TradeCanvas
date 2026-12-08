@@ -32,6 +32,8 @@ import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.ContentCopy
+import androidx.compose.material.icons.rounded.ContentPaste
 import androidx.compose.material.icons.rounded.DeleteSweep
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.LockOpen
@@ -65,7 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -113,10 +117,14 @@ fun ChartSideDrawer(
     onApplyIndicatorTemplate: (IndicatorTemplate) -> Unit = {},
     onSaveIndicatorTemplate: (String) -> Unit = {},
     onDeleteIndicatorTemplate: (String) -> Unit = {},
+    onExportIndicatorTemplates: () -> String = { "[]" },
+    onImportIndicatorTemplates: (String) -> Unit = {},
+    onNotifyMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val clipboard = LocalClipboardManager.current
     var favOnly by remember { mutableStateOf(false) }
     var toolCategory by remember { mutableStateOf<DrawingToolCategory?>(null) }
     var toolSearch by remember { mutableStateOf("") }
@@ -701,17 +709,57 @@ fun ChartSideDrawer(
                                     )
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .testTag("save_indicator_combo_btn")
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(palette.card)
-                                            .border(1.dp, palette.border, RoundedCornerShape(6.dp))
-                                            .clickable { isSavingCombo = !isSavingCombo }
-                                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
-                                        Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(12.dp))
-                                        Spacer(Modifier.width(3.dp))
-                                        Text(strings.indSaveComboBtn, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textPrimary)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .testTag("drawer_export_templates_btn")
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(palette.card)
+                                                .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    val json = onExportIndicatorTemplates()
+                                                    clipboard.setText(AnnotatedString(json))
+                                                    onNotifyMessage(strings.backupCopiedMsg)
+                                                }
+                                                .padding(horizontal = 5.dp, vertical = 3.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = strings.exportTemplatesBtn, tint = palette.textSecondary, modifier = Modifier.size(11.dp))
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .testTag("drawer_import_templates_btn")
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(palette.card)
+                                                .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                                    if (clip.isBlank()) {
+                                                        onNotifyMessage(strings.backupInvalidMsg)
+                                                    } else {
+                                                        onImportIndicatorTemplates(clip)
+                                                    }
+                                                }
+                                                .padding(horizontal = 5.dp, vertical = 3.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.ContentPaste, contentDescription = strings.importTemplatesBtn, tint = palette.textSecondary, modifier = Modifier.size(11.dp))
+                                        }
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .testTag("save_indicator_combo_btn")
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(palette.card)
+                                                .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                                .clickable { isSavingCombo = !isSavingCombo }
+                                                .padding(horizontal = 6.dp, vertical = 3.dp)
+                                        ) {
+                                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(12.dp))
+                                            Spacer(Modifier.width(3.dp))
+                                            Text(strings.indSaveComboBtn, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textPrimary)
+                                        }
                                     }
                                 }
                                 if (isSavingCombo) {

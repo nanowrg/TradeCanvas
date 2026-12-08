@@ -109,6 +109,12 @@ interface DrawingDao {
     @Query("SELECT * FROM chart_drawings WHERE exchange = :exchange AND symbol = :symbol ORDER BY zOrder ASC, createdAtMs ASC")
     fun observeDrawings(exchange: String, symbol: String): Flow<List<ChartDrawingEntity>>
 
+    @Query("SELECT * FROM chart_drawings WHERE symbol = :symbol ORDER BY zOrder ASC, createdAtMs ASC")
+    fun observeDrawingsBySymbol(symbol: String): Flow<List<ChartDrawingEntity>>
+
+    @Query("SELECT * FROM chart_drawings WHERE symbol = :symbol ORDER BY zOrder ASC, createdAtMs ASC")
+    suspend fun getDrawingsBySymbol(symbol: String): List<ChartDrawingEntity>
+
     @Query("SELECT * FROM chart_drawings ORDER BY zOrder ASC, createdAtMs ASC")
     suspend fun getAll(): List<ChartDrawingEntity>
 
