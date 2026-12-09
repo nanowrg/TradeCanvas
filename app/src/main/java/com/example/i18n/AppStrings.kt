@@ -668,6 +668,28 @@ sealed interface AppStrings {
     val aiQuickPromptLevels: String
     val aiQuickPromptIndicators: String
     val aiQuickPromptRisk: String
+    // AI Assistant (Gemini) - Module 2 (Pine Script Copilot)
+    val copilotTitle: String
+    val copilotBtnDesc: String
+    val copilotEmptyHint: String
+    val copilotPromptHint: String
+    val copilotSendDesc: String
+    val copilotPublishBtn: String
+    val copilotFixErrorsBtn: String
+    val copilotSaveDraftBtn: String
+    val copilotDraftSavedMsg: String
+    val copilotDraftBadge: String
+    val copilotPublishSuccessMsg: String
+    val copilotErrorsTitle: String
+    val copilotQuotaDraftNotice: String
+    val copilotNetworkDraftNotice: String
+    val copilotCodeReadyBadge: String
+    val copilotEditManualBtn: String
+    val copilotThinkingMsg: String
+    val copilotQuickEma: String
+    val copilotQuickRsi: String
+    val copilotQuickStrategy: String
+    val copilotQuickBreakout: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1284,6 +1306,28 @@ object SpanishStrings : AppStrings {
     override val aiQuickPromptLevels = "Soportes y niveles"
     override val aiQuickPromptIndicators = "Confluencia indicadores"
     override val aiQuickPromptRisk = "Escenarios y riesgo"
+    // AI Assistant (Gemini) - Module 2 (Pine Script Copilot)
+    override val copilotTitle = "Copiloto Pine v6 (Gemini)"
+    override val copilotBtnDesc = "Copiloto IA de scripts"
+    override val copilotEmptyHint = "Describe el indicador o estrategia paso a paso (ej. cruce de EMAs, RSI, bandas o estrategia con TP/SL)."
+    override val copilotPromptHint = "Describe o mejora tu script…"
+    override val copilotSendDesc = "Enviar al copiloto"
+    override val copilotPublishBtn = "Publicar"
+    override val copilotFixErrorsBtn = "Corregir errores"
+    override val copilotSaveDraftBtn = "Guardar como borrador"
+    override val copilotDraftSavedMsg = "Borrador e historial guardados para retomar luego"
+    override val copilotDraftBadge = "Borrador"
+    override val copilotPublishSuccessMsg = "Script compilado y aplicado en vista previa"
+    override val copilotErrorsTitle = "Errores de validación/compilación"
+    override val copilotQuotaDraftNotice = "Cuota de Gemini agotada (429). Guarda como borrador para retomar la autocorrección más tarde sin perder el progreso."
+    override val copilotNetworkDraftNotice = "Error de red con Gemini. Guarda como borrador para retomar la autocorrección más tarde."
+    override val copilotCodeReadyBadge = "Código generado listo para publicar"
+    override val copilotEditManualBtn = "Editar código"
+    override val copilotThinkingMsg = "Generando script Pine v6…"
+    override val copilotQuickEma = "Cruce EMA 9/21 + alertas"
+    override val copilotQuickRsi = "RSI 14 zonas 70/30"
+    override val copilotQuickStrategy = "Estrategia EMA + RSI"
+    override val copilotQuickBreakout = "Canales Donchian 20"
 }
 
 object EnglishStrings : AppStrings {
@@ -1900,6 +1944,28 @@ object EnglishStrings : AppStrings {
     override val aiQuickPromptLevels = "Key levels"
     override val aiQuickPromptIndicators = "Indicator confluence"
     override val aiQuickPromptRisk = "Scenarios & risk"
+    // AI Assistant (Gemini) - Module 2 (Pine Script Copilot)
+    override val copilotTitle = "Pine v6 Copilot (Gemini)"
+    override val copilotBtnDesc = "AI Script Copilot"
+    override val copilotEmptyHint = "Describe your indicator or strategy step by step (e.g., EMA crosses, RSI zones, or backtestable strategy)."
+    override val copilotPromptHint = "Describe or refine script…"
+    override val copilotSendDesc = "Send to Copilot"
+    override val copilotPublishBtn = "Publish"
+    override val copilotFixErrorsBtn = "Fix errors"
+    override val copilotSaveDraftBtn = "Save as draft"
+    override val copilotDraftSavedMsg = "Draft & chat saved to resume later"
+    override val copilotDraftBadge = "Draft"
+    override val copilotPublishSuccessMsg = "Script validated & opened in preview"
+    override val copilotErrorsTitle = "Validation / compiler errors"
+    override val copilotQuotaDraftNotice = "Gemini quota exceeded (429). Save as draft to resume auto-fixing later without losing progress."
+    override val copilotNetworkDraftNotice = "Network error contacting Gemini. Save as draft to resume auto-fixing later."
+    override val copilotCodeReadyBadge = "Generated code ready to publish"
+    override val copilotEditManualBtn = "Edit code"
+    override val copilotThinkingMsg = "Generating Pine v6 script…"
+    override val copilotQuickEma = "EMA 9/21 cross + alerts"
+    override val copilotQuickRsi = "RSI 14 zones 70/30"
+    override val copilotQuickStrategy = "EMA + RSI Strategy"
+    override val copilotQuickBreakout = "Donchian 20 Breakout"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

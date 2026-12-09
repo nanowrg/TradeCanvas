@@ -131,6 +131,8 @@ import com.example.ui.components.DrawingPlacementBanner
 import com.example.ui.components.DrawingQuickEditBar
 import com.example.ui.components.DrawingTemplatesDialog
 import com.example.ui.components.FloatingFavoriteDrawingRail
+import com.example.ui.components.PineCopilotCallbacks
+import com.example.ui.components.PineCopilotUiState
 import com.example.ui.components.PineStudioOpenMode
 import com.example.ui.components.PineStudioSheet
 import com.example.ui.components.ReplayControlBar
@@ -1692,7 +1694,35 @@ private fun DrawerSheetContent(
             candles = uiState.visibleCandles,
             h1Candles = uiState.h1Candles,
             symbolMeta = uiState.activeSymbolMeta,
-            timeframe = uiState.prefs.activeTimeframe
+            timeframe = uiState.prefs.activeTimeframe,
+            copilotState = PineCopilotUiState(
+                hasActiveGeminiKey = uiState.hasActiveGeminiKey,
+                activeScriptId = uiState.activeCopilotScriptId,
+                messages = uiState.copilotMessages,
+                generatedCode = uiState.copilotGeneratedCode,
+                pendingErrors = uiState.copilotPendingErrors,
+                isLoading = uiState.isCopilotLoading,
+                errorMessage = uiState.copilotErrorMessage,
+                showSaveDraftOption = uiState.copilotShowSaveDraftOption,
+                draftWithErrorIds = uiState.copilotDraftWithErrorsIds
+            ),
+            copilotCallbacks = PineCopilotCallbacks(
+                onOpenCopilot = { sid, sTitle, sCode -> vm.openScriptCopilot(sid, sTitle, sCode) },
+                onCloseCopilot = { sid, sTitle, sCode -> vm.closeScriptCopilot(sid, sTitle, sCode) },
+                onSyncManualCode = { sid, sTitle, sCode -> vm.syncCopilotManualCode(sid, sTitle, sCode) },
+                onSendPrompt = { sid, sTitle, sCode, prompt -> vm.sendCopilotPrompt(sid, sTitle, sCode, prompt) },
+                onRequestAutoFix = { sid, sTitle, sCode -> vm.requestCopilotAutoFix(sid, sTitle, sCode) },
+                onPublishScript = { sid, sTitle, code, existing, onOk ->
+                    vm.publishCopilotScript(sid, sTitle, code, existing, onOk)
+                },
+                onSaveDraftWithErrors = { sid, sTitle, code, existing, onSaved ->
+                    vm.saveCopilotDraftWithErrors(sid, sTitle, code, existing, onSaved)
+                },
+                onClearSession = { sid -> vm.clearCopilotSession(sid) }
+            ),
+            onCreateUserPineScriptWithId = { name, code, explicitId ->
+                vm.createUserPineScript(name, code, explicitId = explicitId)
+            }
         )
         ActiveDrawer.ALERTS -> AlertsSheet(
             symbolMeta = uiState.activeSymbolMeta,
