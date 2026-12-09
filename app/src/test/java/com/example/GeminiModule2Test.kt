@@ -400,4 +400,112 @@ class GeminiModule2Test {
         composeRule.onNodeWithTag("copilot_error_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("copilot_fix_errors_button").assertIsDisplayed()
     }
+
+    @Test
+    fun wizardAndEdit_blockInvalidManualCode_andFixWithAiButtonAutoCorrects() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val vm = ViewModelProvider(composeRule.activity)[TerminalViewModel::class.java]
+        vm.deleteGeminiApiKey()
+        GeminiKeyStore(context).deleteApiKey()
+        composeRule.waitForIdle()
+
+        // 1. Enter Create Step 2 with INACTIVE Gemini key & enter broken Pine code manually
+        composeRule.onNodeWithTag("nav_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("menu_pine_studio_tile").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_hub_add_new_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_wizard_name_input").performTextInput("Manual Broken Fix")
+        composeRule.onNodeWithTag("pine_wizard_step1_next").performClick()
+        composeRule.waitForIdle()
+
+        val brokenCode = "//@version=6\nindicator(\"Manual Broken\", overlay=true)\nx = ta.unknown_fn(close, 10)\nplot(x)"
+        composeRule.onNodeWithTag("pine_wizard_code_input").performTextInput(brokenCode)
+        composeRule.waitForIdle()
+
+        // Press Siguiente -> MUST block save/apply, show error panel, and keep AI buttons hidden
+        composeRule.onNodeWithTag("pine_wizard_step2_finish").performClick()
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("pine_wizard_error_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_wizard_fix_with_ai_btn").assertDoesNotExist()
+        composeRule.onNodeWithTag("pine_wizard_open_ai_chat_btn").assertDoesNotExist()
+        assertFalse(
+            "Broken script must NOT be applied or saved to chart",
+            vm.pineScripts.value.any { it.title == "Manual Broken Fix" }
+        )
+
+        // 2. Activate Gemini Key & configure mock HTTP auto-fix
+        vm.saveGeminiApiKey("AIzaSyManualFixBridgeTestKey999")
+        composeRule.waitForIdle()
+
+        val fixCalls = AtomicInteger(0)
+        var capturedFixPrompt = ""
+        val mockHttp = OkHttpClient.Builder()
+            .addInterceptor(Interceptor { chain ->
+                fixCalls.incrementAndGet()
+                val req = chain.request()
+                val buf = Buffer()
+                req.body?.writeTo(buf)
+                val bodyJson = JSONObject(buf.readUtf8())
+                val contents = bodyJson.getJSONArray("contents")
+                capturedFixPrompt = contents.getJSONObject(contents.length() - 1)
+                    .getJSONArray("parts")
+                    .getJSONObject(0)
+                    .getString("text")
+                val fixedReply = """
+                    Corregido:
+                    ```pine
+                    //@version=6
+                    indicator("Manual Broken Fix", overlay=true)
+                    x = ta.ema(close, 10)
+                    plot(x, title="EMA 10", color=#00E676)
+                    ```
+                """.trimIndent()
+                val respJson = JSONObject().put(
+                    "candidates",
+                    org.json.JSONArray().put(
+                        JSONObject().put(
+                            "content",
+                            JSONObject().put(
+                                "parts",
+                                org.json.JSONArray().put(JSONObject().put("text", fixedReply))
+                            )
+                        )
+                    )
+                ).toString()
+                Response.Builder()
+                    .request(req)
+                    .protocol(Protocol.HTTP_1_1)
+                    .code(200)
+                    .message("OK")
+                    .body(respJson.toResponseBody("application/json".toMediaType()))
+                    .build()
+            })
+            .build()
+        vm.geminiRepository = GeminiRepository(httpClient = mockHttp)
+
+        // Tap Siguiente again -> blocks & now offers "Corregir con IA" + "Abrir chat IA"
+        composeRule.onNodeWithTag("pine_wizard_step2_finish").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_wizard_error_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_wizard_open_ai_chat_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_wizard_fix_with_ai_btn").assertIsDisplayed().performClick()
+
+        waitUntilCondition { !vm.uiState.value.isCopilotLoading && fixCalls.get() >= 1 }
+        assertTrue(capturedFixPrompt.contains("ta.unknown_fn"))
+
+        // Switch back to editor or close Copilot -> fixed code is in editor -> Siguiente now succeeds cleanly!
+        composeRule.onNodeWithTag("copilot_manual_edit_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_wizard_step2_finish").performClick()
+
+        waitUntilCondition {
+            vm.pineScripts.value.any { !it.isBuiltIn && it.title == "Manual Broken Fix" }
+        }
+        val created = vm.pineScripts.value.first { !it.isBuiltIn && it.title == "Manual Broken Fix" }
+        assertTrue(created.isActive)
+        assertTrue(created.sourceCode.contains("ta.ema(close, 10)"))
+    }
 }

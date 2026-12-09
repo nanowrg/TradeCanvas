@@ -106,6 +106,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.data.local.LocalBackupManager
 import com.example.data.local.PineScriptEntity
+import com.example.data.repository.PineCopilotEngine
 import com.example.engine.pine.DiagnosticSeverity
 import com.example.engine.pine.IndicatorRenderModel
 import com.example.engine.pine.PineCodeUtils
@@ -132,6 +133,7 @@ import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.WarnOrange
+import androidx.compose.material.icons.rounded.Warning
 import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
@@ -300,6 +302,10 @@ fun PineStudioSheet(
                     scriptId = wizardScriptId,
                     scriptName = wizardName.trim().ifBlank { "Mi Script Pine" },
                     code = wizardCode,
+                    candles = candles,
+                    h1Candles = h1Candles,
+                    symbolMeta = symbolMeta,
+                    timeframe = timeframe,
                     copilotState = copilotState,
                     copilotCallbacks = copilotCallbacks,
                     onCodeChange = { wizardCode = it },
@@ -735,6 +741,10 @@ private fun PineAddWizardStep2Code(
     scriptId: String,
     scriptName: String,
     code: String,
+    candles: List<Candle> = emptyList(),
+    h1Candles: List<Candle> = emptyList(),
+    symbolMeta: SymbolMeta? = null,
+    timeframe: Timeframe = Timeframe.M5,
     copilotState: PineCopilotUiState = PineCopilotUiState(),
     copilotCallbacks: PineCopilotCallbacks = PineCopilotCallbacks(),
     onCodeChange: (String) -> Unit,
@@ -750,6 +760,7 @@ private fun PineAddWizardStep2Code(
     var tfv by remember(scriptId) { mutableStateOf(TextFieldValue(code, TextRange(code.length))) }
     var showCopilot by remember(scriptId) { mutableStateOf(false) }
     var lastAppliedCopilotCode by remember(scriptId) { mutableStateOf("") }
+    var wizardValidationErrors by remember(scriptId) { mutableStateOf<List<String>>(emptyList()) }
 
     if (tfv.text != code) {
         tfv = TextFieldValue(code, TextRange(code.length))
@@ -767,6 +778,7 @@ private fun PineAddWizardStep2Code(
             lastAppliedCopilotCode = gen
             if (gen != tfv.text) {
                 tfv = TextFieldValue(gen, TextRange(gen.length))
+                wizardValidationErrors = emptyList()
                 onCodeChange(gen)
             }
         }
@@ -801,6 +813,7 @@ private fun PineAddWizardStep2Code(
                             copilotCallbacks.onCloseCopilot(scriptId, scriptName, tfv.text)
                             showCopilot = false
                         } else {
+                            wizardValidationErrors = emptyList()
                             copilotCallbacks.onOpenCopilot(scriptId, scriptName, tfv.text)
                             showCopilot = true
                         }
@@ -822,6 +835,7 @@ private fun PineAddWizardStep2Code(
                     val formatted = PineCodeUtils.formatPineCode(tfv.text)
                     tfv = TextFieldValue(formatted, TextRange(formatted.length))
                     lastAppliedCopilotCode = formatted
+                    wizardValidationErrors = emptyList()
                     onCodeChange(formatted)
                     copilotCallbacks.onSyncManualCode(scriptId, scriptName, formatted)
                     onNotifyMessage(strings.pineEditorFormattedMsg)
@@ -880,7 +894,7 @@ private fun PineAddWizardStep2Code(
                             }
                         },
                         onFixErrors = {
-                            copilotCallbacks.onRequestAutoFix(scriptId, scriptName, tfv.text)
+                            copilotCallbacks.onRequestAutoFix(scriptId, scriptName, tfv.text, copilotState.pendingErrors)
                         },
                         onSaveDraftWithErrors = {
                             copilotCallbacks.onSaveDraftWithErrors(scriptId, scriptName, tfv.text, null) {
@@ -916,6 +930,7 @@ private fun PineAddWizardStep2Code(
                             } else {
                                 tfv = TextFieldValue(clip, TextRange(clip.length))
                                 lastAppliedCopilotCode = clip
+                                wizardValidationErrors = emptyList()
                                 onCodeChange(clip)
                                 copilotCallbacks.onSyncManualCode(scriptId, scriptName, clip)
                             }
@@ -955,6 +970,7 @@ private fun PineAddWizardStep2Code(
                                         .clickable {
                                             tfv = TextFieldValue(snip.source, TextRange(snip.source.length))
                                             lastAppliedCopilotCode = snip.source
+                                            wizardValidationErrors = emptyList()
                                             onCodeChange(snip.source)
                                             copilotCallbacks.onSyncManualCode(scriptId, scriptName, snip.source)
                                         }
@@ -969,6 +985,9 @@ private fun PineAddWizardStep2Code(
                     PineCodeEditorWithGutter(
                         value = tfv,
                         onValueChange = { next ->
+                            if (next.text != tfv.text) {
+                                wizardValidationErrors = emptyList()
+                            }
                             tfv = next
                             lastAppliedCopilotCode = next.text
                             onCodeChange(next.text)
@@ -982,11 +1001,35 @@ private fun PineAddWizardStep2Code(
                             .fillMaxWidth()
                     )
 
+                    if (wizardValidationErrors.isNotEmpty()) {
+                        PineValidationBlockedErrorCard(
+                            errors = wizardValidationErrors,
+                            hasActiveGeminiKey = copilotState.hasActiveGeminiKey,
+                            isCopilotLoading = copilotState.isLoading,
+                            onFixWithAi = {
+                                val errs = wizardValidationErrors
+                                copilotCallbacks.onOpenCopilot(scriptId, scriptName, tfv.text)
+                                showCopilot = true
+                                wizardValidationErrors = emptyList()
+                                copilotCallbacks.onRequestAutoFix(scriptId, scriptName, tfv.text, errs)
+                            },
+                            onOpenAiChat = {
+                                copilotCallbacks.onOpenCopilot(scriptId, scriptName, tfv.text)
+                                showCopilot = true
+                                wizardValidationErrors = emptyList()
+                            },
+                            panelTag = "pine_wizard_error_panel",
+                            fixBtnTag = "pine_wizard_fix_with_ai_btn",
+                            openChatBtnTag = "pine_wizard_open_ai_chat_btn"
+                        )
+                    }
+
                     PineQuickTokensBar(
                         onInsertToken = { tok ->
                             val next = insertPineTokenAtSelection(tfv, tok.insertText)
                             tfv = next
                             lastAppliedCopilotCode = next.text
+                            wizardValidationErrors = emptyList()
                             onCodeChange(next.text)
                             copilotCallbacks.onSyncManualCode(scriptId, scriptName, next.text)
                         }
@@ -1009,7 +1052,31 @@ private fun PineAddWizardStep2Code(
                 Text(strings.pineWizardBackBtn, color = palette.textSecondary)
             }
             Button(
-                onClick = onSaveAndFinish,
+                onClick = {
+                    val currentText = tfv.text.trim()
+                    if (currentText.isEmpty()) {
+                        wizardValidationErrors = emptyList()
+                        onSaveAndFinish()
+                    } else {
+                        val report = PineCopilotEngine.validatePineScript(
+                            scriptId = scriptId,
+                            title = scriptName,
+                            sourceCode = tfv.text,
+                            candles = candles.takeLast(160),
+                            h1Candles = h1Candles.takeLast(80),
+                            symbolMeta = symbolMeta,
+                            timeframe = timeframe
+                        )
+                        if (report.isValid) {
+                            wizardValidationErrors = emptyList()
+                            onCodeChange(report.normalizedCode)
+                            onSaveAndFinish()
+                        } else {
+                            wizardValidationErrors = report.formattedErrors
+                            onNotifyMessage(strings.copilotBlockedApplyMsg)
+                        }
+                    }
+                },
                 colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
                 modifier = Modifier
                     .weight(0.64f)
@@ -1410,6 +1477,7 @@ private fun PineFullscreenEditorScreen(
     val previewOverrides = remember(script.id) { mutableStateMapOf<String, String>() }
     var showCopilot by remember(script.id) { mutableStateOf(false) }
     var lastAppliedCopilotCode by remember(script.id) { mutableStateOf(script.sourceCode) }
+    var editorValidationErrors by remember(script.id) { mutableStateOf<List<String>>(emptyList()) }
 
     LaunchedEffect(copilotState.hasActiveGeminiKey) {
         if (!copilotState.hasActiveGeminiKey && showCopilot) {
@@ -1433,6 +1501,7 @@ private fun PineFullscreenEditorScreen(
                 tfv = TextFieldValue(gen, TextRange(gen.length))
                 validationMessage = null
                 validationHasError = false
+                editorValidationErrors = emptyList()
             }
         }
     }
@@ -1488,6 +1557,7 @@ private fun PineFullscreenEditorScreen(
 
     fun setCodeText(nextText: String, cursorPos: Int = nextText.length) {
         lastAppliedCopilotCode = nextText
+        editorValidationErrors = emptyList()
         tfv = TextFieldValue(nextText, TextRange(cursorPos.coerceIn(0, nextText.length)))
         copilotCallbacks.onSyncManualCode(script.id, title, nextText)
     }
@@ -1534,6 +1604,7 @@ private fun PineFullscreenEditorScreen(
                             copilotCallbacks.onCloseCopilot(script.id, title, code)
                             showCopilot = false
                         } else {
+                            editorValidationErrors = emptyList()
                             copilotCallbacks.onOpenCopilot(script.id, title, code)
                             showCopilot = true
                         }
@@ -1653,14 +1724,24 @@ private fun PineFullscreenEditorScreen(
                     .background(palette.accentDim)
                     .border(1.dp, palette.accent, RoundedCornerShape(8.dp))
                     .clickable {
-                        val res = validator.analyzeOnly(code)
-                        val firstErr = res.diagnostics.firstOrNull { it.severity == DiagnosticSeverity.ERROR }
-                        if (firstErr == null) {
+                        val report = PineCopilotEngine.validatePineScript(
+                            scriptId = script.id,
+                            title = title,
+                            sourceCode = code,
+                            candles = effectiveCandles.takeLast(160),
+                            h1Candles = h1Candles.takeLast(80),
+                            symbolMeta = effectiveMeta,
+                            timeframe = timeframe,
+                            interpreter = validator
+                        )
+                        if (report.isValid) {
                             validationHasError = false
                             validationMessage = strings.pineValidateOkMsg
+                            editorValidationErrors = emptyList()
                         } else {
                             validationHasError = true
-                            validationMessage = "L${firstErr.line}: ${firstErr.message}"
+                            validationMessage = report.formattedErrors.firstOrNull()
+                            editorValidationErrors = report.formattedErrors
                         }
                     }
                     .padding(horizontal = 9.dp, vertical = 5.dp)
@@ -1808,6 +1889,8 @@ private fun PineFullscreenEditorScreen(
                                 if (next.text != code) {
                                     pushUndo(code)
                                     validationMessage = null
+                                    validationHasError = false
+                                    editorValidationErrors = emptyList()
                                 }
                                 tfv = next
                                 lastAppliedCopilotCode = next.text
@@ -1836,13 +1919,14 @@ private fun PineFullscreenEditorScreen(
                                 tfv = TextFieldValue(savedEntity.sourceCode, TextRange(savedEntity.sourceCode.length))
                                 validationMessage = strings.copilotPublishSuccessMsg
                                 validationHasError = false
+                                editorValidationErrors = emptyList()
                                 showCopilot = false
                                 editorTab = PineEditorSubTab.CODE
                                 livePreviewEnabled = true
                             }
                         },
                         onFixErrors = {
-                            copilotCallbacks.onRequestAutoFix(script.id, title, code)
+                            copilotCallbacks.onRequestAutoFix(script.id, title, code, copilotState.pendingErrors)
                         },
                         onSaveDraftWithErrors = {
                             copilotCallbacks.onSaveDraftWithErrors(script.id, title, code, script) {
@@ -1896,6 +1980,8 @@ private fun PineFullscreenEditorScreen(
                                     if (next.text != code) {
                                         pushUndo(code)
                                         validationMessage = null
+                                        validationHasError = false
+                                        editorValidationErrors = emptyList()
                                     }
                                     tfv = next
                                     lastAppliedCopilotCode = next.text
@@ -1911,6 +1997,30 @@ private fun PineFullscreenEditorScreen(
                                 .padding(horizontal = 10.dp, vertical = 6.dp)
                         )
 
+                        if (!script.isBuiltIn && editorValidationErrors.isNotEmpty()) {
+                            PineValidationBlockedErrorCard(
+                                errors = editorValidationErrors,
+                                hasActiveGeminiKey = copilotState.hasActiveGeminiKey,
+                                isCopilotLoading = copilotState.isLoading,
+                                onFixWithAi = {
+                                    val errs = editorValidationErrors
+                                    copilotCallbacks.onOpenCopilot(script.id, title, code)
+                                    showCopilot = true
+                                    editorValidationErrors = emptyList()
+                                    copilotCallbacks.onRequestAutoFix(script.id, title, code, errs)
+                                },
+                                onOpenAiChat = {
+                                    copilotCallbacks.onOpenCopilot(script.id, title, code)
+                                    showCopilot = true
+                                    editorValidationErrors = emptyList()
+                                },
+                                panelTag = "pine_editor_error_panel",
+                                fixBtnTag = "pine_editor_fix_with_ai_btn",
+                                openChatBtnTag = "pine_editor_open_ai_chat_btn",
+                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                            )
+                        }
+
                         if (!script.isBuiltIn) {
                             PineQuickTokensBar(
                                 onInsertToken = { tok ->
@@ -1919,6 +2029,8 @@ private fun PineFullscreenEditorScreen(
                                     tfv = next
                                     lastAppliedCopilotCode = next.text
                                     validationMessage = null
+                                    validationHasError = false
+                                    editorValidationErrors = emptyList()
                                     copilotCallbacks.onSyncManualCode(script.id, title, next.text)
                                 },
                                 modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
@@ -1938,7 +2050,29 @@ private fun PineFullscreenEditorScreen(
         ) {
             if (!script.isBuiltIn) {
                 Button(
-                    onClick = { onUpdateAndExit(title, code) },
+                    onClick = {
+                        val report = PineCopilotEngine.validatePineScript(
+                            scriptId = script.id,
+                            title = title,
+                            sourceCode = code,
+                            candles = effectiveCandles.takeLast(160),
+                            h1Candles = h1Candles.takeLast(80),
+                            symbolMeta = effectiveMeta,
+                            timeframe = timeframe,
+                            interpreter = validator
+                        )
+                        if (report.isValid) {
+                            editorValidationErrors = emptyList()
+                            validationMessage = null
+                            validationHasError = false
+                            onUpdateAndExit(title, report.normalizedCode)
+                        } else {
+                            editorValidationErrors = report.formattedErrors
+                            validationHasError = true
+                            validationMessage = strings.copilotBlockedApplyMsg
+                            onNotifyMessage(strings.copilotBlockedApplyMsg)
+                        }
+                    },
                     colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -3126,3 +3260,128 @@ private fun PineInputRow(
         }
     }
 }
+
+@Composable
+private fun PineValidationBlockedErrorCard(
+    errors: List<String>,
+    hasActiveGeminiKey: Boolean,
+    isCopilotLoading: Boolean,
+    onFixWithAi: () -> Unit,
+    onOpenAiChat: () -> Unit,
+    panelTag: String,
+    fixBtnTag: String,
+    openChatBtnTag: String,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(12.dp))
+            .background(BearRed.copy(alpha = 0.11f))
+            .border(1.dp, BearRed.copy(alpha = 0.55f), RoundedCornerShape(12.dp))
+            .padding(10.dp)
+            .testTag(panelTag),
+        verticalArrangement = Arrangement.spacedBy(6.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Icon(
+                imageVector = Icons.Rounded.Warning,
+                contentDescription = strings.copilotErrorsTitle,
+                tint = BearRed,
+                modifier = Modifier.size(16.dp)
+            )
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = strings.copilotErrorsTitle,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BearRed,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = strings.copilotBlockedApplyMsg,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary
+                )
+            }
+        }
+
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+            errors.take(4).forEach { err ->
+                Text(
+                    text = "• $err",
+                    style = MaterialTheme.typography.labelSmall.copy(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 10.5.sp
+                    ),
+                    color = palette.textPrimary
+                )
+            }
+        }
+
+        if (hasActiveGeminiKey) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onFixWithAi,
+                    enabled = !isCopilotLoading,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = WarnOrange,
+                        contentColor = palette.bgVoid
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag(fixBtnTag)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.AutoFixHigh,
+                        contentDescription = strings.copilotFixWithAiBtn,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = strings.copilotFixWithAiBtn,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onOpenAiChat,
+                    enabled = !isCopilotLoading,
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag(openChatBtnTag)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.AutoAwesome,
+                        contentDescription = strings.copilotOpenChatBtn,
+                        tint = InfoBlue,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Spacer(Modifier.width(5.dp))
+                    Text(
+                        text = strings.copilotOpenChatBtn,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = InfoBlue,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+    }
+}
+

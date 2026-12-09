@@ -2936,6 +2936,7 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("pine_fullscreen_code_editor_gutter").assertIsDisplayed()
         composeRule.onNodeWithTag("pine_editor_format_btn").performScrollTo().performClick()
         composeRule.onNodeWithTag("pine_token_ta_ema").performScrollTo().performClick()
+        composeRule.onNodeWithTag("pine_fullscreen_code_editor").performTextInput("close, 9)")
         composeRule.waitForIdle()
 
         // Toggle Live Preview on custom strategy & tweak fastLen input

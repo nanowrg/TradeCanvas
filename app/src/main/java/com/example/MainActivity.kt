@@ -1711,7 +1711,7 @@ private fun DrawerSheetContent(
                 onCloseCopilot = { sid, sTitle, sCode -> vm.closeScriptCopilot(sid, sTitle, sCode) },
                 onSyncManualCode = { sid, sTitle, sCode -> vm.syncCopilotManualCode(sid, sTitle, sCode) },
                 onSendPrompt = { sid, sTitle, sCode, prompt -> vm.sendCopilotPrompt(sid, sTitle, sCode, prompt) },
-                onRequestAutoFix = { sid, sTitle, sCode -> vm.requestCopilotAutoFix(sid, sTitle, sCode) },
+                onRequestAutoFix = { sid, sTitle, sCode, errs -> vm.requestCopilotAutoFix(sid, sTitle, sCode, errs) },
                 onPublishScript = { sid, sTitle, code, existing, onOk ->
                     vm.publishCopilotScript(sid, sTitle, code, existing, onOk)
                 },

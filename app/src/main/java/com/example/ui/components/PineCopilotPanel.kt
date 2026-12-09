@@ -94,7 +94,7 @@ data class PineCopilotCallbacks(
     val onCloseCopilot: (scriptId: String, title: String, currentCode: String) -> Unit = { _, _, _ -> },
     val onSyncManualCode: (scriptId: String, title: String, code: String) -> Unit = { _, _, _ -> },
     val onSendPrompt: (scriptId: String, title: String, currentCode: String, prompt: String) -> Unit = { _, _, _, _ -> },
-    val onRequestAutoFix: (scriptId: String, title: String, currentCode: String) -> Unit = { _, _, _ -> },
+    val onRequestAutoFix: (scriptId: String, title: String, currentCode: String, explicitErrors: List<String>) -> Unit = { _, _, _, _ -> },
     val onPublishScript: (
         scriptId: String,
         title: String,

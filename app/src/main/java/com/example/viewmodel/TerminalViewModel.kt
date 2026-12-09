@@ -3888,16 +3888,31 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     // ── Gemini AI Assistant (Module 2: Pine Script Copilot) ──────────────
 
     fun openScriptCopilot(scriptId: String, scriptTitle: String, currentCode: String) {
-        if (!_uiState.value.hasActiveGeminiKey || scriptId.isBlank()) return
+        val state = _uiState.value
+        if (!state.hasActiveGeminiKey || scriptId.isBlank()) return
         val saved = pineCopilotDraftStore.load(scriptId)
-        val initialDraftCode = saved?.codeDraft?.takeIf { it.isNotBlank() } ?: currentCode
-        val hasDraftBlock = saved?.hasQuotaOrNetworkBlock == true && (saved.pendingErrors.isNotEmpty())
+        val effectiveCode = if (currentCode.isNotBlank()) currentCode else saved?.codeDraft.orEmpty()
+        val liveErrors = if (effectiveCode.isNotBlank()) {
+            PineCopilotEngine.validatePineScript(
+                scriptId = scriptId,
+                title = scriptTitle.ifBlank { saved?.scriptTitle ?: "Custom Pine v6" },
+                sourceCode = effectiveCode,
+                candles = state.visibleCandles.takeLast(160),
+                h1Candles = state.h1Candles.takeLast(80),
+                symbolMeta = state.activeSymbolMeta,
+                timeframe = state.prefs.activeTimeframe,
+                interpreter = pineInterpreter
+            ).formattedErrors
+        } else {
+            saved?.pendingErrors ?: emptyList()
+        }
+        val hasDraftBlock = saved?.hasQuotaOrNetworkBlock == true && liveErrors.isNotEmpty()
         _uiState.update {
             it.copy(
                 activeCopilotScriptId = scriptId,
                 copilotMessages = saved?.messages ?: emptyList(),
-                copilotGeneratedCode = initialDraftCode.takeIf { c -> c.isNotBlank() },
-                copilotPendingErrors = saved?.pendingErrors ?: emptyList(),
+                copilotGeneratedCode = effectiveCode.takeIf { c -> c.isNotBlank() },
+                copilotPendingErrors = liveErrors,
                 isCopilotLoading = false,
                 copilotErrorMessage = null,
                 copilotShowSaveDraftOption = hasDraftBlock
@@ -3978,16 +3993,41 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun requestCopilotAutoFix(
         scriptId: String,
         scriptTitle: String,
-        currentCode: String
+        currentCode: String,
+        explicitErrors: List<String> = emptyList()
     ) {
         val state = _uiState.value
-        if (!state.hasActiveGeminiKey || state.isCopilotLoading || state.copilotPendingErrors.isEmpty()) return
-        val strings = _uiState.value.prefs.language
+        if (!state.hasActiveGeminiKey || state.isCopilotLoading || scriptId.isBlank()) return
+        val resolvedErrors = explicitErrors.ifEmpty { state.copilotPendingErrors }.ifEmpty {
+            if (currentCode.isNotBlank()) {
+                PineCopilotEngine.validatePineScript(
+                    scriptId = scriptId,
+                    title = scriptTitle,
+                    sourceCode = currentCode,
+                    candles = state.visibleCandles.takeLast(160),
+                    h1Candles = state.h1Candles.takeLast(80),
+                    symbolMeta = state.activeSymbolMeta,
+                    timeframe = state.prefs.activeTimeframe,
+                    interpreter = pineInterpreter
+                ).formattedErrors
+            } else {
+                emptyList()
+            }
+        }
+        if (resolvedErrors.isEmpty()) return
+
+        _uiState.update {
+            it.copy(
+                activeCopilotScriptId = scriptId,
+                copilotPendingErrors = resolvedErrors,
+                copilotGeneratedCode = currentCode.takeIf { c -> c.isNotBlank() }
+            )
+        }
         val fixPrompt = PineCopilotEngine.buildAutoFixUserPrompt(
-            language = strings,
+            language = state.prefs.language,
             scriptTitle = scriptTitle,
             brokenCode = currentCode,
-            errors = state.copilotPendingErrors
+            errors = resolvedErrors
         )
         sendCopilotPrompt(
             scriptId = scriptId,

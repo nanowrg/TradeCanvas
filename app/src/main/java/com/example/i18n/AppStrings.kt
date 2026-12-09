@@ -690,6 +690,9 @@ sealed interface AppStrings {
     val copilotQuickRsi: String
     val copilotQuickStrategy: String
     val copilotQuickBreakout: String
+    val copilotFixWithAiBtn: String
+    val copilotOpenChatBtn: String
+    val copilotBlockedApplyMsg: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1328,6 +1331,9 @@ object SpanishStrings : AppStrings {
     override val copilotQuickRsi = "RSI 14 zonas 70/30"
     override val copilotQuickStrategy = "Estrategia EMA + RSI"
     override val copilotQuickBreakout = "Canales Donchian 20"
+    override val copilotFixWithAiBtn = "Corregir con IA"
+    override val copilotOpenChatBtn = "Abrir chat IA"
+    override val copilotBlockedApplyMsg = "No se aplicó al gráfico: corrige los errores primero"
 }
 
 object EnglishStrings : AppStrings {
@@ -1966,6 +1972,9 @@ object EnglishStrings : AppStrings {
     override val copilotQuickRsi = "RSI 14 zones 70/30"
     override val copilotQuickStrategy = "EMA + RSI Strategy"
     override val copilotQuickBreakout = "Donchian 20 Breakout"
+    override val copilotFixWithAiBtn = "Fix with AI"
+    override val copilotOpenChatBtn = "Open AI chat"
+    override val copilotBlockedApplyMsg = "Not applied to chart: fix errors first"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

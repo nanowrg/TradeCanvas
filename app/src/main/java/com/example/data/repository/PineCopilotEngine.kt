@@ -291,6 +291,14 @@ Fix all errors using only valid TradeCanvas Pine v6 syntax, functions, and signa
                 }
             }
 
+            if (Regex("""\b(ta\.[A-Za-z_][A-Za-z0-9_]*|plot|hline|indicator|strategy|alertcondition)\s*\(\s*\)""").containsMatchIn(stripped) ||
+                Regex("""\(\s*,|,\s*\)""").containsMatchIn(stripped)
+            ) {
+                diagnostics.add(
+                    PineDiagnostic(lineNum, "Invalid or empty function arguments near: ${stripped.take(40)}", DiagnosticSeverity.ERROR)
+                )
+            }
+
             if (looksLikePlainProse(stripped)) {
                 diagnostics.add(
                     PineDiagnostic(lineNum, "Invalid Pine syntax near: ${stripped.take(40)}", DiagnosticSeverity.ERROR)
