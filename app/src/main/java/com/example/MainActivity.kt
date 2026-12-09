@@ -106,6 +106,7 @@ import com.example.data.local.PineScriptEntity
 import com.example.data.local.WatchlistEntity
 import com.example.data.network.SymbolCatalogService
 import com.example.data.repository.AlertDispatcher
+import com.example.data.repository.ChartContextSerializer
 import com.example.engine.pine.DiagnosticSeverity
 import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.LocalStrings
@@ -119,6 +120,7 @@ import com.example.ui.chart.MultiPaneChartCanvas
 import com.example.ui.components.AlertsSheet
 import com.example.ui.components.BottomChartWheelBar
 import com.example.ui.components.BrokerConnectionsSheet
+import com.example.ui.components.ChartAiAnalystSheet
 import com.example.ui.components.ChartBoxConfigDialog
 import com.example.ui.components.ChartDrawingToolbarOverlay
 import com.example.ui.components.ChartSideDrawer
@@ -240,7 +242,14 @@ private fun DegenViewApp(
     var sideDrawerOpen by remember { mutableStateOf(false) }
     var sideDrawerTab by remember { mutableIntStateOf(0) }
     var isCapturingSnapshot by remember { mutableStateOf(false) }
+    var showChartAiAnalyst by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    LaunchedEffect(uiState.hasActiveGeminiKey) {
+        if (!uiState.hasActiveGeminiKey) {
+            showChartAiAnalyst = false
+        }
+    }
 
     BackHandler(enabled = uiState.isZenMode) {
         vm.setZenMode(false)
@@ -532,48 +541,102 @@ private fun DegenViewApp(
                                     minimalHeaderMode = true,
                                     onOpenBoxConfig = { showChartBoxConfigDialog = true },
                                     multiChartEnabled = uiState.prefs.multiChartEnabled,
-                                    onToggleMultiChart = { vm.toggleMultiChart() }
+                                    onToggleMultiChart = { vm.toggleMultiChart() },
+                                    hasActiveGeminiKey = uiState.hasActiveGeminiKey,
+                                    isAiAnalystOpen = showChartAiAnalyst && uiState.hasActiveGeminiKey,
+                                    onOpenAiAnalyst = {
+                                        activeDrawer = ActiveDrawer.NONE
+                                        showChartAiAnalyst = !showChartAiAnalyst
+                                    }
                                 )
                             }
 
-                            ChartViewportSection(
-                                vm = vm,
-                                uiState = uiState,
-                                hasSubpaneModel = hasSubpaneModel,
-                                chartAppearance = chartAppearance,
-                                drawablesSnapshotLayer = chartGraphicsLayer,
-                                isCapturingSnapshot = isCapturingSnapshot,
-                                drawings = drawings,
-                                secondaryDrawings = secondaryDrawings,
-                                selectedDrawing = selectedDrawing,
-                                activeMarketAlerts = activeMarketAlerts,
-                                activeMarketIndicatorAlerts = activeMarketIndicatorAlerts,
-                                activeMarketDrawingAlerts = activeMarketDrawingAlerts,
-                                pineScripts = pineScripts,
-                                drawingToolbarExpanded = drawingToolbarExpanded,
-                                onToggleDrawingToolbarExpanded = { drawingToolbarExpanded = !drawingToolbarExpanded },
-                                onSetDrawingToolbarExpanded = { drawingToolbarExpanded = it },
-                                sideDrawerOpen = sideDrawerOpen,
-                                sideDrawerTab = sideDrawerTab,
-                                onSelectSideDrawerTab = { sideDrawerTab = it },
-                                onToggleSideDrawer = { sideDrawerOpen = !sideDrawerOpen },
-                                onOpenSideDrawer = {
-                                    sideDrawerTab = 0
-                                    sideDrawerOpen = true
-                                },
-                                onOpenPineStudio = {
-                                    pineOpenMode = PineStudioOpenMode.INPUTS_ONLY
-                                    activeDrawer = ActiveDrawer.PINE_STUDIO
-                                },
-                                onOpenDrawingObjectsList = { showDrawingObjectsDialog = true },
-                                onOpenDrawingTemplates = { showDrawingTemplatesDialog = true },
-                                onOpenAlerts = { activeDrawer = ActiveDrawer.ALERTS },
-                                openGoToDateRequestTick = openGoToDateRequestTick,
-                                toggleRulerRequestTick = toggleRulerRequestTick,
+                            Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .fillMaxWidth()
-                            )
+                            ) {
+                                ChartViewportSection(
+                                    vm = vm,
+                                    uiState = uiState,
+                                    hasSubpaneModel = hasSubpaneModel,
+                                    chartAppearance = chartAppearance,
+                                    drawablesSnapshotLayer = chartGraphicsLayer,
+                                    isCapturingSnapshot = isCapturingSnapshot,
+                                    drawings = drawings,
+                                    secondaryDrawings = secondaryDrawings,
+                                    selectedDrawing = selectedDrawing,
+                                    activeMarketAlerts = activeMarketAlerts,
+                                    activeMarketIndicatorAlerts = activeMarketIndicatorAlerts,
+                                    activeMarketDrawingAlerts = activeMarketDrawingAlerts,
+                                    pineScripts = pineScripts,
+                                    drawingToolbarExpanded = drawingToolbarExpanded,
+                                    onToggleDrawingToolbarExpanded = { drawingToolbarExpanded = !drawingToolbarExpanded },
+                                    onSetDrawingToolbarExpanded = { drawingToolbarExpanded = it },
+                                    sideDrawerOpen = sideDrawerOpen,
+                                    sideDrawerTab = sideDrawerTab,
+                                    onSelectSideDrawerTab = { sideDrawerTab = it },
+                                    onToggleSideDrawer = { sideDrawerOpen = !sideDrawerOpen },
+                                    onOpenSideDrawer = {
+                                        sideDrawerTab = 0
+                                        sideDrawerOpen = true
+                                    },
+                                    onOpenPineStudio = {
+                                        pineOpenMode = PineStudioOpenMode.INPUTS_ONLY
+                                        activeDrawer = ActiveDrawer.PINE_STUDIO
+                                    },
+                                    onOpenDrawingObjectsList = { showDrawingObjectsDialog = true },
+                                    onOpenDrawingTemplates = { showDrawingTemplatesDialog = true },
+                                    onOpenAlerts = { activeDrawer = ActiveDrawer.ALERTS },
+                                    openGoToDateRequestTick = openGoToDateRequestTick,
+                                    toggleRulerRequestTick = toggleRulerRequestTick,
+                                    modifier = Modifier.fillMaxSize()
+                                )
+
+                                androidx.compose.animation.AnimatedVisibility(
+                                    visible = showChartAiAnalyst &&
+                                        uiState.hasActiveGeminiKey &&
+                                        activeDrawer == ActiveDrawer.NONE &&
+                                        !uiState.isZenMode,
+                                    enter = slideInVertically(initialOffsetY = { it / 2 }) + fadeIn(),
+                                    exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
+                                    modifier = Modifier
+                                        .align(Alignment.BottomCenter)
+                                        .padding(horizontal = 10.dp, vertical = 8.dp)
+                                ) {
+                                    val contextSummary = remember(
+                                        uiState.activeSymbolMeta,
+                                        uiState.prefs.activeTimeframe,
+                                        uiState.visibleCandles,
+                                        uiState.indicatorModels,
+                                        uiState.hiddenIndicatorIds,
+                                        drawings,
+                                        uiState.prefs.hideAllDrawings,
+                                        pineScripts
+                                    ) {
+                                        ChartContextSerializer.summarize(
+                                            symbolMeta = uiState.activeSymbolMeta,
+                                            timeframe = uiState.prefs.activeTimeframe,
+                                            candles = uiState.visibleCandles,
+                                            indicatorModels = uiState.indicatorModels,
+                                            hiddenIndicatorIds = uiState.hiddenIndicatorIds,
+                                            drawings = drawings,
+                                            hideAllDrawings = uiState.prefs.hideAllDrawings,
+                                            pineScripts = pineScripts
+                                        )
+                                    }
+                                    ChartAiAnalystSheet(
+                                        contextSummary = contextSummary,
+                                        messages = uiState.aiAnalystMessages,
+                                        isLoading = uiState.isAiAnalystLoading,
+                                        errorMessage = uiState.aiAnalystError,
+                                        onSendPrompt = { vm.sendChartAnalystPrompt(it) },
+                                        onRetry = { vm.retryLastChartAnalystPrompt() },
+                                        onClearChat = { vm.clearChartAnalystChat() },
+                                        onDismiss = { showChartAiAnalyst = false }
+                                    )
+                                }
+                            }
 
                             AnimatedVisibility(
                                 visible = showChromeBars,
@@ -1703,7 +1766,11 @@ private fun DrawerSheetContent(
             onImportIndicatorTemplatesJson = { json -> vm.importIndicatorTemplatesFromJson(json) },
             onExportSymbolDrawingsJson = { vm.exportCurrentSymbolDrawingsToJson() },
             onImportSymbolDrawingsJson = { json -> vm.importCurrentSymbolDrawingsFromJson(json) },
-            onImportPineScriptText = { txt -> vm.importPineScriptText(txt) }
+            onImportPineScriptText = { txt -> vm.importPineScriptText(txt) },
+            hasActiveGeminiKey = uiState.hasActiveGeminiKey,
+            geminiKeyMask = uiState.geminiKeyMask,
+            onSaveGeminiKey = { key -> vm.saveGeminiApiKey(key) },
+            onDeleteGeminiKey = { vm.deleteGeminiApiKey() }
         )
         ActiveDrawer.BROKERS_HUB -> BrokerConnectionsSheet(
             connections = apiConnections,

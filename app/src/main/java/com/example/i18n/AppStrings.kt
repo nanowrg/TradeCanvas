@@ -636,6 +636,38 @@ sealed interface AppStrings {
     val exportDrawingsSymbolBtn: String
     val importDrawingsSymbolBtn: String
     val collectionsBackupTitle: String
+    // AI Assistant (Gemini) - Module 1
+    val aiSectionTitle: String
+    val aiApiKeyLabel: String
+    val aiApiKeyPlaceholder: String
+    val aiSaveKeyBtn: String
+    val aiDeleteKeyBtn: String
+    val aiStatusActive: String
+    val aiStatusInactive: String
+    val aiKeySavedMsg: String
+    val aiKeyInvalidFormatMsg: String
+    val aiKeyDeletedMsg: String
+    val aiShowKeyDesc: String
+    val aiHideKeyDesc: String
+    val aiAnalystTitle: String
+    val aiAnalystEntryDesc: String
+    val aiAnalystEmptyHint: String
+    val aiAnalystPromptHint: String
+    val aiAnalystSendDesc: String
+    val aiAnalystClearDesc: String
+    val aiAnalystThinking: String
+    val aiAnalystRetryBtn: String
+    val aiErrorQuotaMsg: String
+    val aiErrorInvalidKeyMsg: String
+    val aiErrorNetworkMsg: String
+    val aiContextCandlesLabel: String
+    val aiContextIndicatorsLabel: String
+    val aiContextDrawingsLabel: String
+    val aiContextScriptsLabel: String
+    val aiQuickPromptTrend: String
+    val aiQuickPromptLevels: String
+    val aiQuickPromptIndicators: String
+    val aiQuickPromptRisk: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1220,6 +1252,38 @@ object SpanishStrings : AppStrings {
     override val exportDrawingsSymbolBtn = "Exp. Dibujos"
     override val importDrawingsSymbolBtn = "Imp. Dibujos"
     override val collectionsBackupTitle = "Exportar / Importar por colección"
+    // AI Assistant (Gemini) - Module 1
+    override val aiSectionTitle = "Asistente IA (Gemini)"
+    override val aiApiKeyLabel = "API Key de Gemini"
+    override val aiApiKeyPlaceholder = "AIza..."
+    override val aiSaveKeyBtn = "Guardar"
+    override val aiDeleteKeyBtn = "Eliminar"
+    override val aiStatusActive = "Activa"
+    override val aiStatusInactive = "Inactiva"
+    override val aiKeySavedMsg = "API Key de Gemini guardada de forma segura"
+    override val aiKeyInvalidFormatMsg = "Ingresa una API Key válida (mín. 16 caracteres)"
+    override val aiKeyDeletedMsg = "API Key de Gemini eliminada"
+    override val aiShowKeyDesc = "Mostrar API Key"
+    override val aiHideKeyDesc = "Ocultar API Key"
+    override val aiAnalystTitle = "Analista IA en vivo"
+    override val aiAnalystEntryDesc = "Analista IA del gráfico"
+    override val aiAnalystEmptyHint = "Pregunta sobre estructura, indicadores activos, dibujos o niveles del gráfico actual."
+    override val aiAnalystPromptHint = "Pregunta sobre este gráfico…"
+    override val aiAnalystSendDesc = "Enviar consulta IA"
+    override val aiAnalystClearDesc = "Limpiar conversación"
+    override val aiAnalystThinking = "Analizando contexto del gráfico…"
+    override val aiAnalystRetryBtn = "Reintentar"
+    override val aiErrorQuotaMsg = "Cuota de Gemini agotada (429). Intenta más tarde."
+    override val aiErrorInvalidKeyMsg = "API Key inválida o sin permisos. Verifica tu clave en Ajustes."
+    override val aiErrorNetworkMsg = "Error de conexión con Gemini. Verifica tu red."
+    override val aiContextCandlesLabel = "velas"
+    override val aiContextIndicatorsLabel = "indic."
+    override val aiContextDrawingsLabel = "dibujos"
+    override val aiContextScriptsLabel = "scripts"
+    override val aiQuickPromptTrend = "Sesgo y estructura"
+    override val aiQuickPromptLevels = "Soportes y niveles"
+    override val aiQuickPromptIndicators = "Confluencia indicadores"
+    override val aiQuickPromptRisk = "Escenarios y riesgo"
 }
 
 object EnglishStrings : AppStrings {
@@ -1804,6 +1868,38 @@ object EnglishStrings : AppStrings {
     override val exportDrawingsSymbolBtn = "Exp. Drawings"
     override val importDrawingsSymbolBtn = "Imp. Drawings"
     override val collectionsBackupTitle = "Export / Import by Collection"
+    // AI Assistant (Gemini) - Module 1
+    override val aiSectionTitle = "AI Assistant (Gemini)"
+    override val aiApiKeyLabel = "Gemini API Key"
+    override val aiApiKeyPlaceholder = "AIza..."
+    override val aiSaveKeyBtn = "Save"
+    override val aiDeleteKeyBtn = "Delete"
+    override val aiStatusActive = "Active"
+    override val aiStatusInactive = "Inactive"
+    override val aiKeySavedMsg = "Gemini API Key saved securely"
+    override val aiKeyInvalidFormatMsg = "Enter a valid API Key (min. 16 chars)"
+    override val aiKeyDeletedMsg = "Gemini API Key removed"
+    override val aiShowKeyDesc = "Show API Key"
+    override val aiHideKeyDesc = "Hide API Key"
+    override val aiAnalystTitle = "Live Chart AI Analyst"
+    override val aiAnalystEntryDesc = "AI Chart Analyst"
+    override val aiAnalystEmptyHint = "Ask about market structure, active indicators, drawings, or key levels on this chart."
+    override val aiAnalystPromptHint = "Ask about this chart…"
+    override val aiAnalystSendDesc = "Send AI query"
+    override val aiAnalystClearDesc = "Clear conversation"
+    override val aiAnalystThinking = "Analyzing live chart context…"
+    override val aiAnalystRetryBtn = "Retry"
+    override val aiErrorQuotaMsg = "Gemini quota exceeded (429). Try again later."
+    override val aiErrorInvalidKeyMsg = "Invalid or unauthorized API Key. Check it in Settings."
+    override val aiErrorNetworkMsg = "Network error contacting Gemini. Check connection."
+    override val aiContextCandlesLabel = "bars"
+    override val aiContextIndicatorsLabel = "ind."
+    override val aiContextDrawingsLabel = "drawings"
+    override val aiContextScriptsLabel = "scripts"
+    override val aiQuickPromptTrend = "Bias & structure"
+    override val aiQuickPromptLevels = "Key levels"
+    override val aiQuickPromptIndicators = "Indicator confluence"
+    override val aiQuickPromptRisk = "Scenarios & risk"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

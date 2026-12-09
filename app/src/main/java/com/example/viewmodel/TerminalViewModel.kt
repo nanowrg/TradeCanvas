@@ -22,6 +22,12 @@ import com.example.data.network.ProviderCatalog
 import com.example.data.network.RemoteSymbolEntry
 import com.example.data.network.SymbolCatalogService
 import com.example.data.repository.AlertDispatcher
+import com.example.data.repository.ChartContextSerializer
+import com.example.data.repository.GeminiChatTurn
+import com.example.data.repository.GeminiRepository
+import com.example.data.repository.GeminiResult
+import com.example.data.repository.GeminiRole
+import com.example.data.security.GeminiKeyStore
 import com.example.data.security.LocalCredentialCrypto
 import com.example.data.security.UrlSecurityValidator
 import com.example.engine.pine.BuiltInIndicatorSpec
@@ -35,6 +41,7 @@ import com.example.engine.pine.PineInputDef
 import com.example.engine.pine.PineInterpreter
 import com.example.engine.pine.PlotStyleOverrides
 import com.example.i18n.AppLanguage
+import com.example.i18n.stringsFor
 import com.example.model.AssetClass
 import com.example.model.Candle
 import com.example.model.ChartBoxConfig
@@ -175,7 +182,13 @@ data class TerminalUiState(
     val secondaryCandles: List<Candle> = emptyList(),
     val secondaryH1Candles: List<Candle> = emptyList(),
     val secondaryStreamHealth: StreamHealth = StreamHealth.LOADING,
-    val secondaryIndicatorModels: List<IndicatorRenderModel> = emptyList()
+    val secondaryIndicatorModels: List<IndicatorRenderModel> = emptyList(),
+    // AI Assistant (Gemini) - Module 1
+    val hasActiveGeminiKey: Boolean = false,
+    val geminiKeyMask: String = "",
+    val aiAnalystMessages: List<GeminiChatTurn> = emptyList(),
+    val isAiAnalystLoading: Boolean = false,
+    val aiAnalystError: String? = null
 )
 
 private sealed interface DrawingUndoAction {
@@ -200,8 +213,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     private val mewEvaluator = MewEvoEvaluator()
     private val pineInterpreter = PineInterpreter()
+    private val geminiKeyStore = GeminiKeyStore(application)
+    internal var geminiRepository: GeminiRepository = GeminiRepository()
 
-    private val _uiState = MutableStateFlow(TerminalUiState())
+    private val _uiState = MutableStateFlow(
+        TerminalUiState(
+            hasActiveGeminiKey = geminiKeyStore.hasActiveGeminiKey.value,
+            geminiKeyMask = geminiKeyStore.maskedKeyPreview.value
+        )
+    )
     val uiState: StateFlow<TerminalUiState> = _uiState.asStateFlow()
 
     private val _viewportState = MutableStateFlow(ChartViewportState())
@@ -256,6 +276,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private var secondaryStreamJob: Job? = null
     private var prefetchJob: Job? = null
     private var replayPlayJob: Job? = null
+    private var aiAnalystJob: Job? = null
+    private var lastAiAnalystPrompt: String? = null
     private var pendingNoteFromSecondaryPane: Boolean = false
     private var lastTickPrice: Double? = null
     private val exhaustedHistoryKeys = mutableSetOf<String>()
@@ -281,6 +303,31 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     init {
+        viewModelScope.launch {
+            geminiKeyStore.hasActiveGeminiKey.collectLatest { isActive ->
+                _uiState.update { state ->
+                    if (isActive) {
+                        state.copy(hasActiveGeminiKey = true)
+                    } else {
+                        aiAnalystJob?.cancel()
+                        lastAiAnalystPrompt = null
+                        state.copy(
+                            hasActiveGeminiKey = false,
+                            aiAnalystMessages = emptyList(),
+                            isAiAnalystLoading = false,
+                            aiAnalystError = null
+                        )
+                    }
+                }
+            }
+        }
+
+        viewModelScope.launch {
+            geminiKeyStore.maskedKeyPreview.collectLatest { mask ->
+                _uiState.update { it.copy(geminiKeyMask = mask) }
+            }
+        }
+
         viewModelScope.launch {
             prefsStore.prefsFlow.collectLatest { prefs ->
                 if (!initialSessionPrefsRestored) {
@@ -3635,5 +3682,176 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             }
         }
         return true
+    }
+
+    // ── Gemini AI Assistant (Module 1: Secure Key & Live Chart Analyst) ──
+
+    fun saveGeminiApiKey(rawKey: String): Boolean {
+        val strings = stringsFor(_uiState.value.prefs.language)
+        val saved = geminiKeyStore.saveApiKey(rawKey)
+        _uiState.update {
+            it.copy(
+                hasActiveGeminiKey = geminiKeyStore.hasActiveGeminiKey.value,
+                geminiKeyMask = geminiKeyStore.maskedKeyPreview.value,
+                toastMessage = if (saved) strings.aiKeySavedMsg else strings.aiKeyInvalidFormatMsg
+            )
+        }
+        return saved
+    }
+
+    fun deleteGeminiApiKey() {
+        val strings = stringsFor(_uiState.value.prefs.language)
+        aiAnalystJob?.cancel()
+        lastAiAnalystPrompt = null
+        geminiKeyStore.deleteApiKey()
+        _uiState.update {
+            it.copy(
+                hasActiveGeminiKey = false,
+                geminiKeyMask = "",
+                aiAnalystMessages = emptyList(),
+                isAiAnalystLoading = false,
+                aiAnalystError = null,
+                toastMessage = strings.aiKeyDeletedMsg
+            )
+        }
+    }
+
+    fun sendChartAnalystPrompt(rawPrompt: String) {
+        val cleanPrompt = rawPrompt.trim()
+        val state = _uiState.value
+        if (cleanPrompt.isEmpty() || !state.hasActiveGeminiKey || state.isAiAnalystLoading) return
+
+        val userTurn = GeminiChatTurn(role = GeminiRole.USER, text = cleanPrompt)
+        val nextConversation = (state.aiAnalystMessages + userTurn).takeLast(20)
+        lastAiAnalystPrompt = cleanPrompt
+        _uiState.update {
+            it.copy(
+                aiAnalystMessages = nextConversation,
+                isAiAnalystLoading = true,
+                aiAnalystError = null
+            )
+        }
+        executeChartAnalystRequest(nextConversation)
+    }
+
+    fun retryLastChartAnalystPrompt() {
+        val state = _uiState.value
+        if (!state.hasActiveGeminiKey || state.isAiAnalystLoading) return
+        val existing = state.aiAnalystMessages
+        val conversationToSend = if (existing.lastOrNull()?.role == GeminiRole.USER) {
+            existing.takeLast(20)
+        } else {
+            val fallback = lastAiAnalystPrompt?.trim().orEmpty()
+            if (fallback.isEmpty()) return
+            val appended = (existing + GeminiChatTurn(role = GeminiRole.USER, text = fallback)).takeLast(20)
+            _uiState.update { it.copy(aiAnalystMessages = appended) }
+            appended
+        }
+        _uiState.update { it.copy(isAiAnalystLoading = true, aiAnalystError = null) }
+        executeChartAnalystRequest(conversationToSend)
+    }
+
+    fun clearChartAnalystChat() {
+        aiAnalystJob?.cancel()
+        lastAiAnalystPrompt = null
+        _uiState.update {
+            it.copy(
+                aiAnalystMessages = emptyList(),
+                isAiAnalystLoading = false,
+                aiAnalystError = null
+            )
+        }
+    }
+
+    fun dismissChartAnalystError() {
+        _uiState.update { it.copy(aiAnalystError = null) }
+    }
+
+    private fun executeChartAnalystRequest(conversationSnapshot: List<GeminiChatTurn>) {
+        aiAnalystJob?.cancel()
+        aiAnalystJob = viewModelScope.launch {
+            val state = _uiState.value
+            val strings = stringsFor(state.prefs.language)
+            val apiKey = geminiKeyStore.getApiKey()
+            if (apiKey.isBlank()) {
+                _uiState.update {
+                    it.copy(
+                        isAiAnalystLoading = false,
+                        aiAnalystError = strings.aiErrorInvalidKeyMsg
+                    )
+                }
+                return@launch
+            }
+
+            val tickerKey = SymbolCatalogService.tickerKey(
+                state.activeSymbolMeta.providerId,
+                state.activeSymbolMeta.symbol
+            )
+            val systemPrompt = ChartContextSerializer.buildAnalystSystemPrompt(
+                language = state.prefs.language,
+                symbolMeta = state.activeSymbolMeta,
+                timeframe = state.prefs.activeTimeframe,
+                chartType = state.prefs.chartType,
+                candles = state.visibleCandles,
+                tickerQuote = state.watchlistTickers[tickerKey],
+                indicatorModels = state.indicatorModels,
+                hiddenIndicatorIds = state.hiddenIndicatorIds,
+                drawings = currentDrawings.value,
+                hideAllDrawings = state.prefs.hideAllDrawings,
+                pineScripts = pineScripts.value,
+                isReplayActive = state.replay.isActive
+            )
+
+            when (val result = geminiRepository.generateContent(
+                apiKey = apiKey,
+                systemPrompt = systemPrompt,
+                conversation = conversationSnapshot,
+                temperature = 0.3,
+                maxOutputTokens = 1600
+            )) {
+                is GeminiResult.Success -> {
+                    val replyTurn = GeminiChatTurn(role = GeminiRole.MODEL, text = result.text)
+                    _uiState.update { cur ->
+                        cur.copy(
+                            aiAnalystMessages = (cur.aiAnalystMessages + replyTurn).takeLast(24),
+                            isAiAnalystLoading = false,
+                            aiAnalystError = null
+                        )
+                    }
+                }
+                is GeminiResult.QuotaExceeded -> {
+                    _uiState.update {
+                        it.copy(
+                            isAiAnalystLoading = false,
+                            aiAnalystError = strings.aiErrorQuotaMsg
+                        )
+                    }
+                }
+                is GeminiResult.InvalidApiKey -> {
+                    _uiState.update {
+                        it.copy(
+                            isAiAnalystLoading = false,
+                            aiAnalystError = strings.aiErrorInvalidKeyMsg
+                        )
+                    }
+                }
+                is GeminiResult.NetworkError -> {
+                    _uiState.update {
+                        it.copy(
+                            isAiAnalystLoading = false,
+                            aiAnalystError = strings.aiErrorNetworkMsg
+                        )
+                    }
+                }
+                is GeminiResult.ApiError -> {
+                    _uiState.update {
+                        it.copy(
+                            isAiAnalystLoading = false,
+                            aiAnalystError = result.message.ifBlank { strings.aiErrorNetworkMsg }
+                        )
+                    }
+                }
+            }
+        }
     }
 }

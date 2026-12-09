@@ -30,6 +30,7 @@ import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.automirrored.rounded.ShowChart
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CandlestickChart
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
@@ -139,7 +140,10 @@ fun TopTerminalBar(
     minimalHeaderMode: Boolean = false,
     onOpenBoxConfig: (() -> Unit)? = null,
     multiChartEnabled: Boolean = false,
-    onToggleMultiChart: () -> Unit = {}
+    onToggleMultiChart: () -> Unit = {},
+    hasActiveGeminiKey: Boolean = false,
+    isAiAnalystOpen: Boolean = false,
+    onOpenAiAnalyst: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
@@ -220,6 +224,30 @@ fun TopTerminalBar(
                                 tint = if (multiChartEnabled) palette.accent else palette.textSecondary,
                                 modifier = Modifier.size(15.dp)
                             )
+                        }
+                        if (hasActiveGeminiKey) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .testTag("ai_chart_analyst_button")
+                                    .heightIn(min = 30.dp)
+                                    .clip(RoundedCornerShape(7.dp))
+                                    .background(if (isAiAnalystOpen) palette.accentDim else InfoBlue.copy(alpha = 0.14f))
+                                    .border(
+                                        1.dp,
+                                        if (isAiAnalystOpen) palette.accent else InfoBlue.copy(alpha = 0.65f),
+                                        RoundedCornerShape(7.dp)
+                                    )
+                                    .clickable { onOpenAiAnalyst() }
+                                    .padding(horizontal = 6.dp, vertical = 4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    contentDescription = strings.aiAnalystEntryDesc,
+                                    tint = if (isAiAnalystOpen) palette.accent else InfoBlue,
+                                    modifier = Modifier.size(15.dp)
+                                )
+                            }
                         }
                     }
 
@@ -308,7 +336,10 @@ fun TopTerminalBar(
                         isZenMode = isZenMode,
                         onToggleZenMode = onToggleZenMode,
                         multiChartEnabled = multiChartEnabled,
-                        onToggleMultiChart = onToggleMultiChart
+                        onToggleMultiChart = onToggleMultiChart,
+                        hasActiveGeminiKey = hasActiveGeminiKey,
+                        isAiAnalystOpen = isAiAnalystOpen,
+                        onOpenAiAnalyst = onOpenAiAnalyst
                     )
                 }
             } else {
@@ -405,7 +436,10 @@ fun TopTerminalBar(
                             isZenMode = isZenMode,
                             onToggleZenMode = onToggleZenMode,
                             multiChartEnabled = multiChartEnabled,
-                            onToggleMultiChart = onToggleMultiChart
+                            onToggleMultiChart = onToggleMultiChart,
+                            hasActiveGeminiKey = hasActiveGeminiKey,
+                            isAiAnalystOpen = isAiAnalystOpen,
+                            onOpenAiAnalyst = onOpenAiAnalyst
                         )
                     }
                 }
@@ -1171,7 +1205,10 @@ private fun TopActionIconsStrip(
     isZenMode: Boolean,
     onToggleZenMode: () -> Unit,
     multiChartEnabled: Boolean = false,
-    onToggleMultiChart: () -> Unit = {}
+    onToggleMultiChart: () -> Unit = {},
+    hasActiveGeminiKey: Boolean = false,
+    isAiAnalystOpen: Boolean = false,
+    onOpenAiAnalyst: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
@@ -1284,6 +1321,31 @@ private fun TopActionIconsStrip(
                 tint = palette.accent,
                 modifier = Modifier.size(16.dp)
             )
+        }
+
+        if (hasActiveGeminiKey) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .testTag("ai_chart_analyst_button")
+                    .heightIn(min = 30.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(if (isAiAnalystOpen) palette.accentDim else InfoBlue.copy(alpha = 0.14f))
+                    .border(
+                        1.dp,
+                        if (isAiAnalystOpen) palette.accent else InfoBlue.copy(alpha = 0.65f),
+                        RoundedCornerShape(7.dp)
+                    )
+                    .clickable { onOpenAiAnalyst() }
+                    .padding(horizontal = 6.dp, vertical = 5.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AutoAwesome,
+                    contentDescription = strings.aiAnalystEntryDesc,
+                    tint = if (isAiAnalystOpen) palette.accent else InfoBlue,
+                    modifier = Modifier.size(16.dp)
+                )
+            }
         }
 
         // Alerts button

@@ -33,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.AddAlert
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.AutoGraph
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.CameraEnhance
@@ -52,6 +53,8 @@ import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.Terminal
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material.icons.filled.AddAlert
 import androidx.compose.material.icons.filled.Check
@@ -95,6 +98,8 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.local.AlertEventEntity
@@ -1124,7 +1129,12 @@ fun SettingsSheet(
     onImportIndicatorTemplatesJson: (String) -> Unit = {},
     onExportSymbolDrawingsJson: () -> String = { "[]" },
     onImportSymbolDrawingsJson: (String) -> Unit = {},
-    onImportPineScriptText: (String) -> Unit = {}
+    onImportPineScriptText: (String) -> Unit = {},
+    // Module 1 (AI Assistant): Gemini API Key state & actions
+    hasActiveGeminiKey: Boolean = false,
+    geminiKeyMask: String = "",
+    onSaveGeminiKey: (String) -> Boolean = { false },
+    onDeleteGeminiKey: () -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -1133,6 +1143,8 @@ fun SettingsSheet(
     var selectedTab by remember { mutableIntStateOf(0) } // 0=General, 1=Chart
     var showProvidersVisibility by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
+    var geminiKeyDraft by remember { mutableStateOf("") }
+    var revealGeminiKey by remember { mutableStateOf(false) }
 
     val allProviders = remember(customProviders) {
         ProviderCatalog.builtInProviders + customProviders.mapNotNull {
@@ -1578,6 +1590,167 @@ fun SettingsSheet(
                                             )
                                         }
                                     }
+                                }
+                            }
+                        }
+                    }
+
+                    if (matches(strings.aiSectionTitle, strings.aiApiKeyLabel, "gemini", "ia", "ai", "api key", "asistente", "assistant")) {
+                        renderedCount++
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_gemini_section")
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(palette.card)
+                                .border(
+                                    1.dp,
+                                    if (hasActiveGeminiKey) palette.bull.copy(alpha = 0.45f) else palette.border,
+                                    RoundedCornerShape(10.dp)
+                                )
+                                .padding(12.dp)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = strings.aiSectionTitle,
+                                        tint = if (hasActiveGeminiKey) palette.accent else palette.textSecondary,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                    Text(
+                                        text = strings.aiSectionTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = palette.textPrimary
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(
+                                            if (hasActiveGeminiKey) palette.bull.copy(alpha = 0.16f)
+                                            else palette.bgVoid
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (hasActiveGeminiKey) palette.bull.copy(alpha = 0.55f) else palette.border,
+                                            RoundedCornerShape(6.dp)
+                                        )
+                                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                                ) {
+                                    Text(
+                                        text = if (hasActiveGeminiKey) strings.aiStatusActive else strings.aiStatusInactive,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (hasActiveGeminiKey) palette.bull else palette.textSecondary,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.testTag("gemini_status_badge")
+                                    )
+                                }
+                            }
+
+                            if (hasActiveGeminiKey && geminiKeyMask.isNotBlank()) {
+                                Spacer(Modifier.height(4.dp))
+                                Text(
+                                    text = "${strings.aiApiKeyLabel}: $geminiKeyMask",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary
+                                )
+                            }
+
+                            Spacer(Modifier.height(8.dp))
+                            OutlinedTextField(
+                                value = geminiKeyDraft,
+                                onValueChange = { geminiKeyDraft = it },
+                                label = { Text(strings.aiApiKeyLabel) },
+                                placeholder = {
+                                    Text(
+                                        text = if (hasActiveGeminiKey && geminiKeyMask.isNotBlank()) geminiKeyMask else strings.aiApiKeyPlaceholder,
+                                        color = palette.textMuted
+                                    )
+                                },
+                                singleLine = true,
+                                visualTransformation = if (revealGeminiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                trailingIcon = {
+                                    IconButton(
+                                        onClick = { revealGeminiKey = !revealGeminiKey },
+                                        modifier = Modifier.testTag("gemini_key_visibility_toggle")
+                                    ) {
+                                        Icon(
+                                            imageVector = if (revealGeminiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = if (revealGeminiKey) strings.aiHideKeyDesc else strings.aiShowKeyDesc,
+                                            tint = palette.textSecondary
+                                        )
+                                    }
+                                },
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = palette.accent,
+                                    unfocusedBorderColor = palette.border,
+                                    focusedTextColor = palette.textPrimary,
+                                    unfocusedTextColor = palette.textPrimary,
+                                    focusedLabelColor = palette.accent,
+                                    unfocusedLabelColor = palette.textSecondary
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("gemini_api_key_input")
+                            )
+
+                            Spacer(Modifier.height(8.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Button(
+                                    onClick = {
+                                        if (onSaveGeminiKey(geminiKeyDraft)) {
+                                            geminiKeyDraft = ""
+                                            revealGeminiKey = false
+                                        }
+                                    },
+                                    enabled = geminiKeyDraft.isNotBlank(),
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.accent,
+                                        contentColor = palette.onAccent
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("save_gemini_key_button")
+                                ) {
+                                    Text(strings.aiSaveKeyBtn, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                }
+
+                                OutlinedButton(
+                                    onClick = {
+                                        geminiKeyDraft = ""
+                                        revealGeminiKey = false
+                                        onDeleteGeminiKey()
+                                    },
+                                    enabled = hasActiveGeminiKey,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("delete_gemini_key_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Delete,
+                                        contentDescription = strings.aiDeleteKeyBtn,
+                                        tint = if (hasActiveGeminiKey) palette.bear else palette.textMuted,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = strings.aiDeleteKeyBtn,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = if (hasActiveGeminiKey) palette.bear else palette.textMuted
+                                    )
                                 }
                             }
                         }
