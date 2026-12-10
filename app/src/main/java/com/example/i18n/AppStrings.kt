@@ -629,6 +629,10 @@ sealed interface AppStrings {
     val multiChartToggleLabel: String
     val multiChartPanePrimary: String
     val multiChartPaneSecondary: String
+    val multiChartTopLabel: String
+    val multiChartBottomLabel: String
+    val multiChartSwapPanesDesc: String
+    val multiChartSelectPanePairHint: String
     val syncDrawingsBySymbolLabel: String
     val syncDrawingsBySymbolSub: String
     val exportTemplatesBtn: String
@@ -1270,6 +1274,10 @@ object SpanishStrings : AppStrings {
     override val multiChartToggleLabel = "Multi-Gráfico"
     override val multiChartPanePrimary = "Panel 1"
     override val multiChartPaneSecondary = "Panel 2"
+    override val multiChartTopLabel = "Arriba"
+    override val multiChartBottomLabel = "Abajo"
+    override val multiChartSwapPanesDesc = "Intercambiar arriba y abajo"
+    override val multiChartSelectPanePairHint = "Asignar par a:"
     override val syncDrawingsBySymbolLabel = "Sincronizar dibujos por símbolo"
     override val syncDrawingsBySymbolSub = "Comparte dibujos entre paneles del mismo símbolo"
     override val exportTemplatesBtn = "Exp. Plantillas"
@@ -1911,6 +1919,10 @@ object EnglishStrings : AppStrings {
     override val multiChartToggleLabel = "Multi-Chart"
     override val multiChartPanePrimary = "Pane 1"
     override val multiChartPaneSecondary = "Pane 2"
+    override val multiChartTopLabel = "Top"
+    override val multiChartBottomLabel = "Bottom"
+    override val multiChartSwapPanesDesc = "Swap top and bottom charts"
+    override val multiChartSelectPanePairHint = "Assign pair to:"
     override val syncDrawingsBySymbolLabel = "Sync drawings by symbol"
     override val syncDrawingsBySymbolSub = "Share drawings across panes of the same symbol"
     override val exportTemplatesBtn = "Exp. Templates"

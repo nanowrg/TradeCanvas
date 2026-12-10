@@ -45,7 +45,9 @@ import androidx.compose.material.icons.rounded.CandlestickChart
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FullscreenExit
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material.icons.rounded.Widgets
 import androidx.compose.material3.CircularProgressIndicator
@@ -245,11 +247,17 @@ private fun DegenViewApp(
     var sideDrawerTab by remember { mutableIntStateOf(0) }
     var isCapturingSnapshot by remember { mutableStateOf(false) }
     var showChartAiAnalyst by remember { mutableStateOf(false) }
+    var watchlistForSecondaryPane by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
     LaunchedEffect(uiState.hasActiveGeminiKey) {
         if (!uiState.hasActiveGeminiKey) {
             showChartAiAnalyst = false
+        }
+    }
+    LaunchedEffect(uiState.prefs.multiChartEnabled) {
+        if (!uiState.prefs.multiChartEnabled) {
+            watchlistForSecondaryPane = false
         }
     }
 
@@ -487,6 +495,7 @@ private fun DegenViewApp(
                                     streamHealth = uiState.streamHealth,
                                     isReplayActive = uiState.replay.isActive,
                                     onOpenWatchlist = {
+                                        watchlistForSecondaryPane = false
                                         activeDrawer = ActiveDrawer.WATCHLIST
                                         vm.refreshRemoteCatalogs(false)
                                     },
@@ -592,6 +601,11 @@ private fun DegenViewApp(
                                     onOpenAlerts = { activeDrawer = ActiveDrawer.ALERTS },
                                     openGoToDateRequestTick = openGoToDateRequestTick,
                                     toggleRulerRequestTick = toggleRulerRequestTick,
+                                    onOpenWatchlistForPane = { isSecondary ->
+                                        watchlistForSecondaryPane = isSecondary
+                                        activeDrawer = ActiveDrawer.WATCHLIST
+                                        vm.refreshRemoteCatalogs(false)
+                                    },
                                     modifier = Modifier.fillMaxSize()
                                 )
 
@@ -654,6 +668,7 @@ private fun DegenViewApp(
                                     favoriteTimeframes = uiState.prefs.favoriteTimeframes,
                                     onSelectMarket = { pid, sym -> vm.selectMarket(pid, sym) },
                                     onOpenWatchlist = {
+                                        watchlistForSecondaryPane = false
                                         activeDrawer = ActiveDrawer.WATCHLIST
                                         vm.refreshRemoteCatalogs(false)
                                     },
@@ -755,7 +770,9 @@ private fun DegenViewApp(
                                     onOpenLogFromMenu = {
                                         activeDrawer = ActiveDrawer.NONE
                                         showTerminalLogDialog = true
-                                    }
+                                    },
+                                    watchlistForSecondaryPane = watchlistForSecondaryPane,
+                                    onSelectWatchlistTargetPane = { watchlistForSecondaryPane = it }
                                 )
                             }
                         }
@@ -823,7 +840,9 @@ private fun DegenViewApp(
                                 onOpenLogFromMenu = {
                                     activeDrawer = ActiveDrawer.NONE
                                     showTerminalLogDialog = true
-                                }
+                                },
+                                watchlistForSecondaryPane = watchlistForSecondaryPane,
+                                onSelectWatchlistTargetPane = { watchlistForSecondaryPane = it }
                             )
                         }
                     }
@@ -990,6 +1009,7 @@ private fun ChartViewportSection(
     onOpenAlerts: () -> Unit = {},
     openGoToDateRequestTick: Int = 0,
     toggleRulerRequestTick: Int = 0,
+    onOpenWatchlistForPane: (isSecondary: Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -1091,7 +1111,11 @@ private fun ChartViewportSection(
             chartType = uiState.prefs.chartType,
             chartBoxConfig = uiState.prefs.chartBoxConfig,
             isCapturingSnapshot = isCapturingSnapshot,
-            symbolLabel = uiState.activeSymbolMeta.displayName,
+            symbolLabel = if (uiState.prefs.multiChartEnabled) {
+                "${strings.multiChartPanePrimary}: ${uiState.activeSymbolMeta.displayName}"
+            } else {
+                uiState.activeSymbolMeta.displayName
+            },
             hideAllDrawings = uiState.prefs.hideAllDrawings,
             lockAllDrawings = uiState.prefs.lockAllDrawings,
             showFloatingUtilityButtons = false,
@@ -1503,21 +1527,84 @@ private fun ChartViewportSection(
                 .padding(horizontal = 8.dp, vertical = 4.dp)
                 .testTag("multi_chart_control_bar")
         ) {
-            Text(
-                text = "${strings.multiChartPaneSecondary}: ${uiState.secondarySymbolMeta.displayName}",
-                style = MaterialTheme.typography.labelSmall,
-                color = palette.accent,
-                fontWeight = FontWeight.Bold
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .testTag("multi_chart_primary_symbol_btn")
+                    .heightIn(min = 28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(palette.card)
+                    .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                    .clickable { onOpenWatchlistForPane(false) }
+                    .padding(horizontal = 7.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "▲ ${strings.multiChartPanePrimary}: ${uiState.activeSymbolMeta.displayName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = strings.multiChartTopLabel,
+                    tint = palette.accent,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .testTag("multi_chart_swap_panes_btn")
+                    .heightIn(min = 28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(palette.card)
+                    .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                    .clickable { vm.swapMultiChartPanes() }
+                    .padding(horizontal = 6.dp, vertical = 4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.SwapVert,
+                    contentDescription = strings.multiChartSwapPanesDesc,
+                    tint = palette.accent,
+                    modifier = Modifier.size(15.dp)
+                )
+            }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .testTag("multi_chart_secondary_symbol_btn")
+                    .heightIn(min = 28.dp)
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(palette.accentDim)
+                    .border(1.dp, palette.accent, RoundedCornerShape(6.dp))
+                    .clickable { onOpenWatchlistForPane(true) }
+                    .padding(horizontal = 7.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = "▼ ${strings.multiChartPaneSecondary}: ${uiState.secondarySymbolMeta.displayName}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.accent,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(Modifier.width(2.dp))
+                Icon(
+                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    contentDescription = strings.multiChartBottomLabel,
+                    tint = palette.accent,
+                    modifier = Modifier.size(14.dp)
+                )
+            }
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .testTag("multi_chart_match_symbol_btn")
+                    .heightIn(min = 28.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(palette.card)
                     .border(1.dp, palette.border, RoundedCornerShape(6.dp))
                     .clickable { vm.syncSecondaryToPrimarySymbol() }
-                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                    .padding(horizontal = 7.dp, vertical = 4.dp)
             ) {
                 Text(
                     text = "= ${uiState.activeSymbolMeta.symbol}",
@@ -1651,29 +1738,47 @@ private fun DrawerSheetContent(
     onOpenIndicatorsFromMenu: () -> Unit = {},
     onToggleReplayFromMenu: () -> Unit = {},
     onOpenGoToDateFromMenu: () -> Unit = {},
-    onOpenLogFromMenu: () -> Unit = {}
+    onOpenLogFromMenu: () -> Unit = {},
+    watchlistForSecondaryPane: Boolean = false,
+    onSelectWatchlistTargetPane: (isSecondary: Boolean) -> Unit = {}
 ) {
     when (activeDrawer) {
-        ActiveDrawer.WATCHLIST -> WatchlistSheet(
-            watchlist = watchlist,
-            customProviders = customProviders,
-            apiConnections = apiConnections,
-            remoteCatalog = uiState.remoteCatalogSymbols,
-            tickerQuotes = uiState.watchlistTickers,
-            isLoadingCatalog = uiState.isLoadingCatalog,
-            isLoadingTickers = uiState.isLoadingTickers,
-            hiddenProviderIds = uiState.prefs.hiddenProviderIds,
-            activeProviderId = uiState.activeSymbolMeta.providerId,
-            activeSymbol = uiState.activeSymbolMeta.symbol,
-            onSelectMarket = { pid, sym -> vm.selectMarket(pid, sym) },
-            onToggleFavorite = { vm.toggleFavorite(it) },
-            onAddCustomSymbol = { pid, sym -> vm.addCustomSymbol(pid, sym) },
-            onSelectRemoteSymbol = { vm.openRemoteSymbol(it) },
-            onRefreshCatalog = { vm.refreshRemoteCatalogs(true) },
-            onOpenBrokersHub = onOpenBrokersHub,
-            onDismiss = onDismiss,
-            onDeleteSymbol = { vm.removeWatchlistSymbol(it) }
-        )
+        ActiveDrawer.WATCHLIST -> {
+            val targetSecondary = watchlistForSecondaryPane && uiState.prefs.multiChartEnabled
+            WatchlistSheet(
+                watchlist = watchlist,
+                customProviders = customProviders,
+                apiConnections = apiConnections,
+                remoteCatalog = uiState.remoteCatalogSymbols,
+                tickerQuotes = uiState.watchlistTickers,
+                isLoadingCatalog = uiState.isLoadingCatalog,
+                isLoadingTickers = uiState.isLoadingTickers,
+                hiddenProviderIds = uiState.prefs.hiddenProviderIds,
+                activeProviderId = uiState.activeSymbolMeta.providerId,
+                activeSymbol = uiState.activeSymbolMeta.symbol,
+                onSelectMarket = { pid, sym ->
+                    if (targetSecondary) vm.selectSecondaryMarket(pid, sym)
+                    else vm.selectMarket(pid, sym)
+                },
+                onToggleFavorite = { vm.toggleFavorite(it) },
+                onAddCustomSymbol = { pid, sym ->
+                    vm.addCustomSymbol(pid, sym, forSecondaryPane = targetSecondary)
+                },
+                onSelectRemoteSymbol = {
+                    vm.openRemoteSymbol(it, forSecondaryPane = targetSecondary)
+                },
+                onRefreshCatalog = { vm.refreshRemoteCatalogs(true) },
+                onOpenBrokersHub = onOpenBrokersHub,
+                onDismiss = onDismiss,
+                onDeleteSymbol = { vm.removeWatchlistSymbol(it) },
+                multiChartEnabled = uiState.prefs.multiChartEnabled,
+                editingSecondaryPane = targetSecondary,
+                onSelectTargetPane = onSelectWatchlistTargetPane,
+                secondaryProviderId = uiState.prefs.secondaryProviderId,
+                secondarySymbol = uiState.secondarySymbolMeta.symbol,
+                secondaryDisplayName = uiState.secondarySymbolMeta.displayName
+            )
+        }
         ActiveDrawer.PINE_STUDIO -> PineStudioSheet(
             scripts = pineScripts,
             selectedScriptId = uiState.selectedStudioScriptId,

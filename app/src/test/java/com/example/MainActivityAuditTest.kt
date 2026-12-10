@@ -24,6 +24,7 @@ import com.example.i18n.AppLanguage
 import com.example.i18n.stringsFor
 import com.example.util.CompatBase64
 import com.example.util.CompatTime
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.test.runTest
 import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals

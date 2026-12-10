@@ -477,6 +477,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 }
                 .distinctUntilChanged()
                 .collectLatest { key ->
+                    val curPrefs = _uiState.value.prefs
+                    if (pendingPrefsWrites.get() > 0 &&
+                        (key.enabled != curPrefs.multiChartEnabled ||
+                            key.providerId != curPrefs.secondaryProviderId ||
+                            !key.symbol.equals(curPrefs.secondarySymbol, ignoreCase = true) ||
+                            key.timeframe != curPrefs.secondaryTimeframe)
+                    ) {
+                        return@collectLatest
+                    }
                     if (!key.enabled) {
                         secondaryStreamJob?.cancel()
                         secondaryStreamJob = null
@@ -491,6 +500,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         return@collectLatest
                     }
                     val meta = resolveSymbolMeta(key.providerId, key.symbol)
+                    val latestPrefs = _uiState.value.prefs
+                    if (pendingPrefsWrites.get() > 0 &&
+                        (key.enabled != latestPrefs.multiChartEnabled ||
+                            key.providerId != latestPrefs.secondaryProviderId ||
+                            !key.symbol.equals(latestPrefs.secondarySymbol, ignoreCase = true) ||
+                            key.timeframe != latestPrefs.secondaryTimeframe)
+                    ) {
+                        return@collectLatest
+                    }
                     _secondaryViewportState.value = ChartViewportState(
                         scaleMode = _viewportState.value.scaleMode,
                         invertPriceAxis = _viewportState.value.invertPriceAxis
@@ -1150,6 +1168,59 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         selectSecondaryMarket(state.prefs.activeProviderId, state.activeSymbolMeta.symbol)
     }
 
+    fun swapMultiChartPanes() {
+        val state = _uiState.value
+        val curPrefs = state.prefs
+        val newPrimaryProvider = curPrefs.secondaryProviderId
+        val newPrimarySymbol = state.secondarySymbolMeta.symbol.ifBlank { curPrefs.secondarySymbol }
+        val newPrimaryTf = curPrefs.secondaryTimeframe
+        val newSecondaryProvider = curPrefs.activeProviderId
+        val newSecondarySymbol = state.activeSymbolMeta.symbol.ifBlank { curPrefs.activeSymbol }
+        val newSecondaryTf = curPrefs.activeTimeframe
+
+        val immediatePrimaryMeta = buildImmediateSymbolMeta(newPrimaryProvider, newPrimarySymbol)
+        val immediateSecondaryMeta = buildImmediateSymbolMeta(newSecondaryProvider, newSecondarySymbol)
+        _uiState.update { cur ->
+            cur.copy(
+                prefs = cur.prefs.copy(
+                    activeProviderId = newPrimaryProvider,
+                    activeSymbol = newPrimarySymbol,
+                    activeTimeframe = newPrimaryTf,
+                    secondaryProviderId = newSecondaryProvider,
+                    secondarySymbol = newSecondarySymbol,
+                    secondaryTimeframe = newSecondaryTf
+                ),
+                activeSymbolMeta = immediatePrimaryMeta,
+                secondarySymbolMeta = immediateSecondaryMeta,
+                selectedDrawingId = null,
+                activeDrawingTool = DrawingToolType.NONE,
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            val resolvedPrimary = resolveSymbolMeta(newPrimaryProvider, newPrimarySymbol)
+            val resolvedSecondary = resolveSymbolMeta(newSecondaryProvider, newSecondarySymbol)
+            _uiState.update { cur ->
+                val matchesPrimary = cur.prefs.activeProviderId == newPrimaryProvider &&
+                    cur.prefs.activeSymbol.equals(newPrimarySymbol, ignoreCase = true)
+                val matchesSecondary = cur.prefs.secondaryProviderId == newSecondaryProvider &&
+                    cur.prefs.secondarySymbol.equals(newSecondarySymbol, ignoreCase = true)
+                cur.copy(
+                    activeSymbolMeta = if (matchesPrimary) resolvedPrimary else cur.activeSymbolMeta,
+                    secondarySymbolMeta = if (matchesSecondary) resolvedSecondary else cur.secondarySymbolMeta
+                )
+            }
+            prefsStore.swapPrimaryAndSecondaryMarkets(
+                newPrimaryProvider = newPrimaryProvider,
+                newPrimarySymbol = newPrimarySymbol,
+                newPrimaryTimeframe = newPrimaryTf,
+                newSecondaryProvider = newSecondaryProvider,
+                newSecondarySymbol = newSecondarySymbol,
+                newSecondaryTimeframe = newSecondaryTf
+            )
+        }
+    }
+
     fun toggleFavorite(item: WatchlistEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             db.watchlistDao().setFavorite(item.exchange, item.symbol, !item.isFavorite)
@@ -1213,7 +1284,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         )
     }
 
-    fun addCustomSymbol(providerId: String, rawSymbol: String) {
+    fun addCustomSymbol(providerId: String, rawSymbol: String, forSecondaryPane: Boolean = false) {
         val sym = rawSymbol.trim().uppercase()
         if (sym.isEmpty()) return
         viewModelScope.launch(Dispatchers.IO) {
@@ -1231,11 +1302,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     sortOrder = 0
                 )
             )
-            prefsStore.setActiveMarket(providerId, sym)
+            if (forSecondaryPane) {
+                selectSecondaryMarket(providerId, sym)
+            } else {
+                selectMarket(providerId, sym)
+            }
         }
     }
 
-    fun openRemoteSymbol(entry: RemoteSymbolEntry) {
+    fun openRemoteSymbol(entry: RemoteSymbolEntry, forSecondaryPane: Boolean = false) {
         viewModelScope.launch(Dispatchers.IO) {
             val tz = if (entry.assetClass == AssetClass.STOCK || entry.assetClass == AssetClass.INDEX) {
                 "America/New_York"
@@ -1255,7 +1330,11 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     sortOrder = 50
                 )
             )
-            prefsStore.setActiveMarket(entry.providerId, entry.symbol)
+            if (forSecondaryPane) {
+                selectSecondaryMarket(entry.providerId, entry.symbol)
+            } else {
+                selectMarket(entry.providerId, entry.symbol)
+            }
         }
     }
 

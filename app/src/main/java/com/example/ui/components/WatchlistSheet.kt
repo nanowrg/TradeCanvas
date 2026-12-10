@@ -116,13 +116,22 @@ fun WatchlistSheet(
     onRefreshCatalog: () -> Unit = {},
     onOpenBrokersHub: () -> Unit,
     onDismiss: () -> Unit,
-    onDeleteSymbol: (WatchlistEntity) -> Unit = {}
+    onDeleteSymbol: (WatchlistEntity) -> Unit = {},
+    multiChartEnabled: Boolean = false,
+    editingSecondaryPane: Boolean = false,
+    onSelectTargetPane: (isSecondary: Boolean) -> Unit = {},
+    secondaryProviderId: String = activeProviderId,
+    secondarySymbol: String = activeSymbol,
+    secondaryDisplayName: String = secondarySymbol
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
 
-    val enabledProviderIds = remember(apiConnections, customProviders, hiddenProviderIds, activeProviderId) {
+    val targetProviderId = if (multiChartEnabled && editingSecondaryPane) secondaryProviderId else activeProviderId
+    val targetSymbol = if (multiChartEnabled && editingSecondaryPane) secondarySymbol else activeSymbol
+
+    val enabledProviderIds = remember(apiConnections, customProviders, hiddenProviderIds, activeProviderId, secondaryProviderId) {
         val candidateIds = (ProviderCatalog.builtInProviders.map { it.providerId } +
             customProviders.map { it.providerId }).toSet()
         candidateIds.filterTo(LinkedHashSet()) { pid ->
@@ -132,7 +141,7 @@ fun WatchlistSheet(
                 customProviders = customProviders,
                 hiddenProviderIds = hiddenProviderIds,
                 activeProviderId = activeProviderId
-            )
+            ) || (multiChartEnabled && pid == secondaryProviderId)
         }
     }
 
@@ -147,10 +156,10 @@ fun WatchlistSheet(
     var filterMode by remember(enabledProviderIds) { mutableStateOf<WatchlistFilterMode>(WatchlistFilterMode.All) }
     var assetFilter by remember { mutableStateOf<AssetClass?>(null) }
     var sortMode by remember { mutableStateOf(WatchlistSortMode.SAVED_ORDER) }
-    var customTargetProviderId by remember(activeProviderId, allProviderSpecs) {
+    var customTargetProviderId by remember(targetProviderId, allProviderSpecs) {
         mutableStateOf(
-            if (activeProviderId in enabledProviderIds) activeProviderId
-            else allProviderSpecs.firstOrNull()?.providerId ?: activeProviderId
+            if (targetProviderId in enabledProviderIds) targetProviderId
+            else allProviderSpecs.firstOrNull()?.providerId ?: targetProviderId
         )
     }
 
@@ -159,10 +168,10 @@ fun WatchlistSheet(
         else -> customTargetProviderId
     }
 
-    val activeWatchlistItem = remember(watchlist, activeProviderId, activeSymbol) {
-        watchlist.firstOrNull { it.exchange == activeProviderId && it.symbol.equals(activeSymbol, ignoreCase = true) }
+    val activeWatchlistItem = remember(watchlist, targetProviderId, targetSymbol) {
+        watchlist.firstOrNull { it.exchange == targetProviderId && it.symbol.equals(targetSymbol, ignoreCase = true) }
     }
-    val activeQuote = tickerQuotes[SymbolCatalogService.tickerKey(activeProviderId, activeSymbol)]
+    val activeQuote = tickerQuotes[SymbolCatalogService.tickerKey(targetProviderId, targetSymbol)]
 
     val filtered = remember(watchlist, query, filterMode, assetFilter, sortMode, tickerQuotes, enabledProviderIds, customProviders) {
         val q = query.trim()
@@ -356,9 +365,78 @@ fun WatchlistSheet(
                     .testTag("watchlist_search_input")
             )
 
+            if (multiChartEnabled) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("watchlist_pane_target_row"),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = strings.multiChartSelectPanePairHint,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary
+                    )
+                    val primarySelected = !editingSecondaryPane
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 34.dp)
+                            .testTag("watchlist_target_primary_chip")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (primarySelected) palette.accentDim else palette.card)
+                            .border(
+                                1.dp,
+                                if (primarySelected) palette.accent else palette.border,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable { onSelectTargetPane(false) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "▲ ${strings.multiChartPanePrimary} (${strings.multiChartTopLabel}): $activeSymbol",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = if (primarySelected) palette.accent else palette.textSecondary,
+                            fontWeight = if (primarySelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    val secondarySelected = editingSecondaryPane
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 34.dp)
+                            .testTag("watchlist_target_secondary_chip")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (secondarySelected) palette.accentDim else palette.card)
+                            .border(
+                                1.dp,
+                                if (secondarySelected) palette.accent else palette.border,
+                                RoundedCornerShape(8.dp)
+                            )
+                            .clickable { onSelectTargetPane(true) }
+                            .padding(horizontal = 8.dp, vertical = 6.dp)
+                    ) {
+                        Text(
+                            text = "▼ ${strings.multiChartPaneSecondary} (${strings.multiChartBottomLabel}): $secondaryDisplayName",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = if (secondarySelected) palette.accent else palette.textSecondary,
+                            fontWeight = if (secondarySelected) FontWeight.Bold else FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
             if (activeQuote != null || activeWatchlistItem != null) {
                 Spacer(Modifier.height(6.dp))
-                val activeShort = ProviderCatalog.shortNameFor(activeProviderId, customProviders)
+                val activeShort = ProviderCatalog.shortNameFor(targetProviderId, customProviders)
                 val activeTick = activeWatchlistItem?.minTick ?: 0.01
                 val isPos = (activeQuote?.change24hPct ?: 0.0) >= 0.0
                 val chgColor = if (isPos) palette.bull else palette.bear
@@ -394,7 +472,7 @@ fun WatchlistSheet(
                                     }
                                 }
                                 Text(
-                                    text = activeWatchlistItem?.displayName ?: activeSymbol,
+                                    text = activeWatchlistItem?.displayName ?: targetSymbol,
                                     style = MaterialTheme.typography.labelLarge,
                                     color = palette.textPrimary,
                                     fontWeight = FontWeight.Bold
@@ -685,7 +763,7 @@ fun WatchlistSheet(
 
                 items(filtered, key = { "${it.exchange}_${it.symbol}" }) { item ->
                     val shortName = ProviderCatalog.shortNameFor(item.exchange, customProviders)
-                    val isSelected = item.exchange == activeProviderId && item.symbol == activeSymbol
+                    val isSelected = item.exchange == targetProviderId && item.symbol.equals(targetSymbol, ignoreCase = true)
                     val quote = tickerQuotes[SymbolCatalogService.tickerKey(item.exchange, item.symbol)]
                     val assetCls = runCatching { AssetClass.valueOf(item.assetClass) }.getOrDefault(AssetClass.CRYPTO)
                     val (tagLabel, tagColor) = when (assetCls) {

@@ -613,6 +613,24 @@ class PreferencesStore(private val context: Context) {
         context.dataStore.edit { it[Keys.SECONDARY_TIMEFRAME] = tf.code }
     }
 
+    suspend fun swapPrimaryAndSecondaryMarkets(
+        newPrimaryProvider: String,
+        newPrimarySymbol: String,
+        newPrimaryTimeframe: Timeframe,
+        newSecondaryProvider: String,
+        newSecondarySymbol: String,
+        newSecondaryTimeframe: Timeframe
+    ) {
+        context.dataStore.edit {
+            it[Keys.EXCHANGE] = newPrimaryProvider
+            it[Keys.SYMBOL] = newPrimarySymbol
+            it[Keys.TIMEFRAME] = newPrimaryTimeframe.code
+            it[Keys.SECONDARY_PROVIDER_ID] = newSecondaryProvider
+            it[Keys.SECONDARY_SYMBOL] = newSecondarySymbol
+            it[Keys.SECONDARY_TIMEFRAME] = newSecondaryTimeframe.code
+        }
+    }
+
     suspend fun setProviderHidden(providerId: String, hidden: Boolean) {
         context.dataStore.edit { prefs ->
             val current = prefs[Keys.HIDDEN_PROVIDER_IDS]?.toMutableSet() ?: mutableSetOf()
