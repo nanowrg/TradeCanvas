@@ -606,6 +606,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             lower.contains("xau") || lower.contains("gold") || lower.contains("oro") || lower.contains("paxg") -> AssetClass.GOLD
             providerId == ExchangeId.INDICES.id ||
                 lower.contains("spx") || lower.contains("ndx") || lower.contains("nas100") ||
+                lower.contains("us30") || lower.contains("dji") || lower.contains("dow") || lower.contains("ws30") ||
                 lower.contains("dax") || lower.contains("ger40") || lower.contains("ftse") ||
                 lower.contains("jp225") || lower.contains("hsi") || lower.contains("asx") ||
                 lower.contains("rut") || lower.contains("us2000") || lower == "spy" || lower == "qqq" -> AssetClass.INDEX
@@ -972,6 +973,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             lower.contains("xau") || lower.contains("gold") || lower.contains("oro") || lower.contains("paxg") -> AssetClass.GOLD
             providerId == ExchangeId.INDICES.id ||
                 lower.contains("spx") || lower.contains("ndx") || lower.contains("nas100") ||
+                lower.contains("us30") || lower.contains("dji") || lower.contains("dow") || lower.contains("ws30") ||
                 lower.contains("dax") || lower.contains("ger40") || lower.contains("ftse") ||
                 lower.contains("jp225") || lower.contains("hsi") || lower.contains("asx") ||
                 lower.contains("rut") || lower.contains("us2000") || lower == "spy" || lower == "qqq" -> AssetClass.INDEX
@@ -3616,9 +3618,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val parsed = LocalBackupManager.parseBackupJson(rawJson, currentState.prefs)
         if (parsed == null) {
             val err = if (currentState.prefs.language == AppLanguage.ES) {
-                "El portapapeles no tiene un backup válido de TradeCanvas"
+                "El portapapeles no tiene un backup válido de ChartPulse"
             } else {
-                "Clipboard does not contain a valid TradeCanvas backup"
+                "Clipboard does not contain a valid ChartPulse backup"
             }
             _uiState.update { it.copy(toastMessage = err) }
             return

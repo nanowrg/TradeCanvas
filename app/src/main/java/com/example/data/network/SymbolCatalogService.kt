@@ -130,6 +130,7 @@ class SymbolCatalogService(
                 ExchangeId.BINANCE_SPOT.id -> fetchBinanceSpotTickers()
                 ExchangeId.BYBIT_LINEAR.id -> fetchBybitLinearTickers()
                 ExchangeId.OKX_SWAP.id -> fetchOkxSwapTickers()
+                ExchangeId.INDICES.id -> fetchIndicesTickers()
                 else -> emptyMap()
             }
             if (fetched.isNotEmpty()) {
@@ -176,15 +177,22 @@ class SymbolCatalogService(
     }
 
     private fun fetchBybitLinearTickers(): Map<String, MarketTickerQuote> {
-        val req = Request.Builder()
-            .url("https://api.bybit.com/v5/market/tickers?category=linear")
-            .header("Accept", "application/json")
-            .get()
-            .build()
-        return NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return emptyMap()
-            parseBybitTickersJson(resp.body?.string().orEmpty())
+        val hosts = listOf("https://api.bybit.com", "https://api.bytick.com")
+        for (host in hosts) {
+            val req = Request.Builder()
+                .url("$host/v5/market/tickers?category=linear")
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            val parsed = runCatching {
+                NetworkClient.httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) emptyMap()
+                    else parseBybitTickersJson(resp.body?.string().orEmpty())
+                }
+            }.getOrDefault(emptyMap())
+            if (parsed.isNotEmpty()) return parsed
         }
+        return emptyMap()
     }
 
     private fun fetchOkxSwapTickers(): Map<String, MarketTickerQuote> {
@@ -197,6 +205,34 @@ class SymbolCatalogService(
             if (!resp.isSuccessful) return emptyMap()
             parseOkxTickersJson(resp.body?.string().orEmpty())
         }
+    }
+
+    private suspend fun fetchIndicesTickers(): Map<String, MarketTickerQuote> = coroutineScope {
+        val symbols = listOf("GC=F", "^GSPC", "^NDX", "^DJI", "^GDAXI", "^RUT")
+        val pid = ExchangeId.INDICES.id
+        val quotes = symbols.map { sym ->
+            async(Dispatchers.IO) {
+                val encoded = java.net.URLEncoder.encode(sym, "UTF-8")
+                for (host in listOf("query1.finance.yahoo.com", "query2.finance.yahoo.com")) {
+                    val req = Request.Builder()
+                        .url("https://$host/v8/finance/chart/$encoded?interval=1d&range=5d")
+                        .header("User-Agent", "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Safari/537.36")
+                        .header("Accept", "application/json")
+                        .header("Referer", "https://finance.yahoo.com/")
+                        .get()
+                        .build()
+                    val parsed = runCatching {
+                        NetworkClient.httpClient.newCall(req).execute().use { resp ->
+                            if (!resp.isSuccessful) null
+                            else IndexAdapter.parseYahooQuoteFromChartJson(pid, sym, resp.body?.string().orEmpty())
+                        }
+                    }.getOrNull()
+                    if (parsed != null) return@async parsed
+                }
+                null
+            }
+        }.awaitAll().filterNotNull()
+        quotes.associateBy { tickerKey(pid, it.symbol) }
     }
 
     suspend fun getCatalogForProviders(
@@ -232,8 +268,10 @@ class SymbolCatalogService(
             val fetched = when (providerId) {
                 ExchangeId.BITGET_FUTURES.id -> fetchBitgetFuturesCatalog()
                 ExchangeId.BINANCE_SPOT.id -> fetchBinanceSpotCatalog()
+                ExchangeId.BYBIT_LINEAR.id -> fetchBybitLinearCatalog()
                 ExchangeId.COINBASE.id -> fetchCoinbaseCatalog()
                 ExchangeId.ALPACA.id -> fetchAlpacaCatalog()
+                ExchangeId.INDICES.id -> fallbackCatalogFor(ExchangeId.INDICES.id)
                 else -> emptyList()
             }
             val fallback = fallbackCatalogFor(providerId)
@@ -287,11 +325,30 @@ class SymbolCatalogService(
         return emptyList()
     }
 
+    private fun fetchBybitLinearCatalog(): List<RemoteSymbolEntry> {
+        val hosts = listOf("https://api.bybit.com", "https://api.bytick.com")
+        for (host in hosts) {
+            val req = Request.Builder()
+                .url("$host/v5/market/instruments-info?category=linear&limit=500")
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            val parsed = runCatching {
+                NetworkClient.httpClient.newCall(req).execute().use { resp ->
+                    if (!resp.isSuccessful) emptyList()
+                    else parseBybitLinearCatalogJson(resp.body?.string().orEmpty())
+                }
+            }.getOrDefault(emptyList())
+            if (parsed.isNotEmpty()) return parsed
+        }
+        return emptyList()
+    }
+
     private fun fetchCoinbaseCatalog(): List<RemoteSymbolEntry> {
         val req = Request.Builder()
             .url("https://api.exchange.coinbase.com/products")
             .header("Accept", "application/json")
-            .header("User-Agent", "TradeCanvas-Android/1.0")
+            .header("User-Agent", "ChartPulse-Android/1.0")
             .get()
             .build()
         return NetworkClient.httpClient.newCall(req).execute().use { resp ->
@@ -335,14 +392,17 @@ class SymbolCatalogService(
             ExchangeId.BITGET_FUTURES.id,
             ExchangeId.BINANCE_SPOT.id,
             ExchangeId.BYBIT_LINEAR.id,
-            ExchangeId.OKX_SWAP.id
+            ExchangeId.OKX_SWAP.id,
+            ExchangeId.INDICES.id
         )
 
         val SUPPORTED_CATALOG_PROVIDERS: Set<String> = setOf(
             ExchangeId.BITGET_FUTURES.id,
             ExchangeId.BINANCE_SPOT.id,
+            ExchangeId.BYBIT_LINEAR.id,
             ExchangeId.COINBASE.id,
-            ExchangeId.ALPACA.id
+            ExchangeId.ALPACA.id,
+            ExchangeId.INDICES.id
         )
 
         private val COIN_FULL_NAMES: Map<String, String> = mapOf(
@@ -383,7 +443,13 @@ class SymbolCatalogService(
             "RENDER" to "RENDER RNDR",
             "TAO" to "BITTENSOR",
             "HYPE" to "HYPERLIQUID",
-            "XAU" to "GOLD ORO",
+            "XAU" to "GOLD ORO XAUUSD GC=F",
+            "GC=F" to "XAUUSD XAU GOLD ORO FUTURES",
+            "^GSPC" to "SPX SPX500 US500 SP500 S&P500",
+            "^NDX" to "NDX NAS100 US100 NASDAQ100",
+            "^DJI" to "US30 DJI DOW JONES WS30",
+            "^RUT" to "US2000 RUT RUSSELL2000",
+            "^GDAXI" to "DAX DAX40 GER40 DE40",
             "PAXG" to "PAX GOLD ORO XAU"
         )
 
@@ -415,6 +481,8 @@ class SymbolCatalogService(
                 append(coinAliasFor(cleanBase))
             }
             if (haystack.contains(trimmed)) return true
+            val compactHaystack = haystack.replace("/", "").replace("-", "").replace(" ", "")
+            if (compactQuery.isNotEmpty() && compactHaystack.contains(compactQuery)) return true
             val compactSymbol = symbol.uppercase().replace("/", "").replace("-", "")
             if (compactQuery.isNotEmpty() && compactSymbol.contains(compactQuery)) return true
             val tokens = trimmed.split(Regex("\\s+")).filter { it.isNotBlank() }
@@ -492,6 +560,19 @@ class SymbolCatalogService(
                     minTick = p.tick
                 )
             }
+            ExchangeId.BYBIT_LINEAR.id -> POPULAR_CRYPTO_PAIRS.map { p ->
+                RemoteSymbolEntry(
+                    providerId = ExchangeId.BYBIT_LINEAR.id,
+                    providerShortName = ExchangeId.BYBIT_LINEAR.shortName,
+                    symbol = "${p.base}USDT",
+                    displayName = "${p.base}/USDT",
+                    baseAsset = p.base,
+                    quoteAsset = "USDT",
+                    description = "Bybit ${p.name} USDT Perpetual",
+                    assetClass = inferCryptoAssetClass(p.base),
+                    minTick = p.tick
+                )
+            }
             ExchangeId.COINBASE.id -> listOf("BTC", "ETH", "SOL", "XRP", "DOGE", "ADA", "AVAX", "LINK", "LTC", "SUI").map { base ->
                 RemoteSymbolEntry(
                     providerId = ExchangeId.COINBASE.id,
@@ -505,7 +586,50 @@ class SymbolCatalogService(
                     minTick = if (base == "BTC" || base == "ETH") 0.01 else 0.001
                 )
             }
+            ExchangeId.INDICES.id -> listOf(
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "GC=F", "XAU/USD", "XAU", "USD", "Gold Futures Oro XAUUSD (Yahoo Free)", AssetClass.GOLD, 0.1),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^GSPC", "SPX", "SPX", "USD", "S&P 500 Index SPX500 US500 (Yahoo Free)", AssetClass.INDEX, 0.25),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^NDX", "NDX", "NDX", "USD", "Nasdaq 100 Index NAS100 US100 (Yahoo Free)", AssetClass.INDEX, 0.25),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^DJI", "US30", "DJI", "USD", "Dow Jones 30 Index US30 DOW (Yahoo Free)", AssetClass.INDEX, 1.0),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^RUT", "US2000", "RUT", "USD", "Russell 2000 Index US2000 (Yahoo Free)", AssetClass.INDEX, 0.1),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^GDAXI", "DAX40", "DAX", "EUR", "Germany DAX 40 GER40 (Yahoo Free)", AssetClass.INDEX, 0.5),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^FTSE", "FTSE100", "FTSE", "GBP", "UK FTSE 100 Index (Yahoo Free)", AssetClass.INDEX, 0.5),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^N225", "JP225", "JP225", "JPY", "Japan Nikkei 225 (Yahoo Free)", AssetClass.INDEX, 1.0),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^HSI", "HSI", "HSI", "HKD", "Hong Kong Hang Seng (Yahoo Free)", AssetClass.INDEX, 1.0),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^AXJO", "ASX200", "ASX", "AUD", "Australia ASX 200 (Yahoo Free)", AssetClass.INDEX, 0.5)
+            )
             else -> emptyList()
+        }
+
+        fun parseBybitLinearCatalogJson(raw: String): List<RemoteSymbolEntry> {
+            if (!raw.trimStart().startsWith("{")) return emptyList()
+            val arr = JSONObject(raw).optJSONObject("result")?.optJSONArray("list") ?: return emptyList()
+            val out = ArrayList<RemoteSymbolEntry>(arr.length())
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i) ?: continue
+                if (obj.optString("status", "Trading") != "Trading") continue
+                val sym = obj.optString("symbol").uppercase().trim()
+                if (sym.isBlank() || !sym.endsWith("USDT")) continue
+                val base = obj.optString("baseCoin", sym.removeSuffix("USDT")).uppercase()
+                val quote = obj.optString("quoteCoin", "USDT").uppercase()
+                val tick = obj.optJSONObject("priceFilter")?.optString("tickSize")?.toDoubleOrNull()?.takeIf { it > 0.0 } ?: 0.01
+                val fullName = coinAliasFor(base).split(' ').firstOrNull().orEmpty()
+                val desc = if (fullName.isNotBlank()) "Bybit $fullName ($base/$quote) Linear" else "Bybit $base/$quote Linear"
+                out.add(
+                    RemoteSymbolEntry(
+                        providerId = ExchangeId.BYBIT_LINEAR.id,
+                        providerShortName = ExchangeId.BYBIT_LINEAR.shortName,
+                        symbol = sym,
+                        displayName = "$base/$quote",
+                        baseAsset = base,
+                        quoteAsset = quote,
+                        description = desc,
+                        assetClass = inferCryptoAssetClass(base),
+                        minTick = tick
+                    )
+                )
+            }
+            return out.sortedBy { it.symbol }
         }
 
         private fun inferCryptoAssetClass(baseCoin: String): AssetClass =

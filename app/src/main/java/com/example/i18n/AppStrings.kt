@@ -140,6 +140,10 @@ sealed interface AppStrings {
     val customApiCreateBtn: String
     val customApiTestBtn: String
     val customApiQuickTemplate: String
+    val customApiAutoDetectedBadge: String
+    val customApiProbeSymbolLabel: String
+    val validationDialogErrorTitle: String
+    val validationDialogCloseBtn: String
     // Chart & Mew Evo HUD
     val rsiLabel: String
     val mewActiveHint: String
@@ -765,7 +769,7 @@ object SpanishStrings : AppStrings {
     override val clearCacheBtn = "Limpiar caché de velas"
     override val cacheClearedMsg = "Caché de velas eliminada"
     override val aboutLicenseTitle = "Licencia GPL-3.0-only y Atribución"
-    override val aboutLicenseBody = "Terminal móvil TradeCanvas (GPL-3.0-only) con indicador integrado Mew Evo (© rangfern). Ejecución 100% local en dispositivo."
+    override val aboutLicenseBody = "Terminal móvil ChartPulse (GPL-3.0-only) con indicador integrado Mew Evo (© rangfern). Ejecución 100% local en dispositivo."
     override val settingsTabGeneral = "General"
     override val settingsTabChart = "Gráfico"
     override val settingsTabAlerts = "Alertas"
@@ -816,6 +820,10 @@ object SpanishStrings : AppStrings {
     override val customApiCreateBtn = "Guardar API Personalizada"
     override val customApiTestBtn = "Probar Endpoint"
     override val customApiQuickTemplate = "Plantilla rápida:"
+    override val customApiAutoDetectedBadge = "Auto-detectado"
+    override val customApiProbeSymbolLabel = "Símbolo de prueba"
+    override val validationDialogErrorTitle = "Error al validar conexión"
+    override val validationDialogCloseBtn = "Entendido"
     override val rsiLabel = "RSI"
     override val mewActiveHint = "Mew + RSI"
     override val mewDivOnlyHint = "Divergencias + RSI (TF > 15m)"
@@ -895,8 +903,8 @@ object SpanishStrings : AppStrings {
     override val exportBackupBtn = "Exportar JSON"
     override val importBackupBtn = "Importar JSON"
     override val backupCopiedMsg = "Backup JSON copiado al portapapeles"
-    override val backupInvalidMsg = "El portapapeles no tiene un backup válido de TradeCanvas"
-    override val searchActiveApisSub = "Mostrando Bitget Futuros, Binance Spot y APIs activas"
+    override val backupInvalidMsg = "El portapapeles no tiene un backup válido de ChartPulse"
+    override val searchActiveApisSub = "Mostrando Binance, Bybit, Bitget, Índices/Oro (Yahoo) y APIs activas"
     override val searchRefreshLabel = "Actualizar"
     override val fullCatalogCountSuffix = "pares"
     override val enablePublicApiBtn = "Activar API Pública en Buscador"
@@ -1410,7 +1418,7 @@ object EnglishStrings : AppStrings {
     override val clearCacheBtn = "Clear candle cache"
     override val cacheClearedMsg = "Candle cache cleared"
     override val aboutLicenseTitle = "GPL-3.0-only License & Attribution"
-    override val aboutLicenseBody = "TradeCanvas mobile terminal (GPL-3.0-only) with built-in Mew Evo indicator (© rangfern). 100% local on-device execution."
+    override val aboutLicenseBody = "ChartPulse mobile terminal (GPL-3.0-only) with built-in Mew Evo indicator (© rangfern). 100% local on-device execution."
     override val settingsTabGeneral = "General"
     override val settingsTabChart = "Chart"
     override val settingsTabAlerts = "Alerts"
@@ -1461,6 +1469,10 @@ object EnglishStrings : AppStrings {
     override val customApiCreateBtn = "Save Custom API"
     override val customApiTestBtn = "Test Endpoint"
     override val customApiQuickTemplate = "Quick template:"
+    override val customApiAutoDetectedBadge = "Auto-detected"
+    override val customApiProbeSymbolLabel = "Probe symbol"
+    override val validationDialogErrorTitle = "Connection Validation Error"
+    override val validationDialogCloseBtn = "Got it"
     override val rsiLabel = "RSI"
     override val mewActiveHint = "Mew + RSI"
     override val mewDivOnlyHint = "Divergences + RSI (TF > 15m)"
@@ -1540,8 +1552,8 @@ object EnglishStrings : AppStrings {
     override val exportBackupBtn = "Export JSON"
     override val importBackupBtn = "Import JSON"
     override val backupCopiedMsg = "JSON backup copied to clipboard"
-    override val backupInvalidMsg = "Clipboard does not contain a valid TradeCanvas backup"
-    override val searchActiveApisSub = "Showing Bitget Futures, Binance Spot & active APIs"
+    override val backupInvalidMsg = "Clipboard does not contain a valid ChartPulse backup"
+    override val searchActiveApisSub = "Showing Binance, Bybit, Bitget, Indices/Gold (Yahoo) & active APIs"
     override val searchRefreshLabel = "Refresh"
     override val fullCatalogCountSuffix = "pairs"
     override val enablePublicApiBtn = "Enable Public API in Search"

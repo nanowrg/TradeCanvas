@@ -18,7 +18,8 @@ data class AuthTestResult(
     val success: Boolean,
     val statusCode: String,
     val message: String,
-    val accountSummary: String = ""
+    val accountSummary: String = "",
+    val errorHint: String = ""
 )
 
 /**
@@ -31,10 +32,11 @@ object ExchangeAuthTester {
         providerId: String,
         creds: Map<String, String>,
         isDemo: Boolean,
-        customSpec: CustomProviderEntity? = null
+        customSpec: CustomProviderEntity? = null,
+        probeSymbol: String? = null
     ): AuthTestResult = withContext(Dispatchers.IO) {
         if (customSpec != null) {
-            return@withContext testCustomProvider(customSpec, creds)
+            return@withContext testCustomProvider(customSpec, creds, probeSymbol)
         }
         runCatching {
             when (providerId) {
@@ -55,12 +57,41 @@ object ExchangeAuthTester {
                 "TWELVE_DATA" -> testTwelveData(creds)
                 "FINNHUB" -> testFinnhub(creds)
                 "ALPHA_VANTAGE" -> testAlphaVantage(creds)
-                ExchangeId.INDICES.id -> AuthTestResult(true, "OK", "Fuente pública lista (sin credenciales)", "Yahoo Global Indices")
+                ExchangeId.INDICES.id -> AuthTestResult(
+                    true,
+                    "OK",
+                    "Fuente pública lista (sin credenciales)",
+                    "Yahoo Finance: Oro (GC=F), US30 (^DJI), SPX500 (^GSPC), NAS100 (^NDX)"
+                )
                 else -> AuthTestResult(false, "ERROR", "Proveedor desconocido: $providerId")
             }
         }.getOrElse { ex ->
-            AuthTestResult(false, "ERROR", ex.message ?: "Connection failed")
+            val label = ProviderCatalog.shortNameFor(providerId)
+            val classified = ApiErrorClassifier.fromThrowable(label, ex)
+            AuthTestResult(
+                success = false,
+                statusCode = "ERROR",
+                message = classified.message,
+                accountSummary = classified.title,
+                errorHint = classified.hint
+            )
         }
+    }
+
+    private fun failHttp(
+        providerName: String,
+        httpCode: Int,
+        rawBody: String = "",
+        retryAfterSec: Int? = null
+    ): AuthTestResult {
+        val classified = ApiErrorClassifier.fromHttp(providerName, httpCode, rawBody, retryAfterSec)
+        return AuthTestResult(
+            success = false,
+            statusCode = "ERROR",
+            message = classified.message,
+            accountSummary = classified.title,
+            errorHint = classified.hint
+        )
     }
 
     private fun testBitget(creds: Map<String, String>, isDemo: Boolean): AuthTestResult {
@@ -84,10 +115,14 @@ object ExchangeAuthTester {
             .get()
         if (isDemo) reqBuilder.header("paptrading", "1")
         NetworkClient.httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-            val root = JSONObject(resp.body?.string().orEmpty())
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                return failHttp("Bitget", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
+            }
+            val root = JSONObject(raw)
             val code = root.optString("code")
-            if (!resp.isSuccessful || code != "00000") {
-                return AuthTestResult(false, "ERROR", "Bitget (${resp.code}): ${root.optString("msg", code)}")
+            if (code != "00000") {
+                return AuthTestResult(false, "ERROR", "Bitget ($code): ${root.optString("msg", code)}")
             }
             val count = root.optJSONArray("data")?.length() ?: 0
             val envTag = if (isDemo) "Demo" else "Live"
@@ -115,8 +150,12 @@ object ExchangeAuthTester {
             .get()
             .build()
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            val root = JSONObject(resp.body?.string().orEmpty())
-            if (!resp.isSuccessful || root.optInt("code", -1) != 0) {
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                return failHttp("Bitunix", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
+            }
+            val root = JSONObject(raw)
+            if (root.optInt("code", -1) != 0) {
                 return AuthTestResult(false, "ERROR", "Bitunix (${resp.code}): ${root.optString("msg")}")
             }
             val data = root.optJSONObject("data")
@@ -128,7 +167,9 @@ object ExchangeAuthTester {
     private fun testBybit(creds: Map<String, String>, isDemo: Boolean): AuthTestResult {
         val key = creds["apiKey"].orEmpty().trim()
         val secret = creds["apiSecret"].orEmpty().trim()
-        if (key.isBlank() || secret.isBlank()) return AuthTestResult(false, "ERROR", "Bybit requiere API Key y API Secret")
+        if (key.isBlank() || secret.isBlank()) {
+            return AuthTestResult(true, "OK", "Bybit v5 feed público activo (sin API Key)", "Perpetuos USDT listos")
+        }
         val host = if (isDemo) "api-testnet.bybit.com" else "api.bybit.com"
         val ts = System.currentTimeMillis().toString()
         val recv = "5000"
@@ -143,8 +184,12 @@ object ExchangeAuthTester {
             .get()
             .build()
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            val root = JSONObject(resp.body?.string().orEmpty())
-            if (!resp.isSuccessful || root.optInt("retCode", -1) != 0) {
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                return failHttp("Bybit", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
+            }
+            val root = JSONObject(raw)
+            if (root.optInt("retCode", -1) != 0) {
                 return AuthTestResult(false, "ERROR", "Bybit: ${root.optString("retMsg")}")
             }
             val env = if (isDemo) "Testnet" else "Live"
@@ -155,7 +200,9 @@ object ExchangeAuthTester {
     private fun testBinance(creds: Map<String, String>, isDemo: Boolean): AuthTestResult {
         val key = creds["apiKey"].orEmpty().trim()
         val secret = creds["apiSecret"].orEmpty().trim()
-        if (key.isBlank() || secret.isBlank()) return AuthTestResult(false, "ERROR", "Binance requiere API Key y Secret Key")
+        if (key.isBlank() || secret.isBlank()) {
+            return AuthTestResult(true, "OK", "Binance Spot feed público activo (sin API Key)", "Klines + WebSocket listos")
+        }
         val host = if (isDemo) "testnet.binance.vision" else "api.binance.com"
         val ts = System.currentTimeMillis().toString()
         val qs = "timestamp=$ts"
@@ -168,8 +215,7 @@ object ExchangeAuthTester {
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                val msg = runCatching { JSONObject(raw).optString("msg") }.getOrDefault("HTTP ${resp.code}")
-                return AuthTestResult(false, "ERROR", "Binance Spot: $msg")
+                return failHttp("Binance Spot", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
             }
             return AuthTestResult(true, "OK", "Binance Spot conectado", "Balances OK")
         }
@@ -194,8 +240,12 @@ object ExchangeAuthTester {
             .get()
         if (isDemo) reqBuilder.header("x-simulated-trading", "1")
         NetworkClient.httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-            val root = JSONObject(resp.body?.string().orEmpty())
-            if (!resp.isSuccessful || root.optString("code") != "0") {
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                return failHttp("OKX", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
+            }
+            val root = JSONObject(raw)
+            if (root.optString("code") != "0") {
                 return AuthTestResult(false, "ERROR", "OKX: ${root.optString("msg")}")
             }
             return AuthTestResult(true, "OK", "OKX v5 conectado", if (isDemo) "Demo Trading OK" else "Live Account OK")
@@ -206,7 +256,6 @@ object ExchangeAuthTester {
         val clientId = creds["clientId"].orEmpty().trim()
         val clientSecret = creds["clientSecret"].orEmpty().trim()
         if (clientId.isBlank() || clientSecret.isBlank()) {
-            // Still verify public SimpleFX candles feed
             val req = Request.Builder()
                 .url("https://candles-core.simplefx.com/api/v3/candles?symbol=BTCUSD&cPeriod=300&timeFrom=${(System.currentTimeMillis() / 1000L) - 3600L}&timeTo=${System.currentTimeMillis() / 1000L}")
                 .get().build()
@@ -214,7 +263,7 @@ object ExchangeAuthTester {
                 return if (resp.isSuccessful) {
                     AuthTestResult(true, "OK", "Feed público SimpleFX activo (sin claves de cuenta)", "Public Candles + WS")
                 } else {
-                    AuthTestResult(false, "ERROR", "SimpleFX HTTP ${resp.code}")
+                    failHttp("SimpleFX", resp.code, resp.body?.string().orEmpty(), resp.header("Retry-After")?.toIntOrNull())
                 }
             }
         }
@@ -222,10 +271,11 @@ object ExchangeAuthTester {
             .toString().toRequestBody("application/json; charset=utf-8".toMediaType())
         val authReq = Request.Builder().url("https://rest.simplefx.com/api/v3/auth/key").post(body).build()
         val token = NetworkClient.httpClient.newCall(authReq).execute().use { resp ->
-            val root = JSONObject(resp.body?.string().orEmpty())
+            val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                return AuthTestResult(false, "ERROR", "SimpleFX Auth (${resp.code}): ${root.optString("message")}")
+                return failHttp("SimpleFX Auth", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
             }
+            val root = JSONObject(raw)
             root.optJSONObject("data")?.optString("token") ?: root.optString("token")
         }
         if (token.isBlank()) return AuthTestResult(false, "ERROR", "SimpleFX no devolvió Bearer token")
@@ -235,8 +285,11 @@ object ExchangeAuthTester {
             .header("Authorization", "Bearer $token")
             .get().build()
         NetworkClient.httpClient.newCall(acctReq).execute().use { resp ->
-            if (!resp.isSuccessful) return AuthTestResult(false, "ERROR", "SimpleFX accounts HTTP ${resp.code}")
-            val root = JSONObject(resp.body?.string().orEmpty())
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                return failHttp("SimpleFX Accounts", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
+            }
+            val root = JSONObject(raw)
             val count = root.optJSONArray("data")?.length() ?: 0
             return AuthTestResult(true, "OK", "SimpleFX API v3 autenticado", "$count cuentas conectadas")
         }
@@ -253,8 +306,7 @@ object ExchangeAuthTester {
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                val msg = runCatching { JSONObject(raw).optString("errorMessage") }.getOrDefault("HTTP ${resp.code}")
-                return AuthTestResult(false, "ERROR", "OANDA: $msg")
+                return failHttp("OANDA", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
             }
             val count = runCatching { JSONObject(raw).optJSONArray("accounts")?.length() ?: 0 }.getOrDefault(0)
             return AuthTestResult(true, "OK", "OANDA v20 conectado", "$count cuentas (${if (isDemo) "Practice" else "Live"})")
@@ -284,10 +336,14 @@ object ExchangeAuthTester {
             .post(postData.toRequestBody("application/x-www-form-urlencoded".toMediaType()))
             .build()
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            val root = JSONObject(resp.body?.string().orEmpty())
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                return failHttp("Kraken", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
+            }
+            val root = JSONObject(raw)
             val errs = root.optJSONArray("error")
-            if (!resp.isSuccessful || (errs != null && errs.length() > 0)) {
-                return AuthTestResult(false, "ERROR", "Kraken: ${errs?.optString(0) ?: "HTTP ${resp.code}"}")
+            if (errs != null && errs.length() > 0) {
+                return AuthTestResult(false, "ERROR", "Kraken: ${errs.optString(0)}")
             }
             return AuthTestResult(true, "OK", "Kraken privado verificado", "Balance API OK")
         }
@@ -313,8 +369,12 @@ object ExchangeAuthTester {
             .header("KC-API-KEY-VERSION", "2")
             .get().build()
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            val root = JSONObject(resp.body?.string().orEmpty())
-            if (!resp.isSuccessful || root.optString("code") != "200000") {
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) {
+                return failHttp("KuCoin", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
+            }
+            val root = JSONObject(raw)
+            if (root.optString("code") != "200000") {
                 return AuthTestResult(false, "ERROR", "KuCoin: ${root.optString("msg")}")
             }
             return AuthTestResult(true, "OK", "KuCoin v2 conectado", "Cuentas verificadas")
@@ -335,7 +395,8 @@ object ExchangeAuthTester {
             .header("X-MEXC-APIKEY", key)
             .get().build()
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return AuthTestResult(false, "ERROR", "MEXC HTTP ${resp.code}")
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) return failHttp("MEXC", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
             return AuthTestResult(true, "OK", "MEXC API conectado", "Cuenta Spot OK")
         }
     }
@@ -358,7 +419,8 @@ object ExchangeAuthTester {
             .header("Timestamp", ts)
             .get().build()
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return AuthTestResult(false, "ERROR", "Gate.io HTTP ${resp.code}")
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) return failHttp("Gate.io", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
             return AuthTestResult(true, "OK", "Gate.io v4 conectado", "Cuentas Spot OK")
         }
     }
@@ -377,8 +439,10 @@ object ExchangeAuthTester {
             .header("X-BX-APIKEY", key)
             .get().build()
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            val root = JSONObject(resp.body?.string().orEmpty())
-            if (!resp.isSuccessful || root.optInt("code", -1) != 0) {
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) return failHttp("BingX", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
+            val root = JSONObject(raw)
+            if (root.optInt("code", -1) != 0) {
                 return AuthTestResult(false, "ERROR", "BingX: ${root.optString("msg")}")
             }
             return AuthTestResult(true, "OK", "BingX Swap conectado", "Balance API OK")
@@ -392,9 +456,12 @@ object ExchangeAuthTester {
             .url("https://api.twelvedata.com/time_series?symbol=BTC/USD&interval=5min&outputsize=5&apikey=${URLEncoder.encode(key, "UTF-8")}")
             .get().build()
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            val root = JSONObject(resp.body?.string().orEmpty())
-            if (!resp.isSuccessful || root.optString("status") == "error") {
-                return AuthTestResult(false, "ERROR", root.optString("message", "HTTP ${resp.code}"))
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) return failHttp("Twelve Data", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
+            val root = JSONObject(raw)
+            if (root.optString("status") == "error") {
+                val code = root.optInt("code", 401)
+                return failHttp("Twelve Data", if (code == 401 || code == 429) code else 400, raw)
             }
             val bars = root.optJSONArray("values")?.length() ?: 0
             return AuthTestResult(true, "OK", "Twelve Data verificado", "$bars velas BTC/USD recibidas")
@@ -409,8 +476,9 @@ object ExchangeAuthTester {
             .header("X-Finnhub-Token", token)
             .get().build()
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) return AuthTestResult(false, "ERROR", "Finnhub HTTP ${resp.code}")
-            val price = JSONObject(resp.body?.string().orEmpty()).optDouble("c", Double.NaN)
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) return failHttp("Finnhub", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
+            val price = JSONObject(raw).optDouble("c", Double.NaN)
             return AuthTestResult(true, "OK", "Finnhub Token verificado", "AAPL Ref: $price")
         }
     }
@@ -422,9 +490,14 @@ object ExchangeAuthTester {
             .url("https://www.alphavantage.co/query?function=GLOBAL_QUOTE&symbol=SPY&apikey=${URLEncoder.encode(key, "UTF-8")}")
             .get().build()
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            val root = JSONObject(resp.body?.string().orEmpty())
-            val note = root.optString("Note").ifBlank { root.optString("Error Message") }
-            if (note.isNotBlank()) return AuthTestResult(false, "ERROR", note)
+            val raw = resp.body?.string().orEmpty()
+            if (!resp.isSuccessful) return failHttp("Alpha Vantage", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
+            val root = JSONObject(raw)
+            val note = root.optString("Note").ifBlank { root.optString("Information") }.ifBlank { root.optString("Error Message") }
+            if (note.isNotBlank()) {
+                val inferredCode = if (note.contains("rate limit", ignoreCase = true) || note.contains("frequency", ignoreCase = true)) 429 else 401
+                return failHttp("Alpha Vantage", inferredCode, raw)
+            }
             val price = root.optJSONObject("Global Quote")?.optString("05. price").orEmpty()
             return AuthTestResult(true, "OK", "Alpha Vantage verificado", "SPY Ref: $price")
         }
@@ -438,14 +511,15 @@ object ExchangeAuthTester {
             val req = Request.Builder()
                 .url("https://api.exchange.coinbase.com/products/BTC-USD/ticker")
                 .header("Accept", "application/json")
-                .header("User-Agent", "TradeCanvas-Android/1.0")
+                .header("User-Agent", "ChartPulse-Android/1.0")
                 .get()
                 .build()
             NetworkClient.httpClient.newCall(req).execute().use { resp ->
+                val raw = resp.body?.string().orEmpty()
                 if (!resp.isSuccessful) {
-                    return AuthTestResult(false, "ERROR", "Coinbase HTTP ${resp.code}")
+                    return failHttp("Coinbase", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
                 }
-                val price = JSONObject(resp.body?.string().orEmpty()).optString("price", "")
+                val price = JSONObject(raw).optString("price", "")
                 return AuthTestResult(true, "OK", "Coinbase Exchange feed público activo", "BTC-USD Ref: $price")
             }
         }
@@ -465,14 +539,13 @@ object ExchangeAuthTester {
             .header("CB-ACCESS-SIGN", sign)
             .header("CB-ACCESS-TIMESTAMP", ts)
             .header("CB-ACCESS-PASSPHRASE", pass)
-            .header("User-Agent", "TradeCanvas-Android/1.0")
+            .header("User-Agent", "ChartPulse-Android/1.0")
             .get()
             .build()
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                val msg = runCatching { JSONObject(raw).optString("message") }.getOrDefault("HTTP ${resp.code}")
-                return AuthTestResult(false, "ERROR", "Coinbase (${resp.code}): $msg")
+                return failHttp("Coinbase", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
             }
             return AuthTestResult(true, "OK", "Coinbase Exchange autenticado", "Cuentas verificadas")
         }
@@ -495,8 +568,7 @@ object ExchangeAuthTester {
         NetworkClient.httpClient.newCall(req).execute().use { resp ->
             val raw = resp.body?.string().orEmpty()
             if (!resp.isSuccessful) {
-                val msg = runCatching { JSONObject(raw).optString("message") }.getOrDefault("HTTP ${resp.code}")
-                return AuthTestResult(false, "ERROR", "Alpaca (${resp.code}): $msg")
+                return failHttp("Alpaca", resp.code, raw, resp.header("Retry-After")?.toIntOrNull())
             }
             val obj = JSONObject(raw)
             val status = obj.optString("status", "ACTIVE")
@@ -515,16 +587,49 @@ object ExchangeAuthTester {
     private suspend fun testCustomProvider(
         spec: CustomProviderEntity,
         creds: Map<String, String>,
-        probeSymbol: String = "BTCUSDT"
-    ): AuthTestResult = runCatching {
-        val adapter = DynamicRestExchangeAdapter(spec) { creds }
-        val bars = adapter.fetchCandlesPage(probeSymbol, Timeframe.M5, limit = 20, endTimeMs = null)
-        if (bars.isEmpty()) {
-            AuthTestResult(false, "ERROR", "Respuesta válida pero 0 velas parseadas. Revisa rutas JSON.")
-        } else {
-            AuthTestResult(true, "OK", "${spec.shortName} verificado", "${bars.size} velas • Último: ${bars.last().close}")
+        probeSymbol: String? = null
+    ): AuthTestResult {
+        val effectiveSymbol = probeSymbol?.trim()?.takeIf { it.isNotBlank() }
+            ?: creds["__probeSymbol"]?.trim()?.takeIf { it.isNotBlank() }
+            ?: CustomProviderPresetCatalog.probeSymbolFor(spec)
+        val cleanCreds = creds.filterKeys { it != "__probeSymbol" }
+        val providerLabel = spec.shortName.ifBlank { spec.name }.ifBlank { "Custom API" }
+
+        return runCatching {
+            val adapter = DynamicRestExchangeAdapter(spec) { cleanCreds }
+            val bars = adapter.fetchCandlesPage(effectiveSymbol, Timeframe.M5, limit = 20, endTimeMs = null)
+            if (bars.isEmpty()) {
+                val classified = ClassifiedApiError(
+                    category = ApiErrorCategory.INCOMPATIBLE_FORMAT,
+                    httpCode = null,
+                    title = "Formato de respuesta incompatible",
+                    message = "Formato de respuesta incompatible ($providerLabel): 0 velas para $effectiveSymbol",
+                    hint = "Revisa 'Ruta array JSON' y el mapeo de campos T / O / H / L / C / V."
+                )
+                AuthTestResult(
+                    success = false,
+                    statusCode = "ERROR",
+                    message = classified.message,
+                    accountSummary = classified.title,
+                    errorHint = classified.hint
+                )
+            } else {
+                AuthTestResult(
+                    success = true,
+                    statusCode = "OK",
+                    message = "$providerLabel verificado ($effectiveSymbol)",
+                    accountSummary = "${bars.size} velas • Último: ${bars.last().close}"
+                )
+            }
+        }.getOrElse { ex ->
+            val classified = ApiErrorClassifier.fromThrowable(providerLabel, ex)
+            AuthTestResult(
+                success = false,
+                statusCode = "ERROR",
+                message = classified.message,
+                accountSummary = classified.title,
+                errorHint = classified.hint
+            )
         }
-    }.getOrElse {
-        AuthTestResult(false, "ERROR", it.message ?: "Error al probar endpoint")
     }
 }

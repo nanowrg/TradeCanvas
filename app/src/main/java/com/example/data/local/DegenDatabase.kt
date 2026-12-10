@@ -122,8 +122,8 @@ abstract class DegenDatabase : RoomDatabase() {
                 WatchlistEntity(ExchangeId.BITUNIX_FUTURES.id, "SOLUSDT", "SOL/USDT", "Bitunix Solana Perp", AssetClass.CRYPTO.name, "UTC", 0.001, false, 12),
                 WatchlistEntity(ExchangeId.BITUNIX_FUTURES.id, "PAXGUSDT", "XAU/PAXG", "Bitunix Gold PAXG Perp", AssetClass.GOLD.name, "UTC", 0.1, false, 13),
                 // Bybit Linear
-                WatchlistEntity(ExchangeId.BYBIT_LINEAR.id, "BTCUSDT", "BTC/USDT", "Bybit Bitcoin Perpetual", AssetClass.CRYPTO.name, "UTC", 0.1, false, 20),
-                WatchlistEntity(ExchangeId.BYBIT_LINEAR.id, "ETHUSDT", "ETH/USDT", "Bybit Ethereum Perpetual", AssetClass.CRYPTO.name, "UTC", 0.01, false, 21),
+                WatchlistEntity(ExchangeId.BYBIT_LINEAR.id, "BTCUSDT", "BTC/USDT", "Bybit Bitcoin Perpetual", AssetClass.CRYPTO.name, "UTC", 0.1, true, 20),
+                WatchlistEntity(ExchangeId.BYBIT_LINEAR.id, "ETHUSDT", "ETH/USDT", "Bybit Ethereum Perpetual", AssetClass.CRYPTO.name, "UTC", 0.01, true, 21),
                 WatchlistEntity(ExchangeId.BYBIT_LINEAR.id, "PAXGUSDT", "XAU/PAXG", "Bybit Gold Token Perp", AssetClass.GOLD.name, "UTC", 0.1, false, 22),
                 // Binance Spot (Spot only)
                 WatchlistEntity(ExchangeId.BINANCE_SPOT.id, "BTCUSDT", "BTC/USDT", "Bitcoin / Tether Binance Spot", AssetClass.CRYPTO.name, "UTC", 0.01, true, 30),
@@ -134,17 +134,18 @@ abstract class DegenDatabase : RoomDatabase() {
                 // OKX Swap
                 WatchlistEntity(ExchangeId.OKX_SWAP.id, "BTC-USDT-SWAP", "BTC/USDT", "OKX Bitcoin Swap", AssetClass.CRYPTO.name, "UTC", 0.1, false, 40),
                 WatchlistEntity(ExchangeId.OKX_SWAP.id, "ETH-USDT-SWAP", "ETH/USDT", "OKX Ethereum Swap", AssetClass.CRYPTO.name, "UTC", 0.01, false, 41),
-                // Global Indices (for ORB Evo v4) & Gold Futures
+                // Global Indices (for ORB Evo v4) & Gold Futures (Yahoo Finance Free)
                 WatchlistEntity(ExchangeId.INDICES.id, "^GSPC", "SPX500", "S&P 500 Index", AssetClass.INDEX.name, "America/New_York", 0.25, true, 50),
                 WatchlistEntity(ExchangeId.INDICES.id, "^NDX", "NAS100", "Nasdaq 100 Index", AssetClass.INDEX.name, "America/New_York", 0.25, true, 51),
-                WatchlistEntity(ExchangeId.INDICES.id, "^RUT", "US2000", "Russell 2000 Index", AssetClass.INDEX.name, "America/New_York", 0.1, false, 52),
-                WatchlistEntity(ExchangeId.INDICES.id, "^GDAXI", "DAX40", "DAX Performance Index", AssetClass.INDEX.name, "Europe/Berlin", 0.5, true, 53),
-                WatchlistEntity(ExchangeId.INDICES.id, "^FTSE", "FTSE100", "FTSE 100 Index", AssetClass.INDEX.name, "Europe/London", 0.5, false, 54),
-                WatchlistEntity(ExchangeId.INDICES.id, "^STOXX50E", "SX5E", "Euro Stoxx 50", AssetClass.INDEX.name, "Europe/Berlin", 0.5, false, 55),
-                WatchlistEntity(ExchangeId.INDICES.id, "^N225", "JP225", "Nikkei 225 Index", AssetClass.INDEX.name, "Asia/Tokyo", 1.0, false, 56),
-                WatchlistEntity(ExchangeId.INDICES.id, "^HSI", "HSI", "Hang Seng Index", AssetClass.INDEX.name, "Asia/Hong_Kong", 1.0, false, 57),
-                WatchlistEntity(ExchangeId.INDICES.id, "^AXJO", "ASX200", "S&P/ASX 200 Index", AssetClass.INDEX.name, "Australia/Sydney", 0.5, false, 58),
-                WatchlistEntity(ExchangeId.INDICES.id, "GC=F", "XAUUSD", "Gold Futures (No-Index)", AssetClass.GOLD.name, "America/New_York", 0.1, true, 59),
+                WatchlistEntity(ExchangeId.INDICES.id, "^DJI", "US30", "Dow Jones 30 Index", AssetClass.INDEX.name, "America/New_York", 1.0, true, 52),
+                WatchlistEntity(ExchangeId.INDICES.id, "^RUT", "US2000", "Russell 2000 Index", AssetClass.INDEX.name, "America/New_York", 0.1, false, 53),
+                WatchlistEntity(ExchangeId.INDICES.id, "^GDAXI", "DAX40", "DAX Performance Index", AssetClass.INDEX.name, "Europe/Berlin", 0.5, true, 54),
+                WatchlistEntity(ExchangeId.INDICES.id, "^FTSE", "FTSE100", "FTSE 100 Index", AssetClass.INDEX.name, "Europe/London", 0.5, false, 55),
+                WatchlistEntity(ExchangeId.INDICES.id, "^STOXX50E", "SX5E", "Euro Stoxx 50", AssetClass.INDEX.name, "Europe/Berlin", 0.5, false, 56),
+                WatchlistEntity(ExchangeId.INDICES.id, "^N225", "JP225", "Nikkei 225 Index", AssetClass.INDEX.name, "Asia/Tokyo", 1.0, false, 57),
+                WatchlistEntity(ExchangeId.INDICES.id, "^HSI", "HSI", "Hang Seng Index", AssetClass.INDEX.name, "Asia/Hong_Kong", 1.0, false, 58),
+                WatchlistEntity(ExchangeId.INDICES.id, "^AXJO", "ASX200", "S&P/ASX 200 Index", AssetClass.INDEX.name, "Australia/Sydney", 0.5, false, 59),
+                WatchlistEntity(ExchangeId.INDICES.id, "GC=F", "XAU/USD", "Gold Futures (XAU/USD)", AssetClass.GOLD.name, "America/New_York", 0.1, true, 59),
                 // SimpleFX Broker (Free Public Candles + WS + v3 Key Auth)
                 WatchlistEntity("SIMPLEFX", "BTCUSD", "BTCUSD", "SimpleFX Bitcoin / USD", AssetClass.CRYPTO.name, "UTC", 0.1, false, 60),
                 WatchlistEntity("SIMPLEFX", "ETHUSD", "ETHUSD", "SimpleFX Ethereum / USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 61),

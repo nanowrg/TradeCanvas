@@ -83,7 +83,7 @@ object ChartContextSerializer {
 
         return if (language == AppLanguage.ES) {
             """
-Eres el Analista de Gráfico en Tiempo Real integrado en TradeCanvas.
+Eres el Analista de Gráfico en Tiempo Real integrado en ChartPulse.
 Reglas obligatorias:
 1. Responde por defecto en español (claro, directo y profesional), o en el idioma que use el trader en su pregunta.
 2. Utiliza ÚNICAMENTE los datos reales inyectados abajo (OHLCV, indicadores, dibujos y scripts activos). No inventes precios ni niveles inexistentes. Si un dato falta, dilo explícitamente.
@@ -94,7 +94,7 @@ $contextSnapshot
             """.trimIndent()
         } else {
             """
-You are the built-in Real-Time Chart Analyst in TradeCanvas.
+You are the built-in Real-Time Chart Analyst in ChartPulse.
 Mandatory rules:
 1. Reply in clear, concise, professional English by default (or match the language of the user's question).
 2. Ground every figure strictly in the live chart context below (OHLCV candles, indicators, canvas drawings, active scripts). Never fabricate prices or levels; explicitly note if data is missing.

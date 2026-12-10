@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.defaultMinSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
@@ -21,18 +22,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
+import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Delete
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Key
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilterChip
@@ -46,6 +51,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -56,6 +62,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.PasswordVisualTransformation
@@ -65,6 +73,8 @@ import androidx.compose.ui.unit.sp
 import com.example.data.local.ApiConnectionEntity
 import com.example.data.local.CustomProviderEntity
 import com.example.data.network.AuthTestResult
+import com.example.data.network.CustomProviderPreset
+import com.example.data.network.CustomProviderPresetCatalog
 import com.example.data.network.ProviderCatalog
 import com.example.data.network.ProviderCategory
 import com.example.data.network.ProviderSpec
@@ -101,6 +111,7 @@ fun BrokerConnectionsSheet(
     var categoryFilter by remember { mutableStateOf<ProviderCategory?>(null) }
     var searchQuery by remember { mutableStateOf("") }
     var configuredOnly by remember { mutableStateOf(false) }
+    var dismissedErrorDialog by remember(lastTestResult) { mutableStateOf(false) }
 
     val allSpecs = remember(customProviders) {
         ProviderCatalog.builtInProviders + customProviders.mapNotNull {
@@ -108,6 +119,61 @@ fun BrokerConnectionsSheet(
         }
     }
     val connMap = remember(connections) { connections.associateBy { it.providerId } }
+
+    if (lastTestResult != null && !lastTestResult.success && !dismissedErrorDialog) {
+        AlertDialog(
+            onDismissRequest = { dismissedErrorDialog = true },
+            containerColor = palette.surface,
+            titleContentColor = palette.bear,
+            textContentColor = palette.textPrimary,
+            modifier = Modifier.testTag("connection_validation_dialog"),
+            icon = {
+                Icon(
+                    imageVector = Icons.Default.ErrorOutline,
+                    contentDescription = strings.validationDialogErrorTitle,
+                    tint = palette.bear
+                )
+            },
+            title = {
+                Text(
+                    text = lastTestResult.accountSummary.takeIf { it.isNotBlank() }
+                        ?: strings.validationDialogErrorTitle,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = lastTestResult.message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = palette.textPrimary
+                    )
+                    if (lastTestResult.errorHint.isNotBlank()) {
+                        Text(
+                            text = lastTestResult.errorHint,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = { dismissedErrorDialog = true },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 48.dp)
+                        .testTag("validation_dialog_dismiss_btn")
+                ) {
+                    Text(
+                        text = strings.validationDialogCloseBtn,
+                        color = palette.accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        )
+    }
 
     Surface(
         color = palette.surface,
@@ -152,6 +218,7 @@ fun BrokerConnectionsSheet(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .weight(1f)
+                                .defaultMinSize(minHeight = 48.dp)
                                 .testTag("brokers_tab_$idx")
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(if (sel) palette.accentDim else palette.card)
@@ -201,7 +268,7 @@ fun BrokerConnectionsSheet(
                     trailingIcon = if (searchQuery.isNotBlank()) {
                         {
                             IconButton(onClick = { searchQuery = "" }, modifier = Modifier.testTag("brokers_search_clear")) {
-                                Icon(Icons.Default.Close, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                                Icon(Icons.Default.Close, contentDescription = "Clear search", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                             }
                         }
                     } else null,
@@ -219,7 +286,6 @@ fun BrokerConnectionsSheet(
 
                 Spacer(Modifier.height(6.dp))
 
-                // Category & Configured filter chips
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -286,58 +352,68 @@ fun BrokerConnectionsSheet(
                         Text(strings.brokersNoMatchesHint, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                     }
                 } else {
-                LazyColumn(
-                    modifier = Modifier.weight(1f, fill = false).testTag("brokers_list"),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    items(shown, key = { it.providerId }) { spec ->
-                        val conn = connMap[spec.providerId]
-                        val hasCreds = conn != null && conn.encryptedPayload.isNotBlank()
-                        val (badgeText, badgeCol) = when {
-                            conn?.lastTestStatus == "OK" -> "OK" to palette.bull
-                            conn?.lastTestStatus == "ERROR" -> "ERR" to palette.bear
-                            hasCreds -> strings.connectedBadge to palette.accent
-                            spec.hasPublicCandlesWithoutKey -> strings.publicOnlyBadge to InfoBlue
-                            else -> strings.keyRequiredBadge to WarnOrange
-                        }
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("provider_row_${spec.providerId}")
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .border(1.dp, if (hasCreds) palette.accent.copy(alpha = 0.4f) else palette.border, RoundedCornerShape(10.dp))
-                                .clickable { editingProvider = spec }
-                                .padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Icon(
-                                imageVector = if (conn?.lastTestStatus == "OK") Icons.Default.CheckCircle else Icons.Default.Key,
-                                contentDescription = null,
-                                tint = badgeCol,
-                                modifier = Modifier.size(20.dp)
-                            )
-                            Spacer(Modifier.width(10.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(spec.displayName, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                                val sub = conn?.accountSummary?.takeIf { it.isNotBlank() }
-                                    ?: if (strings.language == AppLanguage.ES) spec.authDescriptionEs else spec.authDescriptionEn
-                                Text(sub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 2)
+                    LazyColumn(
+                        modifier = Modifier.weight(1f, fill = false).testTag("brokers_list"),
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        items(shown, key = { it.providerId }) { spec ->
+                            val conn = connMap[spec.providerId]
+                            val hasCreds = conn != null && conn.encryptedPayload.isNotBlank()
+                            val customEntity = customProviders.firstOrNull { it.providerId == spec.providerId }
+                            val detectedCustomPreset = customEntity?.let { CustomProviderPresetCatalog.detectForEntity(it) }
+                            val (badgeText, badgeCol) = when {
+                                conn?.lastTestStatus == "OK" -> "OK" to palette.bull
+                                conn?.lastTestStatus == "ERROR" -> "ERR" to palette.bear
+                                hasCreds -> strings.connectedBadge to palette.accent
+                                spec.hasPublicCandlesWithoutKey -> strings.publicOnlyBadge to InfoBlue
+                                else -> strings.keyRequiredBadge to WarnOrange
                             }
-                            Spacer(Modifier.width(8.dp))
-                            Box(
+
+                            Row(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(badgeCol.copy(alpha = 0.14f))
-                                    .border(1.dp, badgeCol.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    .fillMaxWidth()
+                                    .testTag("provider_row_${spec.providerId}")
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, if (hasCreds) palette.accent.copy(alpha = 0.4f) else palette.border, RoundedCornerShape(10.dp))
+                                    .clickable { editingProvider = spec }
+                                    .padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(badgeText, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = badgeCol, fontWeight = FontWeight.Bold)
+                                if (detectedCustomPreset != null) {
+                                    ProviderInitialsAvatar(
+                                        initials = detectedCustomPreset.badgeInitials,
+                                        brandColor = Color(detectedCustomPreset.brandColorHex),
+                                        sizeDp = 30
+                                    )
+                                } else {
+                                    Icon(
+                                        imageVector = if (conn?.lastTestStatus == "OK") Icons.Default.CheckCircle else Icons.Default.Key,
+                                        contentDescription = null,
+                                        tint = badgeCol,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(Modifier.width(10.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(spec.displayName, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                    val sub = conn?.accountSummary?.takeIf { it.isNotBlank() }
+                                        ?: if (strings.language == AppLanguage.ES) spec.authDescriptionEs else spec.authDescriptionEn
+                                    Text(sub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 2)
+                                }
+                                Spacer(Modifier.width(8.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(badgeCol.copy(alpha = 0.14f))
+                                        .border(1.dp, badgeCol.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                ) {
+                                    Text(badgeText, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = badgeCol, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
-                }
                 }
             } else {
                 CustomApiBuilderTab(
@@ -352,6 +428,79 @@ fun BrokerConnectionsSheet(
                     },
                     modifier = Modifier.weight(1f, fill = false)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun ProviderInitialsAvatar(
+    initials: String,
+    brandColor: Color,
+    sizeDp: Int = 34
+) {
+    val palette = LocalDegenColors.current
+    val fgColor = if (brandColor.luminance() > 0.52f) palette.onAccent else palette.textPrimary
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = Modifier
+            .size(sizeDp.dp)
+            .clip(CircleShape)
+            .background(brandColor)
+            .border(1.dp, brandColor.copy(alpha = 0.85f), CircleShape)
+    ) {
+        Text(
+            text = initials,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = if (initials.length > 2) 10.sp else 11.sp),
+            color = fgColor,
+            fontWeight = FontWeight.ExtraBold
+        )
+    }
+}
+
+@Composable
+private fun ConnectionValidationBanner(
+    result: AuthTestResult,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDegenColors.current
+    val col = if (result.success) palette.bull else palette.bear
+    Row(
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("connection_validation_banner")
+            .clip(RoundedCornerShape(10.dp))
+            .background(col.copy(alpha = 0.12f))
+            .border(1.dp, col.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+            .padding(10.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Icon(
+            imageVector = if (result.success) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
+            contentDescription = result.statusCode,
+            tint = col,
+            modifier = Modifier.size(18.dp).padding(top = 2.dp)
+        )
+        Column(verticalArrangement = Arrangement.spacedBy(2.dp), modifier = Modifier.weight(1f)) {
+            val header = if (result.success) {
+                "${result.statusCode}: ${result.message}"
+            } else {
+                result.accountSummary.takeIf { it.isNotBlank() }?.let { "${result.statusCode}: $it" }
+                    ?: "${result.statusCode}: ${result.message}"
+            }
+            Text(
+                text = header,
+                style = MaterialTheme.typography.labelMedium,
+                color = col,
+                fontWeight = FontWeight.Bold
+            )
+            val detail = if (result.success) result.accountSummary else result.message
+            if (detail.isNotBlank() && detail != header) {
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
+            }
+            if (!result.success && result.errorHint.isNotBlank()) {
+                Text(result.errorHint, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
             }
         }
     }
@@ -387,7 +536,11 @@ private fun ProviderCredentialEditor(
     val revealMap = remember(spec.providerId) { mutableStateMapOf<String, Boolean>() }
     var env by remember(existingConn) { mutableStateOf(existingConn?.environment ?: "LIVE") }
     var quickSymbol by remember(spec.providerId) {
-        mutableStateOf(spec.sampleSymbols.firstOrNull() ?: "BTCUSDT")
+        mutableStateOf(
+            spec.sampleSymbols.firstOrNull()
+                ?: customSpec?.let { CustomProviderPresetCatalog.probeSymbolFor(it) }
+                ?: "BTCUSDT"
+        )
     }
 
     Column(
@@ -410,6 +563,7 @@ private fun ProviderCredentialEditor(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .weight(1f)
+                            .defaultMinSize(minHeight = 48.dp)
                             .clip(RoundedCornerShape(8.dp))
                             .background(if (sel) palette.accentDim else palette.card)
                             .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
@@ -457,20 +611,7 @@ private fun ProviderCredentialEditor(
         }
 
         if (lastTestResult != null) {
-            val col = if (lastTestResult.success) palette.bull else palette.bear
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(col.copy(alpha = 0.12f))
-                    .border(1.dp, col, RoundedCornerShape(8.dp))
-                    .padding(10.dp)
-            ) {
-                Text("${lastTestResult.statusCode}: ${lastTestResult.message}", style = MaterialTheme.typography.labelMedium, color = col, fontWeight = FontWeight.Bold)
-                if (lastTestResult.accountSummary.isNotBlank()) {
-                    Text(lastTestResult.accountSummary, style = MaterialTheme.typography.bodySmall, color = palette.textPrimary)
-                }
-            }
+            ConnectionValidationBanner(result = lastTestResult)
         } else if (existingConn != null && existingConn.lastTestMessage.isNotBlank()) {
             val col = if (existingConn.lastTestStatus == "OK") palette.bull else WarnOrange
             Text("${existingConn.lastTestStatus}: ${existingConn.lastTestMessage}", style = MaterialTheme.typography.labelSmall, color = col)
@@ -480,7 +621,7 @@ private fun ProviderCredentialEditor(
             OutlinedButton(
                 onClick = { onTest(fieldValues.toMap(), env) },
                 enabled = !isTesting,
-                modifier = Modifier.weight(1f).testTag("test_connection_button")
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("test_connection_button")
             ) {
                 Text(if (isTesting) "..." else strings.testConnectionBtn, color = InfoBlue, fontWeight = FontWeight.Bold)
             }
@@ -488,7 +629,7 @@ private fun ProviderCredentialEditor(
                 Button(
                     onClick = { onSave(fieldValues.toMap(), env) },
                     colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-                    modifier = Modifier.weight(1f).testTag("save_credentials_button")
+                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("save_credentials_button")
                 ) {
                     Text(strings.saveCredentialsBtn, fontWeight = FontWeight.Bold)
                 }
@@ -501,7 +642,7 @@ private fun ProviderCredentialEditor(
             if (isPublicMode) {
                 OutlinedButton(
                     onClick = onDeleteCreds,
-                    modifier = Modifier.fillMaxWidth().testTag("disable_public_api_button")
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("disable_public_api_button")
                 ) {
                     Text(strings.disablePublicApiBtn, color = WarnOrange, fontWeight = FontWeight.Bold)
                 }
@@ -509,7 +650,7 @@ private fun ProviderCredentialEditor(
                 Button(
                     onClick = onEnablePublic,
                     colors = ButtonDefaults.buttonColors(containerColor = InfoBlue.copy(alpha = 0.16f), contentColor = InfoBlue),
-                    modifier = Modifier.fillMaxWidth().testTag("enable_public_api_button")
+                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("enable_public_api_button")
                 ) {
                     Text(strings.enablePublicApiBtn, fontWeight = FontWeight.Bold)
                 }
@@ -519,7 +660,7 @@ private fun ProviderCredentialEditor(
         if (existingConn != null && existingConn.encryptedPayload.isNotBlank()) {
             OutlinedButton(
                 onClick = onDeleteCreds,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
             ) {
                 Icon(Icons.Default.Delete, contentDescription = null, tint = palette.bear, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(6.dp))
@@ -529,7 +670,6 @@ private fun ProviderCredentialEditor(
 
         HorizontalDivider(color = palette.border)
 
-        // Quick launch symbol on chart from this provider
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically,
@@ -550,14 +690,18 @@ private fun ProviderCredentialEditor(
             )
             Button(
                 onClick = { if (quickSymbol.isNotBlank()) onOpenSymbol(quickSymbol.trim()) },
-                colors = ButtonDefaults.buttonColors(containerColor = palette.card, contentColor = palette.accent)
+                colors = ButtonDefaults.buttonColors(containerColor = palette.card, contentColor = palette.accent),
+                modifier = Modifier.defaultMinSize(minHeight = 48.dp)
             ) {
                 Text(strings.addSymbolFromProvider)
             }
         }
 
         if (customSpec != null && onDeleteCustom != null) {
-            OutlinedButton(onClick = onDeleteCustom, modifier = Modifier.fillMaxWidth()) {
+            OutlinedButton(
+                onClick = onDeleteCustom,
+                modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp)
+            ) {
                 Text("Eliminar proveedor personalizado", color = palette.bear)
             }
         }
@@ -597,7 +741,36 @@ private fun CustomApiBuilderTab(
     var tf1h by remember { mutableStateOf("1h") }
     var tf4h by remember { mutableStateOf("4h") }
     var tf1d by remember { mutableStateOf("1d") }
+    var probeSymbol by remember { mutableStateOf("BTCUSDT") }
     var validationError by remember { mutableStateOf<String?>(null) }
+    var detectedPreset by remember { mutableStateOf<CustomProviderPreset?>(null) }
+    var lastAutoAppliedPresetId by remember { mutableStateOf<String?>(null) }
+
+    fun applyPreset(preset: CustomProviderPreset, overwriteName: Boolean = false) {
+        if (overwriteName) name = preset.displayName
+        shortName = preset.shortName
+        assetClass = preset.assetClass.name
+        baseUrl = preset.baseUrl
+        candlesPath = preset.candlesPath
+        authMode = preset.authMode
+        authParamName = preset.authParamName
+        dataArrayPath = preset.dataArrayPath
+        tsField = preset.timestampField
+        openField = preset.openField
+        highField = preset.highField
+        lowField = preset.lowField
+        closeField = preset.closeField
+        volField = preset.volumeField
+        tsUnit = preset.timestampUnit
+        tf1m = preset.tf1m
+        tf5m = preset.tf5m
+        tf15m = preset.tf15m
+        tf1h = preset.tf1h
+        tf4h = preset.tf4h
+        tf1d = preset.tf1d
+        probeSymbol = preset.defaultProbeSymbol
+        validationError = null
+    }
 
     fun buildEntity(): CustomProviderEntity {
         val safeShort = shortName.ifBlank { name.take(10) }.ifBlank { "Custom" }
@@ -635,61 +808,35 @@ private fun CustomApiBuilderTab(
             .verticalScroll(rememberScrollState()),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        // Quick Free API Templates
         Text(strings.customApiQuickTemplate, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
         Row(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            FilterChip(
-                selected = false,
-                onClick = {
-                    name = "Binance Spot Free"
-                    shortName = "BinanceSpot"
-                    assetClass = AssetClass.CRYPTO.name
-                    baseUrl = "https://api.binance.com"
-                    candlesPath = "/api/v3/klines?symbol={symbol}&interval={interval}&limit={limit}"
-                    authMode = "NONE"
-                    dataArrayPath = ""
-                    tsField = "0"; openField = "1"; highField = "2"; lowField = "3"; closeField = "4"; volField = "5"
-                    tsUnit = "MS"
-                    tf1m = "1m"; tf5m = "5m"; tf15m = "15m"; tf1h = "1h"; tf4h = "4h"; tf1d = "1d"
-                },
-                label = { Text("Binance Spot") }
-            )
-            FilterChip(
-                selected = false,
-                onClick = {
-                    name = "Coinbase Exchange Free"
-                    shortName = "Coinbase"
-                    assetClass = AssetClass.CRYPTO.name
-                    baseUrl = "https://api.exchange.coinbase.com"
-                    candlesPath = "/products/{symbol}/candles?granularity={interval}"
-                    authMode = "NONE"
-                    dataArrayPath = ""
-                    tsField = "0"; lowField = "1"; highField = "2"; openField = "3"; closeField = "4"; volField = "5"
-                    tsUnit = "SEC"
-                    tf1m = "60"; tf5m = "300"; tf15m = "900"; tf1h = "3600"; tf4h = "14400"; tf1d = "86400"
-                },
-                label = { Text("Coinbase (BTC-USD)") }
-            )
-            FilterChip(
-                selected = false,
-                onClick = {
-                    name = "Polygon / Massive Free"
-                    shortName = "Polygon"
-                    assetClass = AssetClass.INDEX.name
-                    baseUrl = "https://api.polygon.io"
-                    candlesPath = "/v2/aggs/ticker/{symbol}/range/1/{interval}/{startTime}/{endTime}?limit={limit}"
-                    authMode = "QUERY_PARAM"
-                    authParamName = "apiKey"
-                    dataArrayPath = "results"
-                    tsField = "t"; openField = "o"; highField = "h"; lowField = "l"; closeField = "c"; volField = "v"
-                    tsUnit = "MS"
-                    tf1m = "minute"; tf5m = "minute"; tf15m = "minute"; tf1h = "hour"; tf4h = "hour"; tf1d = "day"
-                },
-                label = { Text("Polygon.io") }
-            )
+            CustomProviderPresetCatalog.presets.forEach { preset ->
+                val isSelected = detectedPreset?.id == preset.id
+                FilterChip(
+                    selected = isSelected,
+                    onClick = {
+                        detectedPreset = preset
+                        lastAutoAppliedPresetId = preset.id
+                        applyPreset(preset, overwriteName = true)
+                    },
+                    leadingIcon = {
+                        ProviderInitialsAvatar(
+                            initials = preset.badgeInitials,
+                            brandColor = Color(preset.brandColorHex),
+                            sizeDp = 20
+                        )
+                    },
+                    label = { Text(preset.shortName) },
+                    modifier = Modifier.testTag("custom_preset_chip_${preset.id}"),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = palette.accentDim,
+                        selectedLabelColor = palette.accent
+                    )
+                )
+            }
         }
 
         val tfColors = OutlinedTextFieldDefaults.colors(
@@ -702,8 +849,19 @@ private fun CustomApiBuilderTab(
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             OutlinedTextField(
                 value = name,
-                onValueChange = { name = it },
+                onValueChange = { typed ->
+                    name = typed
+                    val match = CustomProviderPresetCatalog.detectProvider(typed)
+                    detectedPreset = match
+                    if (match != null && match.id != lastAutoAppliedPresetId) {
+                        lastAutoAppliedPresetId = match.id
+                        applyPreset(match, overwriteName = false)
+                    } else if (match == null && typed.isBlank()) {
+                        lastAutoAppliedPresetId = null
+                    }
+                },
                 label = { Text(strings.customApiNameLabel) },
+                placeholder = { Text("Ej. Binance, Yahoo, OANDA, TwelveData…", color = palette.textMuted) },
                 singleLine = true,
                 colors = tfColors,
                 modifier = Modifier.weight(1.4f).testTag("custom_api_name_input")
@@ -714,8 +872,69 @@ private fun CustomApiBuilderTab(
                 label = { Text("Badge") },
                 singleLine = true,
                 colors = tfColors,
-                modifier = Modifier.weight(0.8f)
+                modifier = Modifier.weight(0.8f).testTag("custom_api_shortname_input")
             )
+        }
+
+        detectedPreset?.let { preset ->
+            val brandColor = Color(preset.brandColorHex)
+            val noteText = if (strings.language == AppLanguage.ES) preset.notesEs else preset.notesEn
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("detected_provider_badge")
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(brandColor.copy(alpha = 0.12f))
+                    .border(1.dp, brandColor.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                ProviderInitialsAvatar(
+                    initials = preset.badgeInitials,
+                    brandColor = brandColor,
+                    sizeDp = 32
+                )
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = preset.displayName,
+                            style = MaterialTheme.typography.labelLarge,
+                            color = palette.textPrimary,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(5.dp))
+                                .background(palette.accentDim)
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.AutoAwesome,
+                                contentDescription = strings.customApiAutoDetectedBadge,
+                                tint = palette.accent,
+                                modifier = Modifier.size(11.dp)
+                            )
+                            Text(
+                                text = strings.customApiAutoDetectedBadge,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                color = palette.accent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                    Text(
+                        text = noteText,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary
+                    )
+                }
+            }
         }
 
         Row(
@@ -747,7 +966,7 @@ private fun CustomApiBuilderTab(
             label = { Text(strings.customApiPathLabel) },
             singleLine = true,
             colors = tfColors,
-            modifier = Modifier.fillMaxWidth()
+            modifier = Modifier.fillMaxWidth().testTag("custom_api_path_input")
         )
 
         Text(strings.customApiAuthModeLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
@@ -784,7 +1003,7 @@ private fun CustomApiBuilderTab(
                     singleLine = true,
                     visualTransformation = PasswordVisualTransformation(),
                     colors = tfColors,
-                    modifier = Modifier.weight(1.3f)
+                    modifier = Modifier.weight(1.3f).testTag("custom_api_key_input")
                 )
             }
             if (authMode == "HMAC_SHA256_HEADER") {
@@ -800,14 +1019,24 @@ private fun CustomApiBuilderTab(
             }
         }
 
-        OutlinedTextField(
-            value = dataArrayPath,
-            onValueChange = { dataArrayPath = it },
-            label = { Text(strings.customApiJsonPathLabel) },
-            singleLine = true,
-            colors = tfColors,
-            modifier = Modifier.fillMaxWidth()
-        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = dataArrayPath,
+                onValueChange = { dataArrayPath = it },
+                label = { Text(strings.customApiJsonPathLabel) },
+                singleLine = true,
+                colors = tfColors,
+                modifier = Modifier.weight(1.4f).testTag("custom_api_jsonpath_input")
+            )
+            OutlinedTextField(
+                value = probeSymbol,
+                onValueChange = { probeSymbol = it },
+                label = { Text(strings.customApiProbeSymbolLabel) },
+                singleLine = true,
+                colors = tfColors,
+                modifier = Modifier.weight(0.9f).testTag("custom_api_probe_symbol_input")
+            )
+        }
 
         Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
             OutlinedTextField(value = tsField, onValueChange = { tsField = it }, label = { Text("T") }, singleLine = true, colors = tfColors, modifier = Modifier.weight(1f))
@@ -819,14 +1048,22 @@ private fun CustomApiBuilderTab(
         }
 
         validationError?.let { err ->
-            Text(err, style = MaterialTheme.typography.labelSmall, color = palette.bear)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.bear.copy(alpha = 0.12f))
+                    .border(1.dp, palette.bear, RoundedCornerShape(8.dp))
+                    .padding(8.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Icon(Icons.Default.ErrorOutline, contentDescription = null, tint = palette.bear, modifier = Modifier.size(16.dp))
+                Text(err, style = MaterialTheme.typography.labelSmall, color = palette.bear)
+            }
         }
         lastTestResult?.let { res ->
-            Text(
-                "${res.statusCode}: ${res.message} ${res.accountSummary}",
-                style = MaterialTheme.typography.labelSmall,
-                color = if (res.success) palette.bull else palette.bear
-            )
+            ConnectionValidationBanner(result = res)
         }
 
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -836,14 +1073,18 @@ private fun CustomApiBuilderTab(
                     if (!urlCheck.isValid) {
                         validationError = urlCheck.errorMessage
                     } else {
-                        val creds = mapOf("apiKey" to apiKeyVal, "apiSecret" to apiSecretVal)
+                        val creds = buildMap {
+                            put("apiKey", apiKeyVal)
+                            put("apiSecret", apiSecretVal)
+                            if (probeSymbol.isNotBlank()) put("__probeSymbol", probeSymbol.trim())
+                        }
                         onTestCustom(buildEntity(), creds)
                     }
                 },
                 enabled = !isTesting,
-                modifier = Modifier.weight(1f)
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("test_custom_api_button")
             ) {
-                Text(strings.customApiTestBtn, color = InfoBlue)
+                Text(if (isTesting) "..." else strings.customApiTestBtn, color = InfoBlue)
             }
             Button(
                 onClick = {
@@ -856,7 +1097,7 @@ private fun CustomApiBuilderTab(
                     }
                 },
                 colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-                modifier = Modifier.weight(1f).testTag("save_custom_api_button")
+                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("save_custom_api_button")
             ) {
                 Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
                 Spacer(Modifier.width(4.dp))

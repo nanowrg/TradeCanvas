@@ -50,7 +50,7 @@ class AlertDispatcher(
             val mgr = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
             val channel = NotificationChannel(
                 channelId,
-                "TradeCanvas Signals & Price Alerts",
+                "ChartPulse Signals & Price Alerts",
                 NotificationManager.IMPORTANCE_HIGH
             )
             mgr?.createNotificationChannel(channel)
@@ -296,8 +296,8 @@ class AlertDispatcher(
             webhookUrl = webhookUrl,
             symbol = "BTCUSDT",
             exchange = "Bitget",
-            title = "TradeCanvas Test Alert",
-            message = "Webhook connection verified from TradeCanvas Android."
+            title = "ChartPulse Test Alert",
+            message = "Webhook connection verified from ChartPulse Android."
         )
     }
 
@@ -369,7 +369,7 @@ class AlertDispatcher(
         }
         return runCatching {
             val payload = JSONObject().apply {
-                put("source", "TradeCanvas Android")
+                put("source", "ChartPulse Android")
                 put("symbol", symbol)
                 put("exchange", exchange)
                 put("title", title)

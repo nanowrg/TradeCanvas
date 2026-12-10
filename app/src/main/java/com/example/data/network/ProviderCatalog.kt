@@ -338,10 +338,10 @@ object ProviderCatalog {
             hasPublicCandlesWithoutKey = true,
             supportsLiveWs = false,
             supportsDemoEnv = false,
-            authDescriptionEs = "Fuente gratuita integrada sin credenciales para SPX500, NAS100, US2000, DAX40, FTSE100, JP225, HSI, ASX200 y Oro (GC=F).",
-            authDescriptionEn = "Built-in keyless free feed for SPX500, NAS100, US2000, DAX40, FTSE100, JP225, HSI, ASX200, and Gold (GC=F).",
+            authDescriptionEs = "Fuente gratuita integrada sin credenciales para Oro (GC=F / XAUUSD), US30 (^DJI), SPX500 (^GSPC), NAS100 (^NDX), US2000, DAX40, FTSE100, JP225, HSI y ASX200.",
+            authDescriptionEn = "Built-in keyless free feed for Gold (GC=F / XAUUSD), US30 (^DJI), SPX500 (^GSPC), NAS100 (^NDX), US2000, DAX40, FTSE100, JP225, HSI, and ASX200.",
             credentialFields = emptyList(),
-            sampleSymbols = listOf("^GSPC", "^NDX", "^GDAXI", "GC=F")
+            sampleSymbols = listOf("GC=F", "^GSPC", "^NDX", "^DJI", "^GDAXI")
         )
     )
 
@@ -369,7 +369,9 @@ object ProviderCatalog {
 
     val DEFAULT_PUBLIC_SEARCH_PROVIDERS: Set<String> = setOf(
         ExchangeId.BITGET_FUTURES.id,
-        ExchangeId.BINANCE_SPOT.id
+        ExchangeId.BINANCE_SPOT.id,
+        ExchangeId.BYBIT_LINEAR.id,
+        ExchangeId.INDICES.id
     )
 
     fun isProviderEnabledForSearch(
