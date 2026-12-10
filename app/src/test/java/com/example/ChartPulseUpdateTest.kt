@@ -51,16 +51,16 @@ class ChartPulseUpdateTest {
     val composeRule = createAndroidComposeRule<MainActivity>()
 
     @Test
-    fun rebrand_chartPulseStringsAndDegenViewAttributionAreConsistent() {
+    fun rebrand_tradeCanvasStringsAndDegenViewAttributionAreConsistent() {
         val ctx = ApplicationProvider.getApplicationContext<Context>()
-        assertEquals("ChartPulse", ctx.getString(R.string.app_name))
+        assertEquals("TradeCanvas", ctx.getString(R.string.app_name))
         assertTrue(ctx.getString(R.string.credits_title).isNotBlank())
         assertTrue(ctx.getString(R.string.credits_body).contains("DegenView"))
 
         val es = stringsFor(AppLanguage.ES)
         val en = stringsFor(AppLanguage.EN)
-        assertTrue(es.aboutLicenseBody.contains("ChartPulse"))
-        assertTrue(en.aboutLicenseBody.contains("ChartPulse"))
+        assertTrue(es.aboutLicenseBody.contains("TradeCanvas"))
+        assertTrue(en.aboutLicenseBody.contains("TradeCanvas"))
         assertTrue(es.searchActiveApisSub.contains("Binance"))
         assertTrue(es.searchActiveApisSub.contains("Bybit"))
         assertTrue(es.searchActiveApisSub.contains("Yahoo"))

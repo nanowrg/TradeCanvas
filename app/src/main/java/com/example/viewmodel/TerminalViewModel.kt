@@ -3618,9 +3618,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val parsed = LocalBackupManager.parseBackupJson(rawJson, currentState.prefs)
         if (parsed == null) {
             val err = if (currentState.prefs.language == AppLanguage.ES) {
-                "El portapapeles no tiene un backup válido de ChartPulse"
+                "El portapapeles no tiene un backup válido de TradeCanvas"
             } else {
-                "Clipboard does not contain a valid ChartPulse backup"
+                "Clipboard does not contain a valid TradeCanvas backup"
             }
             _uiState.update { it.copy(toastMessage = err) }
             return

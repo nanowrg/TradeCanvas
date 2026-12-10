@@ -101,7 +101,7 @@ class DynamicRestExchangeAdapter(
         val reqBuilder = Request.Builder()
             .url(finalUrl)
             .header("Accept", "application/json")
-            .header("User-Agent", "ChartPulse-Android/1.0")
+            .header("User-Agent", "TradeCanvas-Android/1.0")
             .get()
 
         if (base.contains("finance.yahoo.com", ignoreCase = true)) {

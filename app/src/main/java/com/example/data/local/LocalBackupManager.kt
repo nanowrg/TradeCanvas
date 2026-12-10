@@ -488,7 +488,7 @@ object LocalBackupManager {
     }
 
     fun exportPineScriptText(title: String, sourceCode: String): String {
-        val cleanTitle = title.trim().ifBlank { "ChartPulse Script" }
+        val cleanTitle = title.trim().ifBlank { "TradeCanvas Script" }
         val trimmed = sourceCode.replace("\r\n", "\n").trim()
         val versionRegex = Regex("""^\s*//@version=\d+""", RegexOption.MULTILINE)
         val hasDecl = Regex("""^\s*(indicator|strategy)\s*\(""", RegexOption.MULTILINE).containsMatchIn(trimmed)

@@ -2918,7 +2918,7 @@ fun MultiPaneChartCanvas(
                         )
                     }
 
-                    // X-axis timestamp pill at bottom axis (matching ChartPulse desktop)
+                    // X-axis timestamp pill at bottom axis (matching TradeCanvas desktop)
                     if (cx in layout.plotLeft..layout.plotRight) {
                         val crossTimeStr = sdfCrosshair.format(Date(renderCandles[idx].openTimeMs))
                         val tm = renderCache.measure(

@@ -57,10 +57,10 @@ object PineCopilotEngine {
         }
 
         return """
-You are the ChartPulse Pine Script v6 Copilot inside an Android native trading terminal.
+You are the TradeCanvas Pine Script v6 Copilot inside an Android native trading terminal.
 Always explain briefly in $replyLang, and ALWAYS include the COMPLETE runnable script inside a single ```pine ... ``` code fence (never partial diffs or ellipses `...`).
 
-=== CHARTPULSE PINE ENGINE SPECIFICATION (EXACT SUPPORTED SUBSET) ===
+=== TRADECANVAS PINE ENGINE SPECIFICATION (EXACT SUPPORTED SUBSET) ===
 1. Header & Declaration (REQUIRED):
    //@version=6
    indicator("$cleanTitle", overlay=true)   // or overlay=false for oscillators/histograms
@@ -130,7 +130,7 @@ Always explain briefly in $replyLang, and ALWAYS include the COMPLETE runnable s
    - Do NOT use `import`, `library()`, `//@version=5` or older, `switch` with multi-line unindented syntax unless standard `if/else`, `ta.percentrank`, `ta.linreg`, `ta.correlation`, `request.financial`, or TradingView-only UI plots like `bgcolor()` / `barcolor()` / `plotcandle()` as sole output without `plot()` or `strategy.entry()`.
    - Always include at least one `plot(...)`, `hline(...)`, `table.new(...)`, `line.new(...)`, `box.new(...)`, `label.new(...)`, or `strategy.*` call so the script produces visible chart output.
    - Keep variable names simple alphanumeric/underscore. Use explicit 4-space indentation inside `if`/`for`/`while`.
-    - Use ChartPulse's exact `ta.*` signatures (note: `ta.bb(close, 20, 2.0)` takes 3 args, `ta.donchian(20)` takes 1 arg, `ta.supertrend(3.0, 10)` takes 2 args).
+    - Use TradeCanvas's exact `ta.*` signatures (note: `ta.bb(close, 20, 2.0)` takes 3 args, `ta.donchian(20)` takes 1 arg, `ta.supertrend(3.0, 10)` takes 2 args).
 
 $editorSection
         """.trimIndent()
@@ -145,7 +145,7 @@ $editorSection
         val errText = errors.joinToString("\n") { "- $it" }
         return if (language == AppLanguage.ES) {
             """
-El script "$scriptTitle" falló la validación/compilación en ChartPulse con estos errores:
+El script "$scriptTitle" falló la validación/compilación en TradeCanvas con estos errores:
 $errText
 
 Código actual:
@@ -153,11 +153,11 @@ Código actual:
 $brokenCode
 ```
 
-Corrige todos los errores usando únicamente funciones, argumentos y sintaxis válidas de ChartPulse Pine v6. Devuelve el código completo corregido dentro de un único bloque ```pine ... ```.
+Corrige todos los errores usando únicamente funciones, argumentos y sintaxis válidas de TradeCanvas Pine v6. Devuelve el código completo corregido dentro de un único bloque ```pine ... ```.
             """.trimIndent()
         } else {
             """
-The script "$scriptTitle" failed ChartPulse validation/compilation with these errors:
+The script "$scriptTitle" failed TradeCanvas validation/compilation with these errors:
 $errText
 
 Current code:
@@ -165,7 +165,7 @@ Current code:
 $brokenCode
 ```
 
-Fix all errors using only valid ChartPulse Pine v6 syntax, functions, and signatures. Return the complete corrected code inside a single ```pine ... ``` block.
+Fix all errors using only valid TradeCanvas Pine v6 syntax, functions, and signatures. Return the complete corrected code inside a single ```pine ... ``` block.
             """.trimIndent()
         }
     }
@@ -252,7 +252,7 @@ Fix all errors using only valid ChartPulse Pine v6 syntax, functions, and signat
 
             if (stripped.startsWith("import ")) {
                 diagnostics.add(
-                    PineDiagnostic(lineNum, "Unsupported directive 'import' in ChartPulse Pine v6", DiagnosticSeverity.ERROR)
+                    PineDiagnostic(lineNum, "Unsupported directive 'import' in TradeCanvas Pine v6", DiagnosticSeverity.ERROR)
                 )
             }
 
@@ -278,7 +278,7 @@ Fix all errors using only valid ChartPulse Pine v6 syntax, functions, and signat
                 val fn = m.groupValues[1]
                 if (fn !in SUPPORTED_TA_FUNCTIONS) {
                     diagnostics.add(
-                        PineDiagnostic(lineNum, "Unsupported function '$fn' in ChartPulse Pine v6", DiagnosticSeverity.ERROR)
+                        PineDiagnostic(lineNum, "Unsupported function '$fn' in TradeCanvas Pine v6", DiagnosticSeverity.ERROR)
                     )
                 }
             }
