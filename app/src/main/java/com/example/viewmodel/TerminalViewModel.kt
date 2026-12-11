@@ -145,6 +145,8 @@ data class TerminalUiState(
     val h1Candles: List<Candle> = emptyList(),
     val streamHealth: StreamHealth = StreamHealth.LOADING,
     val streamError: String? = null,
+    val isSwitchingTimeframe: Boolean = false,
+    val renderedTimeframe: Timeframe = Timeframe.M15,
     val indicatorModels: List<IndicatorRenderModel> = emptyList(),
     val replay: ReplayState = ReplayState(),
     val selectedStudioScriptId: String = MewEvoSource.MEW_EVO_ID,
@@ -316,6 +318,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private var lastAiAnalystPrompt: String? = null
     private var pendingNoteFromSecondaryPane: Boolean = false
     private var lastTickPrice: Double? = null
+    private var currentStreamMarketKey: Pair<String, String>? = null
+    private var currentSecondaryMarketKey: Pair<String, String>? = null
     private val exhaustedHistoryKeys = mutableSetOf<String>()
     private val evalRequests = Channel<Unit>(Channel.CONFLATED)
     private val undoStack = ArrayDeque<DrawingUndoAction>()
@@ -460,32 +464,60 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         return@collectLatest
                     }
                     replayPlayJob?.cancel()
-                    val curShowSubpane = _viewportState.value.showSubpane
-                    val curSubFrac = latestPrefs.subpaneHeightFraction
-                    val curScaleMode = _viewportState.value.scaleMode
-                    val curInverted = _viewportState.value.invertPriceAxis
-                    _viewportState.value = ChartViewportState(
-                        showSubpane = curShowSubpane,
-                        subpaneHeightFraction = curSubFrac,
-                        scaleMode = curScaleMode,
-                        invertPriceAxis = curInverted
-                    )
-                    _uiState.update {
-                        it.copy(
-                            activeSymbolMeta = meta,
-                            fullCandles = emptyList(),
-                            visibleCandles = emptyList(),
-                            h1Candles = emptyList(),
-                            indicatorModels = emptyList(),
-                            streamHealth = StreamHealth.LOADING,
-                            streamError = null,
-                            isLoadingOlderHistory = false,
-                            replay = ReplayState(),
-                            selectedDrawingId = null
+                    val nextMarketKey = key.providerId to key.symbol.uppercase()
+                    val curStateSnapshot = _uiState.value
+                    val isTimeframeOnlySwitch = currentStreamMarketKey == nextMarketKey &&
+                        curStateSnapshot.fullCandles.isNotEmpty()
+                    currentStreamMarketKey = nextMarketKey
+                    if (isTimeframeOnlySwitch) {
+                        _uiState.update {
+                            it.copy(
+                                activeSymbolMeta = meta,
+                                streamHealth = StreamHealth.LOADING,
+                                streamError = null,
+                                isSwitchingTimeframe = true,
+                                isLoadingOlderHistory = false,
+                                replay = ReplayState(),
+                                selectedDrawingId = null
+                            )
+                        }
+                    } else {
+                        val curShowSubpane = _viewportState.value.showSubpane
+                        val curSubFrac = latestPrefs.subpaneHeightFraction
+                        val curScaleMode = _viewportState.value.scaleMode
+                        val curInverted = _viewportState.value.invertPriceAxis
+                        _viewportState.value = ChartViewportState(
+                            showSubpane = curShowSubpane,
+                            subpaneHeightFraction = curSubFrac,
+                            scaleMode = curScaleMode,
+                            invertPriceAxis = curInverted
                         )
+                        _uiState.update {
+                            it.copy(
+                                activeSymbolMeta = meta,
+                                fullCandles = emptyList(),
+                                visibleCandles = emptyList(),
+                                h1Candles = emptyList(),
+                                indicatorModels = emptyList(),
+                                streamHealth = StreamHealth.LOADING,
+                                streamError = null,
+                                isSwitchingTimeframe = false,
+                                renderedTimeframe = key.timeframe,
+                                isLoadingOlderHistory = false,
+                                replay = ReplayState(),
+                                selectedDrawingId = null
+                            )
+                        }
                     }
                     lastTickPrice = null
-                    startMarketStream(key.providerId, meta, key.timeframe, key.preferPolling, key.historyTargetBars)
+                    startMarketStream(
+                        providerId = key.providerId,
+                        meta = meta,
+                        timeframe = key.timeframe,
+                        preferPolling = key.preferPolling,
+                        targetCount = key.historyTargetBars,
+                        isTimeframeTransition = isTimeframeOnlySwitch
+                    )
                     refreshCachedCandleCount()
                 }
         }
@@ -514,6 +546,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         return@collectLatest
                     }
                     if (!key.enabled) {
+                        currentSecondaryMarketKey = null
                         secondaryStreamJob?.cancel()
                         secondaryStreamJob = null
                         _uiState.update {
@@ -536,25 +569,39 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     ) {
                         return@collectLatest
                     }
-                    _secondaryViewportState.value = ChartViewportState(
-                        scaleMode = _viewportState.value.scaleMode,
-                        invertPriceAxis = _viewportState.value.invertPriceAxis
-                    )
-                    _uiState.update {
-                        it.copy(
-                            secondarySymbolMeta = meta,
-                            secondaryCandles = emptyList(),
-                            secondaryH1Candles = emptyList(),
-                            secondaryIndicatorModels = emptyList(),
-                            secondaryStreamHealth = StreamHealth.LOADING
+                    val nextSecKey = key.providerId to key.symbol.uppercase()
+                    val isSecTfSwitch = currentSecondaryMarketKey == nextSecKey &&
+                        _uiState.value.secondaryCandles.isNotEmpty()
+                    currentSecondaryMarketKey = nextSecKey
+                    if (!isSecTfSwitch) {
+                        _secondaryViewportState.value = ChartViewportState(
+                            scaleMode = _viewportState.value.scaleMode,
+                            invertPriceAxis = _viewportState.value.invertPriceAxis
                         )
+                        _uiState.update {
+                            it.copy(
+                                secondarySymbolMeta = meta,
+                                secondaryCandles = emptyList(),
+                                secondaryH1Candles = emptyList(),
+                                secondaryIndicatorModels = emptyList(),
+                                secondaryStreamHealth = StreamHealth.LOADING
+                            )
+                        }
+                    } else {
+                        _uiState.update {
+                            it.copy(
+                                secondarySymbolMeta = meta,
+                                secondaryStreamHealth = StreamHealth.LOADING
+                            )
+                        }
                     }
                     startSecondaryMarketStream(
                         providerId = key.providerId,
                         meta = meta,
                         timeframe = key.timeframe,
                         preferPolling = key.preferPolling,
-                        targetCount = key.historyTargetBars.coerceAtMost(2000)
+                        targetCount = key.historyTargetBars.coerceAtMost(2000),
+                        isTimeframeTransition = isSecTfSwitch
                     )
                 }
         }
@@ -695,12 +742,14 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         meta: SymbolMeta,
         timeframe: Timeframe,
         preferPolling: Boolean,
-        targetCount: Int
+        targetCount: Int,
+        isTimeframeTransition: Boolean = false
     ) {
         streamJob?.cancel()
         prefetchJob?.cancel()
         streamJob = viewModelScope.launch {
             var prevLastBarOpenMs: Long? = null
+            var pendingAtomicTransition = isTimeframeTransition
             marketRepo.observeMarketStream(
                 providerId = providerId,
                 symbol = meta.symbol,
@@ -709,6 +758,67 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 preferRestPolling = preferPolling,
                 targetCount = targetCount
             ).collectLatest { update ->
+                if (pendingAtomicTransition) {
+                    if (update.candles.isEmpty()) {
+                        if (update.health == StreamHealth.ERROR) {
+                            pendingAtomicTransition = false
+                            _uiState.update {
+                                it.copy(
+                                    streamHealth = update.health,
+                                    streamError = update.errorMessage,
+                                    isSwitchingTimeframe = false
+                                )
+                            }
+                        }
+                        return@collectLatest
+                    }
+                    val freshCandles = update.candles
+                    val preEvaluatedModels = evaluateIndicatorsFor(
+                        scripts = pineScripts.value,
+                        candles = freshCandles,
+                        h1 = update.h1Candles,
+                        meta = meta,
+                        tf = timeframe
+                    )
+                    val curVpSnap = _viewportState.value
+                    _viewportState.value = ChartViewportState(
+                        showSubpane = curVpSnap.showSubpane,
+                        subpaneHeightFraction = _uiState.value.prefs.subpaneHeightFraction,
+                        scaleMode = curVpSnap.scaleMode,
+                        invertPriceAxis = curVpSnap.invertPriceAxis
+                    )
+                    _uiState.update { state ->
+                        val activeKey = SymbolCatalogService.tickerKey(providerId, meta.symbol)
+                        val derivedQuote = buildCandleFallbackQuote(
+                            providerId,
+                            meta.symbol,
+                            freshCandles,
+                            timeframe,
+                            state.watchlistTickers[activeKey]
+                        )
+                        val updatedTickers = if (derivedQuote != null) {
+                            state.watchlistTickers + (activeKey to derivedQuote)
+                        } else {
+                            state.watchlistTickers
+                        }
+                        state.copy(
+                            fullCandles = freshCandles,
+                            visibleCandles = freshCandles,
+                            h1Candles = update.h1Candles,
+                            indicatorModels = preEvaluatedModels,
+                            streamHealth = update.health,
+                            streamError = update.errorMessage,
+                            isSwitchingTimeframe = false,
+                            renderedTimeframe = timeframe,
+                            watchlistTickers = updatedTickers
+                        )
+                    }
+                    pendingAtomicTransition = false
+                    prevLastBarOpenMs = freshCandles.lastOrNull()?.openTimeMs
+                    lastTickPrice = freshCandles.lastOrNull()?.close
+                    return@collectLatest
+                }
+
                 val currentState = _uiState.value
                 val existingFull = currentState.fullCandles
                 val mergedCandles = if (update.candles.isNotEmpty() && existingFull.isNotEmpty()) {
@@ -760,6 +870,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 }
                 prevLastBarOpenMs = newLast
 
+                val seriesChanged = mergedCandles.size != existingFull.size ||
+                    mergedCandles.lastOrNull() != existingFull.lastOrNull() ||
+                    mergedCandles.firstOrNull()?.openTimeMs != existingFull.firstOrNull()?.openTimeMs
+
                 _uiState.update { state ->
                     val activeKey = SymbolCatalogService.tickerKey(providerId, meta.symbol)
                     val derivedQuote = if (visible.isNotEmpty() && !replay.isActive) {
@@ -778,6 +892,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         h1Candles = update.h1Candles,
                         streamHealth = update.health,
                         streamError = update.errorMessage,
+                        isSwitchingTimeframe = false,
+                        renderedTimeframe = timeframe,
                         watchlistTickers = updatedTickers,
                         replay = if (replay.isActive) replay.copy(totalBars = mergedCandles.size) else replay
                     )
@@ -823,7 +939,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     }
                     lastTickPrice = latestBar.close
                 }
-                evalRequests.trySend(Unit)
+                if (seriesChanged || currentState.indicatorModels.isEmpty()) {
+                    evalRequests.trySend(Unit)
+                }
             }
         }
         prefetchJob = viewModelScope.launch {
@@ -837,10 +955,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         meta: SymbolMeta,
         timeframe: Timeframe,
         preferPolling: Boolean,
-        targetCount: Int
+        targetCount: Int,
+        isTimeframeTransition: Boolean = false
     ) {
         secondaryStreamJob?.cancel()
         secondaryStreamJob = viewModelScope.launch {
+            var pendingSecTransition = isTimeframeTransition
             marketRepo.observeMarketStream(
                 providerId = providerId,
                 symbol = meta.symbol,
@@ -850,6 +970,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 targetCount = targetCount.coerceAtMost(2000)
             ).collectLatest { update ->
                 val candles = update.candles
+                if (pendingSecTransition && candles.isEmpty()) {
+                    if (update.health == StreamHealth.ERROR) {
+                        pendingSecTransition = false
+                        _uiState.update { it.copy(secondaryStreamHealth = update.health) }
+                    }
+                    return@collectLatest
+                }
                 val models = if (candles.isNotEmpty()) {
                     evaluateIndicatorsFor(
                         scripts = pineScripts.value,
@@ -860,6 +987,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     )
                 } else {
                     emptyList()
+                }
+                if (pendingSecTransition) {
+                    _secondaryViewportState.value = ChartViewportState(
+                        scaleMode = _viewportState.value.scaleMode,
+                        invertPriceAxis = _viewportState.value.invertPriceAxis
+                    )
+                    pendingSecTransition = false
                 }
                 _uiState.update { state ->
                     if (!state.prefs.multiChartEnabled) state

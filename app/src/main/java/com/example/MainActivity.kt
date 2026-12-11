@@ -6,6 +6,9 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
@@ -63,12 +66,14 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.State
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +81,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asAndroidBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
@@ -106,13 +112,20 @@ import com.example.data.network.SymbolCatalogService
 import com.example.data.repository.AlertDispatcher
 import com.example.data.repository.ChartContextSerializer
 import com.example.engine.pine.DiagnosticSeverity
+import com.example.engine.pine.IndicatorRenderModel
 import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.LocalStrings
 import com.example.i18n.stringsFor
+import com.example.model.Candle
+import com.example.model.ChartBoxConfig
+import com.example.model.ChartType
 import com.example.model.StreamHealth
 import com.example.model.Timeframe
 import com.example.ui.chart.ChartAppearanceConfig
 import com.example.ui.chart.ChartSnapshotHelper
+import com.example.ui.chart.ChartViewportState
+import com.example.ui.chart.DrawingAnchorDragState
+import com.example.ui.chart.DrawingLineStyle
 import com.example.ui.chart.DrawingToolType
 import com.example.ui.chart.MultiPaneChartCanvas
 import com.example.ui.components.AlertsSheet
@@ -1131,6 +1144,72 @@ private fun ChartViewportSection(
     var dismissedErrorSignature by remember { mutableStateOf<String?>(null) }
     var drawingDraftStep by remember { mutableIntStateOf(1) }
 
+    val latestSideDrawerOpen by rememberUpdatedState(sideDrawerOpen)
+    val latestOnSelectSideDrawerTab by rememberUpdatedState(onSelectSideDrawerTab)
+    val latestOnToggleSideDrawer by rememberUpdatedState(onToggleSideDrawer)
+    val latestOnOpenPineStudio by rememberUpdatedState(onOpenPineStudio)
+
+    val onViewportChangeCb = remember(vm) { { vp: ChartViewportState -> vm.updateViewport(vp) } }
+    val onSubpaneFractionCommittedCb = remember(vm) { { f: Float -> vm.setSubpaneHeightFraction(f) } }
+    val onLoadMoreHistoryCb = remember(vm) { { vm.loadOlderHistoryIfNeeded() } }
+    val onReplayBarPickedCb = remember(vm) { { idx: Int -> vm.setReplayCutIndex(idx) } }
+    val onCancelReplayPickCb = remember(vm) { { vm.exitReplay() } }
+    val onSelectDrawingCb = remember(vm) { { id: String? -> vm.selectDrawing(id) } }
+    val onDrawingCreatedCb = remember(vm) { { d: DrawingAnchorDragState -> vm.onDrawingCreated(d) } }
+    val onDrawingUpdatedCb = remember(vm) {
+        { id: String, t1: Long, p1: Double, t2: Long, p2: Double, p3: Double ->
+            vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3)
+        }
+    }
+    val onDrawingAnchors3UpdateCb = remember(vm) {
+        { id: String, t1: Long, p1: Double, t2: Long, p2: Double, t3: Long, p3: Double ->
+            vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3, t3)
+        }
+    }
+    val onDrawingPointsUpdateCb = remember(vm) {
+        { id: String, t1: Long, p1: Double, t2: Long, p2: Double, t3: Long, p3: Double, ptsJson: String ->
+            vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3, t3, ptsJson)
+        }
+    }
+    val onDraftStepChangedCb = remember { { step: Int -> drawingDraftStep = step } }
+    val onMovePriceAlertCb = remember(vm) { { ruleId: Long, newPrice: Double -> vm.updateAlertRulePrice(ruleId, newPrice) } }
+    val onCreateAlertAtPriceCb = remember(vm) { { p: Double -> vm.addQuickPriceAlertAt(p) } }
+    val onCreateAlertAtPriceWithConditionCb = remember(vm) {
+        { cond: String, p: Double -> vm.addQuickPriceAlertAt(p, cond) }
+    }
+    val onCreateIndicatorAlertCb = remember(vm) {
+        { sid: String, title: String, cond: String, thresh: Double? ->
+            vm.addIndicatorAlert(sid, title, cond, thresh)
+        }
+    }
+    val onToggleIndicatorVisibilityCb = remember(vm) { { id: String -> vm.toggleIndicatorVisibility(id) } }
+    val onMoveSubpaneIndicatorCb = remember(vm) { { id: String, delta: Int -> vm.moveSubpaneIndicator(id, delta) } }
+    val onOpenIndicatorSettingsCb = remember(vm) {
+        { scriptId: String ->
+            vm.selectStudioScript(scriptId)
+            latestOnOpenPineStudio()
+        }
+    }
+    val onRemoveIndicatorCb = remember(vm) { { id: String -> vm.removeIndicatorFromChart(id) } }
+    val onOpenIndicatorsDrawerCb = remember {
+        {
+            latestOnSelectSideDrawerTab(1)
+            if (!latestSideDrawerOpen) latestOnToggleSideDrawer()
+        }
+    }
+
+    val primarySymbolLabel = remember(
+        uiState.prefs.multiChartEnabled,
+        strings.multiChartPanePrimary,
+        uiState.activeSymbolMeta.displayName
+    ) {
+        if (uiState.prefs.multiChartEnabled) {
+            "${strings.multiChartPanePrimary}: ${uiState.activeSymbolMeta.displayName}"
+        } else {
+            uiState.activeSymbolMeta.displayName
+        }
+    }
+
     Column(modifier = modifier) {
     BoxWithConstraints(
         modifier = Modifier
@@ -1148,18 +1227,20 @@ private fun ChartViewportSection(
             }
         }
 
-        MultiPaneChartCanvas(
+        PrimaryChartCanvasSlot(
             candles = uiState.visibleCandles,
             indicators = uiState.indicatorModels,
             minTick = uiState.activeSymbolMeta.minTick,
-            timeframe = uiState.prefs.activeTimeframe,
+            renderedTimeframe = uiState.renderedTimeframe,
+            targetTimeframe = uiState.prefs.activeTimeframe,
+            isSwitchingTimeframe = uiState.isSwitchingTimeframe,
             viewportSnapshotState = viewportSnapshotState,
-            onViewportChange = { vm.updateViewport(it) },
-            onSubpaneFractionCommitted = { vm.setSubpaneHeightFraction(it) },
-            onLoadMoreHistory = { vm.loadOlderHistoryIfNeeded() },
+            onViewportChange = onViewportChangeCb,
+            onSubpaneFractionCommitted = onSubpaneFractionCommittedCb,
+            onLoadMoreHistory = onLoadMoreHistoryCb,
             isReplayPickingCut = uiState.replay.isPickingCut,
-            onReplayBarPicked = { vm.setReplayCutIndex(it) },
-            onCancelReplayPick = { vm.exitReplay() },
+            onReplayBarPicked = onReplayBarPickedCb,
+            onCancelReplayPick = onCancelReplayPickCb,
             appearance = chartAppearance,
             drawings = drawings,
             activeDrawingTool = uiState.activeDrawingTool,
@@ -1167,67 +1248,37 @@ private fun ChartViewportSection(
             drawingStrokeWidth = uiState.prefs.drawingStrokeWidth,
             drawingLineStyle = uiState.drawingLineStyle,
             selectedDrawingId = uiState.selectedDrawingId,
-            onSelectDrawing = { vm.selectDrawing(it) },
-            onDrawingCreated = { vm.onDrawingCreated(it) },
-            onDrawingUpdated = { id, t1, p1, t2, p2, p3 ->
-                vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3)
-            },
-            onDrawingAnchors3Update = { id, t1, p1, t2, p2, t3, p3 ->
-                vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3, t3)
-            },
-            onDrawingPointsUpdate = { id, t1, p1, t2, p2, t3, p3, ptsJson ->
-                vm.updateDrawingAnchors(id, t1, p1, t2, p2, p3, t3, ptsJson)
-            },
+            onSelectDrawing = onSelectDrawingCb,
+            onDrawingCreated = onDrawingCreatedCb,
+            onDrawingUpdated = onDrawingUpdatedCb,
+            onDrawingAnchors3Update = onDrawingAnchors3UpdateCb,
+            onDrawingPointsUpdate = onDrawingPointsUpdateCb,
             directDrawMode = uiState.prefs.directDrawMode,
             angleSnapEnabled = uiState.prefs.drawingAngleSnap,
-            onDraftStepChanged = { drawingDraftStep = it },
+            onDraftStepChanged = onDraftStepChangedCb,
             priceAlerts = activeMarketAlerts,
             indicatorAlerts = activeMarketIndicatorAlerts,
             drawingAlerts = activeMarketDrawingAlerts,
-            onMovePriceAlert = { ruleId, newPrice ->
-                vm.updateAlertRulePrice(ruleId, newPrice)
-            },
-            onCreateAlertAtPrice = { p ->
-                vm.addQuickPriceAlertAt(p)
-            },
-            onCreateAlertAtPriceWithCondition = { cond, p ->
-                vm.addQuickPriceAlertAt(p, cond)
-            },
-            onCreateIndicatorAlert = { sid, title, cond, thresh ->
-                vm.addIndicatorAlert(sid, title, cond, thresh)
-            },
+            onMovePriceAlert = onMovePriceAlertCb,
+            onCreateAlertAtPrice = onCreateAlertAtPriceCb,
+            onCreateAlertAtPriceWithCondition = onCreateAlertAtPriceWithConditionCb,
+            onCreateIndicatorAlert = onCreateIndicatorAlertCb,
             hiddenIndicatorIds = uiState.hiddenIndicatorIds,
             subpaneOrder = uiState.subpaneOrder,
-            onToggleIndicatorVisibility = { vm.toggleIndicatorVisibility(it) },
-            onMoveSubpaneIndicator = { id, delta -> vm.moveSubpaneIndicator(id, delta) },
-            onOpenIndicatorSettings = { scriptId ->
-                vm.selectStudioScript(scriptId)
-                onOpenPineStudio()
-            },
-            onRemoveIndicator = { vm.removeIndicatorFromChart(it) },
-            onOpenIndicatorsDrawer = {
-                onSelectSideDrawerTab(1)
-                if (!sideDrawerOpen) onToggleSideDrawer()
-            },
+            onToggleIndicatorVisibility = onToggleIndicatorVisibilityCb,
+            onMoveSubpaneIndicator = onMoveSubpaneIndicatorCb,
+            onOpenIndicatorSettings = onOpenIndicatorSettingsCb,
+            onRemoveIndicator = onRemoveIndicatorCb,
+            onOpenIndicatorsDrawer = onOpenIndicatorsDrawerCb,
             chartType = uiState.prefs.chartType,
             chartBoxConfig = uiState.prefs.chartBoxConfig,
             isCapturingSnapshot = isCapturingSnapshot,
-            symbolLabel = if (uiState.prefs.multiChartEnabled) {
-                "${strings.multiChartPanePrimary}: ${uiState.activeSymbolMeta.displayName}"
-            } else {
-                uiState.activeSymbolMeta.displayName
-            },
+            symbolLabel = primarySymbolLabel,
             hideAllDrawings = uiState.prefs.hideAllDrawings,
             lockAllDrawings = uiState.prefs.lockAllDrawings,
-            showFloatingUtilityButtons = false,
             openGoToDateRequestTick = openGoToDateRequestTick,
             toggleRulerRequestTick = toggleRulerRequestTick,
-            modifier = Modifier.drawWithContent {
-                drawablesSnapshotLayer.record {
-                    this@drawWithContent.drawContent()
-                }
-                drawLayer(drawablesSnapshotLayer)
-            }
+            drawablesSnapshotLayer = drawablesSnapshotLayer
         )
 
         if (!isCapturingSnapshot) {
@@ -1283,7 +1334,12 @@ private fun ChartViewportSection(
                 )
         )
 
-        if (uiState.prefs.showFloatingDrawingRail && !sideDrawerOpen && !uiState.isZenMode && !uiState.replay.isPickingCut) {
+        if (uiState.prefs.showFloatingDrawingRail && !uiState.isZenMode && !uiState.replay.isPickingCut) {
+            val railVisibility by animateFloatAsState(
+                targetValue = if (sideDrawerOpen) 0f else 1f,
+                animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
+                label = "floating_rail_vis"
+            )
             FloatingFavoriteDrawingRail(
                 activeTool = uiState.activeDrawingTool,
                 favoriteToolNames = uiState.prefs.favoriteDrawingTools,
@@ -1322,6 +1378,10 @@ private fun ChartViewportSection(
                         top = 68.dp,
                         bottom = subpaneReserveDp + 52.dp
                     )
+                    .graphicsLayer {
+                        alpha = railVisibility
+                        translationX = -22f * (1f - railVisibility)
+                    }
             )
         }
 
@@ -1811,6 +1871,155 @@ private fun ChartViewportSection(
         }
     }
     } // end ChartViewportSection Column
+}
+
+@Composable
+private fun PrimaryChartCanvasSlot(
+    candles: List<Candle>,
+    indicators: List<IndicatorRenderModel>,
+    minTick: Double,
+    renderedTimeframe: Timeframe,
+    targetTimeframe: Timeframe,
+    isSwitchingTimeframe: Boolean,
+    viewportSnapshotState: State<ChartViewportState>,
+    onViewportChange: (ChartViewportState) -> Unit,
+    onSubpaneFractionCommitted: (Float) -> Unit,
+    onLoadMoreHistory: () -> Unit,
+    isReplayPickingCut: Boolean,
+    onReplayBarPicked: (Int) -> Unit,
+    onCancelReplayPick: () -> Unit,
+    appearance: ChartAppearanceConfig,
+    drawings: List<ChartDrawingEntity>,
+    activeDrawingTool: DrawingToolType,
+    drawingColorHex: Long,
+    drawingStrokeWidth: Float,
+    drawingLineStyle: DrawingLineStyle,
+    selectedDrawingId: String?,
+    onSelectDrawing: (String?) -> Unit,
+    onDrawingCreated: (DrawingAnchorDragState) -> Unit,
+    onDrawingUpdated: (String, Long, Double, Long, Double, Double) -> Unit,
+    onDrawingAnchors3Update: (String, Long, Double, Long, Double, Long, Double) -> Unit,
+    onDrawingPointsUpdate: (String, Long, Double, Long, Double, Long, Double, String) -> Unit,
+    directDrawMode: Boolean,
+    angleSnapEnabled: Boolean,
+    onDraftStepChanged: (Int) -> Unit,
+    priceAlerts: List<AlertRuleEntity>,
+    indicatorAlerts: List<AlertRuleEntity>,
+    drawingAlerts: List<AlertRuleEntity>,
+    onMovePriceAlert: (Long, Double) -> Unit,
+    onCreateAlertAtPrice: (Double) -> Unit,
+    onCreateAlertAtPriceWithCondition: (String, Double) -> Unit,
+    onCreateIndicatorAlert: (String, String, String, Double?) -> Unit,
+    hiddenIndicatorIds: Set<String>,
+    subpaneOrder: List<String>,
+    onToggleIndicatorVisibility: (String) -> Unit,
+    onMoveSubpaneIndicator: (String, Int) -> Unit,
+    onOpenIndicatorSettings: (String) -> Unit,
+    onRemoveIndicator: (String) -> Unit,
+    onOpenIndicatorsDrawer: () -> Unit,
+    chartType: ChartType,
+    chartBoxConfig: ChartBoxConfig,
+    isCapturingSnapshot: Boolean,
+    symbolLabel: String,
+    hideAllDrawings: Boolean,
+    lockAllDrawings: Boolean,
+    openGoToDateRequestTick: Int,
+    toggleRulerRequestTick: Int,
+    drawablesSnapshotLayer: GraphicsLayer
+) {
+    val palette = LocalDegenColors.current
+    Box(modifier = Modifier.fillMaxSize()) {
+        MultiPaneChartCanvas(
+            candles = candles,
+            indicators = indicators,
+            minTick = minTick,
+            timeframe = renderedTimeframe,
+            viewportSnapshotState = viewportSnapshotState,
+            onViewportChange = onViewportChange,
+            onSubpaneFractionCommitted = onSubpaneFractionCommitted,
+            onLoadMoreHistory = onLoadMoreHistory,
+            isReplayPickingCut = isReplayPickingCut,
+            onReplayBarPicked = onReplayBarPicked,
+            onCancelReplayPick = onCancelReplayPick,
+            appearance = appearance,
+            drawings = drawings,
+            activeDrawingTool = activeDrawingTool,
+            drawingColorHex = drawingColorHex,
+            drawingStrokeWidth = drawingStrokeWidth,
+            drawingLineStyle = drawingLineStyle,
+            selectedDrawingId = selectedDrawingId,
+            onSelectDrawing = onSelectDrawing,
+            onDrawingCreated = onDrawingCreated,
+            onDrawingUpdated = onDrawingUpdated,
+            onDrawingAnchors3Update = onDrawingAnchors3Update,
+            onDrawingPointsUpdate = onDrawingPointsUpdate,
+            directDrawMode = directDrawMode,
+            angleSnapEnabled = angleSnapEnabled,
+            onDraftStepChanged = onDraftStepChanged,
+            priceAlerts = priceAlerts,
+            indicatorAlerts = indicatorAlerts,
+            drawingAlerts = drawingAlerts,
+            onMovePriceAlert = onMovePriceAlert,
+            onCreateAlertAtPrice = onCreateAlertAtPrice,
+            onCreateAlertAtPriceWithCondition = onCreateAlertAtPriceWithCondition,
+            onCreateIndicatorAlert = onCreateIndicatorAlert,
+            hiddenIndicatorIds = hiddenIndicatorIds,
+            subpaneOrder = subpaneOrder,
+            onToggleIndicatorVisibility = onToggleIndicatorVisibility,
+            onMoveSubpaneIndicator = onMoveSubpaneIndicator,
+            onOpenIndicatorSettings = onOpenIndicatorSettings,
+            onRemoveIndicator = onRemoveIndicator,
+            onOpenIndicatorsDrawer = onOpenIndicatorsDrawer,
+            chartType = chartType,
+            chartBoxConfig = chartBoxConfig,
+            isCapturingSnapshot = isCapturingSnapshot,
+            symbolLabel = symbolLabel,
+            hideAllDrawings = hideAllDrawings,
+            lockAllDrawings = lockAllDrawings,
+            showFloatingUtilityButtons = false,
+            openGoToDateRequestTick = openGoToDateRequestTick,
+            toggleRulerRequestTick = toggleRulerRequestTick,
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    drawablesSnapshotLayer.record {
+                        this@drawWithContent.drawContent()
+                    }
+                    drawLayer(drawablesSnapshotLayer)
+                }
+        )
+
+        if (!isCapturingSnapshot && isSwitchingTimeframe && candles.isNotEmpty()) {
+            Surface(
+                color = palette.surface.copy(alpha = 0.88f),
+                shape = RoundedCornerShape(10.dp),
+                tonalElevation = 4.dp,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 8.dp, end = 72.dp)
+                    .border(1.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .testTag("timeframe_switching_indicator")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                ) {
+                    CircularProgressIndicator(
+                        color = palette.accent,
+                        strokeWidth = 1.8.dp,
+                        modifier = Modifier.size(12.dp)
+                    )
+                    Text(
+                        text = targetTimeframe.label,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = palette.accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+    }
 }
 
 @Composable

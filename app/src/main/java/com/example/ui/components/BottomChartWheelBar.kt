@@ -307,16 +307,6 @@ fun BottomChartWheelBar(
                         }
                     }
 
-                    ExpressiveChartBarIcon(
-                        icon = iconPack.moreTools,
-                        contentDescription = strings.menuMoreToolsDesc,
-                        active = false,
-                        cornerRadius = iconCorner,
-                        activeBgColor = activeChipBg,
-                        onClick = onOpenMenu,
-                        testTag = "bottom_more_menu_button"
-                    )
-
                     Box(
                         modifier = Modifier
                             .padding(horizontal = 2.dp)

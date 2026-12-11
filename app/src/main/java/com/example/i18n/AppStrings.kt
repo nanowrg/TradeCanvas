@@ -758,6 +758,18 @@ sealed interface AppStrings {
     val fontSelectorTitle: String
     val fontSelectorSub: String
     val autosaveTitle: String
+    // Price Scale Contextual Menu & Enhanced Ruler
+    val scaleMenuTitle: String
+    val scaleAutoFullLabel: String
+    val scaleLogFullLabel: String
+    val scalePercentFullLabel: String
+    val scaleInvertFullLabel: String
+    val scaleResetLabel: String
+    val scaleAlertHerePrefix: String
+    val rulerDiffLabel: String
+    val rulerMagnetLabel: String
+    val rulerTapOrDragP2Hint: String
+    val rulerTapOutsideHint: String
     val autosaveSub: String
     val autosaveOffLabel: String
     val autosaveLastSavedLabel: String
@@ -1473,6 +1485,17 @@ object SpanishStrings : AppStrings {
     override val autosaveLastSavedLabel = "Último guardado"
     override val autosaveNeverLabel = "Aún no guardado"
     override val autosaveManualBtn = "Guardar ahora"
+    override val scaleMenuTitle = "Escala de precios"
+    override val scaleAutoFullLabel = "Auto-escala (A)"
+    override val scaleLogFullLabel = "Logarítmica (L)"
+    override val scalePercentFullLabel = "Porcentaje (%)"
+    override val scaleInvertFullLabel = "Invertir escala"
+    override val scaleResetLabel = "Restablecer escala"
+    override val scaleAlertHerePrefix = "+ Alerta en"
+    override val rulerDiffLabel = "Dif"
+    override val rulerMagnetLabel = "Imán OHLC"
+    override val rulerTapOrDragP2Hint = "Toca o arrastra el punto final"
+    override val rulerTapOutsideHint = "Toca fuera o ✕ para cerrar"
 }
 
 object EnglishStrings : AppStrings {
@@ -2183,6 +2206,17 @@ object EnglishStrings : AppStrings {
     override val autosaveLastSavedLabel = "Last saved"
     override val autosaveNeverLabel = "Not saved yet"
     override val autosaveManualBtn = "Save now"
+    override val scaleMenuTitle = "Price Scale"
+    override val scaleAutoFullLabel = "Auto Scale (A)"
+    override val scaleLogFullLabel = "Logarithmic (L)"
+    override val scalePercentFullLabel = "Percentage (%)"
+    override val scaleInvertFullLabel = "Invert Scale"
+    override val scaleResetLabel = "Reset Scale"
+    override val scaleAlertHerePrefix = "+ Alert at"
+    override val rulerDiffLabel = "Diff"
+    override val rulerMagnetLabel = "OHLC Magnet"
+    override val rulerTapOrDragP2Hint = "Tap or drag end point"
+    override val rulerTapOutsideHint = "Tap outside or ✕ to close"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

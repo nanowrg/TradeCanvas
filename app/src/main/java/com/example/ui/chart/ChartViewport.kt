@@ -4,10 +4,14 @@ import com.example.engine.pine.PineTechnicalLib
 import com.example.model.Candle
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.exp
+import kotlin.math.floor
 import kotlin.math.ln
+import kotlin.math.log10
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.pow
 import kotlin.math.roundToInt
 
 enum class PriceScaleMode(val code: String) {
@@ -147,13 +151,110 @@ class ChartGeometry(
     }
 
     fun formatAxisPrice(price: Double, minTick: Double): String {
-        return if (scaleMode == PriceScaleMode.PERCENT) {
+        if (price.isNaN() || price.isInfinite()) return "—"
+        if (scaleMode == PriceScaleMode.PERCENT) {
             val pct = priceToPercent(price)
             val sign = if (pct > 0.0005) "+" else ""
-            "$sign${"%.2f".format(Locale.US, pct)}%"
-        } else {
-            PineTechnicalLib.formatPrice(price, minTick)
+            val absPct = abs(pct)
+            val dec = if (absPct >= 100.0) 1 else 2
+            return "$sign${"%.${dec}f".format(Locale.US, pct)}%"
         }
+        val tickDecimals = when {
+            minTick >= 1.0 -> 0
+            minTick >= 0.1 -> 1
+            minTick >= 0.01 -> 2
+            minTick >= 0.001 -> 3
+            minTick >= 0.0001 -> 4
+            minTick >= 0.00001 -> 5
+            else -> 6
+        }
+        val visibleSpan = abs(maxPrice - minPrice).coerceAtLeast(1e-12)
+        val approxStep = visibleSpan / 6.0
+        val stepDecimals = if (approxStep > 0.0) {
+            (-floor(log10(approxStep))).toInt().coerceIn(0, 6)
+        } else 2
+        val absPrice = abs(price)
+        val magCap = when {
+            absPrice >= 100_000.0 -> 1
+            absPrice >= 10_000.0 -> 2
+            absPrice >= 1_000.0 -> 3
+            absPrice >= 1.0 -> 5
+            else -> 6
+        }
+        val decimals = max(tickDecimals, stepDecimals).coerceAtMost(max(tickDecimals, magCap))
+        return "%.${decimals}f".format(Locale.US, price)
+    }
+
+    fun computeNicePriceTicks(minGapPx: Float = 44f): List<Double> {
+        if (mainHeight <= 8f || maxPrice <= minPrice) return emptyList()
+        val maxTicks = (mainHeight / minGapPx).toInt().coerceIn(3, 10)
+        if (scaleMode == PriceScaleMode.PERCENT && abs(percentBasePrice) > 1e-12) {
+            val pMin = priceToPercent(minPrice)
+            val pMax = priceToPercent(maxPrice)
+            val span = abs(pMax - pMin)
+            if (span <= 1e-9) return emptyList()
+            val roughStep = span / maxTicks.toDouble()
+            val step = niceStep(roughStep)
+            val firstPct = ceil(min(pMin, pMax) / step) * step
+            val lastPct = floor(max(pMin, pMax) / step) * step
+            if (lastPct < firstPct) return emptyList()
+            val ticks = ArrayList<Double>(maxTicks + 2)
+            var p = firstPct
+            var guard = 0
+            while (p <= lastPct + step * 1e-4 && guard < 24) {
+                ticks.add(percentBasePrice * (1.0 + p / 100.0))
+                p += step
+                guard++
+            }
+            return ticks
+        }
+        if (scaleMode == PriceScaleMode.LOG && minPrice > 0.0) {
+            val loExp = floor(log10(minPrice)).toInt()
+            val hiExp = ceil(log10(maxPrice)).toInt()
+            val candidates = ArrayList<Double>(24)
+            val multipliers = doubleArrayOf(1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0)
+            val spanExp = (hiExp - loExp).coerceAtMost(8)
+            for (e in loExp..(loExp + spanExp)) {
+                val base = 10.0.pow(e.toDouble())
+                for (m in multipliers) {
+                    val v = m * base
+                    if (v in minPrice..maxPrice) candidates.add(v)
+                }
+            }
+            if (candidates.size >= 3) {
+                val stride = max(1, candidates.size / maxTicks)
+                return candidates.filterIndexed { index, _ -> index % stride == 0 }
+            }
+        }
+        val span = maxPrice - minPrice
+        val step = niceStep(span / maxTicks.toDouble())
+        val firstTick = ceil(minPrice / step) * step
+        val lastTick = floor(maxPrice / step) * step
+        if (lastTick < firstTick) return emptyList()
+        val ticks = ArrayList<Double>(maxTicks + 2)
+        var v = firstTick
+        var guard = 0
+        while (v <= lastTick + step * 1e-4 && guard < 24) {
+            ticks.add(v)
+            v += step
+            guard++
+        }
+        return ticks
+    }
+
+    private fun niceStep(roughStep: Double): Double {
+        if (!roughStep.isFinite() || roughStep <= 0.0) return 1.0
+        val exp10 = floor(log10(roughStep))
+        val pow10 = 10.0.pow(exp10)
+        val frac = roughStep / pow10
+        val niceFrac = when {
+            frac <= 1.2 -> 1.0
+            frac <= 2.2 -> 2.0
+            frac <= 3.0 -> 2.5
+            frac <= 5.5 -> 5.0
+            else -> 10.0
+        }
+        return niceFrac * pow10
     }
 
     fun valueToSubY(value: Double): Float {

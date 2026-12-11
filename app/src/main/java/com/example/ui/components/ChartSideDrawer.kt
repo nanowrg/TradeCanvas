@@ -1,9 +1,9 @@
 package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.slideInHorizontally
-import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -67,7 +67,9 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -125,6 +127,19 @@ fun ChartSideDrawer(
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     val clipboard = LocalClipboardManager.current
+    val density = LocalDensity.current
+    val drawerWidth = 304.dp
+    val drawerWidthPx = with(density) { drawerWidth.toPx() }
+    val slideProgress by animateFloatAsState(
+        targetValue = if (isOpen) 1f else 0f,
+        animationSpec = tween(durationMillis = 175, easing = FastOutSlowInEasing),
+        label = "side_drawer_slide"
+    )
+    // Pre-cache all 70+ drawing tool icons & labels before the drawer opens so frame 0 has zero lookup lag
+    val toolMetaMap = rememberDrawingToolMetaMap(strings)
+    val toolsListState = rememberLazyListState()
+    val indicatorListState = rememberLazyListState()
+
     var favOnly by remember { mutableStateOf(false) }
     var toolCategory by remember { mutableStateOf<DrawingToolCategory?>(null) }
     var toolSearch by remember { mutableStateOf("") }
@@ -142,21 +157,19 @@ fun ChartSideDrawer(
         BackHandler { onToggleOpen() }
     }
 
-    Row(
-        modifier = modifier.fillMaxHeight(),
-        verticalAlignment = Alignment.CenterVertically
-    ) {
-        AnimatedVisibility(
-            visible = isOpen,
-            enter = slideInHorizontally(initialOffsetX = { -it }),
-            exit = slideOutHorizontally(targetOffsetX = { -it })
-        ) {
+    Box(modifier = modifier.fillMaxHeight()) {
+        if (isOpen || slideProgress > 0.01f) {
             Surface(
                 color = palette.surface.copy(alpha = 0.98f),
                 tonalElevation = 8.dp,
                 modifier = Modifier
-                    .width(304.dp)
+                    .align(Alignment.CenterStart)
+                    .width(drawerWidth)
                     .fillMaxHeight()
+                    .graphicsLayer {
+                        translationX = -drawerWidthPx * (1f - slideProgress)
+                        alpha = (slideProgress * 1.15f).coerceIn(0f, 1f)
+                    }
                     .border(1.dp, palette.border)
                     .imePadding()
             ) {
@@ -395,7 +408,7 @@ fun ChartSideDrawer(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     recentTools.forEach { rTool ->
-                                        val rMeta = drawingToolUiMeta(rTool, strings)
+                                        val rMeta = toolMetaMap.getValue(rTool)
                                         val isSel = activeTool == rTool
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
@@ -428,7 +441,7 @@ fun ChartSideDrawer(
                             }
                         }
 
-                        val shownTools = remember(favOnly, favoriteDrawingTools, toolCategory, toolSearch, strings) {
+                        val shownTools = remember(favOnly, favoriteDrawingTools, toolCategory, toolSearch, toolMetaMap) {
                             val q = toolSearch.trim()
                             val base = when (toolCategory) {
                                 null -> DrawingToolType.allDrawableTools
@@ -442,7 +455,7 @@ fun ChartSideDrawer(
                             }
                             base.filter { tool ->
                                 val matchFav = !favOnly || tool.name in favoriteDrawingTools
-                                val meta = drawingToolUiMeta(tool, strings)
+                                val meta = toolMetaMap.getValue(tool)
                                 val matchQuery = q.isEmpty() ||
                                     meta.label.contains(q, ignoreCase = true) ||
                                     tool.searchAliases.contains(q, ignoreCase = true) ||
@@ -451,11 +464,12 @@ fun ChartSideDrawer(
                             }
                         }
                         LazyColumn(
+                            state = toolsListState,
                             modifier = Modifier.weight(1f),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(shownTools, key = { it.name }) { tool ->
-                                val meta = drawingToolUiMeta(tool, strings)
+                                val meta = toolMetaMap.getValue(tool)
                                 val isSel = activeTool == tool
                                 val isFav = tool.name in favoriteDrawingTools
                                 Row(
@@ -570,6 +584,11 @@ fun ChartSideDrawer(
                         val activeMap = remember(pineScripts) {
                             pineScripts.associateBy { it.id }
                         }
+                        val activeFilterSet = remember(indicatorCategoryFilter, pineScripts) {
+                            if (indicatorCategoryFilter == "ACTIVE") {
+                                pineScripts.filter { it.isActive }.mapTo(HashSet()) { it.id }
+                            } else emptySet()
+                        }
                         // Panel filters: Todos / Overlay / Subpanel
                         Row(
                             modifier = Modifier
@@ -606,12 +625,14 @@ fun ChartSideDrawer(
                                 .padding(bottom = 4.dp),
                             horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
-                            val indChips = buildList {
-                                add("ALL" to strings.drawCatAll)
-                                add("ACTIVE" to "${strings.indCatActive} ($activeIndicatorCount)")
-                                IndicatorCategory.entries.forEach { cat ->
-                                    val label = if (strings.language == AppLanguage.ES) cat.labelEs else cat.labelEn
-                                    add(cat.name to label)
+                            val indChips = remember(strings.language, activeIndicatorCount) {
+                                buildList {
+                                    add("ALL" to strings.drawCatAll)
+                                    add("ACTIVE" to "${strings.indCatActive} ($activeIndicatorCount)")
+                                    IndicatorCategory.entries.forEach { cat ->
+                                        val label = if (strings.language == AppLanguage.ES) cat.labelEs else cat.labelEn
+                                        add(cat.name to label)
+                                    }
                                 }
                             }
                             indChips.forEach { (key, label) ->
@@ -653,13 +674,13 @@ fun ChartSideDrawer(
                                 }
                             }
                         }
-                        val shownIndicators = remember(favOnly, favoriteIndicatorIds, search, indicatorCategoryFilter, indicatorPanelFilter, activeMap) {
+                        val shownIndicators = remember(favOnly, favoriteIndicatorIds, search, indicatorCategoryFilter, indicatorPanelFilter, activeFilterSet) {
                             val q = search.trim()
                             IndicatorCatalog.allIndicators.filter { spec ->
                                 val matchFav = !favOnly || spec.id in favoriteIndicatorIds
                                 val matchCat = when (indicatorCategoryFilter) {
                                     "ALL" -> true
-                                    "ACTIVE" -> activeMap[spec.id]?.isActive == true
+                                    "ACTIVE" -> spec.id in activeFilterSet
                                     else -> spec.category.name == indicatorCategoryFilter
                                 }
                                 val matchPanel = when (indicatorPanelFilter) {
@@ -840,7 +861,6 @@ fun ChartSideDrawer(
                                 }
                             }
                         }
-                        val indicatorListState = rememberLazyListState()
                         LaunchedEffect(indicatorCategoryFilter, indicatorPanelFilter, favOnly, search) {
                             indicatorListState.scrollToItem(0)
                         }
@@ -1070,12 +1090,16 @@ fun ChartSideDrawer(
             }
         }
 
-        // Slim left-edge handle tab to expand/collapse the side drawer
-        if (showEdgeToggleTab || isOpen) {
+        // Slim left-edge handle tab positioned smoothly on GPU without Row relayout
+        if (showEdgeToggleTab || isOpen || slideProgress > 0.01f) {
             Surface(
                 color = palette.card.copy(alpha = 0.90f),
                 shape = RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp),
                 modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .graphicsLayer {
+                        translationX = drawerWidthPx * slideProgress
+                    }
                     .testTag("toggle_side_drawer_button")
                     .minimumInteractiveComponentSize()
                     .border(1.dp, if (isOpen) palette.accent else palette.border, RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))

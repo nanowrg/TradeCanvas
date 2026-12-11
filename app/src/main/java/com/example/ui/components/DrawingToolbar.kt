@@ -262,6 +262,12 @@ fun drawingToolUiMeta(tool: DrawingToolType, strings: AppStrings): DrawingToolUi
     DrawingToolType.STICKER_TARGET -> DrawingToolUiMeta(tool, strings.toolStickerTarget, Icons.Rounded.GpsFixed)
 }
 
+@Composable
+fun rememberDrawingToolMetaMap(strings: AppStrings): Map<DrawingToolType, DrawingToolUiMeta> =
+    remember(strings.language) {
+        DrawingToolType.entries.associateWith { tool -> drawingToolUiMeta(tool, strings) }
+    }
+
 enum class ToolbarToolCategory {
     FAVORITES,
     RECENTS,
@@ -299,6 +305,7 @@ fun FloatingFavoriteDrawingRail(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val toolMetaMap = rememberDrawingToolMetaMap(strings)
     var collapsed by remember { mutableStateOf(false) }
     var isHorizontal by remember { mutableStateOf(false) }
     var dragOffset by remember { mutableStateOf(IntOffset.Zero) }
@@ -414,7 +421,7 @@ fun FloatingFavoriteDrawingRail(
                     modifier = Modifier.height(26.dp).padding(horizontal = 2.dp)
                 )
                 railTools.forEach { tool ->
-                    val meta = drawingToolUiMeta(tool, strings)
+                    val meta = toolMetaMap.getValue(tool)
                     val selected = activeTool == tool
                     val tint = when {
                         selected -> palette.onAccent
@@ -565,7 +572,7 @@ fun FloatingFavoriteDrawingRail(
                 )
 
                 railTools.forEach { tool ->
-                    val meta = drawingToolUiMeta(tool, strings)
+                    val meta = toolMetaMap.getValue(tool)
                     val selected = activeTool == tool
                     val tint = when {
                         selected -> palette.onAccent

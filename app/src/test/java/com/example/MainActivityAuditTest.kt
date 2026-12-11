@@ -551,15 +551,28 @@ class MainActivityAuditTest {
         }
         composeRule.waitForIdle()
 
-        // Scale pills: LOG, %, INV
+        // Scale corner buttons (A, L) & right-axis contextual menu (%, INV)
+        composeRule.onNodeWithTag("scale_mode_auto").assertIsDisplayed()
         composeRule.onNodeWithTag("scale_mode_log").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(com.example.ui.chart.PriceScaleMode.LOG, vpState.scaleMode)
 
+        composeRule.onNodeWithTag("scale_mode_percent").assertDoesNotExist()
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(right - 16f, centerY))
+        }
+        composeRule.mainClock.advanceTimeBy(450L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("price_scale_context_menu").assertIsDisplayed()
         composeRule.onNodeWithTag("scale_mode_percent").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(com.example.ui.chart.PriceScaleMode.PERCENT, vpState.scaleMode)
 
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(right - 16f, centerY))
+        }
+        composeRule.mainClock.advanceTimeBy(450L)
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("scale_mode_invert").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertTrue(vpState.invertPriceAxis)
@@ -571,10 +584,12 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
             click(androidx.compose.ui.geometry.Offset(width * 0.25f, height * 0.65f))
         }
+        composeRule.mainClock.advanceTimeBy(450L)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
             click(androidx.compose.ui.geometry.Offset(width * 0.65f, height * 0.35f))
         }
+        composeRule.mainClock.advanceTimeBy(450L)
         composeRule.waitForIdle()
         assertEquals(0, drawingCreatedCount)
         composeRule.onNodeWithTag("ruler_close_button").performClick()

@@ -113,9 +113,8 @@ abstract class DegenDatabase : RoomDatabase() {
                 if (recheck != null && instanceDbPath == dbPath) {
                     return@synchronized recheck
                 }
-                if (recheck != null && instanceDbPath != dbPath) {
-                    runCatching { recheck.close() }
-                }
+                // In Robolectric, each test creates a distinct app DB path; do not close the
+                // previous instance synchronously because its background Room Flow observers may still be draining.
                 val instance = Room.databaseBuilder(
                     appCtx,
                     DegenDatabase::class.java,
