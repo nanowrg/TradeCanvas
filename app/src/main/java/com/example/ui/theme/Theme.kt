@@ -29,9 +29,21 @@ fun DegenViewTheme(
     gridHex: Long = 0xFF1B202EL,
     bullHex: Long = 0xFF00E676L,
     bearHex: Long = 0xFFFF3B69L,
+    textPrimaryHex: Long = 0L,
+    fontFamilyId: String = AppFontOption.DEFAULT.id,
+    iconPackId: String = IconPackStyle.MATERIAL_EXPRESSIVE.id,
     content: @Composable () -> Unit
 ) {
-    val palette = remember(isDarkMode, accentHex, chartBgHex, chartSurfaceHex, gridHex, bullHex, bearHex) {
+    val palette = remember(
+        isDarkMode,
+        accentHex,
+        chartBgHex,
+        chartSurfaceHex,
+        gridHex,
+        bullHex,
+        bearHex,
+        textPrimaryHex
+    ) {
         DegenPalette.fromConfig(
             isDarkMode = isDarkMode,
             accentHex = accentHex,
@@ -39,8 +51,17 @@ fun DegenViewTheme(
             surfaceHex = chartSurfaceHex,
             gridHex = gridHex,
             bullHex = bullHex,
-            bearHex = bearHex
+            bearHex = bearHex,
+            textPrimaryHex = textPrimaryHex
         )
+    }
+
+    val typography = remember(fontFamilyId) {
+        typographyFor(fontFamilyId)
+    }
+
+    val iconPack = remember(iconPackId) {
+        AppIconPack.fromStyle(IconPackStyle.fromId(iconPackId))
     }
 
     val colorScheme = remember(palette) {
@@ -93,10 +114,13 @@ fun DegenViewTheme(
         }
     }
 
-    CompositionLocalProvider(LocalDegenColors provides palette) {
+    CompositionLocalProvider(
+        LocalDegenColors provides palette,
+        LocalIconPack provides iconPack
+    ) {
         MaterialTheme(
             colorScheme = colorScheme,
-            typography = DegenTypography,
+            typography = typography,
             content = content
         )
     }

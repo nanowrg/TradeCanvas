@@ -112,16 +112,38 @@ import com.example.data.repository.TelegramTestResult
 import com.example.data.security.TelegramConfigState
 import com.example.ui.chart.DrawingToolType
 import com.example.ui.chart.MagnetMode
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.sizeIn
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.rounded.FontDownload
+import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Palette
+import androidx.compose.material.icons.rounded.Save
+import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material.icons.rounded.ShowChart
+import androidx.compose.material.icons.rounded.Style
+import androidx.compose.ui.text.style.TextOverflow
 import com.example.engine.pine.IndicatorRenderModel
 import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
 import com.example.model.SymbolMeta
+import com.example.ui.theme.AppFontOption
+import com.example.ui.theme.AppIconPack
 import com.example.ui.theme.DegenThemePresets
+import com.example.ui.theme.IconPackStyle
 import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.LocalDegenColors
+import com.example.ui.theme.LocalIconPack
 import com.example.ui.theme.ThemePresetSpec
 import com.example.ui.theme.WarnOrange
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
 
 private data class IndicatorAlertTarget(
@@ -1162,17 +1184,41 @@ fun SettingsSheet(
     onSaveTelegramConfig: (rawToken: String?, rawChatId: String, enabled: Boolean) -> Boolean = { _, _, _ -> false },
     onSetTelegramEnabled: (Boolean) -> Unit = {},
     onClearTelegramConfig: () -> Unit = {},
-    onTestTelegramConnection: (draftToken: String?, draftChatId: String?) -> Unit = { _, _ -> }
+    onTestTelegramConnection: (draftToken: String?, draftChatId: String?) -> Unit = { _, _ -> },
+    // Full-screen Settings Overhaul callbacks
+    onApplyCustomPalette: (
+        accentHex: Long,
+        bgHex: Long,
+        gridHex: Long,
+        bullHex: Long,
+        bearHex: Long,
+        textHex: Long
+    ) -> Unit = { _, _, _, _, _, _ -> },
+    onSetFontFamily: (String) -> Unit = {},
+    onSetIconPack: (String) -> Unit = {},
+    onSetAutoSaveIntervalMinutes: (Int) -> Unit = {},
+    onManualSaveSession: () -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
     val clipboard = LocalClipboardManager.current
-    var selectedTab by remember { mutableIntStateOf(0) } // 0=General, 1=Chart
+
+    var selectedTab by remember { mutableIntStateOf(0) } // 0=All Sections, 1=Visual & Chart Focus
     var showProvidersVisibility by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var geminiKeyDraft by remember { mutableStateOf("") }
     var revealGeminiKey by remember { mutableStateOf(false) }
+
+    // Collapsible sections (all expanded by default so direct scrolling & tests see everything seamlessly)
+    var appearanceExpanded by remember { mutableStateOf(true) }
+    var typographyIconsExpanded by remember { mutableStateOf(true) }
+    var chartScalesExpanded by remember { mutableStateOf(true) }
+    var apisDataExpanded by remember { mutableStateOf(true) }
+    var alertsTelegramExpanded by remember { mutableStateOf(true) }
+    var autosaveBackupExpanded by remember { mutableStateOf(true) }
+    var creditsExpanded by remember { mutableStateOf(true) }
 
     val allProviders = remember(customProviders) {
         ProviderCatalog.builtInProviders + customProviders.mapNotNull {
@@ -1180,958 +1226,776 @@ fun SettingsSheet(
         }
     }
 
+    val q = searchQuery.trim()
+    val showGeneral = q.isNotBlank() || selectedTab == 0
+    val showChart = q.isNotBlank() || selectedTab == 0 || selectedTab == 1
+    fun matches(vararg labels: String): Boolean =
+        q.isBlank() || labels.any { it.contains(q, ignoreCase = true) }
+
+    val activeFontOption = remember(prefs.fontFamilyId) { AppFontOption.fromId(prefs.fontFamilyId) }
+    val activeIconPackStyle = remember(prefs.iconPackId) { IconPackStyle.fromId(prefs.iconPackId) }
+    val saveTimeFmt = remember { SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()) }
+
     Surface(
-        color = palette.surface,
-        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+        color = palette.bgVoid,
         modifier = Modifier
-            .fillMaxWidth()
+            .fillMaxSize()
+            .statusBarsPadding()
             .navigationBarsPadding()
             .imePadding()
-            .heightIn(max = 730.dp)
+            .testTag("fullscreen_settings_screen")
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
+        Column(modifier = Modifier.fillMaxSize()) {
+            // Fixed Full-Screen Top Bar + Search + Quick Mode Tabs
+            Surface(
+                color = palette.surface,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(28.dp)
-                            .clip(RoundedCornerShape(9.dp))
-                            .background(palette.accentDim)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Widgets,
-                            contentDescription = null,
-                            tint = palette.accent,
-                            modifier = Modifier.size(16.dp)
-                        )
-                    }
-                    Text(
-                        text = "${strings.navMenu} · ${strings.settingsTitle}",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.Bold,
-                        color = palette.textPrimary
-                    )
-                }
-                IconButton(
-                    onClick = onDismiss,
-                    modifier = Modifier.size(34.dp).testTag("close_settings_button")
-                ) {
-                    Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.textSecondary)
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            // Unified Menu Expressive Quick-Tools Grid (2 rows x 4 columns)
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    MenuQuickTile(
-                        icon = Icons.Rounded.NotificationsActive,
-                        label = strings.navAlerts,
-                        badge = if (activeAlertCount > 0) "$activeAlertCount" else null,
-                        highlighted = activeAlertCount > 0,
-                        highlightColor = WarnOrange,
-                        testTag = "menu_alerts_tile",
-                        onClick = onOpenAlertsFromMenu,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MenuQuickTile(
-                        icon = Icons.Rounded.Straighten,
-                        label = strings.menuRulerTile,
-                        badge = null,
-                        highlighted = false,
-                        highlightColor = palette.accent,
-                        testTag = "menu_ruler_tile",
-                        onClick = onActivateRulerFromMenu,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MenuQuickTile(
-                        icon = Icons.Rounded.CameraEnhance,
-                        label = strings.menuSnapshotTile,
-                        badge = null,
-                        highlighted = false,
-                        highlightColor = palette.accent,
-                        testTag = "menu_snapshot_tile",
-                        onClick = onCaptureSnapshotFromMenu,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MenuQuickTile(
-                        icon = Icons.Rounded.AutoGraph,
-                        label = strings.menuIndicatorsTile,
-                        badge = if (activeIndicatorCount > 0) "$activeIndicatorCount" else null,
-                        highlighted = activeIndicatorCount > 0,
-                        highlightColor = palette.accent,
-                        testTag = "menu_indicators_tile",
-                        onClick = onOpenIndicatorsFromMenu,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    MenuQuickTile(
-                        icon = Icons.Rounded.HistoryToggleOff,
-                        label = strings.navReplay,
-                        badge = null,
-                        highlighted = isReplayActive,
-                        highlightColor = palette.accent,
-                        testTag = "menu_replay_tile",
-                        onClick = onToggleReplayFromMenu,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MenuQuickTile(
-                        icon = Icons.Rounded.CalendarMonth,
-                        label = strings.menuGoToDateTile,
-                        badge = null,
-                        highlighted = false,
-                        highlightColor = palette.accent,
-                        testTag = "menu_go_to_date_tile",
-                        onClick = onOpenGoToDateFromMenu,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MenuQuickTile(
-                        icon = Icons.Rounded.Terminal,
-                        label = strings.menuLogTile,
-                        badge = if (logBadgeCount > 0) "$logBadgeCount" else null,
-                        highlighted = logBadgeCount > 0,
-                        highlightColor = InfoBlue,
-                        testTag = "menu_log_tile",
-                        onClick = onOpenLogFromMenu,
-                        modifier = Modifier.weight(1f)
-                    )
-                    MenuQuickTile(
-                        icon = Icons.Rounded.Code,
-                        label = strings.menuPineStudioTile,
-                        badge = null,
-                        highlighted = false,
-                        highlightColor = palette.accent,
-                        testTag = "menu_pine_studio_tile",
-                        onClick = onOpenPineManager,
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            Spacer(Modifier.height(6.dp))
-
-            // Compact side-by-side Brokers Hub & Pine Studio cards
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
-            ) {
-                Row(
+                Column(
                     modifier = Modifier
-                        .weight(1f)
-                        .testTag("open_brokers_hub_button")
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.accentDim)
-                        .border(1.dp, palette.accent.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
-                        .clickable { onOpenBrokersHub() }
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 10.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    Icon(Icons.Rounded.Hub, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = strings.openBrokersHubTitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.accent,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Text(
-                        text = "$configuredConnectionCount/${allProviders.size}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.onAccent,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(6.dp))
-                            .background(palette.accent)
-                            .padding(horizontal = 5.dp, vertical = 2.dp)
-                    )
-                }
-
-                Row(
-                    modifier = Modifier
-                        .weight(1f)
-                        .testTag("open_pine_manager_from_settings")
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.card)
-                        .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-                        .clickable { onOpenPineManager() }
-                        .padding(horizontal = 10.dp, vertical = 9.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.Code, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(6.dp))
-                    Text(
-                        text = strings.pineSettingsCardTitle,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textPrimary,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            // Settings sub-tabs (General & Chart)
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                listOf(
-                    0 to strings.settingsTabGeneral,
-                    1 to strings.settingsTabChart
-                ).forEach { (idx, label) ->
-                    val sel = selectedTab == idx
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("settings_tab_$idx")
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(if (sel) palette.accentDim else palette.card)
-                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(10.dp))
-                            .clickable { selectedTab = idx }
-                            .padding(vertical = 7.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Text(label, style = MaterialTheme.typography.labelMedium, color = if (sel) palette.accent else palette.textSecondary, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-
-            Spacer(Modifier.height(8.dp))
-
-            OutlinedTextField(
-                value = searchQuery,
-                onValueChange = { searchQuery = it },
-                placeholder = { Text(strings.settingsSearchHint, style = MaterialTheme.typography.bodySmall, color = palette.textMuted) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp)) },
-                trailingIcon = if (searchQuery.isNotBlank()) {
-                    {
-                        IconButton(onClick = { searchQuery = "" }, modifier = Modifier.testTag("settings_search_clear")) {
-                            Icon(Icons.Default.Close, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
-                        }
-                    }
-                } else null,
-                singleLine = true,
-                colors = OutlinedTextFieldDefaults.colors(
-                    focusedBorderColor = palette.accent,
-                    unfocusedBorderColor = palette.border,
-                    focusedTextColor = palette.textPrimary,
-                    unfocusedTextColor = palette.textPrimary
-                ),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("settings_search_input")
-            )
-
-            Spacer(Modifier.height(10.dp))
-
-            val q = searchQuery.trim()
-            val showGeneral = q.isNotBlank() || selectedTab == 0
-            val showChart = q.isNotBlank() || selectedTab == 1
-            fun matches(vararg labels: String): Boolean =
-                q.isBlank() || labels.any { it.contains(q, ignoreCase = true) }
-
-            Column(
-                modifier = Modifier
-                    .weight(1f, fill = false)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                var renderedCount = 0
-                if (showGeneral) {
-                    if (matches(strings.languageSetting, "idioma", "language", "español", "english")) {
-                        renderedCount++
-                        // Language Switcher
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .padding(12.dp)
-                        ) {
-                            Text(strings.languageSetting, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                AppLanguage.entries.forEach { lang ->
-                                    val selected = prefs.language == lang
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("lang_option_${lang.code}")
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (selected) palette.accentDim else palette.bgVoid)
-                                            .border(1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                            .clickable { onSetLanguage(lang) }
-                                            .padding(vertical = 10.dp)
-                                    ) {
-                                        Text(
-                                            lang.label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (selected) palette.accent else palette.textSecondary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (matches(strings.fullScreenModeLabel, strings.fullScreenModeSub, "fullscreen", "immersive", "pantalla")) {
-                        renderedCount++
-                        SettingsToggleRow(
-                            title = strings.fullScreenModeLabel,
-                            subtitle = strings.fullScreenModeSub,
-                            checked = prefs.fullScreenImmersive,
-                            onCheckedChange = onSetFullScreenImmersive
-                        )
-                    }
-
-                    if (matches(strings.preferPollingSetting, strings.preferPollingSubtitle, "rest", "polling", "websocket")) {
-                        renderedCount++
-                        SettingsToggleRow(
-                            title = strings.preferPollingSetting,
-                            subtitle = strings.preferPollingSubtitle,
-                            checked = prefs.preferRestPolling,
-                            onCheckedChange = onSetPreferPolling
-                        )
-                    }
-
-                    if (matches(strings.historyDepthLabel, "history", "historial", "bars", "velas")) {
-                        renderedCount++
-                        // History Depth Selector (expanded for deep backfill)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .padding(12.dp)
-                        ) {
-                            Text(strings.historyDepthLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                                listOf(2000, 5000, 10000, 20000).forEach { depth ->
-                                    val sel = prefs.historyTargetBars == depth
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (sel) palette.accentDim else palette.bgVoid)
-                                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                            .clickable { onSetHistoryTargetBars(depth) }
-                                            .padding(vertical = 8.dp)
-                                    ) {
-                                        Text("$depth", style = MaterialTheme.typography.labelMedium, color = if (sel) palette.accent else palette.textSecondary)
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (matches(strings.visibleExchangesLabel, strings.visibleExchangesSub, "exchange", "broker")) {
-                        renderedCount++
-                        // Visible Brokers & Exchanges Toggle Section
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .padding(12.dp)
-                        ) {
-                            val visibleCount = allProviders.count { it.providerId !in prefs.hiddenProviderIds }
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("toggle_visible_exchanges_section")
-                                    .clickable { showProvidersVisibility = !showProvidersVisibility },
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(strings.visibleExchangesLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                                    Text(
-                                        "${strings.visibleExchangesSub} ($visibleCount/${allProviders.size})",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = palette.textSecondary
-                                    )
-                                }
-                                Icon(
-                                    imageVector = if (showProvidersVisibility) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                                    contentDescription = null,
-                                    tint = palette.accent
-                                )
-                            }
-
-                            if (showProvidersVisibility) {
-                                Spacer(Modifier.height(8.dp))
-                                HorizontalDivider(color = palette.border)
-                                Spacer(Modifier.height(6.dp))
-                                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                    allProviders.forEach { spec ->
-                                        val isVisible = spec.providerId !in prefs.hiddenProviderIds
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(palette.bgVoid)
-                                                .padding(horizontal = 10.dp, vertical = 4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.SpaceBetween
-                                        ) {
-                                            Text(
-                                                text = spec.displayName,
-                                                style = MaterialTheme.typography.bodySmall,
-                                                color = palette.textPrimary,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Switch(
-                                                checked = isVisible,
-                                                onCheckedChange = { checked ->
-                                                    onSetProviderHidden(spec.providerId, !checked)
-                                                },
-                                                colors = SwitchDefaults.colors(
-                                                    checkedThumbColor = palette.onAccent,
-                                                    checkedTrackColor = palette.accent
-                                                )
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    if (matches(strings.aiSectionTitle, strings.aiApiKeyLabel, "gemini", "ia", "ai", "api key", "asistente", "assistant")) {
-                        renderedCount++
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_gemini_section")
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .border(
-                                    1.dp,
-                                    if (hasActiveGeminiKey) palette.bull.copy(alpha = 0.45f) else palette.border,
-                                    RoundedCornerShape(10.dp)
-                                )
-                                .padding(12.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier.weight(1f)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AutoAwesome,
-                                        contentDescription = strings.aiSectionTitle,
-                                        tint = if (hasActiveGeminiKey) palette.accent else palette.textSecondary,
-                                        modifier = Modifier.size(18.dp)
-                                    )
-                                    Text(
-                                        text = strings.aiSectionTitle,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = palette.textPrimary
-                                    )
-                                }
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(
-                                            if (hasActiveGeminiKey) palette.bull.copy(alpha = 0.16f)
-                                            else palette.bgVoid
-                                        )
-                                        .border(
-                                            1.dp,
-                                            if (hasActiveGeminiKey) palette.bull.copy(alpha = 0.55f) else palette.border,
-                                            RoundedCornerShape(6.dp)
-                                        )
-                                        .padding(horizontal = 8.dp, vertical = 3.dp)
-                                ) {
-                                    Text(
-                                        text = if (hasActiveGeminiKey) strings.aiStatusActive else strings.aiStatusInactive,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = if (hasActiveGeminiKey) palette.bull else palette.textSecondary,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.testTag("gemini_status_badge")
-                                    )
-                                }
-                            }
-
-                            if (hasActiveGeminiKey && geminiKeyMask.isNotBlank()) {
-                                Spacer(Modifier.height(4.dp))
-                                Text(
-                                    text = "${strings.aiApiKeyLabel}: $geminiKeyMask",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = palette.textSecondary
-                                )
-                            }
-
-                            Spacer(Modifier.height(8.dp))
-                            OutlinedTextField(
-                                value = geminiKeyDraft,
-                                onValueChange = { geminiKeyDraft = it },
-                                label = { Text(strings.aiApiKeyLabel) },
-                                placeholder = {
-                                    Text(
-                                        text = if (hasActiveGeminiKey && geminiKeyMask.isNotBlank()) geminiKeyMask else strings.aiApiKeyPlaceholder,
-                                        color = palette.textMuted
-                                    )
-                                },
-                                singleLine = true,
-                                visualTransformation = if (revealGeminiKey) VisualTransformation.None else PasswordVisualTransformation(),
-                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                                trailingIcon = {
-                                    IconButton(
-                                        onClick = { revealGeminiKey = !revealGeminiKey },
-                                        modifier = Modifier.testTag("gemini_key_visibility_toggle")
-                                    ) {
-                                        Icon(
-                                            imageVector = if (revealGeminiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                            contentDescription = if (revealGeminiKey) strings.aiHideKeyDesc else strings.aiShowKeyDesc,
-                                            tint = palette.textSecondary
-                                        )
-                                    }
-                                },
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedBorderColor = palette.accent,
-                                    unfocusedBorderColor = palette.border,
-                                    focusedTextColor = palette.textPrimary,
-                                    unfocusedTextColor = palette.textPrimary,
-                                    focusedLabelColor = palette.accent,
-                                    unfocusedLabelColor = palette.textSecondary
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("gemini_api_key_input")
-                            )
-
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                Button(
-                                    onClick = {
-                                        if (onSaveGeminiKey(geminiKeyDraft)) {
-                                            geminiKeyDraft = ""
-                                            revealGeminiKey = false
-                                        }
-                                    },
-                                    enabled = geminiKeyDraft.isNotBlank(),
-                                    colors = ButtonDefaults.buttonColors(
-                                        containerColor = palette.accent,
-                                        contentColor = palette.onAccent
-                                    ),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("save_gemini_key_button")
-                                ) {
-                                    Text(strings.aiSaveKeyBtn, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
-                                }
-
-                                OutlinedButton(
-                                    onClick = {
-                                        geminiKeyDraft = ""
-                                        revealGeminiKey = false
-                                        onDeleteGeminiKey()
-                                    },
-                                    enabled = hasActiveGeminiKey,
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("delete_gemini_key_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Delete,
-                                        contentDescription = strings.aiDeleteKeyBtn,
-                                        tint = if (hasActiveGeminiKey) palette.bear else palette.textMuted,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(
-                                        text = strings.aiDeleteKeyBtn,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = if (hasActiveGeminiKey) palette.bear else palette.textMuted
-                                    )
-                                }
-                            }
-                        }
-                    }
-
-                    if (matches(strings.telegramSectionTitle, "telegram", "bot", "token", "chat id", "alerta", "alert")) {
-                        renderedCount++
-                        TelegramIntegrationCard(
-                            config = telegramConfig,
-                            isTesting = isTestingTelegram,
-                            testResult = telegramTestResult,
-                            onSaveConfig = onSaveTelegramConfig,
-                            onSetEnabled = onSetTelegramEnabled,
-                            onClearConfig = onClearTelegramConfig,
-                            onTestConnection = onTestTelegramConnection
-                        )
-                    }
-
-                    if (matches(strings.cachedBarsStats, strings.clearCacheBtn, "cache", "caché")) {
-                        renderedCount++
-                        // Cache stats + Clear actions
                         Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .padding(12.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.weight(1f)
                         ) {
-                            Text(strings.cachedBarsStats, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                            Text("$cachedCandleCount", style = MaterialTheme.typography.labelLarge, color = palette.accent, fontWeight = FontWeight.Bold)
-                        }
-
-                        OutlinedButton(
-                            onClick = onClearCandleCache,
-                            modifier = Modifier.fillMaxWidth().testTag("clear_cache_button")
-                        ) {
-                            Text(strings.clearCacheBtn, color = palette.bear)
-                        }
-                    }
-
-                    if (matches(strings.clearDrawingsBtn, "draw", "dibujo")) {
-                        renderedCount++
-                        OutlinedButton(
-                            onClick = onClearAllDrawings,
-                            modifier = Modifier.fillMaxWidth().testTag("settings_clear_drawings_button")
-                        ) {
-                            Text(strings.clearDrawingsBtn, color = palette.textSecondary)
-                        }
-                    }
-
-                    if (matches(strings.backupTitle, strings.backupSub, strings.exportBackupBtn, strings.importBackupBtn, "backup", "json")) {
-                        renderedCount++
-                        // Local JSON Backup & Restore (Clipboard, zero storage permissions)
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .padding(12.dp)
-                        ) {
-                            Text(strings.backupTitle, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                            Spacer(Modifier.height(3.dp))
-                            Text(strings.backupSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            IconButton(
+                                onClick = onDismiss,
+                                modifier = Modifier
+                                    .sizeIn(minWidth = 48.dp, minHeight = 48.dp)
+                                    .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.border, RoundedCornerShape(iconPack.style.cornerRadius))
+                                    .testTag("close_settings_button")
                             ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        onExportBackupJson { json ->
-                                            clipboard.setText(AnnotatedString(json))
-                                            onNotifyMessage(strings.backupCopiedMsg)
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("export_backup_button")
-                                ) {
-                                    Icon(Icons.Rounded.ContentCopy, contentDescription = strings.exportBackupBtn, tint = palette.accent, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(strings.exportBackupBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                }
-                                Button(
-                                    onClick = {
-                                        val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                        if (clip.isBlank()) {
-                                            onNotifyMessage(strings.backupInvalidMsg)
-                                        } else {
-                                            onImportBackupJson(clip)
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("import_backup_button")
-                                ) {
-                                    Icon(Icons.Rounded.ContentPaste, contentDescription = strings.importBackupBtn, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(4.dp))
-                                    Text(strings.importBackupBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                }
+                                Icon(
+                                    imageVector = iconPack.back,
+                                    contentDescription = strings.cancelLabel,
+                                    tint = palette.textPrimary
+                                )
                             }
-                            Spacer(Modifier.height(10.dp))
-                            HorizontalDivider(color = palette.border)
-                            Spacer(Modifier.height(8.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.settingsTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.Bold,
+                                    color = palette.textPrimary,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = "${activeFontOption.label} · ${if (strings.language == AppLanguage.ES) activeIconPackStyle.labelEs else activeIconPackStyle.labelEn}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.accent,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.accentDim)
+                                .border(1.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
                             Text(
-                                text = strings.collectionsBackupTitle,
-                                style = MaterialTheme.typography.labelMedium,
+                                text = strings.paletteSyncedBadge,
+                                style = MaterialTheme.typography.labelSmall,
                                 color = palette.accent,
                                 fontWeight = FontWeight.Bold
                             )
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val json = onExportIndicatorTemplatesJson()
-                                        clipboard.setText(AnnotatedString(json))
-                                        onNotifyMessage(strings.backupCopiedMsg)
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("export_templates_button")
-                                ) {
-                                    Text(strings.exportTemplatesBtn, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                        if (clip.isBlank()) {
-                                            onNotifyMessage(strings.backupInvalidMsg)
-                                        } else {
-                                            onImportIndicatorTemplatesJson(clip)
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("import_templates_button")
-                                ) {
-                                    Text(strings.importTemplatesBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+
+                    OutlinedTextField(
+                        value = searchQuery,
+                        onValueChange = { searchQuery = it },
+                        placeholder = { Text(strings.settingsSearchHint, style = MaterialTheme.typography.bodySmall, color = palette.textMuted) },
+                        leadingIcon = { Icon(iconPack.search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp)) },
+                        trailingIcon = if (searchQuery.isNotBlank()) {
+                            {
+                                IconButton(onClick = { searchQuery = "" }, modifier = Modifier.testTag("settings_search_clear")) {
+                                    Icon(iconPack.close, contentDescription = strings.cancelLabel, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                                 }
                             }
-                            Spacer(Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        } else null,
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.border,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("settings_search_input")
+                    )
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            0 to strings.settingsViewAllTabs,
+                            1 to strings.settingsViewVisualTab
+                        ).forEach { (idx, label) ->
+                            val sel = selectedTab == idx
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .heightIn(min = 38.dp)
+                                    .testTag("settings_tab_$idx")
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (sel) palette.accentDim else palette.card)
+                                    .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(10.dp))
+                                    .clickable { selectedTab = idx }
+                                    .padding(vertical = 7.dp)
                             ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        val json = onExportSymbolDrawingsJson()
-                                        clipboard.setText(AnnotatedString(json))
-                                        onNotifyMessage(strings.backupCopiedMsg)
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("export_symbol_drawings_button")
-                                ) {
-                                    Text(strings.exportDrawingsSymbolBtn, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
-                                }
-                                OutlinedButton(
-                                    onClick = {
-                                        val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                        if (clip.isBlank()) {
-                                            onNotifyMessage(strings.backupInvalidMsg)
-                                        } else {
-                                            onImportSymbolDrawingsJson(clip)
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .testTag("import_symbol_drawings_button")
-                                ) {
-                                    Text(strings.importDrawingsSymbolBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall)
-                                }
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = if (sel) palette.accent else palette.textSecondary,
+                                    fontWeight = FontWeight.Bold
+                                )
                             }
-                            Spacer(Modifier.height(6.dp))
-                            OutlinedButton(
-                                onClick = {
-                                    val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                    if (clip.isBlank()) {
-                                        onNotifyMessage(strings.pineImportScriptErrMsg)
-                                    } else {
-                                        onImportPineScriptText(clip)
-                                    }
-                                },
+                        }
+                    }
+                }
+            }
+            HorizontalDivider(color = palette.border.copy(alpha = 0.7f))
+
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                // Unified Quick-Tools Grid (2 rows x 4 columns)
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MenuQuickTile(
+                            icon = iconPack.alerts,
+                            label = strings.navAlerts,
+                            badge = if (activeAlertCount > 0) "$activeAlertCount" else null,
+                            highlighted = activeAlertCount > 0,
+                            highlightColor = WarnOrange,
+                            testTag = "menu_alerts_tile",
+                            onClick = onOpenAlertsFromMenu,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MenuQuickTile(
+                            icon = iconPack.ruler,
+                            label = strings.menuRulerTile,
+                            badge = null,
+                            highlighted = false,
+                            highlightColor = palette.accent,
+                            testTag = "menu_ruler_tile",
+                            onClick = onActivateRulerFromMenu,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MenuQuickTile(
+                            icon = iconPack.snapshot,
+                            label = strings.menuSnapshotTile,
+                            badge = null,
+                            highlighted = false,
+                            highlightColor = palette.accent,
+                            testTag = "menu_snapshot_tile",
+                            onClick = onCaptureSnapshotFromMenu,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MenuQuickTile(
+                            icon = iconPack.indicators,
+                            label = strings.menuIndicatorsTile,
+                            badge = if (activeIndicatorCount > 0) "$activeIndicatorCount" else null,
+                            highlighted = activeIndicatorCount > 0,
+                            highlightColor = palette.accent,
+                            testTag = "menu_indicators_tile",
+                            onClick = onOpenIndicatorsFromMenu,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        MenuQuickTile(
+                            icon = iconPack.replay,
+                            label = strings.navReplay,
+                            badge = null,
+                            highlighted = isReplayActive,
+                            highlightColor = palette.accent,
+                            testTag = "menu_replay_tile",
+                            onClick = onToggleReplayFromMenu,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MenuQuickTile(
+                            icon = iconPack.goToDate,
+                            label = strings.menuGoToDateTile,
+                            badge = null,
+                            highlighted = false,
+                            highlightColor = palette.accent,
+                            testTag = "menu_go_to_date_tile",
+                            onClick = onOpenGoToDateFromMenu,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MenuQuickTile(
+                            icon = iconPack.terminalLog,
+                            label = strings.menuLogTile,
+                            badge = if (logBadgeCount > 0) "$logBadgeCount" else null,
+                            highlighted = logBadgeCount > 0,
+                            highlightColor = InfoBlue,
+                            testTag = "menu_log_tile",
+                            onClick = onOpenLogFromMenu,
+                            modifier = Modifier.weight(1f)
+                        )
+                        MenuQuickTile(
+                            icon = iconPack.pineCode,
+                            label = strings.menuPineStudioTile,
+                            badge = null,
+                            highlighted = false,
+                            highlightColor = palette.accent,
+                            testTag = "menu_pine_studio_tile",
+                            onClick = onOpenPineManager,
+                            modifier = Modifier.weight(1f)
+                        )
+                    }
+                }
+
+                // Side-by-side Brokers Hub & Pine Studio cards
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("open_brokers_hub_button")
+                            .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+                            .background(palette.accentDim)
+                            .border(1.dp, palette.accent.copy(alpha = 0.85f), RoundedCornerShape(iconPack.style.cornerRadius))
+                            .clickable { onOpenBrokersHub() }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Icon(iconPack.brokersHub, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = strings.openBrokersHubTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.accent,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            text = "$configuredConnectionCount/${allProviders.size}",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.onAccent,
+                            fontWeight = FontWeight.Bold,
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(palette.accent)
+                                .padding(horizontal = 5.dp, vertical = 2.dp)
+                        )
+                    }
+
+                    Row(
+                        modifier = Modifier
+                            .weight(1f)
+                            .heightIn(min = 48.dp)
+                            .testTag("open_pine_manager_from_settings")
+                            .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+                            .background(palette.surface)
+                            .border(1.dp, palette.border, RoundedCornerShape(iconPack.style.cornerRadius))
+                            .clickable { onOpenPineManager() }
+                            .padding(horizontal = 10.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(iconPack.pineCode, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = strings.pineSettingsCardTitle,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Icon(iconPack.nextArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                    }
+                }
+
+                var renderedCount = 0
+
+                // ── Section 1: Appearance & Custom Palette Editor ─────────────────
+                val showDarkMode = showChart && matches(strings.themeModeLabel, strings.darkModeBtn, strings.lightModeBtn, "dark", "light", "oscuro", "claro", strings.settingsSectionAppearance)
+                val showThemePresets = showChart && matches(strings.themePresetsLabel, "preset", "tema", "theme", "nord", "tradingview", "amoled", "gold", strings.settingsSectionAppearance)
+                val showAccentSwatches = showChart && matches(strings.accentColorLabel, "accent", "acento", "color", strings.settingsSectionAppearance)
+                val showBgSwatches = showChart && matches(strings.chartBgColorLabel, "background", "fondo", "color", strings.settingsSectionAppearance)
+                val showCandleSwatches = showChart && matches(strings.candleThemeLabel, strings.bullCandleColorLabel, strings.bearCandleColorLabel, "vela", "candle", "bull", "bear", strings.settingsSectionAppearance)
+                val showCustomPalette = showChart && matches(strings.paletteEditorTitle, strings.paletteEditorSub, "hsl", "hex", "paleta", "palette", "custom", "rueda", "wheel", strings.settingsSectionAppearance)
+
+                if (showDarkMode || showThemePresets || showAccentSwatches || showBgSwatches || showCandleSwatches || showCustomPalette) {
+                    CollapsibleSettingsSection(
+                        title = strings.settingsSectionAppearance,
+                        icon = iconPack.palette,
+                        expanded = q.isNotBlank() || appearanceExpanded,
+                        onToggle = { appearanceExpanded = !appearanceExpanded },
+                        sectionId = "appearance"
+                    ) {
+                        if (showDarkMode) {
+                            renderedCount++
+                            Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .testTag("import_pine_clipboard_button")
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(12.dp)
                             ) {
-                                Icon(Icons.Rounded.Code, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text(strings.pineImportScriptBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                Text(strings.themeModeLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                Spacer(Modifier.height(8.dp))
+                                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                    listOf(true to strings.darkModeBtn, false to strings.lightModeBtn).forEach { (darkOpt, label) ->
+                                        val sel = prefs.isDarkMode == darkOpt
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 44.dp)
+                                                .testTag("theme_mode_${if (darkOpt) "dark" else "light"}")
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (sel) palette.accentDim else palette.bgVoid)
+                                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                                .clickable { onSetDarkMode(darkOpt) }
+                                                .padding(vertical = 10.dp)
+                                        ) {
+                                            Text(label, style = MaterialTheme.typography.labelLarge, color = if (sel) palette.accent else palette.textSecondary, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
                             }
                         }
-                    }
 
-                    if (matches(strings.aboutLicenseTitle, strings.aboutLicenseBody, "gpl", "license", "licencia")) {
-                        renderedCount++
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.bgVoid)
-                                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-                                .padding(12.dp)
-                        ) {
-                            Text(strings.aboutLicenseTitle, style = MaterialTheme.typography.labelLarge, color = palette.accent)
-                            Spacer(Modifier.height(4.dp))
-                            Text(strings.aboutLicenseBody, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                        if (showThemePresets) {
+                            renderedCount++
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(12.dp)
+                            ) {
+                                Text(strings.themePresetsLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    DegenThemePresets.presets.forEach { preset ->
+                                        val sel = prefs.themePresetId == preset.id
+                                        val title = if (strings.language == AppLanguage.ES) preset.labelEs else preset.labelEn
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .testTag("theme_preset_${preset.id}")
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (sel) palette.accentDim else palette.bgVoid)
+                                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                                .clickable { onApplyThemePreset(preset) }
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bgHex)).border(1.dp, palette.border, CircleShape))
+                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bullHex)))
+                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bearHex)))
+                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.accentHex)))
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(title, style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textSecondary)
+                                        }
+                                    }
+                                }
+                            }
                         }
-                    }
 
-                    if (matches(strings.creditsTitle, strings.creditsBody, "créditos", "creditos", "inspiración", "inspiracion", "credits", "degenview", "github")) {
-                        renderedCount++
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_credits_card")
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.bgVoid.copy(alpha = 0.72f))
-                                .border(1.dp, palette.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = strings.creditsTitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.textSecondary,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                            Spacer(Modifier.height(3.dp))
-                            Text(
-                                text = strings.creditsBody,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.textMuted
+                        if (showAccentSwatches) {
+                            renderedCount++
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(12.dp)
+                            ) {
+                                Text(strings.accentColorLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    DegenThemePresets.accentSwatches.forEach { hex ->
+                                        val sel = prefs.accentColorHex == hex
+                                        val c = Color(hex)
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(c)
+                                                .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
+                                                .clickable { onSetAccentColor(hex) }
+                                        ) {
+                                            if (sel) {
+                                                Icon(
+                                                    Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (showBgSwatches) {
+                            renderedCount++
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(12.dp)
+                            ) {
+                                Text(strings.chartBgColorLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                Spacer(Modifier.height(8.dp))
+                                val bgSwatches = DegenThemePresets.chartBgDarkSwatches + DegenThemePresets.chartBgLightSwatches
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    bgSwatches.forEachIndexed { idx, hex ->
+                                        val sel = prefs.chartBgColorHex == hex
+                                        val c = Color(hex)
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .testTag("chart_bg_swatch_$idx")
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(c)
+                                                .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.accent else palette.border, CircleShape)
+                                                .clickable { onSetChartBgColor(hex) }
+                                        ) {
+                                            if (sel) {
+                                                Icon(
+                                                    Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (showCandleSwatches) {
+                            renderedCount++
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_candle_theme_card")
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(12.dp)
+                            ) {
+                                Text(strings.candleThemeLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                Spacer(Modifier.height(8.dp))
+
+                                Text(strings.bullCandleColorLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                                Spacer(Modifier.height(5.dp))
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    DegenThemePresets.bullCandleSwatches.forEachIndexed { idx, hex ->
+                                        val sel = prefs.bullCandleColorHex == hex
+                                        val c = Color(hex)
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .testTag("bull_color_swatch_$idx")
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(c)
+                                                .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
+                                                .clickable { onSetCandleColors(hex, prefs.bearCandleColorHex) }
+                                        ) {
+                                            if (sel) {
+                                                Icon(
+                                                    Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Spacer(Modifier.height(10.dp))
+                                Text(strings.bearCandleColorLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
+                                Spacer(Modifier.height(5.dp))
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    DegenThemePresets.bearCandleSwatches.forEachIndexed { idx, hex ->
+                                        val sel = prefs.bearCandleColorHex == hex
+                                        val c = Color(hex)
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .testTag("bear_color_swatch_$idx")
+                                                .size(30.dp)
+                                                .clip(CircleShape)
+                                                .background(c)
+                                                .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
+                                                .clickable { onSetCandleColors(prefs.bullCandleColorHex, hex) }
+                                        ) {
+                                            if (sel) {
+                                                Icon(
+                                                    Icons.Default.Check,
+                                                    contentDescription = null,
+                                                    tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                Spacer(Modifier.height(10.dp))
+                                val themes = listOf(
+                                    Triple("Neon", 0xFF00E676L, 0xFFFF3B69L),
+                                    Triple("TradingView", 0xFF089981L, 0xFFF23645L),
+                                    Triple("Nord", 0xFF26A69AL, 0xFFEF5350L),
+                                    Triple("Lime/Blue", 0xFFCCFF00L, 0xFF2962FFL),
+                                    Triple("Amber/Rose", 0xFFFACC15L, 0xFFE91E63L),
+                                    Triple("B/W Pro", 0xFF10B981L, 0xFF475569L)
+                                )
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    themes.forEach { (title, bull, bear) ->
+                                        val sel = prefs.bullCandleColorHex == bull && prefs.bearCandleColorHex == bear
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (sel) palette.accentDim else palette.bgVoid)
+                                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                                .clickable { onSetCandleColors(bull, bear) }
+                                                .padding(vertical = 7.dp, horizontal = 9.dp)
+                                        ) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                                                Box(Modifier.size(10.dp).background(Color(bull), RoundedCornerShape(2.dp)))
+                                                Box(Modifier.size(10.dp).background(Color(bear), RoundedCornerShape(2.dp)))
+                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(title, style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textSecondary)
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        if (showCustomPalette) {
+                            renderedCount++
+                            CustomPaletteEditor(
+                                prefs = prefs,
+                                onApplyCustomPalette = onApplyCustomPalette
                             )
                         }
                     }
                 }
 
-                if (showChart) {
-                    if (matches(strings.themeModeLabel, strings.darkModeBtn, strings.lightModeBtn, "dark", "light", "oscuro", "claro")) {
-                        renderedCount++
-                        // Light / Dark Mode Switcher
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .padding(12.dp)
-                        ) {
-                            Text(strings.themeModeLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                            Spacer(Modifier.height(8.dp))
-                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                listOf(true to strings.darkModeBtn, false to strings.lightModeBtn).forEach { (darkOpt, label) ->
-                                    val sel = prefs.isDarkMode == darkOpt
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("theme_mode_${if (darkOpt) "dark" else "light"}")
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (sel) palette.accentDim else palette.bgVoid)
-                                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                            .clickable { onSetDarkMode(darkOpt) }
-                                            .padding(vertical = 10.dp)
-                                    ) {
-                                        Text(label, style = MaterialTheme.typography.labelLarge, color = if (sel) palette.accent else palette.textSecondary, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                            }
-                        }
-                    }
+                // ── Section 2: Typography & Icon Packs ───────────────────────────
+                val showIconPacks = showChart && matches(strings.iconPackTitle, strings.iconPackSub, "icon", "icono", "material", "ios", "hyperos", "xiaomi", "pastel", "chic", strings.settingsSectionTypographyIcons)
+                val showFontSelector = showChart && matches(strings.fontSelectorTitle, strings.fontSelectorSub, "font", "fuente", "tipografía", "inter", "nothing", "pixel", "jetbrains", "space", "outfit", "poppins", "montserrat", "roboto", "jakarta", strings.settingsSectionTypographyIcons)
 
-                    if (matches(strings.themePresetsLabel, "preset", "tema", "theme", "nord", "tradingview", "amoled", "gold")) {
-                        renderedCount++
-                        // Theme Presets
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .padding(12.dp)
-                        ) {
-                            Text(strings.themePresetsLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                if (showIconPacks || showFontSelector) {
+                    CollapsibleSettingsSection(
+                        title = strings.settingsSectionTypographyIcons,
+                        icon = iconPack.typography,
+                        expanded = q.isNotBlank() || typographyIconsExpanded,
+                        onToggle = { typographyIconsExpanded = !typographyIconsExpanded },
+                        sectionId = "typography_icons"
+                    ) {
+                        if (showIconPacks) {
+                            renderedCount++
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("icon_pack_selector_card")
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(12.dp)
                             ) {
-                                DegenThemePresets.presets.forEach { preset ->
-                                    val sel = prefs.themePresetId == preset.id
-                                    val title = if (strings.language == AppLanguage.ES) preset.labelEs else preset.labelEn
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .testTag("theme_preset_${preset.id}")
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (sel) palette.accentDim else palette.bgVoid)
-                                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                            .clickable { onApplyThemePreset(preset) }
-                                            .padding(horizontal = 10.dp, vertical = 8.dp)
-                                    ) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                            Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bgHex)).border(1.dp, palette.border, CircleShape))
-                                            Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bullHex)))
-                                            Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bearHex)))
-                                            Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.accentHex)))
+                                Text(strings.iconPackTitle, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                Text(strings.iconPackSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+
+                                val styles = IconPackStyle.entries
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    styles.chunked(2).forEach { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                        ) {
+                                            pair.forEach { pack ->
+                                                val sel = activeIconPackStyle == pack
+                                                val previewPack = remember(pack) { AppIconPack.fromStyle(pack) }
+                                                val label = if (strings.language == AppLanguage.ES) pack.labelEs else pack.labelEn
+                                                val sub = if (strings.language == AppLanguage.ES) pack.subtitleEs else pack.subtitleEn
+                                                val accentTint = pack.softTint ?: palette.accent
+                                                Column(
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .heightIn(min = 66.dp)
+                                                        .testTag("icon_pack_option_${pack.id}")
+                                                        .clip(RoundedCornerShape(pack.cornerRadius))
+                                                        .background(if (sel) accentTint.copy(alpha = 0.16f) else palette.bgVoid)
+                                                        .border(
+                                                            width = if (sel) 1.5.dp else 1.dp,
+                                                            color = if (sel) accentTint else palette.border,
+                                                            shape = RoundedCornerShape(pack.cornerRadius)
+                                                        )
+                                                        .clickable { onSetIconPack(pack.id) }
+                                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                                    verticalArrangement = Arrangement.spacedBy(5.dp)
+                                                ) {
+                                                    Row(
+                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        verticalAlignment = Alignment.CenterVertically
+                                                    ) {
+                                                        Icon(previewPack.navWatchlistSelected, contentDescription = null, tint = if (sel) accentTint else palette.textPrimary, modifier = Modifier.size(16.dp))
+                                                        Icon(previewPack.navChartSelected, contentDescription = null, tint = if (sel) accentTint else palette.textPrimary, modifier = Modifier.size(16.dp))
+                                                        Icon(previewPack.indicators, contentDescription = null, tint = if (sel) accentTint else palette.textPrimary, modifier = Modifier.size(16.dp))
+                                                    }
+                                                    Text(
+                                                        text = label,
+                                                        style = MaterialTheme.typography.labelMedium,
+                                                        color = if (sel) accentTint else palette.textPrimary,
+                                                        fontWeight = FontWeight.Bold,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                    Text(
+                                                        text = sub,
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        color = palette.textSecondary,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
                                         }
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(title, style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textSecondary)
                                     }
                                 }
                             }
                         }
-                    }
 
-                    if (matches(strings.accentColorLabel, "accent", "acento", "color")) {
-                        renderedCount++
-                        // Custom Accent Color Swatches
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .padding(12.dp)
-                        ) {
-                            Text(strings.accentColorLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                            Spacer(Modifier.height(8.dp))
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        if (showFontSelector) {
+                            renderedCount++
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("font_selector_card")
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(12.dp)
                             ) {
-                                DegenThemePresets.accentSwatches.forEach { hex ->
-                                    val sel = prefs.accentColorHex == hex
-                                    val c = Color(hex)
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(c)
-                                            .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
-                                            .clickable { onSetAccentColor(hex) }
-                                    ) {
-                                        if (sel) {
-                                            Icon(
-                                                Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
-                                                modifier = Modifier.size(14.dp)
+                                Text(strings.fontSelectorTitle, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                Text(strings.fontSelectorSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    AppFontOption.entries.forEach { fontOpt ->
+                                        val sel = activeFontOption == fontOpt
+                                        val tagText = if (strings.language == AppLanguage.ES) fontOpt.styleTagEs else fontOpt.styleTagEn
+                                        Column(
+                                            verticalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .width(146.dp)
+                                                .heightIn(min = 68.dp)
+                                                .testTag("font_option_${fontOpt.id}")
+                                                .clip(RoundedCornerShape(10.dp))
+                                                .background(if (sel) palette.accentDim else palette.bgVoid)
+                                                .border(
+                                                    width = if (sel) 1.5.dp else 1.dp,
+                                                    color = if (sel) palette.accent else palette.border,
+                                                    shape = RoundedCornerShape(10.dp)
+                                                )
+                                                .clickable { onSetFontFamily(fontOpt.id) }
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = fontOpt.label,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontFamily = fontOpt.displayFamily
+                                                ),
+                                                color = if (sel) palette.accent else palette.textPrimary,
+                                                fontWeight = FontWeight.Bold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            Text(
+                                                text = "BTC $98,420",
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = fontOpt.monoFamily
+                                                ),
+                                                color = palette.bull,
+                                                maxLines = 1
+                                            )
+                                            Text(
+                                                text = tagText,
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = fontOpt.bodyFamily
+                                                ),
+                                                color = palette.textMuted,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
                                         }
                                     }
@@ -2139,266 +2003,825 @@ fun SettingsSheet(
                             }
                         }
                     }
+                }
 
-                    if (matches(strings.chartBgColorLabel, "background", "fondo", "color")) {
-                        renderedCount++
-                        // Custom Chart Background Color Swatches
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .padding(12.dp)
-                        ) {
-                            Text(strings.chartBgColorLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                            Spacer(Modifier.height(8.dp))
-                            val bgSwatches = DegenThemePresets.chartBgDarkSwatches + DegenThemePresets.chartBgLightSwatches
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                bgSwatches.forEachIndexed { idx, hex ->
-                                    val sel = prefs.chartBgColorHex == hex
-                                    val c = Color(hex)
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .testTag("chart_bg_swatch_$idx")
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(c)
-                                            .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.accent else palette.border, CircleShape)
-                                            .clickable { onSetChartBgColor(hex) }
-                                    ) {
-                                        if (sel) {
-                                            Icon(
-                                                Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
+                // ── Section 3: Chart & Scales ─────────────────────────────────────
+                val showGridToggle = showChart && matches(strings.showGridLabel, "grid", "cuadrícula", strings.settingsSectionChartScales)
+                val showVolToggle = showChart && matches(strings.showVolumeLabel, "vol", "volumen", strings.settingsSectionChartScales)
+                val showCountToggle = showChart && matches(strings.showCountdownLabel, "countdown", "cuenta", strings.settingsSectionChartScales)
+                val showHudToggle = showChart && matches(strings.showHudLabel, "hud", "ema", "setup", strings.settingsSectionChartScales)
+                val showWatermarkToggle = showChart && matches(strings.showWatermarkLabel, "watermark", "marca", strings.settingsSectionChartScales)
+                val showMagnet = showChart && matches(strings.crosshairMagnetLabel, strings.magnetModeLabel, "magnet", "imán", "ohlc", strings.settingsSectionChartScales)
+                val showMultiChart = showChart && matches(strings.multiChartToggleLabel, strings.syncDrawingsBySymbolLabel, "multi", "chart", "sync", "dibujo", "símbolo", strings.settingsSectionChartScales)
+                val showFullscreen = showChart && matches(strings.fullScreenModeLabel, strings.fullScreenModeSub, "fullscreen", "immersive", "pantalla", strings.settingsSectionChartScales)
+                val showResetVisual = showChart && matches(strings.settingsResetChartDefaults, "reset", "default", "restaurar", "tema", "theme", "gráfico", "chart", strings.settingsSectionChartScales)
+
+                if (showGridToggle || showVolToggle || showCountToggle || showHudToggle || showWatermarkToggle || showMagnet || showMultiChart || showFullscreen || showResetVisual) {
+                    CollapsibleSettingsSection(
+                        title = strings.settingsSectionChartScales,
+                        icon = iconPack.candleChart,
+                        expanded = q.isNotBlank() || chartScalesExpanded,
+                        onToggle = { chartScalesExpanded = !chartScalesExpanded },
+                        sectionId = "chart_scales"
+                    ) {
+                        if (showGridToggle) {
+                            renderedCount++
+                            SettingsToggleRow(strings.showGridLabel, null, prefs.showGrid, onSetShowGrid)
                         }
-                    }
-
-                    if (matches(strings.candleThemeLabel, strings.bullCandleColorLabel, strings.bearCandleColorLabel, "vela", "candle", "bull", "bear")) {
-                        renderedCount++
-                        // Independent Bull & Bear Candle Color Pickers + Quick Pair Presets
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_candle_theme_card")
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .padding(12.dp)
-                        ) {
-                            Text(strings.candleThemeLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                            Spacer(Modifier.height(8.dp))
-
-                            Text(strings.bullCandleColorLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                            Spacer(Modifier.height(5.dp))
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                DegenThemePresets.bullCandleSwatches.forEachIndexed { idx, hex ->
-                                    val sel = prefs.bullCandleColorHex == hex
-                                    val c = Color(hex)
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .testTag("bull_color_swatch_$idx")
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(c)
-                                            .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
-                                            .clickable { onSetCandleColors(hex, prefs.bearCandleColorHex) }
-                                    ) {
-                                        if (sel) {
-                                            Icon(
-                                                Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(Modifier.height(10.dp))
-                            Text(strings.bearCandleColorLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                            Spacer(Modifier.height(5.dp))
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                DegenThemePresets.bearCandleSwatches.forEachIndexed { idx, hex ->
-                                    val sel = prefs.bearCandleColorHex == hex
-                                    val c = Color(hex)
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .testTag("bear_color_swatch_$idx")
-                                            .size(28.dp)
-                                            .clip(CircleShape)
-                                            .background(c)
-                                            .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
-                                            .clickable { onSetCandleColors(prefs.bullCandleColorHex, hex) }
-                                    ) {
-                                        if (sel) {
-                                            Icon(
-                                                Icons.Default.Check,
-                                                contentDescription = null,
-                                                tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-
-                            Spacer(Modifier.height(10.dp))
-                            val themes = listOf(
-                                Triple("Neon", 0xFF00E676L, 0xFFFF3B69L),
-                                Triple("TradingView", 0xFF089981L, 0xFFF23645L),
-                                Triple("Nord", 0xFF26A69AL, 0xFFEF5350L),
-                                Triple("Lime/Blue", 0xFFCCFF00L, 0xFF2962FFL),
-                                Triple("Amber/Rose", 0xFFFACC15L, 0xFFE91E63L),
-                                Triple("B/W Pro", 0xFF10B981L, 0xFF475569L)
+                        if (showVolToggle) {
+                            renderedCount++
+                            SettingsToggleRow(strings.showVolumeLabel, null, prefs.showVolume, onSetShowVolume)
+                        }
+                        if (showCountToggle) {
+                            renderedCount++
+                            SettingsToggleRow(strings.showCountdownLabel, null, prefs.showCountdown, onSetShowCountdown)
+                        }
+                        if (showHudToggle) {
+                            renderedCount++
+                            SettingsToggleRow(strings.showHudLabel, null, prefs.showLegendHud, onSetShowLegendHud)
+                        }
+                        if (showWatermarkToggle) {
+                            renderedCount++
+                            SettingsToggleRow(
+                                title = strings.showWatermarkLabel,
+                                subtitle = null,
+                                checked = prefs.showWatermark,
+                                onCheckedChange = onSetShowWatermark,
+                                modifier = Modifier.testTag("settings_watermark_toggle")
                             )
-                            Row(
-                                modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        }
+                        if (showMagnet) {
+                            renderedCount++
+                            SettingsToggleRow(strings.crosshairMagnetLabel, null, prefs.crosshairMagnet, onSetCrosshairMagnet)
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
                             ) {
-                                themes.forEach { (title, bull, bear) ->
-                                    val sel = prefs.bullCandleColorHex == bull && prefs.bearCandleColorHex == bear
-                                    Column(
-                                        horizontalAlignment = Alignment.CenterHorizontally,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (sel) palette.accentDim else palette.bgVoid)
-                                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                            .clickable { onSetCandleColors(bull, bear) }
-                                            .padding(vertical = 7.dp, horizontal = 9.dp)
-                                    ) {
-                                        Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                                            Box(Modifier.size(10.dp).background(Color(bull), RoundedCornerShape(2.dp)))
-                                            Box(Modifier.size(10.dp).background(Color(bear), RoundedCornerShape(2.dp)))
-                                        }
-                                        Spacer(Modifier.height(4.dp))
-                                        Text(title, style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textSecondary)
+                                Text(
+                                    text = strings.magnetModeLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    listOf(
+                                        MagnetMode.OFF to strings.magnetOffLabel,
+                                        MagnetMode.WEAK to strings.magnetWeakLabel,
+                                        MagnetMode.STRONG to strings.magnetStrongLabel
+                                    ).forEach { (mode, label) ->
+                                        val sel = prefs.resolvedMagnetMode == mode
+                                        FilterChip(
+                                            selected = sel,
+                                            onClick = { onSetMagnetMode(mode) },
+                                            label = { Text(label, style = MaterialTheme.typography.labelSmall) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = palette.accentDim,
+                                                selectedLabelColor = palette.accent
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("magnet_mode_${mode.name}")
+                                        )
                                     }
                                 }
                             }
                         }
-                    }
-
-                    if (matches(strings.showGridLabel, "grid", "cuadrícula")) {
-                        renderedCount++
-                        SettingsToggleRow(strings.showGridLabel, null, prefs.showGrid, onSetShowGrid)
-                    }
-                    if (matches(strings.showVolumeLabel, "vol", "volumen")) {
-                        renderedCount++
-                        SettingsToggleRow(strings.showVolumeLabel, null, prefs.showVolume, onSetShowVolume)
-                    }
-                    if (matches(strings.showCountdownLabel, "countdown", "cuenta")) {
-                        renderedCount++
-                        SettingsToggleRow(strings.showCountdownLabel, null, prefs.showCountdown, onSetShowCountdown)
-                    }
-                    if (matches(strings.showHudLabel, "hud", "ema", "setup")) {
-                        renderedCount++
-                        SettingsToggleRow(strings.showHudLabel, null, prefs.showLegendHud, onSetShowLegendHud)
-                    }
-                    if (matches(strings.showWatermarkLabel, "watermark", "marca")) {
-                        renderedCount++
-                        SettingsToggleRow(
-                            title = strings.showWatermarkLabel,
-                            subtitle = null,
-                            checked = prefs.showWatermark,
-                            onCheckedChange = onSetShowWatermark,
-                            modifier = Modifier.testTag("settings_watermark_toggle")
-                        )
-                    }
-                    if (matches(strings.crosshairMagnetLabel, strings.magnetModeLabel, "magnet", "imán", "ohlc")) {
-                        renderedCount++
-                        SettingsToggleRow(strings.crosshairMagnetLabel, null, prefs.crosshairMagnet, onSetCrosshairMagnet)
-                        Column(
-                            verticalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.card)
-                                .padding(horizontal = 12.dp, vertical = 10.dp)
-                        ) {
-                            Text(
-                                text = strings.magnetModeLabel,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.SemiBold
+                        if (showMultiChart) {
+                            renderedCount++
+                            SettingsToggleRow(
+                                title = strings.multiChartToggleLabel,
+                                subtitle = null,
+                                checked = prefs.multiChartEnabled,
+                                onCheckedChange = onToggleMultiChart,
+                                modifier = Modifier.testTag("settings_multi_chart_toggle")
                             )
-                            Row(
-                                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                modifier = Modifier.fillMaxWidth()
+                            SettingsToggleRow(
+                                title = strings.syncDrawingsBySymbolLabel,
+                                subtitle = strings.syncDrawingsBySymbolSub,
+                                checked = prefs.syncDrawingsBySymbol,
+                                onCheckedChange = onSetSyncDrawingsBySymbol,
+                                modifier = Modifier.testTag("settings_sync_drawings_symbol_toggle")
+                            )
+                        }
+                        if (showFullscreen) {
+                            renderedCount++
+                            SettingsToggleRow(
+                                title = strings.fullScreenModeLabel,
+                                subtitle = strings.fullScreenModeSub,
+                                checked = prefs.fullScreenImmersive,
+                                onCheckedChange = onSetFullScreenImmersive
+                            )
+                        }
+                        if (showResetVisual) {
+                            renderedCount++
+                            OutlinedButton(
+                                onClick = onResetChartVisualDefaults,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .heightIn(min = 48.dp)
+                                    .testTag("settings_reset_chart_defaults_btn")
                             ) {
-                                listOf(
-                                    MagnetMode.OFF to strings.magnetOffLabel,
-                                    MagnetMode.WEAK to strings.magnetWeakLabel,
-                                    MagnetMode.STRONG to strings.magnetStrongLabel
-                                ).forEach { (mode, label) ->
-                                    val sel = prefs.resolvedMagnetMode == mode
-                                    FilterChip(
-                                        selected = sel,
-                                        onClick = { onSetMagnetMode(mode) },
-                                        label = { Text(label, style = MaterialTheme.typography.labelSmall) },
-                                        colors = FilterChipDefaults.filterChipColors(
-                                            selectedContainerColor = palette.accentDim,
-                                            selectedLabelColor = palette.accent
+                                Icon(
+                                    Icons.Default.RestartAlt,
+                                    contentDescription = null,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.settingsResetChartDefaults, color = palette.accent, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
+                // ── Section 4: APIs, Language & Data ─────────────────────────────
+                if (showGeneral) {
+                    val showLanguage = matches(strings.languageSetting, "idioma", "language", "español", "english", strings.settingsSectionApisData)
+                    val showPolling = matches(strings.preferPollingSetting, strings.preferPollingSubtitle, "rest", "polling", "websocket", strings.settingsSectionApisData)
+                    val showHistory = matches(strings.historyDepthLabel, "history", "historial", "bars", "velas", strings.settingsSectionApisData)
+                    val showExchanges = matches(strings.visibleExchangesLabel, strings.visibleExchangesSub, "exchange", "broker", strings.settingsSectionApisData)
+                    val showGemini = matches(strings.aiSectionTitle, strings.aiApiKeyLabel, "gemini", "ia", "ai", "api key", "asistente", "assistant", strings.settingsSectionApisData)
+                    val showCache = matches(strings.cachedBarsStats, strings.clearCacheBtn, "cache", "caché", strings.settingsSectionApisData)
+                    val showClearDraw = matches(strings.clearDrawingsBtn, "draw", "dibujo", strings.settingsSectionApisData)
+
+                    if (showLanguage || showPolling || showHistory || showExchanges || showGemini || showCache || showClearDraw) {
+                        CollapsibleSettingsSection(
+                            title = strings.settingsSectionApisData,
+                            icon = iconPack.brokersHub,
+                            expanded = q.isNotBlank() || apisDataExpanded,
+                            onToggle = { apisDataExpanded = !apisDataExpanded },
+                            sectionId = "apis_data"
+                        ) {
+                            if (showLanguage) {
+                                renderedCount++
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.card)
+                                        .padding(12.dp)
+                                ) {
+                                    Text(strings.languageSetting, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                        AppLanguage.entries.forEach { lang ->
+                                            val selected = prefs.language == lang
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 44.dp)
+                                                    .testTag("lang_option_${lang.code}")
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(if (selected) palette.accentDim else palette.bgVoid)
+                                                    .border(1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                                    .clickable { onSetLanguage(lang) }
+                                                    .padding(vertical = 10.dp)
+                                            ) {
+                                                Text(
+                                                    lang.label,
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = if (selected) palette.accent else palette.textSecondary,
+                                                    fontWeight = FontWeight.Bold
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (showPolling) {
+                                renderedCount++
+                                SettingsToggleRow(
+                                    title = strings.preferPollingSetting,
+                                    subtitle = strings.preferPollingSubtitle,
+                                    checked = prefs.preferRestPolling,
+                                    onCheckedChange = onSetPreferPolling
+                                )
+                            }
+
+                            if (showHistory) {
+                                renderedCount++
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.card)
+                                        .padding(12.dp)
+                                ) {
+                                    Text(strings.historyDepthLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                        listOf(2000, 5000, 10000, 20000).forEach { depth ->
+                                            val sel = prefs.historyTargetBars == depth
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 38.dp)
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(if (sel) palette.accentDim else palette.bgVoid)
+                                                    .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                                    .clickable { onSetHistoryTargetBars(depth) }
+                                                    .padding(vertical = 8.dp)
+                                            ) {
+                                                Text("$depth", style = MaterialTheme.typography.labelMedium, color = if (sel) palette.accent else palette.textSecondary)
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (showExchanges) {
+                                renderedCount++
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.card)
+                                        .padding(12.dp)
+                                ) {
+                                    val visibleCount = allProviders.count { it.providerId !in prefs.hiddenProviderIds }
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("toggle_visible_exchanges_section")
+                                            .clickable { showProvidersVisibility = !showProvidersVisibility },
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Column(modifier = Modifier.weight(1f)) {
+                                            Text(strings.visibleExchangesLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                            Text(
+                                                "${strings.visibleExchangesSub} ($visibleCount/${allProviders.size})",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.textSecondary
+                                            )
+                                        }
+                                        Icon(
+                                            imageVector = if (showProvidersVisibility) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                                            contentDescription = null,
+                                            tint = palette.accent
+                                        )
+                                    }
+
+                                    if (showProvidersVisibility) {
+                                        Spacer(Modifier.height(8.dp))
+                                        HorizontalDivider(color = palette.border)
+                                        Spacer(Modifier.height(6.dp))
+                                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                            allProviders.forEach { spec ->
+                                                val isVisible = spec.providerId !in prefs.hiddenProviderIds
+                                                Row(
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(palette.bgVoid)
+                                                        .padding(horizontal = 10.dp, vertical = 4.dp),
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.SpaceBetween
+                                                ) {
+                                                    Text(
+                                                        text = spec.displayName,
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = palette.textPrimary,
+                                                        modifier = Modifier.weight(1f)
+                                                    )
+                                                    Switch(
+                                                        checked = isVisible,
+                                                        onCheckedChange = { checked ->
+                                                            onSetProviderHidden(spec.providerId, !checked)
+                                                        },
+                                                        colors = SwitchDefaults.colors(
+                                                            checkedThumbColor = palette.onAccent,
+                                                            checkedTrackColor = palette.accent
+                                                        )
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (showGemini) {
+                                renderedCount++
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_gemini_section")
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.card)
+                                        .border(
+                                            1.dp,
+                                            if (hasActiveGeminiKey) palette.bull.copy(alpha = 0.45f) else palette.border,
+                                            RoundedCornerShape(10.dp)
+                                        )
+                                        .padding(12.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier.weight(1f)
+                                        ) {
+                                            Icon(
+                                                imageVector = iconPack.aiSparkle,
+                                                contentDescription = strings.aiSectionTitle,
+                                                tint = if (hasActiveGeminiKey) palette.accent else palette.textSecondary,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                            Text(
+                                                text = strings.aiSectionTitle,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = palette.textPrimary
+                                            )
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(
+                                                    if (hasActiveGeminiKey) palette.bull.copy(alpha = 0.16f)
+                                                    else palette.bgVoid
+                                                )
+                                                .border(
+                                                    1.dp,
+                                                    if (hasActiveGeminiKey) palette.bull.copy(alpha = 0.55f) else palette.border,
+                                                    RoundedCornerShape(6.dp)
+                                                )
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = if (hasActiveGeminiKey) strings.aiStatusActive else strings.aiStatusInactive,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (hasActiveGeminiKey) palette.bull else palette.textSecondary,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.testTag("gemini_status_badge")
+                                            )
+                                        }
+                                    }
+
+                                    if (hasActiveGeminiKey && geminiKeyMask.isNotBlank()) {
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = "${strings.aiApiKeyLabel}: $geminiKeyMask",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.textSecondary
+                                        )
+                                    }
+
+                                    Spacer(Modifier.height(8.dp))
+                                    OutlinedTextField(
+                                        value = geminiKeyDraft,
+                                        onValueChange = { geminiKeyDraft = it },
+                                        label = { Text(strings.aiApiKeyLabel) },
+                                        placeholder = {
+                                            Text(
+                                                text = if (hasActiveGeminiKey && geminiKeyMask.isNotBlank()) geminiKeyMask else strings.aiApiKeyPlaceholder,
+                                                color = palette.textMuted
+                                            )
+                                        },
+                                        singleLine = true,
+                                        visualTransformation = if (revealGeminiKey) VisualTransformation.None else PasswordVisualTransformation(),
+                                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                                        trailingIcon = {
+                                            IconButton(
+                                                onClick = { revealGeminiKey = !revealGeminiKey },
+                                                modifier = Modifier.testTag("gemini_key_visibility_toggle")
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (revealGeminiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                    contentDescription = if (revealGeminiKey) strings.aiHideKeyDesc else strings.aiShowKeyDesc,
+                                                    tint = palette.textSecondary
+                                                )
+                                            }
+                                        },
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = palette.accent,
+                                            unfocusedBorderColor = palette.border,
+                                            focusedTextColor = palette.textPrimary,
+                                            unfocusedTextColor = palette.textPrimary,
+                                            focusedLabelColor = palette.accent,
+                                            unfocusedLabelColor = palette.textSecondary
                                         ),
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("magnet_mode_${mode.name}")
+                                            .fillMaxWidth()
+                                            .testTag("gemini_api_key_input")
+                                    )
+
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Button(
+                                            onClick = {
+                                                if (onSaveGeminiKey(geminiKeyDraft)) {
+                                                    geminiKeyDraft = ""
+                                                    revealGeminiKey = false
+                                                }
+                                            },
+                                            enabled = geminiKeyDraft.isNotBlank(),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = palette.accent,
+                                                contentColor = palette.onAccent
+                                            ),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("save_gemini_key_button")
+                                        ) {
+                                            Text(strings.aiSaveKeyBtn, style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.Bold)
+                                        }
+
+                                        OutlinedButton(
+                                            onClick = {
+                                                geminiKeyDraft = ""
+                                                revealGeminiKey = false
+                                                onDeleteGeminiKey()
+                                            },
+                                            enabled = hasActiveGeminiKey,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("delete_gemini_key_button")
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Delete,
+                                                contentDescription = strings.aiDeleteKeyBtn,
+                                                tint = if (hasActiveGeminiKey) palette.bear else palette.textMuted,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(
+                                                text = strings.aiDeleteKeyBtn,
+                                                style = MaterialTheme.typography.labelMedium,
+                                                color = if (hasActiveGeminiKey) palette.bear else palette.textMuted
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (showCache) {
+                                renderedCount++
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.card)
+                                        .padding(12.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(strings.cachedBarsStats, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                                    Text("$cachedCandleCount", style = MaterialTheme.typography.labelLarge, color = palette.accent, fontWeight = FontWeight.Bold)
+                                }
+
+                                OutlinedButton(
+                                    onClick = onClearCandleCache,
+                                    modifier = Modifier.fillMaxWidth().testTag("clear_cache_button")
+                                ) {
+                                    Text(strings.clearCacheBtn, color = palette.bear)
+                                }
+                            }
+
+                            if (showClearDraw) {
+                                renderedCount++
+                                OutlinedButton(
+                                    onClick = onClearAllDrawings,
+                                    modifier = Modifier.fillMaxWidth().testTag("settings_clear_drawings_button")
+                                ) {
+                                    Text(strings.clearDrawingsBtn, color = palette.textSecondary)
+                                }
+                            }
+                        }
+                    }
+
+                    // ── Section 5: Alerts & Telegram ─────────────────────────────
+                    if (matches(strings.telegramSectionTitle, "telegram", "bot", "token", "chat id", "alerta", "alert", strings.settingsSectionAlertsTelegram)) {
+                        renderedCount++
+                        CollapsibleSettingsSection(
+                            title = strings.settingsSectionAlertsTelegram,
+                            icon = iconPack.alerts,
+                            expanded = q.isNotBlank() || alertsTelegramExpanded,
+                            onToggle = { alertsTelegramExpanded = !alertsTelegramExpanded },
+                            sectionId = "alerts_telegram"
+                        ) {
+                            TelegramIntegrationCard(
+                                config = telegramConfig,
+                                isTesting = isTestingTelegram,
+                                testResult = telegramTestResult,
+                                onSaveConfig = onSaveTelegramConfig,
+                                onSetEnabled = onSetTelegramEnabled,
+                                onClearConfig = onClearTelegramConfig,
+                                onTestConnection = onTestTelegramConnection
+                            )
+                        }
+                    }
+
+                    // ── Section 6: Autosave & Backup ─────────────────────────────
+                    val showAutosave = matches(strings.autosaveTitle, strings.autosaveSub, "autosave", "autoguardado", "guardado", "intervalo", "respaldo", strings.settingsSectionAutosaveBackup)
+                    val showBackup = matches(strings.backupTitle, strings.backupSub, strings.exportBackupBtn, strings.importBackupBtn, "backup", "json", "pine", strings.settingsSectionAutosaveBackup)
+
+                    if (showAutosave || showBackup) {
+                        CollapsibleSettingsSection(
+                            title = strings.settingsSectionAutosaveBackup,
+                            icon = iconPack.autosave,
+                            expanded = q.isNotBlank() || autosaveBackupExpanded,
+                            onToggle = { autosaveBackupExpanded = !autosaveBackupExpanded },
+                            sectionId = "autosave_backup"
+                        ) {
+                            if (showAutosave) {
+                                renderedCount++
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("autosave_settings_card")
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.card)
+                                        .padding(12.dp)
+                                ) {
+                                    Text(strings.autosaveTitle, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                    Text(strings.autosaveSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(0, 1, 5, 15, 30).forEach { minutes ->
+                                            val sel = prefs.autoSaveIntervalMinutes == minutes
+                                            val label = if (minutes == 0) strings.autosaveOffLabel else "${minutes}m"
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .weight(1f)
+                                                    .heightIn(min = 40.dp)
+                                                    .testTag("autosave_interval_$minutes")
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .background(if (sel) palette.accentDim else palette.bgVoid)
+                                                    .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                                    .clickable { onSetAutoSaveIntervalMinutes(minutes) }
+                                                    .padding(horizontal = 4.dp, vertical = 8.dp)
+                                            ) {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = if (sel) palette.accent else palette.textSecondary,
+                                                    fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+
+                                    val lastSavedText = if (prefs.lastAutoSavedAtMs > 0L) {
+                                        saveTimeFmt.format(Date(prefs.lastAutoSavedAtMs))
+                                    } else {
+                                        strings.autosaveNeverLabel
+                                    }
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
+                                    ) {
+                                        Text(
+                                            text = "${strings.autosaveLastSavedLabel}: $lastSavedText",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.textSecondary,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("autosave_last_saved_label")
+                                        )
+                                        Spacer(Modifier.width(8.dp))
+                                        Button(
+                                            onClick = onManualSaveSession,
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = palette.accent,
+                                                contentColor = palette.onAccent
+                                            ),
+                                            modifier = Modifier
+                                                .heightIn(min = 48.dp)
+                                                .testTag("autosave_manual_save_btn")
+                                        ) {
+                                            Icon(iconPack.save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(5.dp))
+                                            Text(strings.autosaveManualBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                }
+                            }
+
+                            if (showBackup) {
+                                renderedCount++
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.card)
+                                        .padding(12.dp)
+                                ) {
+                                    Text(strings.backupTitle, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(strings.backupSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                                    Spacer(Modifier.height(8.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                onExportBackupJson { json ->
+                                                    clipboard.setText(AnnotatedString(json))
+                                                    onNotifyMessage(strings.backupCopiedMsg)
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("export_backup_button")
+                                        ) {
+                                            Icon(Icons.Rounded.ContentCopy, contentDescription = strings.exportBackupBtn, tint = palette.accent, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(strings.exportBackupBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                        Button(
+                                            onClick = {
+                                                val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                                if (clip.isBlank()) {
+                                                    onNotifyMessage(strings.backupInvalidMsg)
+                                                } else {
+                                                    onImportBackupJson(clip)
+                                                }
+                                            },
+                                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("import_backup_button")
+                                        ) {
+                                            Icon(Icons.Rounded.ContentPaste, contentDescription = strings.importBackupBtn, modifier = Modifier.size(16.dp))
+                                            Spacer(Modifier.width(4.dp))
+                                            Text(strings.importBackupBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(10.dp))
+                                    HorizontalDivider(color = palette.border)
+                                    Spacer(Modifier.height(8.dp))
+                                    Text(
+                                        text = strings.collectionsBackupTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.accent,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val json = onExportIndicatorTemplatesJson()
+                                                clipboard.setText(AnnotatedString(json))
+                                                onNotifyMessage(strings.backupCopiedMsg)
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("export_templates_button")
+                                        ) {
+                                            Text(strings.exportTemplatesBtn, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                                if (clip.isBlank()) {
+                                                    onNotifyMessage(strings.backupInvalidMsg)
+                                                } else {
+                                                    onImportIndicatorTemplatesJson(clip)
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("import_templates_button")
+                                        ) {
+                                            Text(strings.importTemplatesBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        OutlinedButton(
+                                            onClick = {
+                                                val json = onExportSymbolDrawingsJson()
+                                                clipboard.setText(AnnotatedString(json))
+                                                onNotifyMessage(strings.backupCopiedMsg)
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("export_symbol_drawings_button")
+                                        ) {
+                                            Text(strings.exportDrawingsSymbolBtn, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                        OutlinedButton(
+                                            onClick = {
+                                                val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                                if (clip.isBlank()) {
+                                                    onNotifyMessage(strings.backupInvalidMsg)
+                                                } else {
+                                                    onImportSymbolDrawingsJson(clip)
+                                                }
+                                            },
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .testTag("import_symbol_drawings_button")
+                                        ) {
+                                            Text(strings.importDrawingsSymbolBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall)
+                                        }
+                                    }
+                                    Spacer(Modifier.height(6.dp))
+                                    OutlinedButton(
+                                        onClick = {
+                                            val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                            if (clip.isBlank()) {
+                                                onNotifyMessage(strings.pineImportScriptErrMsg)
+                                            } else {
+                                                onImportPineScriptText(clip)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("import_pine_clipboard_button")
+                                    ) {
+                                        Icon(iconPack.pineCode, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(strings.pineImportScriptBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // ── Section 7: Credits & License ─────────────────────────────
+                    val showLicense = matches(strings.aboutLicenseTitle, strings.aboutLicenseBody, "gpl", "license", "licencia", strings.settingsSectionCredits)
+                    val showCredits = matches(strings.creditsTitle, strings.creditsBody, "créditos", "creditos", "inspiración", "inspiracion", "credits", "degenview", "github", strings.settingsSectionCredits)
+                    if (showLicense || showCredits) {
+                        CollapsibleSettingsSection(
+                            title = strings.settingsSectionCredits,
+                            icon = Icons.Rounded.Info,
+                            expanded = q.isNotBlank() || creditsExpanded,
+                            onToggle = { creditsExpanded = !creditsExpanded },
+                            sectionId = "credits"
+                        ) {
+                            if (showLicense) {
+                                renderedCount++
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.bgVoid)
+                                        .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                                        .padding(12.dp)
+                                ) {
+                                    Text(strings.aboutLicenseTitle, style = MaterialTheme.typography.labelLarge, color = palette.accent)
+                                    Spacer(Modifier.height(4.dp))
+                                    Text(strings.aboutLicenseBody, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                                }
+                            }
+                            if (showCredits) {
+                                renderedCount++
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_credits_card")
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.bgVoid.copy(alpha = 0.72f))
+                                        .border(1.dp, palette.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                        .padding(horizontal = 12.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = strings.creditsTitle,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.textSecondary,
+                                        fontWeight = FontWeight.SemiBold
+                                    )
+                                    Spacer(Modifier.height(3.dp))
+                                    Text(
+                                        text = strings.creditsBody,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textMuted
                                     )
                                 }
                             }
-                        }
-                    }
-                    if (matches(strings.multiChartToggleLabel, strings.syncDrawingsBySymbolLabel, "multi", "chart", "sync", "dibujo", "símbolo")) {
-                        renderedCount++
-                        SettingsToggleRow(
-                            title = strings.multiChartToggleLabel,
-                            subtitle = null,
-                            checked = prefs.multiChartEnabled,
-                            onCheckedChange = onToggleMultiChart,
-                            modifier = Modifier.testTag("settings_multi_chart_toggle")
-                        )
-                        SettingsToggleRow(
-                            title = strings.syncDrawingsBySymbolLabel,
-                            subtitle = strings.syncDrawingsBySymbolSub,
-                            checked = prefs.syncDrawingsBySymbol,
-                            onCheckedChange = onSetSyncDrawingsBySymbol,
-                            modifier = Modifier.testTag("settings_sync_drawings_symbol_toggle")
-                        )
-                    }
-                    if (matches(strings.settingsResetChartDefaults, "reset", "default", "restaurar", "tema", "theme", "gráfico", "chart")) {
-                        renderedCount++
-                        OutlinedButton(
-                            onClick = onResetChartVisualDefaults,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("settings_reset_chart_defaults_btn")
-                        ) {
-                            Icon(
-                                Icons.Default.RestartAlt,
-                                contentDescription = null,
-                                tint = palette.accent,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.settingsResetChartDefaults, color = palette.accent, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -2418,6 +2841,78 @@ fun SettingsSheet(
                     }
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun CollapsibleSettingsSection(
+    title: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    expanded: Boolean,
+    onToggle: () -> Unit,
+    sectionId: String,
+    content: @Composable androidx.compose.foundation.layout.ColumnScope.() -> Unit
+) {
+    val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("settings_section_$sectionId")
+            .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+            .background(palette.surface)
+            .border(1.dp, palette.border.copy(alpha = 0.75f), RoundedCornerShape(iconPack.style.cornerRadius))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 48.dp)
+                .testTag("settings_section_${sectionId}_header")
+                .clickable { onToggle() }
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.accentDim)
+                ) {
+                    Icon(icon, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                }
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            Icon(
+                imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                contentDescription = title,
+                tint = palette.accent
+            )
+        }
+        AnimatedVisibility(
+            visible = expanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            Column(
+                verticalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 10.dp, end = 10.dp, bottom = 10.dp),
+                content = content
+            )
         }
     }
 }
@@ -2467,15 +2962,16 @@ private fun MenuQuickTile(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
     val bg = if (highlighted) highlightColor.copy(alpha = 0.14f) else palette.card
     val border = if (highlighted) highlightColor.copy(alpha = 0.72f) else palette.border.copy(alpha = 0.85f)
     val iconTint = if (highlighted) highlightColor else palette.textPrimary
     Box(
         modifier = modifier
             .testTag(testTag)
-            .clip(RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(iconPack.style.cornerRadius))
             .background(bg)
-            .border(1.dp, border, RoundedCornerShape(14.dp))
+            .border(1.dp, border, RoundedCornerShape(iconPack.style.cornerRadius))
             .clickable { onClick() }
             .padding(vertical = 7.dp, horizontal = 4.dp)
     ) {

@@ -3,6 +3,7 @@ package com.example.ui.components
 import androidx.compose.animation.core.Animatable
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -24,18 +25,9 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.Redo
-import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.rounded.AutoGraph
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Draw
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.IosShare
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.outlined.StarBorder
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -58,8 +50,10 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
@@ -77,14 +71,15 @@ import com.example.data.local.WatchlistEntity
 import com.example.i18n.LocalStrings
 import com.example.model.Timeframe
 import com.example.ui.theme.LocalDegenColors
+import com.example.ui.theme.LocalIconPack
 import kotlinx.coroutines.launch
 import kotlin.math.roundToInt
 
 /**
  * Compact TradingView-style bottom chart control strip sitting directly above the slim
  * navigation bar:
- *  - Left: Two vertical swipeable wheel pickers (Watchlist pairs only + Timeframes).
- *  - Right: Material 3 Expressive quick chart controls (Draw, Indicators, More, Undo/Redo, Save, Zen, Share/Snapshot).
+ *  - Left: Two textured vertical swipeable 3D wheel pickers with dial ticks & haptic detents.
+ *  - Right: Icon-pack-aware quick chart controls (Draw, Indicators, More, Undo/Redo, Save, Zen, Share/Snapshot).
  */
 @Composable
 fun BottomChartWheelBar(
@@ -117,6 +112,7 @@ fun BottomChartWheelBar(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
     var tfMenuOpen by remember { mutableStateOf(false) }
 
     val orderedWatchlist = remember(watchlist) {
@@ -152,7 +148,7 @@ fun BottomChartWheelBar(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                // 1. Watchlist-only Vertical Swipe Wheel Picker
+                // 1. Watchlist-only Vertical Swipe 3D Wheel Picker
                 val symbolLabels = remember(orderedWatchlist, activeDisplayName) {
                     if (orderedWatchlist.isEmpty()) {
                         listOf(activeDisplayName.ifBlank { strings.wheelNoWatchlist })
@@ -163,7 +159,7 @@ fun BottomChartWheelBar(
                 VerticalWheelSelector(
                     items = symbolLabels,
                     selectedIndex = if (activeSymbolIdx >= 0) activeSymbolIdx else 0,
-                    wheelWidth = 104.dp,
+                    wheelWidth = 108.dp,
                     surfaceColor = palette.surface,
                     alignStart = true,
                     testTag = "symbol_wheel_picker",
@@ -176,12 +172,12 @@ fun BottomChartWheelBar(
                     onTapCenter = onOpenWatchlist
                 )
 
-                // 2. Timeframe Vertical Swipe Wheel Picker + Dropdown on Tap
+                // 2. Timeframe Vertical Swipe 3D Wheel Picker + Dropdown on Tap
                 Box(modifier = Modifier.testTag("timeframe_wheel_picker")) {
                     VerticalWheelSelector(
                         items = timeframeItems.map { it.label },
                         selectedIndex = activeTfIdx,
-                        wheelWidth = 46.dp,
+                        wheelWidth = 50.dp,
                         surfaceColor = palette.surface,
                         alignStart = false,
                         testTag = "timeframe_picker_button",
@@ -250,7 +246,9 @@ fun BottomChartWheelBar(
                         .background(palette.border.copy(alpha = 0.65f))
                 )
 
-                // 3. Expressive Quick Chart Action Icons (matching screenshot order)
+                // 3. Icon-pack-aware Quick Chart Action Icons
+                val iconCorner = iconPack.style.cornerRadius
+                val activeChipBg = iconPack.style.softTint?.copy(alpha = 0.22f) ?: palette.accentDim
                 Row(
                     modifier = Modifier
                         .weight(1f)
@@ -259,9 +257,11 @@ fun BottomChartWheelBar(
                     horizontalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
                     ExpressiveChartBarIcon(
-                        icon = Icons.Rounded.Draw,
+                        icon = iconPack.drawTool,
                         contentDescription = strings.drawToolsTitle,
                         active = isDrawingModeActive,
+                        cornerRadius = iconCorner,
+                        activeBgColor = activeChipBg,
                         onClick = onToggleDrawings,
                         testTag = "bottom_draw_button"
                     )
@@ -272,15 +272,15 @@ fun BottomChartWheelBar(
                         modifier = Modifier
                             .testTag("top_indicators_button")
                             .size(width = 36.dp, height = 34.dp)
-                            .clip(RoundedCornerShape(11.dp))
+                            .clip(RoundedCornerShape(iconCorner))
                             .background(
-                                if (isIndicatorsDrawerOpen) palette.accentDim
+                                if (isIndicatorsDrawerOpen) activeChipBg
                                 else Color.Transparent
                             )
                             .clickable { onToggleIndicators() }
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoGraph,
+                            imageVector = iconPack.indicators,
                             contentDescription = strings.indicatorsBtnDesc,
                             tint = if (isIndicatorsDrawerOpen || activeIndicatorCount > 0) palette.accent else palette.textPrimary,
                             modifier = Modifier.size(20.dp)
@@ -308,9 +308,11 @@ fun BottomChartWheelBar(
                     }
 
                     ExpressiveChartBarIcon(
-                        icon = Icons.Rounded.MoreHoriz,
+                        icon = iconPack.moreTools,
                         contentDescription = strings.menuMoreToolsDesc,
                         active = false,
+                        cornerRadius = iconCorner,
+                        activeBgColor = activeChipBg,
                         onClick = onOpenMenu,
                         testTag = "bottom_more_menu_button"
                     )
@@ -324,45 +326,55 @@ fun BottomChartWheelBar(
                     )
 
                     ExpressiveChartBarIcon(
-                        icon = Icons.AutoMirrored.Rounded.Undo,
+                        icon = iconPack.undo,
                         contentDescription = strings.drawUndo,
                         active = false,
                         enabled = canUndoDrawing,
+                        cornerRadius = iconCorner,
+                        activeBgColor = activeChipBg,
                         onClick = onUndoDrawing,
                         testTag = "bottom_undo_drawing_button"
                     )
 
                     ExpressiveChartBarIcon(
-                        icon = Icons.AutoMirrored.Rounded.Redo,
+                        icon = iconPack.redo,
                         contentDescription = strings.drawRedo,
                         active = false,
                         enabled = canRedoDrawing,
+                        cornerRadius = iconCorner,
+                        activeBgColor = activeChipBg,
                         onClick = onRedoDrawing,
                         testTag = "bottom_redo_drawing_button"
                     )
 
                     if (hasUnsavedChanges) {
                         ExpressiveChartBarIcon(
-                            icon = Icons.Rounded.Save,
+                            icon = iconPack.save,
                             contentDescription = strings.saveSessionBtnDesc,
                             active = true,
+                            cornerRadius = iconCorner,
+                            activeBgColor = activeChipBg,
                             onClick = onSaveSession,
                             testTag = "save_session_button"
                         )
                     }
 
                     ExpressiveChartBarIcon(
-                        icon = if (isZenMode) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+                        icon = if (isZenMode) iconPack.fullscreenExit else iconPack.fullscreenEnter,
                         contentDescription = if (isZenMode) strings.zenModeExitDesc else strings.zenModeEnterDesc,
                         active = isZenMode,
+                        cornerRadius = iconCorner,
+                        activeBgColor = activeChipBg,
                         onClick = onToggleZenMode,
                         testTag = "zen_mode_button"
                     )
 
                     ExpressiveChartBarIcon(
-                        icon = Icons.Rounded.IosShare,
+                        icon = iconPack.snapshot,
                         contentDescription = strings.snapshotBtnDesc,
                         active = false,
+                        cornerRadius = iconCorner,
+                        activeBgColor = activeChipBg,
                         onClick = onCaptureSnapshot,
                         testTag = "capture_snapshot_button"
                     )
@@ -378,6 +390,8 @@ private fun ExpressiveChartBarIcon(
     contentDescription: String,
     active: Boolean,
     enabled: Boolean = true,
+    cornerRadius: Dp = 11.dp,
+    activeBgColor: Color = LocalDegenColors.current.accentDim,
     onClick: () -> Unit,
     testTag: String
 ) {
@@ -392,8 +406,8 @@ private fun ExpressiveChartBarIcon(
         modifier = Modifier
             .testTag(testTag)
             .size(width = 34.dp, height = 34.dp)
-            .clip(RoundedCornerShape(11.dp))
-            .background(if (active) palette.accentDim else Color.Transparent)
+            .clip(RoundedCornerShape(cornerRadius))
+            .background(if (active) activeBgColor else Color.Transparent)
             .clickable(enabled = enabled) { onClick() }
     ) {
         Icon(
@@ -406,9 +420,11 @@ private fun ExpressiveChartBarIcon(
 }
 
 /**
- * Vertical swipeable drum/wheel selector cloning TradingView's compact symbol/timeframe wheel:
- * shows prev item faded on top, selected item crisp in center, and next item faded below.
- * Swiping up advances to the next item; swiping down moves to the previous item.
+ * Textured 3D vertical swipeable drum/wheel selector with:
+ *  - Cylindrical 3D perspective shading + rotationX/scale falloff
+ *  - Subtle center guide hairlines
+ *  - Mechanical dial graduation tick marks that scroll with drag offset
+ *  - HapticFeedback detents while rotating and snapping
  */
 @Composable
 private fun VerticalWheelSelector(
@@ -460,7 +476,17 @@ private fun VerticalWheelSelector(
             .then(if (tapButtonTag != null) Modifier.testTag(tapButtonTag) else Modifier)
             .width(wheelWidth)
             .height(48.dp)
-            .clip(RoundedCornerShape(8.dp))
+            .clip(RoundedCornerShape(9.dp))
+            .background(
+                Brush.verticalGradient(
+                    listOf(
+                        palette.bgVoid.copy(alpha = 0.52f),
+                        palette.card.copy(alpha = 0.38f),
+                        palette.bgVoid.copy(alpha = 0.52f)
+                    )
+                )
+            )
+            .border(0.8.dp, palette.border.copy(alpha = 0.55f), RoundedCornerShape(9.dp))
             .clipToBounds()
             .pointerInput(count, stepPx) {
                 if (count <= 1) return@pointerInput
@@ -474,13 +500,11 @@ private fun VerticalWheelSelector(
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
                         dragAccumulator += dragAmount
-                        // Swiping up (dragAmount < 0) brings the next item (+1) into center.
                         while (dragAccumulator <= -stepPx) {
                             dragAccumulator += stepPx
                             previewIndex = ((previewIndex + 1) % count + count) % count
                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
-                        // Swiping down (dragAmount > 0) brings the previous item (-1) into center.
                         while (dragAccumulator >= stepPx) {
                             dragAccumulator -= stepPx
                             previewIndex = ((previewIndex - 1) % count + count) % count
@@ -493,9 +517,13 @@ private fun VerticalWheelSelector(
                         if (finalIdx == latestSelected && count > 1) {
                             if (leftover <= -stepPx * 0.35f) {
                                 finalIdx = ((previewIndex + 1) % count + count) % count
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             } else if (leftover >= stepPx * 0.35f) {
                                 finalIdx = ((previewIndex - 1) % count + count) % count
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             }
+                        } else if (finalIdx != latestSelected) {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         }
                         dragAccumulator = 0f
                         isDragging = false
@@ -521,17 +549,68 @@ private fun VerticalWheelSelector(
     ) {
         val currentOffsetPx = if (isDragging) dragAccumulator else snapAnim.value
         val textAlign = if (alignStart) TextAlign.Start else TextAlign.Center
-        val horizPad = if (alignStart) 4.dp else 2.dp
+        val horizPadStart = if (alignStart) 7.dp else 4.dp
+        val horizPadEnd = if (alignStart) 8.dp else 8.dp
 
-        // Subtle center highlight band
+        // Center lens highlight band + subtle center guide hairlines
         Box(
             modifier = Modifier
                 .align(Alignment.Center)
                 .fillMaxWidth()
                 .height(18.dp)
-                .clip(RoundedCornerShape(6.dp))
-                .background(palette.card.copy(alpha = 0.55f))
-        )
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            palette.cardElevated.copy(alpha = 0.65f),
+                            palette.card.copy(alpha = 0.42f)
+                        )
+                    )
+                )
+        ) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .fillMaxWidth()
+                    .height(0.8.dp)
+                    .background(palette.accent.copy(alpha = 0.38f))
+            )
+            Box(
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .fillMaxWidth()
+                    .height(0.8.dp)
+                    .background(palette.border.copy(alpha = 0.72f))
+            )
+        }
+
+        // Textured dial graduation tick marks along right edge (and left micro notches)
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val tickSpacing = 4.5.dp.toPx()
+            val offsetMod = currentOffsetPx % tickSpacing
+            val centerY = size.height / 2f
+            var y = offsetMod
+            var tickIdx = 0
+            while (y <= size.height) {
+                val distNorm = kotlin.math.abs(y - centerY) / (size.height * 0.5f).coerceAtLeast(1f)
+                val alphaFactor = (1f - distNorm * 0.78f).coerceIn(0.15f, 1f)
+                val isCenterBand = kotlin.math.abs(y - centerY) < 4.dp.toPx()
+                val isMajor = tickIdx % 2 == 0 || isCenterBand
+                val len = if (isCenterBand) 5.5.dp.toPx() else if (isMajor) 4.dp.toPx() else 2.2.dp.toPx()
+                val tickCol = if (isCenterBand) {
+                    palette.accent.copy(alpha = 0.85f)
+                } else {
+                    palette.textMuted.copy(alpha = 0.48f * alphaFactor)
+                }
+                drawLine(
+                    color = tickCol,
+                    start = Offset(size.width - len - 1.5.dp.toPx(), y),
+                    end = Offset(size.width - 1.5.dp.toPx(), y),
+                    strokeWidth = if (isCenterBand) 1.4.dp.toPx() else 0.9.dp.toPx()
+                )
+                y += tickSpacing
+                tickIdx++
+            }
+        }
 
         Column(
             horizontalAlignment = if (alignStart) Alignment.Start else Alignment.CenterHorizontally,
@@ -539,17 +618,24 @@ private fun VerticalWheelSelector(
             modifier = Modifier
                 .fillMaxSize()
                 .offset { IntOffset(0, currentOffsetPx.roundToInt()) }
-                .padding(horizontal = horizPad)
+                .padding(start = horizPadStart, end = horizPadEnd)
         ) {
             if (count > 2 && currentOffsetPx > 2f) {
                 Text(
                     text = prevPrevText,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = palette.textMuted.copy(alpha = 0.25f),
+                    color = palette.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = textAlign,
-                    modifier = Modifier.height(itemHeightDp)
+                    modifier = Modifier
+                        .height(itemHeightDp)
+                        .graphicsLayer {
+                            scaleX = 0.82f
+                            scaleY = 0.78f
+                            rotationX = 42f
+                            alpha = 0.22f
+                        }
                 )
             }
             Text(
@@ -562,7 +648,12 @@ private fun VerticalWheelSelector(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(itemHeightDp)
-                    .alpha(0.38f)
+                    .graphicsLayer {
+                        scaleX = 0.92f
+                        scaleY = 0.88f
+                        rotationX = 24f
+                        alpha = 0.44f
+                    }
             )
             Text(
                 text = centerText,
@@ -588,30 +679,46 @@ private fun VerticalWheelSelector(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(itemHeightDp)
-                    .alpha(0.38f)
+                    .graphicsLayer {
+                        scaleX = 0.92f
+                        scaleY = 0.88f
+                        rotationX = -24f
+                        alpha = 0.44f
+                    }
             )
             if (count > 2 && currentOffsetPx < -2f) {
                 Text(
                     text = nextNextText,
                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                    color = palette.textMuted.copy(alpha = 0.25f),
+                    color = palette.textMuted,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     textAlign = textAlign,
-                    modifier = Modifier.height(itemHeightDp)
+                    modifier = Modifier
+                        .height(itemHeightDp)
+                        .graphicsLayer {
+                            scaleX = 0.82f
+                            scaleY = 0.78f
+                            rotationX = -42f
+                            alpha = 0.22f
+                        }
                 )
             }
         }
 
-        // Top & bottom soft gradient fades
+        // Top & bottom 3D cylindrical perspective shading gradients
         Box(
             modifier = Modifier
                 .align(Alignment.TopCenter)
                 .fillMaxWidth()
-                .height(13.dp)
+                .height(15.dp)
                 .background(
                     Brush.verticalGradient(
-                        listOf(surfaceColor.copy(alpha = 0.96f), Color.Transparent)
+                        listOf(
+                            surfaceColor.copy(alpha = 0.98f),
+                            surfaceColor.copy(alpha = 0.62f),
+                            Color.Transparent
+                        )
                     )
                 )
         )
@@ -619,10 +726,14 @@ private fun VerticalWheelSelector(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
                 .fillMaxWidth()
-                .height(13.dp)
+                .height(15.dp)
                 .background(
                     Brush.verticalGradient(
-                        listOf(Color.Transparent, surfaceColor.copy(alpha = 0.96f))
+                        listOf(
+                            Color.Transparent,
+                            surfaceColor.copy(alpha = 0.62f),
+                            surfaceColor.copy(alpha = 0.98f)
+                        )
                     )
                 )
         )

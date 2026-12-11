@@ -94,6 +94,7 @@ import com.example.model.SymbolMeta
 import com.example.model.Timeframe
 import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.LocalDegenColors
+import com.example.ui.theme.LocalIconPack
 import com.example.ui.theme.TimeoutYellow
 import com.example.ui.theme.WarnOrange
 import java.util.Locale
@@ -203,23 +204,24 @@ fun TopTerminalBar(
                             onOpenBoxConfig = triggerBoxConfig,
                             strings = strings
                         )
+                        val iconPack = LocalIconPack.current
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .testTag("multi_chart_toggle_button")
                                 .heightIn(min = 30.dp)
-                                .clip(RoundedCornerShape(7.dp))
+                                .clip(RoundedCornerShape(iconPack.style.cornerRadius.coerceAtMost(10.dp)))
                                 .background(if (multiChartEnabled) palette.accentDim else palette.card)
                                 .border(
                                     1.dp,
                                     if (multiChartEnabled) palette.accent else palette.border,
-                                    RoundedCornerShape(7.dp)
+                                    RoundedCornerShape(iconPack.style.cornerRadius.coerceAtMost(10.dp))
                                 )
                                 .clickable { onToggleMultiChart() }
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Rounded.ViewColumn,
+                                imageVector = iconPack.multiChart,
                                 contentDescription = strings.multiChartToggleLabel,
                                 tint = if (multiChartEnabled) palette.accent else palette.textSecondary,
                                 modifier = Modifier.size(15.dp)
@@ -231,18 +233,18 @@ fun TopTerminalBar(
                                 modifier = Modifier
                                     .testTag("ai_chart_analyst_button")
                                     .heightIn(min = 30.dp)
-                                    .clip(RoundedCornerShape(7.dp))
+                                    .clip(RoundedCornerShape(iconPack.style.cornerRadius.coerceAtMost(10.dp)))
                                     .background(if (isAiAnalystOpen) palette.accentDim else InfoBlue.copy(alpha = 0.14f))
                                     .border(
                                         1.dp,
                                         if (isAiAnalystOpen) palette.accent else InfoBlue.copy(alpha = 0.65f),
-                                        RoundedCornerShape(7.dp)
+                                        RoundedCornerShape(iconPack.style.cornerRadius.coerceAtMost(10.dp))
                                     )
                                     .clickable { onOpenAiAnalyst() }
                                     .padding(horizontal = 6.dp, vertical = 4.dp)
                             ) {
                                 Icon(
-                                    imageVector = Icons.Rounded.AutoAwesome,
+                                    imageVector = iconPack.aiSparkle,
                                     contentDescription = strings.aiAnalystEntryDesc,
                                     tint = if (isAiAnalystOpen) palette.accent else InfoBlue,
                                     modifier = Modifier.size(15.dp)
@@ -912,6 +914,7 @@ private fun MinimalChartTypePicker(
         chartType == ChartType.BASELINE ||
         chartType == ChartType.KAGI
     Box {
+        val iconPack = LocalIconPack.current
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
@@ -923,7 +926,7 @@ private fun MinimalChartTypePicker(
                 .clickable { onSetChartMenuOpen(true) }
         ) {
             Icon(
-                imageVector = if (isLineFamily) Icons.AutoMirrored.Rounded.ShowChart else Icons.Rounded.CandlestickChart,
+                imageVector = if (isLineFamily) iconPack.lineChart else iconPack.candleChart,
                 contentDescription = strings.chartTypeTitle,
                 tint = palette.accent,
                 modifier = Modifier.size(16.dp)
@@ -1212,6 +1215,7 @@ private fun TopActionIconsStrip(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -1274,7 +1278,7 @@ private fun TopActionIconsStrip(
                 .padding(horizontal = 6.dp, vertical = 5.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.FastRewind,
+                imageVector = iconPack.replay,
                 contentDescription = strings.replayTopBtnDesc,
                 tint = if (replayHighlighted) palette.accent else palette.textSecondary,
                 modifier = Modifier.size(16.dp)
@@ -1295,7 +1299,7 @@ private fun TopActionIconsStrip(
                     .padding(horizontal = 6.dp, vertical = 5.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.Save,
+                    imageVector = iconPack.save,
                     contentDescription = strings.saveSessionBtnDesc,
                     tint = palette.accent,
                     modifier = Modifier.size(16.dp)
@@ -1316,7 +1320,7 @@ private fun TopActionIconsStrip(
                 .padding(horizontal = 6.dp, vertical = 5.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.PhotoCamera,
+                imageVector = iconPack.snapshot,
                 contentDescription = strings.snapshotBtnDesc,
                 tint = palette.accent,
                 modifier = Modifier.size(16.dp)
@@ -1340,7 +1344,7 @@ private fun TopActionIconsStrip(
                     .padding(horizontal = 6.dp, vertical = 5.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.AutoAwesome,
+                    imageVector = iconPack.aiSparkle,
                     contentDescription = strings.aiAnalystEntryDesc,
                     tint = if (isAiAnalystOpen) palette.accent else InfoBlue,
                     modifier = Modifier.size(16.dp)
@@ -1369,7 +1373,7 @@ private fun TopActionIconsStrip(
                 horizontalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.NotificationsActive,
+                    imageVector = iconPack.alerts,
                     contentDescription = strings.navAlerts,
                     tint = if (activeAlertCount > 0) WarnOrange else palette.textSecondary,
                     modifier = Modifier.size(15.dp)
@@ -1400,7 +1404,7 @@ private fun TopActionIconsStrip(
                 .padding(horizontal = 6.dp, vertical = 5.dp)
         ) {
             Icon(
-                imageVector = Icons.Rounded.ViewColumn,
+                imageVector = iconPack.multiChart,
                 contentDescription = strings.multiChartToggleLabel,
                 tint = if (multiChartEnabled) palette.accent else palette.textSecondary,
                 modifier = Modifier.size(15.dp)
@@ -1423,6 +1427,7 @@ private fun ZenModeToggleButton(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -1435,7 +1440,7 @@ private fun ZenModeToggleButton(
             .padding(horizontal = 6.dp, vertical = 5.dp)
     ) {
         Icon(
-            imageVector = if (isZenMode) Icons.Rounded.FullscreenExit else Icons.Rounded.Fullscreen,
+            imageVector = if (isZenMode) iconPack.fullscreenExit else iconPack.fullscreenEnter,
             contentDescription = if (isZenMode) strings.zenModeExitDesc else strings.zenModeEnterDesc,
             tint = if (isZenMode) palette.accent else palette.textSecondary,
             modifier = Modifier.size(16.dp)

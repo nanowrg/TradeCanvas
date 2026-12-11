@@ -135,7 +135,13 @@ data class AppPrefs(
     val secondaryProviderId: String = ExchangeId.BITGET_FUTURES.id,
     val secondarySymbol: String = "ETHUSDT",
     val secondaryTimeframe: Timeframe = Timeframe.H1,
-    val activeWatchlistGroupId: String = "list_crypto"
+    val activeWatchlistGroupId: String = "list_crypto",
+    // Custom Palette, Typography, Icon Pack & Configurable Autosave
+    val textColorHex: Long = 0L,
+    val fontFamilyId: String = "DEFAULT",
+    val iconPackId: String = "MATERIAL_EXPRESSIVE",
+    val autoSaveIntervalMinutes: Int = 15,
+    val lastAutoSavedAtMs: Long = 0L
 ) {
     val resolvedMagnetMode: MagnetMode
         get() = if (!crosshairMagnet) MagnetMode.OFF else MagnetMode.fromCode(magnetMode)
@@ -213,6 +219,11 @@ class PreferencesStore(private val context: Context) {
         val SECONDARY_SYMBOL = stringPreferencesKey("secondary_symbol")
         val SECONDARY_TIMEFRAME = stringPreferencesKey("secondary_timeframe")
         val ACTIVE_WATCHLIST_GROUP_ID = stringPreferencesKey("active_watchlist_group_id")
+        val TEXT_COLOR = longPreferencesKey("text_color")
+        val FONT_FAMILY_ID = stringPreferencesKey("font_family_id")
+        val ICON_PACK_ID = stringPreferencesKey("icon_pack_id")
+        val AUTO_SAVE_INTERVAL_MINUTES = intPreferencesKey("auto_save_interval_minutes")
+        val LAST_AUTO_SAVED_AT_MS = longPreferencesKey("last_auto_saved_at_ms")
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -292,7 +303,14 @@ class PreferencesStore(private val context: Context) {
             secondaryProviderId = p[Keys.SECONDARY_PROVIDER_ID] ?: normalizedProvider,
             secondarySymbol = p[Keys.SECONDARY_SYMBOL] ?: "ETHUSDT",
             secondaryTimeframe = Timeframe.fromCode(p[Keys.SECONDARY_TIMEFRAME] ?: Timeframe.H1.code),
-            activeWatchlistGroupId = p[Keys.ACTIVE_WATCHLIST_GROUP_ID] ?: "list_crypto"
+            activeWatchlistGroupId = p[Keys.ACTIVE_WATCHLIST_GROUP_ID] ?: "list_crypto",
+            textColorHex = p[Keys.TEXT_COLOR] ?: 0L,
+            fontFamilyId = p[Keys.FONT_FAMILY_ID] ?: "DEFAULT",
+            iconPackId = p[Keys.ICON_PACK_ID] ?: "MATERIAL_EXPRESSIVE",
+            autoSaveIntervalMinutes = (p[Keys.AUTO_SAVE_INTERVAL_MINUTES] ?: 15).let {
+                if (it in listOf(0, 1, 5, 15, 30)) it else 15
+            },
+            lastAutoSavedAtMs = p[Keys.LAST_AUTO_SAVED_AT_MS] ?: 0L
         )
     }
 
@@ -489,6 +507,13 @@ class PreferencesStore(private val context: Context) {
             it[Keys.SECONDARY_SYMBOL] = currentPrefs.secondarySymbol
             it[Keys.SECONDARY_TIMEFRAME] = currentPrefs.secondaryTimeframe.code
             it[Keys.ACTIVE_WATCHLIST_GROUP_ID] = currentPrefs.activeWatchlistGroupId
+            it[Keys.TEXT_COLOR] = currentPrefs.textColorHex
+            it[Keys.FONT_FAMILY_ID] = currentPrefs.fontFamilyId
+            it[Keys.ICON_PACK_ID] = currentPrefs.iconPackId
+            it[Keys.AUTO_SAVE_INTERVAL_MINUTES] = currentPrefs.autoSaveIntervalMinutes
+            if (currentPrefs.lastAutoSavedAtMs > 0L) {
+                it[Keys.LAST_AUTO_SAVED_AT_MS] = currentPrefs.lastAutoSavedAtMs
+            }
         }
     }
 
@@ -529,6 +554,7 @@ class PreferencesStore(private val context: Context) {
             it[Keys.CHART_BG_COLOR] = bgHex
             it[Keys.CHART_SURFACE_COLOR] = surfaceHex
             it[Keys.GRID_COLOR] = gridHex
+            it[Keys.TEXT_COLOR] = 0L
             if (bullHex != null) it[Keys.BULL_COLOR] = bullHex
             if (bearHex != null) it[Keys.BEAR_COLOR] = bearHex
         }
@@ -539,7 +565,10 @@ class PreferencesStore(private val context: Context) {
         accentHex: Long? = null,
         bgHex: Long? = null,
         surfaceHex: Long? = null,
-        gridHex: Long? = null
+        gridHex: Long? = null,
+        bullHex: Long? = null,
+        bearHex: Long? = null,
+        textHex: Long? = null
     ) {
         context.dataStore.edit {
             it[Keys.THEME_PRESET_ID] = "CUSTOM"
@@ -548,7 +577,27 @@ class PreferencesStore(private val context: Context) {
             if (bgHex != null) it[Keys.CHART_BG_COLOR] = bgHex
             if (surfaceHex != null) it[Keys.CHART_SURFACE_COLOR] = surfaceHex
             if (gridHex != null) it[Keys.GRID_COLOR] = gridHex
+            if (bullHex != null) it[Keys.BULL_COLOR] = bullHex
+            if (bearHex != null) it[Keys.BEAR_COLOR] = bearHex
+            if (textHex != null) it[Keys.TEXT_COLOR] = textHex
         }
+    }
+
+    suspend fun setFontFamilyId(fontId: String) {
+        context.dataStore.edit { it[Keys.FONT_FAMILY_ID] = fontId }
+    }
+
+    suspend fun setIconPackId(packId: String) {
+        context.dataStore.edit { it[Keys.ICON_PACK_ID] = packId }
+    }
+
+    suspend fun setAutoSaveIntervalMinutes(minutes: Int) {
+        val safe = if (minutes in listOf(0, 1, 5, 15, 30)) minutes else 15
+        context.dataStore.edit { it[Keys.AUTO_SAVE_INTERVAL_MINUTES] = safe }
+    }
+
+    suspend fun setLastAutoSavedAtMs(timestampMs: Long) {
+        context.dataStore.edit { it[Keys.LAST_AUTO_SAVED_AT_MS] = timestampMs }
     }
 
     suspend fun resetChartVisualDefaults(
@@ -568,6 +617,7 @@ class PreferencesStore(private val context: Context) {
             it[Keys.CHART_BG_COLOR] = bgHex
             it[Keys.CHART_SURFACE_COLOR] = surfaceHex
             it[Keys.GRID_COLOR] = gridHex
+            it[Keys.TEXT_COLOR] = 0L
             it[Keys.BULL_COLOR] = bullHex
             it[Keys.BEAR_COLOR] = bearHex
             it[Keys.SHOW_GRID] = true
@@ -730,6 +780,10 @@ class PreferencesStore(private val context: Context) {
             it[Keys.SECONDARY_SYMBOL] = restored.secondarySymbol
             it[Keys.SECONDARY_TIMEFRAME] = restored.secondaryTimeframe.code
             it[Keys.ACTIVE_WATCHLIST_GROUP_ID] = restored.activeWatchlistGroupId
+            it[Keys.TEXT_COLOR] = restored.textColorHex
+            it[Keys.FONT_FAMILY_ID] = restored.fontFamilyId
+            it[Keys.ICON_PACK_ID] = restored.iconPackId
+            it[Keys.AUTO_SAVE_INTERVAL_MINUTES] = restored.autoSaveIntervalMinutes
         }
     }
 

@@ -730,6 +730,39 @@ sealed interface AppStrings {
     val telegramStatusInactive: String
     val telegramWebhookOptionalHint: String
     val cancelLabel: String
+    // Restructured Full-Screen Settings, Custom Palette Editor, Icon Packs, Typography & Autosave
+    val settingsSectionAppearance: String
+    val settingsSectionTypographyIcons: String
+    val settingsSectionChartScales: String
+    val settingsSectionApisData: String
+    val settingsSectionAlertsTelegram: String
+    val settingsSectionAutosaveBackup: String
+    val settingsSectionCredits: String
+    val settingsViewAllTabs: String
+    val settingsViewVisualTab: String
+    val paletteEditorTitle: String
+    val paletteEditorSub: String
+    val paletteSyncedBadge: String
+    val paletteRoleBg: String
+    val paletteRoleBull: String
+    val paletteRoleBear: String
+    val paletteRoleGrid: String
+    val paletteRoleText: String
+    val paletteRoleAccent: String
+    val paletteLightnessLabel: String
+    val paletteSaturationLabel: String
+    val paletteAutoTextBtn: String
+    val paletteApplyBtn: String
+    val iconPackTitle: String
+    val iconPackSub: String
+    val fontSelectorTitle: String
+    val fontSelectorSub: String
+    val autosaveTitle: String
+    val autosaveSub: String
+    val autosaveOffLabel: String
+    val autosaveLastSavedLabel: String
+    val autosaveNeverLabel: String
+    val autosaveManualBtn: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1408,6 +1441,38 @@ object SpanishStrings : AppStrings {
     override val telegramStatusInactive = "Inactivo"
     override val telegramWebhookOptionalHint = "Opcional: Webhook HTTPS personalizado"
     override val cancelLabel = "Cancelar"
+    override val settingsSectionAppearance = "Apariencia y Tema"
+    override val settingsSectionTypographyIcons = "Tipografía e Íconos"
+    override val settingsSectionChartScales = "Gráfico y Escalas"
+    override val settingsSectionApisData = "APIs y Datos"
+    override val settingsSectionAlertsTelegram = "Alertas y Telegram"
+    override val settingsSectionAutosaveBackup = "Guardado y Respaldo"
+    override val settingsSectionCredits = "Créditos"
+    override val settingsViewAllTabs = "Todo"
+    override val settingsViewVisualTab = "Estilo y Gráfico"
+    override val paletteEditorTitle = "Editor de Paleta Personalizada"
+    override val paletteEditorSub = "Rueda HSL, Hex y sincronización global de la app"
+    override val paletteSyncedBadge = "UI Sincronizada"
+    override val paletteRoleBg = "Fondo"
+    override val paletteRoleBull = "Vela +"
+    override val paletteRoleBear = "Vela -"
+    override val paletteRoleGrid = "Cuadrícula"
+    override val paletteRoleText = "Textos"
+    override val paletteRoleAccent = "Acento"
+    override val paletteLightnessLabel = "Luminosidad"
+    override val paletteSaturationLabel = "Saturación"
+    override val paletteAutoTextBtn = "Texto Auto"
+    override val paletteApplyBtn = "Aplicar Paleta"
+    override val iconPackTitle = "Paquete de Íconos"
+    override val iconPackSub = "Cambia la iconografía de toda la app en tiempo real"
+    override val fontSelectorTitle = "Tipografía (Google Fonts)"
+    override val fontSelectorSub = "13 fuentes locales seleccionables en tiempo real"
+    override val autosaveTitle = "Autoguardado Local"
+    override val autosaveSub = "Guarda dibujos, indicadores, paletas y listas en segundo plano"
+    override val autosaveOffLabel = "Desactivado"
+    override val autosaveLastSavedLabel = "Último guardado"
+    override val autosaveNeverLabel = "Aún no guardado"
+    override val autosaveManualBtn = "Guardar ahora"
 }
 
 object EnglishStrings : AppStrings {
@@ -2086,6 +2151,38 @@ object EnglishStrings : AppStrings {
     override val telegramStatusInactive = "Inactive"
     override val telegramWebhookOptionalHint = "Optional: Custom HTTPS Webhook"
     override val cancelLabel = "Cancel"
+    override val settingsSectionAppearance = "Appearance & Theme"
+    override val settingsSectionTypographyIcons = "Typography & Icons"
+    override val settingsSectionChartScales = "Chart & Scales"
+    override val settingsSectionApisData = "APIs & Data"
+    override val settingsSectionAlertsTelegram = "Alerts & Telegram"
+    override val settingsSectionAutosaveBackup = "Autosave & Backup"
+    override val settingsSectionCredits = "Credits"
+    override val settingsViewAllTabs = "All"
+    override val settingsViewVisualTab = "Style & Chart"
+    override val paletteEditorTitle = "Custom Palette Editor"
+    override val paletteEditorSub = "HSL color wheel, Hex & global app UI tint sync"
+    override val paletteSyncedBadge = "Synced UI"
+    override val paletteRoleBg = "Background"
+    override val paletteRoleBull = "Bull"
+    override val paletteRoleBear = "Bear"
+    override val paletteRoleGrid = "Grid"
+    override val paletteRoleText = "Text"
+    override val paletteRoleAccent = "Accent"
+    override val paletteLightnessLabel = "Lightness"
+    override val paletteSaturationLabel = "Saturation"
+    override val paletteAutoTextBtn = "Auto Text"
+    override val paletteApplyBtn = "Apply Palette"
+    override val iconPackTitle = "Icon Pack"
+    override val iconPackSub = "Switch app-wide iconography in real time"
+    override val fontSelectorTitle = "Typography (Google Fonts)"
+    override val fontSelectorSub = "13 selectable fonts applied in real time"
+    override val autosaveTitle = "Local Autosave"
+    override val autosaveSub = "Automatically saves drawings, indicators, palettes & watchlists"
+    override val autosaveOffLabel = "Off"
+    override val autosaveLastSavedLabel = "Last saved"
+    override val autosaveNeverLabel = "Not saved yet"
+    override val autosaveManualBtn = "Save now"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

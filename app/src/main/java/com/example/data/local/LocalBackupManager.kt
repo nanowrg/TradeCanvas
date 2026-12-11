@@ -82,7 +82,11 @@ object LocalBackupManager {
             "syncDrawingsBySymbol" to prefs.syncDrawingsBySymbol,
             "secondaryProviderId" to prefs.secondaryProviderId,
             "secondarySymbol" to prefs.secondarySymbol,
-            "secondaryTimeframe" to prefs.secondaryTimeframe.code
+            "secondaryTimeframe" to prefs.secondaryTimeframe.code,
+            "textColorHex" to prefs.textColorHex,
+            "fontFamilyId" to prefs.fontFamilyId,
+            "iconPackId" to prefs.iconPackId,
+            "autoSaveIntervalMinutes" to prefs.autoSaveIntervalMinutes
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -273,7 +277,13 @@ object LocalBackupManager {
                     syncDrawingsBySymbol = pObj.optBoolean("syncDrawingsBySymbol", fallbackPrefs.syncDrawingsBySymbol),
                     secondaryProviderId = pObj.optString("secondaryProviderId", fallbackPrefs.secondaryProviderId),
                     secondarySymbol = pObj.optString("secondarySymbol", fallbackPrefs.secondarySymbol),
-                    secondaryTimeframe = Timeframe.fromCode(pObj.optString("secondaryTimeframe", fallbackPrefs.secondaryTimeframe.code))
+                    secondaryTimeframe = Timeframe.fromCode(pObj.optString("secondaryTimeframe", fallbackPrefs.secondaryTimeframe.code)),
+                    textColorHex = pObj.optLong("textColorHex", fallbackPrefs.textColorHex),
+                    fontFamilyId = pObj.optString("fontFamilyId", fallbackPrefs.fontFamilyId),
+                    iconPackId = pObj.optString("iconPackId", fallbackPrefs.iconPackId),
+                    autoSaveIntervalMinutes = pObj.optInt("autoSaveIntervalMinutes", fallbackPrefs.autoSaveIntervalMinutes).let {
+                        if (it in listOf(0, 1, 5, 15, 30)) it else fallbackPrefs.autoSaveIntervalMinutes
+                    }
                 )
             } else fallbackPrefs
 

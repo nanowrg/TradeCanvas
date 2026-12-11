@@ -74,6 +74,10 @@ import com.example.ui.chart.PriceScaleMode
 import com.example.ui.chart.TemplateJsonCodec
 import com.example.ui.theme.DegenThemePresets
 import com.example.ui.theme.ThemePresetSpec
+import com.example.ui.theme.deriveGridHexFromBg
+import com.example.ui.theme.deriveSurfaceHexFromBg
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
@@ -593,6 +597,21 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             }.distinctUntilChanged().collectLatest { enabledIds ->
                 loadCatalogForSet(enabledIds, forceRefresh = false)
             }
+        }
+
+        // Configurable periodic background local autosave
+        viewModelScope.launch {
+            prefsStore.prefsFlow
+                .map { it.autoSaveIntervalMinutes }
+                .distinctUntilChanged()
+                .collectLatest { intervalMinutes ->
+                    if (intervalMinutes <= 0) return@collectLatest
+                    val intervalMs = intervalMinutes * 60_000L
+                    while (isActive) {
+                        delay(intervalMs)
+                        performLocalSessionSave(showToast = false)
+                    }
+                }
         }
     }
 
@@ -3671,9 +3690,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setChartBgColor(hex: Long) {
-        val isLightBg = hex in DegenThemePresets.chartBgLightSwatches
-        val surfaceHex = if (isLightBg) 0xFFFFFFFFL else 0xFF1E222DL
-        val gridHex = if (isLightBg) 0xFFE2E8F0L else 0xFF1B202EL
+        val isLightBg = Color(hex).luminance() > 0.50f
+        val surfaceHex = deriveSurfaceHexFromBg(hex)
+        val gridHex = deriveGridHexFromBg(hex)
         _uiState.update {
             it.copy(
                 prefs = it.prefs.copy(
@@ -3696,6 +3715,77 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun applyCustomPalette(
+        accentHex: Long,
+        bgHex: Long,
+        gridHex: Long,
+        bullHex: Long,
+        bearHex: Long,
+        textHex: Long
+    ) {
+        val isDark = Color(bgHex).luminance() <= 0.50f
+        val surfaceHex = deriveSurfaceHexFromBg(bgHex)
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(
+                    themePresetId = "CUSTOM",
+                    isDarkMode = isDark,
+                    accentColorHex = accentHex,
+                    chartBgColorHex = bgHex,
+                    chartSurfaceColorHex = surfaceHex,
+                    gridColorHex = gridHex,
+                    bullCandleColorHex = bullHex,
+                    bearCandleColorHex = bearHex,
+                    textColorHex = textHex
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.setCustomThemeColors(
+                isDarkMode = isDark,
+                accentHex = accentHex,
+                bgHex = bgHex,
+                surfaceHex = surfaceHex,
+                gridHex = gridHex,
+                bullHex = bullHex,
+                bearHex = bearHex,
+                textHex = textHex
+            )
+        }
+    }
+
+    fun setFontFamily(fontId: String) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(fontFamilyId = fontId),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setFontFamilyId(fontId) }
+    }
+
+    fun setIconPack(packId: String) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(iconPackId = packId),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setIconPackId(packId) }
+    }
+
+    fun setAutoSaveIntervalMinutes(minutes: Int) {
+        val safe = if (minutes in listOf(0, 1, 5, 15, 30)) minutes else 15
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(autoSaveIntervalMinutes = safe),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setAutoSaveIntervalMinutes(safe) }
+    }
+
     fun resetChartVisualDefaults() {
         val def = DegenThemePresets.presets.first()
         val msg = com.example.i18n.stringsFor(_uiState.value.prefs.language).settingsChartDefaultsResetMsg
@@ -3708,6 +3798,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     chartBgColorHex = def.bgHex,
                     chartSurfaceColorHex = def.surfaceHex,
                     gridColorHex = def.gridHex,
+                    textColorHex = 0L,
                     bullCandleColorHex = def.bullHex,
                     bearCandleColorHex = def.bearHex,
                     showGrid = true,
@@ -3746,59 +3837,67 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun saveLocalSession() {
+        viewModelScope.launch {
+            performLocalSessionSave(showToast = true)
+        }
+    }
+
+    internal suspend fun performLocalSessionSave(showToast: Boolean): Boolean = withContext(Dispatchers.IO) {
         val state = _uiState.value
         val vpFraction = _viewportState.value.subpaneHeightFraction
+        val nowMs = System.currentTimeMillis()
         val prefsSnapshot = state.prefs.copy(
             hiddenIndicatorIds = state.hiddenIndicatorIds,
             subpaneOrder = state.subpaneOrder,
-            subpaneHeightFraction = vpFraction
+            subpaneHeightFraction = vpFraction,
+            lastAutoSavedAtMs = nowMs
         )
-        viewModelScope.launch(Dispatchers.IO) {
-            val scripts = runCatching { db.pineScriptDao().getAll() }.getOrDefault(pineScripts.value)
-            val wl = runCatching { db.watchlistDao().getAll() }.getOrDefault(watchlist.value)
-            val providers = runCatching { db.customProviderDao().getAll() }.getOrDefault(customProviders.value)
-            val rules = runCatching { db.alertDao().getAllRules() }.getOrDefault(alertRules.value)
-            val draws = runCatching { db.drawingDao().getAll() }.getOrDefault(currentDrawings.value)
-            val fileSaved = runCatching {
-                val json = LocalBackupManager.exportToJson(
-                    prefs = prefsSnapshot,
-                    pineScripts = scripts,
-                    watchlist = wl,
-                    customProviders = providers,
-                    alertRules = rules,
-                    drawings = draws
-                )
-                val filesDir = getApplication<Application>().filesDir
-                if (!filesDir.exists()) filesDir.mkdirs()
-                val sessionFile = java.io.File(filesDir, "degenview_local_session.json")
-                val tmpFile = java.io.File(filesDir, "degenview_local_session.json.tmp")
-                tmpFile.writeText(json)
-                if (!tmpFile.renameTo(sessionFile)) {
-                    sessionFile.writeText(json)
-                    tmpFile.delete()
-                }
-                true
-            }.getOrDefault(false)
-            prefsWriteMutex.withLock {
-                runCatching {
-                    prefsStore.saveSessionState(
-                        hiddenIndicatorIds = state.hiddenIndicatorIds,
-                        subpaneOrder = state.subpaneOrder,
-                        subpaneHeightFraction = vpFraction,
-                        currentPrefs = prefsSnapshot
-                    )
-                }
+        val scripts = runCatching { db.pineScriptDao().getAll() }.getOrDefault(pineScripts.value)
+        val wl = runCatching { db.watchlistDao().getAll() }.getOrDefault(watchlist.value)
+        val providers = runCatching { db.customProviderDao().getAll() }.getOrDefault(customProviders.value)
+        val rules = runCatching { db.alertDao().getAllRules() }.getOrDefault(alertRules.value)
+        val draws = runCatching { db.drawingDao().getAll() }.getOrDefault(currentDrawings.value)
+        val fileSaved = runCatching {
+            val json = LocalBackupManager.exportToJson(
+                prefs = prefsSnapshot,
+                pineScripts = scripts,
+                watchlist = wl,
+                customProviders = providers,
+                alertRules = rules,
+                drawings = draws
+            )
+            val filesDir = getApplication<Application>().filesDir
+            if (!filesDir.exists()) filesDir.mkdirs()
+            val sessionFile = java.io.File(filesDir, "degenview_local_session.json")
+            val tmpFile = java.io.File(filesDir, "degenview_local_session.json.tmp")
+            tmpFile.writeText(json)
+            if (!tmpFile.renameTo(sessionFile)) {
+                sessionFile.writeText(json)
+                tmpFile.delete()
             }
-            if (fileSaved) {
-                val msg = com.example.i18n.stringsFor(prefsSnapshot.language).sessionSavedMsg
-                _uiState.update {
-                    it.copy(
-                        hasUnsavedSessionChanges = false,
-                        toastMessage = msg
-                    )
-                }
+            true
+        }.getOrDefault(false)
+        prefsWriteMutex.withLock {
+            runCatching {
+                prefsStore.saveSessionState(
+                    hiddenIndicatorIds = state.hiddenIndicatorIds,
+                    subpaneOrder = state.subpaneOrder,
+                    subpaneHeightFraction = vpFraction,
+                    currentPrefs = prefsSnapshot
+                )
             }
         }
+        if (fileSaved) {
+            val msg = if (showToast) com.example.i18n.stringsFor(prefsSnapshot.language).sessionSavedMsg else null
+            _uiState.update {
+                it.copy(
+                    prefs = it.prefs.copy(lastAutoSavedAtMs = nowMs),
+                    hasUnsavedSessionChanges = false,
+                    toastMessage = msg ?: it.toastMessage
+                )
+            }
+        }
+        fileSaved
     }
 
     fun setProviderHidden(providerId: String, hidden: Boolean) {

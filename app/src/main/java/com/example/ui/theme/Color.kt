@@ -1,7 +1,10 @@
 package com.example.ui.theme
 
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
+import androidx.core.graphics.ColorUtils
 
 val NordVoid = Color(0xFF131722)
 val NordSurface = Color(0xFF1E222D)
@@ -110,6 +113,39 @@ object DegenThemePresets {
     )
 }
 
+private fun Color.shiftHsl(
+    lightnessDelta: Float,
+    maxSat: Float = 0.55f
+): Color {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(toArgb(), hsl)
+    hsl[1] = hsl[1].coerceAtMost(maxSat)
+    hsl[2] = (hsl[2] + lightnessDelta).coerceIn(0.02f, 0.98f)
+    return Color(ColorUtils.HSLToColor(hsl))
+}
+
+fun deriveSurfaceHexFromBg(bgHex: Long): Long {
+    val bg = Color(bgHex)
+    val isDark = bg.luminance() < 0.45f
+    val derived = if (isDark) {
+        bg.shiftHsl(+0.048f, maxSat = 0.52f)
+    } else {
+        lerp(bg, Color.White, 0.72f)
+    }
+    return derived.toArgb().toLong() and 0xFFFFFFFFL
+}
+
+fun deriveGridHexFromBg(bgHex: Long): Long {
+    val bg = Color(bgHex)
+    val isDark = bg.luminance() < 0.45f
+    val derived = if (isDark) {
+        bg.shiftHsl(+0.068f, maxSat = 0.46f)
+    } else {
+        bg.shiftHsl(-0.075f, maxSat = 0.36f)
+    }
+    return derived.toArgb().toLong() and 0xFFFFFFFFL
+}
+
 data class DegenPalette(
     val isDark: Boolean,
     val bgVoid: Color,
@@ -135,50 +171,86 @@ data class DegenPalette(
             surfaceHex: Long,
             gridHex: Long,
             bullHex: Long,
-            bearHex: Long
+            bearHex: Long,
+            textPrimaryHex: Long = 0L
         ): DegenPalette {
             val bg = Color(bgHex)
-            val effectiveDark = if (bg.luminance() > 0.55f) false else if (bg.luminance() < 0.25f) true else isDarkMode
+            val lum = bg.luminance()
+            val effectiveDark = if (lum > 0.52f) false else if (lum < 0.35f) true else isDarkMode
             val accent = Color(accentHex)
             val onAccent = if (accent.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
-            val surface = Color(surfaceHex)
-            return if (effectiveDark) {
-                DegenPalette(
-                    isDark = true,
-                    bgVoid = bg,
-                    surface = surface,
-                    card = Color(0xFF252A38),
-                    cardElevated = Color(0xFF2D3344),
-                    border = Color(0xFF333A4D),
-                    accent = accent,
-                    accentDim = accent.copy(alpha = 0.20f),
-                    onAccent = onAccent,
-                    textPrimary = Color(0xFFE8ECF4),
-                    textSecondary = Color(0xFF9BA4B8),
-                    textMuted = Color(0xFF6B7488),
-                    gridLine = Color(gridHex),
-                    bull = Color(bullHex),
-                    bear = Color(bearHex)
-                )
+
+            // Synchronized global UI tinting derived directly from active chart background hue & luminance
+            val derivedSurface = Color(deriveSurfaceHexFromBg(bgHex))
+            val providedSurface = Color(surfaceHex)
+            val surface = if (surfaceHex == 0L) {
+                derivedSurface
             } else {
-                DegenPalette(
-                    isDark = false,
-                    bgVoid = bg,
-                    surface = surface,
-                    card = Color(0xFFE9EEF5),
-                    cardElevated = Color(0xFFDCE4EF),
-                    border = Color(0xFFCBD5E1),
-                    accent = accent,
-                    accentDim = accent.copy(alpha = 0.16f),
-                    onAccent = onAccent,
-                    textPrimary = Color(0xFF0F172A),
-                    textSecondary = Color(0xFF475569),
-                    textMuted = Color(0xFF64748B),
-                    gridLine = Color(gridHex),
-                    bull = Color(bullHex),
-                    bear = Color(bearHex)
-                )
+                // Blend provided surface subtly toward derived bg tint so UI chrome always stays unified
+                lerp(providedSurface, derivedSurface, 0.45f)
             }
+
+            val card = if (effectiveDark) {
+                lerp(bg.shiftHsl(+0.088f, maxSat = 0.48f), surface.shiftHsl(+0.042f, maxSat = 0.48f), 0.5f)
+            } else {
+                bg.shiftHsl(-0.050f, maxSat = 0.32f)
+            }
+
+            val cardElevated = if (effectiveDark) {
+                card.shiftHsl(+0.046f, maxSat = 0.44f)
+            } else {
+                bg.shiftHsl(-0.095f, maxSat = 0.30f)
+            }
+
+            val border = if (effectiveDark) {
+                card.shiftHsl(+0.090f, maxSat = 0.38f)
+            } else {
+                bg.shiftHsl(-0.155f, maxSat = 0.28f)
+            }
+
+            val baseTextPrimary = if (textPrimaryHex != 0L) {
+                Color(textPrimaryHex)
+            } else if (effectiveDark) {
+                lerp(Color(0xFFEAF0FA), bg.shiftHsl(+0.78f, maxSat = 0.18f), 0.35f)
+            } else {
+                lerp(Color(0xFF0F172A), bg.shiftHsl(-0.78f, maxSat = 0.25f), 0.22f)
+            }
+
+            val textSecondary = if (textPrimaryHex != 0L) {
+                lerp(baseTextPrimary, bg, 0.34f)
+            } else if (effectiveDark) {
+                lerp(baseTextPrimary, bg.shiftHsl(+0.42f, maxSat = 0.22f), 0.52f)
+            } else {
+                lerp(baseTextPrimary, bg.shiftHsl(-0.36f, maxSat = 0.22f), 0.42f)
+            }
+
+            val textMuted = if (textPrimaryHex != 0L) {
+                lerp(baseTextPrimary, bg, 0.56f)
+            } else if (effectiveDark) {
+                lerp(textSecondary, bg, 0.42f)
+            } else {
+                lerp(textSecondary, bg, 0.34f)
+            }
+
+            val resolvedGrid = if (gridHex == 0L) Color(deriveGridHexFromBg(bgHex)) else Color(gridHex)
+
+            return DegenPalette(
+                isDark = effectiveDark,
+                bgVoid = bg,
+                surface = surface,
+                card = card,
+                cardElevated = cardElevated,
+                border = border,
+                accent = accent,
+                accentDim = accent.copy(alpha = if (effectiveDark) 0.20f else 0.16f),
+                onAccent = onAccent,
+                textPrimary = baseTextPrimary,
+                textSecondary = textSecondary,
+                textMuted = textMuted,
+                gridLine = resolvedGrid,
+                bull = Color(bullHex),
+                bear = Color(bearHex)
+            )
         }
     }
 }
