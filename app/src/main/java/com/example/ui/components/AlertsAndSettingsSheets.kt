@@ -108,6 +108,8 @@ import com.example.data.local.AppPrefs
 import com.example.data.local.CustomProviderEntity
 import com.example.data.network.ProviderCatalog
 import com.example.data.repository.AlertDispatcher
+import com.example.data.repository.TelegramTestResult
+import com.example.data.security.TelegramConfigState
 import com.example.ui.chart.DrawingToolType
 import com.example.ui.chart.MagnetMode
 import com.example.engine.pine.IndicatorRenderModel
@@ -153,7 +155,14 @@ fun AlertsSheet(
     onSetAlertVibrate: (Boolean) -> Unit = {},
     onCloneRule: (AlertRuleEntity) -> Unit = {},
     onToggleAllRules: (Boolean) -> Unit = {},
-    onClearPausedRules: () -> Unit = {}
+    onClearPausedRules: () -> Unit = {},
+    telegramConfig: TelegramConfigState = TelegramConfigState(),
+    isTestingTelegram: Boolean = false,
+    telegramTestResult: TelegramTestResult? = null,
+    onSaveTelegramConfig: (rawToken: String?, rawChatId: String, enabled: Boolean) -> Boolean = { _, _, _ -> false },
+    onSetTelegramEnabled: (Boolean) -> Unit = {},
+    onClearTelegramConfig: () -> Unit = {},
+    onTestTelegramConnection: (draftToken: String?, draftChatId: String?) -> Unit = { _, _ -> }
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -790,6 +799,17 @@ fun AlertsSheet(
                         HorizontalDivider(color = palette.border)
                     }
                 }
+                item(key = "telegram_integration_item") {
+                    TelegramIntegrationCard(
+                        config = telegramConfig,
+                        isTesting = isTestingTelegram,
+                        testResult = telegramTestResult,
+                        onSaveConfig = onSaveTelegramConfig,
+                        onSetEnabled = onSetTelegramEnabled,
+                        onClearConfig = onClearTelegramConfig,
+                        onTestConnection = onTestTelegramConnection
+                    )
+                }
                 items(displayedRules, key = { "rule_${it.id}" }) { r ->
                     val isInd = AlertDispatcher.isIndicatorCondition(r.conditionType)
                     val isDraw = AlertDispatcher.isDrawingCondition(r.conditionType)
@@ -1134,7 +1154,15 @@ fun SettingsSheet(
     hasActiveGeminiKey: Boolean = false,
     geminiKeyMask: String = "",
     onSaveGeminiKey: (String) -> Boolean = { false },
-    onDeleteGeminiKey: () -> Unit = {}
+    onDeleteGeminiKey: () -> Unit = {},
+    // Telegram Bot API & Chat integration
+    telegramConfig: TelegramConfigState = TelegramConfigState(),
+    isTestingTelegram: Boolean = false,
+    telegramTestResult: TelegramTestResult? = null,
+    onSaveTelegramConfig: (rawToken: String?, rawChatId: String, enabled: Boolean) -> Boolean = { _, _, _ -> false },
+    onSetTelegramEnabled: (Boolean) -> Unit = {},
+    onClearTelegramConfig: () -> Unit = {},
+    onTestTelegramConnection: (draftToken: String?, draftChatId: String?) -> Unit = { _, _ -> }
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -1754,6 +1782,19 @@ fun SettingsSheet(
                                 }
                             }
                         }
+                    }
+
+                    if (matches(strings.telegramSectionTitle, "telegram", "bot", "token", "chat id", "alerta", "alert")) {
+                        renderedCount++
+                        TelegramIntegrationCard(
+                            config = telegramConfig,
+                            isTesting = isTestingTelegram,
+                            testResult = telegramTestResult,
+                            onSaveConfig = onSaveTelegramConfig,
+                            onSetEnabled = onSetTelegramEnabled,
+                            onClearConfig = onClearTelegramConfig,
+                            onTestConnection = onTestTelegramConnection
+                        )
                     }
 
                     if (matches(strings.cachedBarsStats, strings.clearCacheBtn, "cache", "caché")) {

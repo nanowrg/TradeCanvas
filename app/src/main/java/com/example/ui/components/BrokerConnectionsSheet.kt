@@ -941,7 +941,7 @@ private fun CustomApiBuilderTab(
             modifier = Modifier.horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            listOf(AssetClass.CRYPTO, AssetClass.GOLD, AssetClass.INDEX, AssetClass.STOCK).forEach { cls ->
+            listOf(AssetClass.CRYPTO, AssetClass.GOLD, AssetClass.INDEX, AssetClass.FOREX, AssetClass.STOCK).forEach { cls ->
                 val sel = assetClass == cls.name
                 FilterChip(
                     selected = sel,

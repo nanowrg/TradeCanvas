@@ -26,15 +26,26 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
+import okhttp3.OkHttpClient
 import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.Locale
 
+data class TelegramTestResult(
+    val ok: Boolean,
+    val message: String,
+    val httpCode: Int? = null
+)
+
 class AlertDispatcher(
     private val context: Context,
-    private val alertDao: AlertDao
+    private val alertDao: AlertDao,
+    private val httpClientOverride: OkHttpClient? = null
 ) {
+    private val rulesClient: OkHttpClient
+        get() = httpClientOverride ?: NetworkClient.httpClient
+
     val rules: Flow<List<AlertRuleEntity>> = alertDao.observeRules()
     val events: Flow<List<AlertEventEntity>> = alertDao.observeEvents()
 
@@ -138,7 +149,11 @@ class AlertDispatcher(
         currentPrice: Double,
         webhookUrl: String,
         soundEnabled: Boolean = true,
-        vibrateEnabled: Boolean = true
+        vibrateEnabled: Boolean = true,
+        timeframeLabel: String = "5m",
+        telegramBotToken: String = "",
+        telegramChatId: String = "",
+        telegramApiBaseUrl: String = TELEGRAM_API_BASE
     ): AlertEventEntity? = withContext(Dispatchers.IO) {
         if (prevPrice == null || prevPrice <= 0.0 || currentPrice <= 0.0) return@withContext null
         val enabled = alertDao.getEnabledRules()
@@ -155,8 +170,23 @@ class AlertDispatcher(
             val threshold = rule.thresholdPrice ?: continue
             if (evaluatePriceCrossing(rule.conditionType, prevPrice, currentPrice, threshold)) {
                 val title = "$symbol Price Alert"
-                val msg = "${rule.conditionType} $threshold (Last: $currentPrice)"
-                latestEvent = dispatchAlert(symbol, providerShortName, title, msg, webhookUrl, soundEnabled, vibrateEnabled)
+                val conditionDesc = "${rule.conditionType} ${String.format(Locale.US, "%.4f", threshold).trimEnd('0').trimEnd('.')}"
+                val msg = "$conditionDesc (Last: $currentPrice)"
+                latestEvent = dispatchAlert(
+                    symbol = symbol,
+                    exchangeName = providerShortName,
+                    title = title,
+                    message = msg,
+                    webhookUrl = webhookUrl,
+                    soundEnabled = soundEnabled,
+                    vibrateEnabled = vibrateEnabled,
+                    timeframeLabel = timeframeLabel,
+                    triggerPrice = currentPrice,
+                    conditionDesc = conditionDesc,
+                    telegramBotToken = telegramBotToken,
+                    telegramChatId = telegramChatId,
+                    telegramApiBaseUrl = telegramApiBaseUrl
+                )
                 alertDao.upsertRule(rule.copy(enabled = false, lastTriggeredAtMs = now))
             }
         }
@@ -171,7 +201,11 @@ class AlertDispatcher(
         indicatorModels: List<IndicatorRenderModel>,
         webhookUrl: String,
         soundEnabled: Boolean = true,
-        vibrateEnabled: Boolean = true
+        vibrateEnabled: Boolean = true,
+        timeframeLabel: String = "5m",
+        telegramBotToken: String = "",
+        telegramChatId: String = "",
+        telegramApiBaseUrl: String = TELEGRAM_API_BASE
     ): AlertEventEntity? = withContext(Dispatchers.IO) {
         if (candles.size < 2) return@withContext null
         val enabled = alertDao.getEnabledRules()
@@ -203,8 +237,23 @@ class AlertDispatcher(
             if (crossed) {
                 val thresholdText = rule.thresholdPrice?.let { String.format(Locale.US, "%.2f", it) } ?: "Price"
                 val title = "$symbol • $plotTitle Alert"
+                val conditionDesc = "$plotTitle ${rule.conditionType} ($thresholdText) -> ${String.format(Locale.US, "%.2f", curInd)}"
                 val msg = "${rule.conditionType} ($thresholdText) | Now: ${String.format(Locale.US, "%.2f", curInd)}"
-                latestEvent = dispatchAlert(symbol, providerShortName, title, msg, webhookUrl, soundEnabled, vibrateEnabled)
+                latestEvent = dispatchAlert(
+                    symbol = symbol,
+                    exchangeName = providerShortName,
+                    title = title,
+                    message = msg,
+                    webhookUrl = webhookUrl,
+                    soundEnabled = soundEnabled,
+                    vibrateEnabled = vibrateEnabled,
+                    timeframeLabel = timeframeLabel,
+                    triggerPrice = curClose,
+                    conditionDesc = conditionDesc,
+                    telegramBotToken = telegramBotToken,
+                    telegramChatId = telegramChatId,
+                    telegramApiBaseUrl = telegramApiBaseUrl
+                )
                 alertDao.upsertRule(rule.copy(enabled = false, lastTriggeredAtMs = now))
             }
         }
@@ -219,7 +268,11 @@ class AlertDispatcher(
         drawings: List<ChartDrawingEntity>,
         webhookUrl: String,
         soundEnabled: Boolean = true,
-        vibrateEnabled: Boolean = true
+        vibrateEnabled: Boolean = true,
+        timeframeLabel: String = "5m",
+        telegramBotToken: String = "",
+        telegramChatId: String = "",
+        telegramApiBaseUrl: String = TELEGRAM_API_BASE
     ): AlertEventEntity? = withContext(Dispatchers.IO) {
         if (candles.size < 2) return@withContext null
         val enabled = alertDao.getEnabledRules()
@@ -258,8 +311,23 @@ class AlertDispatcher(
             }
             if (crossed) {
                 val title = "$symbol • ${tool.name} Alert"
+                val conditionDesc = "${tool.name} ${rule.conditionType} @ ${String.format(Locale.US, "%.4f", curLinePrice)}"
                 val msg = "${rule.conditionType} @ ${String.format(Locale.US, "%.4f", curLinePrice)} (Close: ${curBar.close})"
-                latestEvent = dispatchAlert(symbol, providerShortName, title, msg, webhookUrl, soundEnabled, vibrateEnabled)
+                latestEvent = dispatchAlert(
+                    symbol = symbol,
+                    exchangeName = providerShortName,
+                    title = title,
+                    message = msg,
+                    webhookUrl = webhookUrl,
+                    soundEnabled = soundEnabled,
+                    vibrateEnabled = vibrateEnabled,
+                    timeframeLabel = timeframeLabel,
+                    triggerPrice = curBar.close,
+                    conditionDesc = conditionDesc,
+                    telegramBotToken = telegramBotToken,
+                    telegramChatId = telegramChatId,
+                    telegramApiBaseUrl = telegramApiBaseUrl
+                )
                 alertDao.upsertRule(
                     rule.copy(
                         thresholdPrice = curLinePrice,
@@ -279,13 +347,31 @@ class AlertDispatcher(
         triggers: List<PineAlertTrigger>,
         webhookUrl: String,
         soundEnabled: Boolean = true,
-        vibrateEnabled: Boolean = true
+        vibrateEnabled: Boolean = true,
+        timeframeLabel: String = "5m",
+        telegramBotToken: String = "",
+        telegramChatId: String = "",
+        telegramApiBaseUrl: String = TELEGRAM_API_BASE
     ): AlertEventEntity? = withContext(Dispatchers.IO) {
         var latest: AlertEventEntity? = null
         for (tr in triggers) {
             val key = "$providerId|$symbol|${tr.title}|${tr.barTimeMs}"
             if (firedScriptSignals.add(key)) {
-                latest = dispatchAlert(symbol, providerShortName, tr.title, tr.message, webhookUrl, soundEnabled, vibrateEnabled)
+                latest = dispatchAlert(
+                    symbol = symbol,
+                    exchangeName = providerShortName,
+                    title = tr.title,
+                    message = tr.message,
+                    webhookUrl = webhookUrl,
+                    soundEnabled = soundEnabled,
+                    vibrateEnabled = vibrateEnabled,
+                    timeframeLabel = timeframeLabel,
+                    triggerPrice = null,
+                    conditionDesc = "${tr.title}: ${tr.message}",
+                    telegramBotToken = telegramBotToken,
+                    telegramChatId = telegramChatId,
+                    telegramApiBaseUrl = telegramApiBaseUrl
+                )
             }
         }
         latest
@@ -301,6 +387,35 @@ class AlertDispatcher(
         )
     }
 
+    suspend fun testTelegramConnection(
+        botToken: String,
+        chatId: String,
+        baseUrl: String = TELEGRAM_API_BASE
+    ): TelegramTestResult = withContext(Dispatchers.IO) {
+        val cleanToken = normalizeBotToken(botToken)
+        val cleanChatId = chatId.trim()
+        if (cleanToken.isBlank() || !cleanToken.contains(':')) {
+            return@withContext TelegramTestResult(false, "Token inválido: debe tener formato 123456:ABC...")
+        }
+        if (cleanChatId.isBlank()) {
+            return@withContext TelegramTestResult(false, "Chat ID vacío: ingresa un ID numérico o @canal")
+        }
+        val testHtml = formatTelegramAlertHtml(
+            symbol = "BTC/USDT",
+            exchange = "TradeCanvas",
+            timeframe = "15m",
+            triggerPrice = "Prueba de conexión",
+            condition = "✅ Bot conectado correctamente con TradeCanvas",
+            isTest = true
+        )
+        sendTelegramHtml(
+            botToken = cleanToken,
+            chatId = cleanChatId,
+            htmlMessage = testHtml,
+            baseUrl = baseUrl
+        )
+    }
+
     private suspend fun dispatchAlert(
         symbol: String,
         exchangeName: String,
@@ -308,7 +423,13 @@ class AlertDispatcher(
         message: String,
         webhookUrl: String,
         soundEnabled: Boolean,
-        vibrateEnabled: Boolean
+        vibrateEnabled: Boolean,
+        timeframeLabel: String = "5m",
+        triggerPrice: Double? = null,
+        conditionDesc: String = message,
+        telegramBotToken: String = "",
+        telegramChatId: String = "",
+        telegramApiBaseUrl: String = TELEGRAM_API_BASE
     ): AlertEventEntity {
         sendLocalNotification(title, "$symbol ($exchangeName): $message", soundEnabled, vibrateEnabled)
         val webhookStatus = if (webhookUrl.isNotBlank()) {
@@ -316,13 +437,41 @@ class AlertDispatcher(
         } else {
             "NONE"
         }
+        val hasTelegram = telegramBotToken.isNotBlank() && telegramChatId.isNotBlank()
+        val telegramResult = if (hasTelegram) {
+            val priceText = triggerPrice?.let {
+                String.format(Locale.US, "%.6f", it).trimEnd('0').trimEnd('.')
+            } ?: "—"
+            val html = formatTelegramAlertHtml(
+                symbol = symbol,
+                exchange = exchangeName,
+                timeframe = timeframeLabel,
+                triggerPrice = priceText,
+                condition = conditionDesc,
+                isTest = false
+            )
+            sendTelegramHtml(
+                botToken = telegramBotToken,
+                chatId = telegramChatId,
+                htmlMessage = html,
+                baseUrl = telegramApiBaseUrl
+            )
+        } else {
+            null
+        }
+        val combinedStatus = when {
+            webhookStatus != "NONE" && telegramResult != null -> "$webhookStatus | TG: ${if (telegramResult.ok) "OK" else "ERR"}"
+            telegramResult != null -> if (telegramResult.ok) "TG OK" else "TG ERR: ${telegramResult.message}"
+            else -> webhookStatus
+        }
         val ev = AlertEventEntity(
             symbol = symbol,
             exchange = exchangeName,
             title = title,
             message = message,
-            webhookSent = webhookUrl.isNotBlank() && webhookStatus.startsWith("OK"),
-            webhookStatus = webhookStatus,
+            webhookSent = (webhookUrl.isNotBlank() && webhookStatus.startsWith("OK")) ||
+                (telegramResult?.ok == true),
+            webhookStatus = combinedStatus,
             triggeredAtMs = System.currentTimeMillis()
         )
         alertDao.insertEvent(ev)
@@ -379,15 +528,110 @@ class AlertDispatcher(
             }
             val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
             val req = Request.Builder().url(url).post(body).build()
-            NetworkClient.httpClient.newCall(req).execute().use { resp ->
+            rulesClient.newCall(req).execute().use { resp ->
                 if (resp.isSuccessful) "OK (${resp.code})" else "HTTP ${resp.code}"
             }
         }.getOrElse { "ERR: ${it.message ?: "Failed"}" }
     }
 
+    fun sendTelegramHtml(
+        botToken: String,
+        chatId: String,
+        htmlMessage: String,
+        baseUrl: String = TELEGRAM_API_BASE
+    ): TelegramTestResult {
+        val cleanToken = normalizeBotToken(botToken)
+        val cleanChatId = chatId.trim()
+        if (cleanToken.isBlank() || cleanChatId.isBlank()) {
+            return TelegramTestResult(false, "Falta Bot Token o Chat ID")
+        }
+        val endpoint = sendTelegramUrl(cleanToken, baseUrl)
+        val urlCheck = UrlSecurityValidator.validateHttpsEndpoint(endpoint)
+        if (!urlCheck.isValid) {
+            return TelegramTestResult(false, urlCheck.errorMessage)
+        }
+        return runCatching {
+            val payload = JSONObject().apply {
+                put("chat_id", cleanChatId)
+                put("text", htmlMessage)
+                put("parse_mode", "HTML")
+                put("disable_web_page_preview", true)
+            }
+            val body = payload.toString().toRequestBody("application/json; charset=utf-8".toMediaType())
+            val req = Request.Builder()
+                .url(endpoint)
+                .header("Accept", "application/json")
+                .post(body)
+                .build()
+            rulesClient.newCall(req).execute().use { resp ->
+                val rawBody = resp.body?.string().orEmpty()
+                val parsed = runCatching { JSONObject(rawBody) }.getOrNull()
+                val okFlag = parsed?.optBoolean("ok", resp.isSuccessful) ?: resp.isSuccessful
+                val desc = parsed?.optString("description").orEmpty()
+                if (resp.isSuccessful && okFlag) {
+                    TelegramTestResult(true, "Mensaje enviado correctamente a Telegram", resp.code)
+                } else {
+                    val reason = when (resp.code) {
+                        401, 404 -> "Bot Token inválido o no encontrado (${resp.code})"
+                        400 -> if (desc.contains("chat not found", ignoreCase = true)) {
+                            "Chat ID no encontrado: inicia chat con el bot (/start) o verifica el ID"
+                        } else {
+                            "Error 400: ${desc.ifBlank { "Solicitud inválida" }}"
+                        }
+                        403 -> "Permisos denegados (403): el bot fue bloqueado o no es miembro/admin del chat"
+                        429 -> "Límite de mensajes de Telegram excedido (429). Intenta más tarde."
+                        else -> "Error HTTP ${resp.code}${if (desc.isNotBlank()) ": $desc" else ""}"
+                    }
+                    TelegramTestResult(false, reason, resp.code)
+                }
+            }
+        }.getOrElse { err ->
+            TelegramTestResult(false, "Error de red: ${err.message ?: "Sin conexión"}", null)
+        }
+    }
+
     companion object {
+        const val TELEGRAM_API_BASE = "https://api.telegram.org"
         const val BUILTIN_RSI_SCRIPT_ID = "builtin_rsi_14"
         const val BUILTIN_RSI_PLOT_TITLE = "RSI(14)"
+
+        fun normalizeBotToken(raw: String): String {
+            val t = raw.trim()
+            return if (t.startsWith("bot", ignoreCase = true) && t.contains(':')) {
+                t.substring(3).trim()
+            } else {
+                t
+            }
+        }
+
+        fun sendTelegramUrl(botToken: String, baseUrl: String = TELEGRAM_API_BASE): String {
+            val cleanBase = baseUrl.trim().trimEnd('/')
+            val cleanToken = normalizeBotToken(botToken)
+            return "$cleanBase/bot$cleanToken/sendMessage"
+        }
+
+        fun escapeHtml(text: String): String =
+            text.replace("&", "&amp;")
+                .replace("<", "&lt;")
+                .replace(">", "&gt;")
+
+        fun formatTelegramAlertHtml(
+            symbol: String,
+            exchange: String,
+            timeframe: String,
+            triggerPrice: String,
+            condition: String,
+            isTest: Boolean = false
+        ): String {
+            val header = if (isTest) "🧪 <b>TradeCanvas · Prueba de Telegram</b>" else "🔔 <b>TradeCanvas · Alerta Disparada</b>"
+            return buildString {
+                appendLine(header)
+                appendLine("• <b>Activo:</b> ${escapeHtml(symbol)} (${escapeHtml(exchange)})")
+                appendLine("• <b>Temporalidad:</b> ${escapeHtml(timeframe)}")
+                appendLine("• <b>Precio de disparo:</b> ${escapeHtml(triggerPrice)}")
+                append("• <b>Condición:</b> ${escapeHtml(condition)}")
+            }
+        }
 
         fun encodeIndicatorSignal(scriptId: String, plotTitle: String): String =
             "$scriptId::$plotTitle"

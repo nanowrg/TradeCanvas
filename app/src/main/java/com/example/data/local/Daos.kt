@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -165,4 +166,77 @@ interface CustomProviderDao {
 
     @Query("DELETE FROM custom_providers WHERE providerId = :providerId")
     suspend fun deleteById(providerId: String)
+}
+
+@Dao
+interface WatchlistGroupDao {
+    @Query("SELECT * FROM watchlist_groups ORDER BY sortOrder ASC, createdAtMs ASC")
+    fun observeGroups(): Flow<List<WatchlistGroupEntity>>
+
+    @Query("SELECT * FROM watchlist_group_items ORDER BY groupId ASC, sortOrder ASC")
+    fun observeAllGroupItems(): Flow<List<WatchlistGroupItemEntity>>
+
+    @Query("SELECT * FROM watchlist_groups ORDER BY sortOrder ASC, createdAtMs ASC")
+    suspend fun getGroups(): List<WatchlistGroupEntity>
+
+    @Query("SELECT * FROM watchlist_group_items WHERE groupId = :groupId ORDER BY sortOrder ASC")
+    suspend fun getItemsForGroup(groupId: String): List<WatchlistGroupItemEntity>
+
+    @Query("SELECT COUNT(*) FROM watchlist_groups")
+    suspend fun getGroupCount(): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGroup(group: WatchlistGroupEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGroupsIgnore(groups: List<WatchlistGroupEntity>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGroupItem(item: WatchlistGroupItemEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertGroupItemsIgnore(items: List<WatchlistGroupItemEntity>)
+
+    @Query("UPDATE watchlist_groups SET name = :name WHERE id = :groupId")
+    suspend fun updateGroupName(groupId: String, name: String)
+
+    @Query("UPDATE watchlist_groups SET colorHex = :colorHex WHERE id = :groupId")
+    suspend fun updateGroupColor(groupId: String, colorHex: Long)
+
+    @Query("DELETE FROM watchlist_groups WHERE id = :groupId")
+    suspend fun deleteGroup(groupId: String)
+
+    @Query("DELETE FROM watchlist_group_items WHERE groupId = :groupId")
+    suspend fun deleteGroupItems(groupId: String)
+
+    @Query("DELETE FROM watchlist_group_items WHERE groupId = :groupId AND exchange = :exchange AND symbol = :symbol")
+    suspend fun deleteItemFromGroup(groupId: String, exchange: String, symbol: String)
+
+    @Query("DELETE FROM watchlist_group_items WHERE exchange = :exchange AND symbol = :symbol")
+    suspend fun deleteSymbolFromAllGroups(exchange: String, symbol: String)
+
+    @Transaction
+    suspend fun appendGroupItemIfAbsent(groupId: String, exchange: String, symbol: String) {
+        val existing = getItemsForGroup(groupId)
+        val alreadyPresent = existing.any {
+            it.exchange == exchange && it.symbol.equals(symbol, ignoreCase = true)
+        }
+        if (!alreadyPresent) {
+            val nextOrder = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
+            upsertGroupItem(
+                WatchlistGroupItemEntity(
+                    groupId = groupId,
+                    exchange = exchange,
+                    symbol = symbol,
+                    sortOrder = nextOrder
+                )
+            )
+        }
+    }
+
+    @Transaction
+    suspend fun replaceGroupOrder(groupId: String, orderedItems: List<WatchlistGroupItemEntity>) {
+        deleteGroupItems(groupId)
+        insertGroupItemsIgnore(orderedItems)
+    }
 }

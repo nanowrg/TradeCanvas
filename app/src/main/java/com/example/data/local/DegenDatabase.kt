@@ -23,9 +23,11 @@ import kotlinx.coroutines.launch
         AlertEventEntity::class,
         ChartDrawingEntity::class,
         ApiConnectionEntity::class,
-        CustomProviderEntity::class
+        CustomProviderEntity::class,
+        WatchlistGroupEntity::class,
+        WatchlistGroupItemEntity::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 abstract class DegenDatabase : RoomDatabase() {
@@ -36,6 +38,7 @@ abstract class DegenDatabase : RoomDatabase() {
     abstract fun drawingDao(): DrawingDao
     abstract fun apiConnectionDao(): ApiConnectionDao
     abstract fun customProviderDao(): CustomProviderDao
+    abstract fun watchlistGroupDao(): WatchlistGroupDao
 
     companion object {
         @Volatile
@@ -67,6 +70,37 @@ abstract class DegenDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_6_7 = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `watchlist_groups` (
+                        `id` TEXT NOT NULL,
+                        `name` TEXT NOT NULL,
+                        `colorHex` INTEGER NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        `createdAtMs` INTEGER NOT NULL,
+                        PRIMARY KEY(`id`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `watchlist_group_items` (
+                        `groupId` TEXT NOT NULL,
+                        `exchange` TEXT NOT NULL,
+                        `symbol` TEXT NOT NULL,
+                        `sortOrder` INTEGER NOT NULL,
+                        PRIMARY KEY(`groupId`, `exchange`, `symbol`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_watchlist_group_items_groupId_sortOrder` ON `watchlist_group_items` (`groupId`, `sortOrder`)"
+                )
+            }
+        }
+
         fun getInstance(context: Context): DegenDatabase {
             val appCtx = context.applicationContext
             val dbPath = appCtx.getDatabasePath("degenview_terminal.db").absolutePath
@@ -87,7 +121,7 @@ abstract class DegenDatabase : RoomDatabase() {
                     DegenDatabase::class.java,
                     "degenview_terminal.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                 INSTANCE = instance
@@ -146,16 +180,23 @@ abstract class DegenDatabase : RoomDatabase() {
                 WatchlistEntity(ExchangeId.INDICES.id, "^HSI", "HSI", "Hang Seng Index", AssetClass.INDEX.name, "Asia/Hong_Kong", 1.0, false, 58),
                 WatchlistEntity(ExchangeId.INDICES.id, "^AXJO", "ASX200", "S&P/ASX 200 Index", AssetClass.INDEX.name, "Australia/Sydney", 0.5, false, 59),
                 WatchlistEntity(ExchangeId.INDICES.id, "GC=F", "XAU/USD", "Gold Futures (XAU/USD)", AssetClass.GOLD.name, "America/New_York", 0.1, true, 59),
+                // Free Forex Majors (Yahoo Finance Free)
+                WatchlistEntity(ExchangeId.INDICES.id, "EURUSD=X", "EUR/USD", "Euro / US Dollar (Yahoo Free)", AssetClass.FOREX.name, "UTC", 0.0001, true, 60),
+                WatchlistEntity(ExchangeId.INDICES.id, "GBPUSD=X", "GBP/USD", "British Pound / US Dollar (Yahoo Free)", AssetClass.FOREX.name, "UTC", 0.0001, false, 61),
+                WatchlistEntity(ExchangeId.INDICES.id, "USDJPY=X", "USD/JPY", "US Dollar / Japanese Yen (Yahoo Free)", AssetClass.FOREX.name, "UTC", 0.001, false, 62),
+                WatchlistEntity(ExchangeId.INDICES.id, "AUDUSD=X", "AUD/USD", "Australian Dollar / US Dollar (Yahoo Free)", AssetClass.FOREX.name, "UTC", 0.0001, false, 63),
+                WatchlistEntity(ExchangeId.INDICES.id, "USDCAD=X", "USD/CAD", "US Dollar / Canadian Dollar (Yahoo Free)", AssetClass.FOREX.name, "UTC", 0.0001, false, 64),
+                WatchlistEntity(ExchangeId.INDICES.id, "USDCHF=X", "USD/CHF", "US Dollar / Swiss Franc (Yahoo Free)", AssetClass.FOREX.name, "UTC", 0.0001, false, 65),
                 // SimpleFX Broker (Free Public Candles + WS + v3 Key Auth)
-                WatchlistEntity("SIMPLEFX", "BTCUSD", "BTCUSD", "SimpleFX Bitcoin / USD", AssetClass.CRYPTO.name, "UTC", 0.1, false, 60),
-                WatchlistEntity("SIMPLEFX", "ETHUSD", "ETHUSD", "SimpleFX Ethereum / USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 61),
-                WatchlistEntity("SIMPLEFX", "XAUUSD", "XAUUSD", "SimpleFX Gold Spot", AssetClass.GOLD.name, "UTC", 0.01, false, 62),
-                WatchlistEntity("SIMPLEFX", "SPX500", "SPX500", "SimpleFX S&P 500 Index", AssetClass.INDEX.name, "America/New_York", 0.25, false, 63),
-                WatchlistEntity("SIMPLEFX", "NDX100", "NDX100", "SimpleFX Nasdaq 100 Index", AssetClass.INDEX.name, "America/New_York", 0.25, false, 64),
-                WatchlistEntity("SIMPLEFX", "GER40", "DAX40", "SimpleFX Germany DAX 40", AssetClass.INDEX.name, "Europe/Berlin", 0.5, false, 65),
+                WatchlistEntity("SIMPLEFX", "BTCUSD", "BTCUSD", "SimpleFX Bitcoin / USD", AssetClass.CRYPTO.name, "UTC", 0.1, false, 66),
+                WatchlistEntity("SIMPLEFX", "ETHUSD", "ETHUSD", "SimpleFX Ethereum / USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 67),
+                WatchlistEntity("SIMPLEFX", "XAUUSD", "XAUUSD", "SimpleFX Gold Spot", AssetClass.GOLD.name, "UTC", 0.01, false, 68),
+                WatchlistEntity("SIMPLEFX", "SPX500", "SPX500", "SimpleFX S&P 500 Index", AssetClass.INDEX.name, "America/New_York", 0.25, false, 69),
+                WatchlistEntity("SIMPLEFX", "NDX100", "NDX100", "SimpleFX Nasdaq 100 Index", AssetClass.INDEX.name, "America/New_York", 0.25, false, 70),
+                WatchlistEntity("SIMPLEFX", "GER40", "DAX40", "SimpleFX Germany DAX 40", AssetClass.INDEX.name, "Europe/Berlin", 0.5, false, 71),
                 // Kraken, KuCoin, MEXC, Gate.io, BingX (Free Public Crypto APIs + Optional Private Keys)
-                WatchlistEntity("KRAKEN", "XBTUSD", "BTC/USD", "Kraken Bitcoin / USD", AssetClass.CRYPTO.name, "UTC", 0.1, false, 70),
-                WatchlistEntity("KRAKEN", "ETHUSD", "ETH/USD", "Kraken Ethereum / USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 71),
+                WatchlistEntity("KRAKEN", "XBTUSD", "BTC/USD", "Kraken Bitcoin / USD", AssetClass.CRYPTO.name, "UTC", 0.1, false, 72),
+                WatchlistEntity("KRAKEN", "ETHUSD", "ETH/USD", "Kraken Ethereum / USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 73),
                 WatchlistEntity("KUCOIN", "BTC-USDT", "BTC/USDT", "KuCoin Bitcoin Spot", AssetClass.CRYPTO.name, "UTC", 0.1, false, 75),
                 WatchlistEntity("KUCOIN", "ETH-USDT", "ETH/USDT", "KuCoin Ethereum Spot", AssetClass.CRYPTO.name, "UTC", 0.01, false, 76),
                 WatchlistEntity("MEXC", "BTCUSDT", "BTC/USDT", "MEXC Bitcoin Spot", AssetClass.CRYPTO.name, "UTC", 0.01, false, 80),
@@ -166,8 +207,9 @@ abstract class DegenDatabase : RoomDatabase() {
                 WatchlistEntity("BINGX", "ETH-USDT", "ETH/USDT", "BingX Ethereum Perp", AssetClass.CRYPTO.name, "UTC", 0.01, false, 91),
                 // OANDA v20 (Free Practice / Live Token), Twelve Data, Finnhub, Alpha Vantage
                 WatchlistEntity("OANDA_V20", "XAU_USD", "XAU/USD", "OANDA Gold Spot", AssetClass.GOLD.name, "America/New_York", 0.01, false, 95),
-                WatchlistEntity("OANDA_V20", "SPX500_USD", "SPX500", "OANDA S&P 500 CFD", AssetClass.INDEX.name, "America/New_York", 0.25, false, 96),
-                WatchlistEntity("OANDA_V20", "NAS100_USD", "NAS100", "OANDA Nasdaq 100 CFD", AssetClass.INDEX.name, "America/New_York", 0.25, false, 97),
+                WatchlistEntity("OANDA_V20", "EUR_USD", "EUR/USD", "OANDA Euro / US Dollar", AssetClass.FOREX.name, "UTC", 0.0001, false, 96),
+                WatchlistEntity("OANDA_V20", "SPX500_USD", "SPX500", "OANDA S&P 500 CFD", AssetClass.INDEX.name, "America/New_York", 0.25, false, 97),
+                WatchlistEntity("OANDA_V20", "NAS100_USD", "NAS100", "OANDA Nasdaq 100 CFD", AssetClass.INDEX.name, "America/New_York", 0.25, false, 98),
                 WatchlistEntity("TWELVE_DATA", "BTC/USD", "BTC/USD", "Twelve Data Bitcoin", AssetClass.CRYPTO.name, "UTC", 0.1, false, 100),
                 WatchlistEntity("TWELVE_DATA", "XAU/USD", "XAU/USD", "Twelve Data Gold", AssetClass.GOLD.name, "America/New_York", 0.01, false, 101),
                 WatchlistEntity("TWELVE_DATA", "SPX", "SPX500", "Twelve Data S&P 500", AssetClass.INDEX.name, "America/New_York", 0.25, false, 102),
@@ -189,6 +231,43 @@ abstract class DegenDatabase : RoomDatabase() {
             db.watchlistDao().insertIgnore(defaultWatchlist)
 
             val nowMs = System.currentTimeMillis()
+            val groupDao = db.watchlistGroupDao()
+            if (groupDao.getGroupCount() == 0) {
+                val seedGroups = listOf(
+                    WatchlistGroupEntity("list_crypto", "Cripto", 0xFF00E676L, 0, nowMs),
+                    WatchlistGroupEntity("list_indices", "Índices NY", 0xFF2962FFL, 1, nowMs + 1L),
+                    WatchlistGroupEntity("list_gold_macro", "Oro & Macro", 0xFFFACC15L, 2, nowMs + 2L),
+                    WatchlistGroupEntity("list_forex", "Forex", 0xFF06B6D4L, 3, nowMs + 3L)
+                )
+                groupDao.insertGroupsIgnore(seedGroups)
+                val seedItems = listOf(
+                    // Cripto
+                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BITGET_FUTURES.id, "BTCUSDT", 0),
+                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BITGET_FUTURES.id, "ETHUSDT", 1),
+                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BITGET_FUTURES.id, "SOLUSDT", 2),
+                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BITGET_FUTURES.id, "XRPUSDT", 3),
+                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BINANCE_SPOT.id, "BNBUSDT", 4),
+                    // Índices NY
+                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^GSPC", 0),
+                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^NDX", 1),
+                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^DJI", 2),
+                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^RUT", 3),
+                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^GDAXI", 4),
+                    // Oro & Macro
+                    WatchlistGroupItemEntity("list_gold_macro", ExchangeId.INDICES.id, "GC=F", 0),
+                    WatchlistGroupItemEntity("list_gold_macro", ExchangeId.BITGET_FUTURES.id, "XAUUSDT", 1),
+                    WatchlistGroupItemEntity("list_gold_macro", ExchangeId.BINANCE_SPOT.id, "PAXGUSDT", 2),
+                    WatchlistGroupItemEntity("list_gold_macro", ExchangeId.INDICES.id, "^GSPC", 3),
+                    // Forex
+                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "EURUSD=X", 0),
+                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "GBPUSD=X", 1),
+                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "USDJPY=X", 2),
+                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "AUDUSD=X", 3),
+                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "USDCAD=X", 4),
+                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "USDCHF=X", 5)
+                )
+                groupDao.insertGroupItemsIgnore(seedItems)
+            }
             val fullMewSource = context?.let { loadMewEvoSource(it) } ?: MewEvoSource.MEW_EVO_SCRIPT_HEADER
             val defaultScripts = buildList {
                 add(

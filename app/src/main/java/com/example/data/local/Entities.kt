@@ -38,6 +38,27 @@ data class WatchlistEntity(
     val sortOrder: Int
 )
 
+@Entity(tableName = "watchlist_groups")
+data class WatchlistGroupEntity(
+    @PrimaryKey val id: String,
+    val name: String,
+    val colorHex: Long,
+    val sortOrder: Int,
+    val createdAtMs: Long
+)
+
+@Entity(
+    tableName = "watchlist_group_items",
+    primaryKeys = ["groupId", "exchange", "symbol"],
+    indices = [Index(value = ["groupId", "sortOrder"])]
+)
+data class WatchlistGroupItemEntity(
+    val groupId: String,
+    val exchange: String,
+    val symbol: String,
+    val sortOrder: Int
+)
+
 @Entity(tableName = "pine_scripts")
 data class PineScriptEntity(
     @PrimaryKey val id: String,

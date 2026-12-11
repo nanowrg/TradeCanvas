@@ -463,6 +463,14 @@ class IndexAdapter : ExchangeAdapter {
                 "JP225", "NIKKEI", "NIKKEI225", "N225" -> "^N225"
                 "HSI", "HK50", "HANGSENG" -> "^HSI"
                 "ASX200", "AU200" -> "^AXJO"
+                "EURUSD" -> "EURUSD=X"
+                "GBPUSD" -> "GBPUSD=X"
+                "USDJPY" -> "USDJPY=X"
+                "AUDUSD" -> "AUDUSD=X"
+                "USDCAD" -> "USDCAD=X"
+                "USDCHF" -> "USDCHF=X"
+                "EURJPY" -> "EURJPY=X"
+                "GBPJPY" -> "GBPJPY=X"
                 else -> trimmed
             }
         }
@@ -544,6 +552,7 @@ class IndexAdapter : ExchangeAdapter {
                 .takeIf { !it.isNaN() && it > 0.0 }
                 ?: meta.optDouble("previousClose", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }
             val chgPct = if (prevClose != null) ((lastPrice - prevClose) / prevClose) * 100.0 else 0.0
+            val chgNet = if (prevClose != null) lastPrice - prevClose else null
             val dayHigh = meta.optDouble("regularMarketDayHigh", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }
             val dayLow = meta.optDouble("regularMarketDayLow", Double.NaN).takeIf { !it.isNaN() && it > 0.0 }
             val vol = meta.optDouble("regularMarketVolume", Double.NaN).takeIf { !it.isNaN() && it >= 0.0 }
@@ -552,6 +561,7 @@ class IndexAdapter : ExchangeAdapter {
                 symbol = symbol,
                 lastPrice = lastPrice,
                 change24hPct = chgPct,
+                priceChange24h = chgNet,
                 high24h = dayHigh,
                 low24h = dayLow,
                 volume24hQuote = vol,

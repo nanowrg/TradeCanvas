@@ -46,6 +46,7 @@ enum class AssetClass {
     CRYPTO,
     GOLD,
     INDEX,
+    FOREX,
     STOCK
 }
 
@@ -116,7 +117,8 @@ data class SymbolMeta(
     val lastPrice: Double? = null,
     val changePct24h: Double? = null,
     val providerId: String = exchange.id,
-    val providerShortName: String = exchange.shortName
+    val providerShortName: String = exchange.shortName,
+    val changeNet24h: Double? = null
 )
 
 data class Candle(

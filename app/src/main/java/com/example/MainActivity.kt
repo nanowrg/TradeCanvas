@@ -106,6 +106,8 @@ import com.example.data.local.ChartDrawingEntity
 import com.example.data.local.CustomProviderEntity
 import com.example.data.local.PineScriptEntity
 import com.example.data.local.WatchlistEntity
+import com.example.data.local.WatchlistGroupEntity
+import com.example.data.local.WatchlistGroupItemEntity
 import com.example.data.network.SymbolCatalogService
 import com.example.data.repository.AlertDispatcher
 import com.example.data.repository.ChartContextSerializer
@@ -133,6 +135,7 @@ import com.example.ui.components.DrawingPlacementBanner
 import com.example.ui.components.DrawingQuickEditBar
 import com.example.ui.components.DrawingTemplatesDialog
 import com.example.ui.components.FloatingFavoriteDrawingRail
+import com.example.ui.components.GlobalSymbolSearchSheet
 import com.example.ui.components.PineCopilotCallbacks
 import com.example.ui.components.PineCopilotUiState
 import com.example.ui.components.PineStudioOpenMode
@@ -150,6 +153,7 @@ import kotlinx.coroutines.launch
 
 private enum class ActiveDrawer {
     NONE,
+    SYMBOL_SEARCH,
     WATCHLIST,
     PINE_STUDIO,
     ALERTS,
@@ -221,6 +225,8 @@ private fun DegenViewApp(
     uiState: TerminalUiState
 ) {
     val watchlist by vm.watchlist.collectAsStateWithLifecycle()
+    val watchlistGroups by vm.watchlistGroups.collectAsStateWithLifecycle()
+    val watchlistGroupItems by vm.watchlistGroupItems.collectAsStateWithLifecycle()
     val pineScripts by vm.pineScripts.collectAsStateWithLifecycle()
     val alertRules by vm.alertRules.collectAsStateWithLifecycle()
     val alertEvents by vm.alertEvents.collectAsStateWithLifecycle()
@@ -443,7 +449,7 @@ private fun DegenViewApp(
                             onSelectWatchlist = {
                                 activeDrawer = if (activeDrawer == ActiveDrawer.WATCHLIST) ActiveDrawer.NONE else ActiveDrawer.WATCHLIST
                                 if (activeDrawer == ActiveDrawer.WATCHLIST) {
-                                    vm.refreshRemoteCatalogs(false)
+                                    vm.refreshWatchlistTickers(false)
                                 }
                             },
                             onSelectChart = { activeDrawer = ActiveDrawer.NONE },
@@ -466,7 +472,7 @@ private fun DegenViewApp(
                             onSelectWatchlist = {
                                 activeDrawer = if (activeDrawer == ActiveDrawer.WATCHLIST) ActiveDrawer.NONE else ActiveDrawer.WATCHLIST
                                 if (activeDrawer == ActiveDrawer.WATCHLIST) {
-                                    vm.refreshRemoteCatalogs(false)
+                                    vm.refreshWatchlistTickers(false)
                                 }
                             },
                             onSelectChart = { activeDrawer = ActiveDrawer.NONE },
@@ -496,7 +502,7 @@ private fun DegenViewApp(
                                     isReplayActive = uiState.replay.isActive,
                                     onOpenWatchlist = {
                                         watchlistForSecondaryPane = false
-                                        activeDrawer = ActiveDrawer.WATCHLIST
+                                        activeDrawer = ActiveDrawer.SYMBOL_SEARCH
                                         vm.refreshRemoteCatalogs(false)
                                     },
                                     onSelectTimeframe = { vm.selectTimeframe(it) },
@@ -603,7 +609,7 @@ private fun DegenViewApp(
                                     toggleRulerRequestTick = toggleRulerRequestTick,
                                     onOpenWatchlistForPane = { isSecondary ->
                                         watchlistForSecondaryPane = isSecondary
-                                        activeDrawer = ActiveDrawer.WATCHLIST
+                                        activeDrawer = ActiveDrawer.SYMBOL_SEARCH
                                         vm.refreshRemoteCatalogs(false)
                                     },
                                     modifier = Modifier.fillMaxSize()
@@ -669,7 +675,7 @@ private fun DegenViewApp(
                                     onSelectMarket = { pid, sym -> vm.selectMarket(pid, sym) },
                                     onOpenWatchlist = {
                                         watchlistForSecondaryPane = false
-                                        activeDrawer = ActiveDrawer.WATCHLIST
+                                        activeDrawer = ActiveDrawer.SYMBOL_SEARCH
                                         vm.refreshRemoteCatalogs(false)
                                     },
                                     onSelectTimeframe = { vm.selectTimeframe(it) },
@@ -722,6 +728,8 @@ private fun DegenViewApp(
                                     vm = vm,
                                     uiState = uiState,
                                     watchlist = watchlist,
+                                    watchlistGroups = watchlistGroups,
+                                    watchlistGroupItems = watchlistGroupItems,
                                     pineScripts = pineScripts,
                                     alertRules = alertRules,
                                     alertEvents = alertEvents,
@@ -735,6 +743,11 @@ private fun DegenViewApp(
                                     onOpenPineManager = {
                                         pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
                                         activeDrawer = ActiveDrawer.PINE_STUDIO
+                                    },
+                                    onOpenSymbolSearch = {
+                                        watchlistForSecondaryPane = false
+                                        activeDrawer = ActiveDrawer.SYMBOL_SEARCH
+                                        vm.refreshRemoteCatalogs(false)
                                     },
                                     onDismiss = { activeDrawer = ActiveDrawer.NONE },
                                     activeAlertCount = activeAlertCount,
@@ -792,6 +805,8 @@ private fun DegenViewApp(
                                 vm = vm,
                                 uiState = uiState,
                                 watchlist = watchlist,
+                                watchlistGroups = watchlistGroups,
+                                watchlistGroupItems = watchlistGroupItems,
                                 pineScripts = pineScripts,
                                 alertRules = alertRules,
                                 alertEvents = alertEvents,
@@ -805,6 +820,11 @@ private fun DegenViewApp(
                                 onOpenPineManager = {
                                     pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
                                     activeDrawer = ActiveDrawer.PINE_STUDIO
+                                },
+                                onOpenSymbolSearch = {
+                                    watchlistForSecondaryPane = false
+                                    activeDrawer = ActiveDrawer.SYMBOL_SEARCH
+                                    vm.refreshRemoteCatalogs(false)
                                 },
                                 onDismiss = { activeDrawer = ActiveDrawer.NONE },
                                 activeAlertCount = activeAlertCount,
@@ -862,6 +882,8 @@ private fun DegenViewApp(
                     vm = vm,
                     uiState = uiState,
                     watchlist = watchlist,
+                    watchlistGroups = watchlistGroups,
+                    watchlistGroupItems = watchlistGroupItems,
                     pineScripts = pineScripts,
                     alertRules = alertRules,
                     alertEvents = alertEvents,
@@ -875,6 +897,11 @@ private fun DegenViewApp(
                     onOpenPineManager = {
                         pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
                         activeDrawer = ActiveDrawer.PINE_STUDIO
+                    },
+                    onOpenSymbolSearch = {
+                        watchlistForSecondaryPane = false
+                        activeDrawer = ActiveDrawer.SYMBOL_SEARCH
+                        vm.refreshRemoteCatalogs(false)
                     },
                     onDismiss = { activeDrawer = ActiveDrawer.NONE }
                 )
@@ -1719,6 +1746,8 @@ private fun DrawerSheetContent(
     vm: TerminalViewModel,
     uiState: TerminalUiState,
     watchlist: List<WatchlistEntity>,
+    watchlistGroups: List<WatchlistGroupEntity> = emptyList(),
+    watchlistGroupItems: List<WatchlistGroupItemEntity> = emptyList(),
     pineScripts: List<PineScriptEntity>,
     alertRules: List<AlertRuleEntity>,
     alertEvents: List<AlertEventEntity>,
@@ -1727,6 +1756,7 @@ private fun DrawerSheetContent(
     lastPrice: Double?,
     onOpenBrokersHub: () -> Unit,
     onOpenPineManager: () -> Unit,
+    onOpenSymbolSearch: () -> Unit = {},
     onDismiss: () -> Unit,
     activeAlertCount: Int = 0,
     activeIndicatorCount: Int = 0,
@@ -1743,10 +1773,11 @@ private fun DrawerSheetContent(
     onSelectWatchlistTargetPane: (isSecondary: Boolean) -> Unit = {}
 ) {
     when (activeDrawer) {
-        ActiveDrawer.WATCHLIST -> {
+        ActiveDrawer.SYMBOL_SEARCH -> {
             val targetSecondary = watchlistForSecondaryPane && uiState.prefs.multiChartEnabled
-            WatchlistSheet(
+            GlobalSymbolSearchSheet(
                 watchlist = watchlist,
+                watchlistGroups = watchlistGroups,
                 customProviders = customProviders,
                 apiConnections = apiConnections,
                 remoteCatalog = uiState.remoteCatalogSymbols,
@@ -1767,6 +1798,9 @@ private fun DrawerSheetContent(
                 onSelectRemoteSymbol = {
                     vm.openRemoteSymbol(it, forSecondaryPane = targetSecondary)
                 },
+                onAddSymbolToGroup = { gid, pid, sym, disp, desc, cls, tick ->
+                    vm.addSymbolToWatchlistGroup(gid, pid, sym, disp, desc, cls, tick)
+                },
                 onRefreshCatalog = { vm.refreshRemoteCatalogs(true) },
                 onOpenBrokersHub = onOpenBrokersHub,
                 onDismiss = onDismiss,
@@ -1777,6 +1811,30 @@ private fun DrawerSheetContent(
                 secondaryProviderId = uiState.prefs.secondaryProviderId,
                 secondarySymbol = uiState.secondarySymbolMeta.symbol,
                 secondaryDisplayName = uiState.secondarySymbolMeta.displayName
+            )
+        }
+        ActiveDrawer.WATCHLIST -> {
+            WatchlistSheet(
+                watchlist = watchlist,
+                watchlistGroups = watchlistGroups,
+                watchlistGroupItems = watchlistGroupItems,
+                activeGroupId = uiState.prefs.activeWatchlistGroupId,
+                customProviders = customProviders,
+                tickerQuotes = uiState.watchlistTickers,
+                isLoadingTickers = uiState.isLoadingTickers,
+                activeProviderId = uiState.activeSymbolMeta.providerId,
+                activeSymbol = uiState.activeSymbolMeta.symbol,
+                onSelectGroup = { vm.selectWatchlistGroup(it) },
+                onCreateGroup = { name, colorHex -> vm.createWatchlistGroup(name, colorHex) },
+                onRenameGroup = { gid, newName -> vm.renameWatchlistGroup(gid, newName) },
+                onUpdateGroupColor = { gid, colorHex -> vm.updateWatchlistGroupColor(gid, colorHex) },
+                onDeleteGroup = { gid -> vm.deleteWatchlistGroup(gid) },
+                onMoveItem = { gid, ex, sym, delta -> vm.moveWatchlistGroupItem(gid, ex, sym, delta) },
+                onRemoveFromGroup = { gid, ex, sym -> vm.removeSymbolFromWatchlistGroup(gid, ex, sym) },
+                onSelectMarket = { pid, sym -> vm.selectMarket(pid, sym) },
+                onRefreshTickers = { vm.refreshWatchlistTickers(true) },
+                onOpenSymbolSearch = onOpenSymbolSearch,
+                onDismiss = onDismiss
             )
         }
         ActiveDrawer.PINE_STUDIO -> PineStudioSheet(
@@ -1851,7 +1909,18 @@ private fun DrawerSheetContent(
             onSetAlertVibrate = { vm.setAlertVibrateEnabled(it) },
             onCloneRule = { vm.cloneAlertRule(it) },
             onToggleAllRules = { vm.setAllAlertRulesEnabled(it) },
-            onClearPausedRules = { vm.clearPausedAlertRules() }
+            onClearPausedRules = { vm.clearPausedAlertRules() },
+            telegramConfig = uiState.telegramConfig,
+            isTestingTelegram = uiState.isTestingTelegram,
+            telegramTestResult = uiState.telegramTestResult,
+            onSaveTelegramConfig = { rawToken, rawChatId, enabled ->
+                vm.saveTelegramConfig(rawToken, rawChatId, enabled)
+            },
+            onSetTelegramEnabled = { vm.setTelegramEnabled(it) },
+            onClearTelegramConfig = { vm.clearTelegramConfig() },
+            onTestTelegramConnection = { draftToken, draftChatId ->
+                vm.testTelegramConnection(draftToken, draftChatId)
+            }
         )
         ActiveDrawer.SETTINGS -> SettingsSheet(
             prefs = uiState.prefs,
@@ -1905,7 +1974,18 @@ private fun DrawerSheetContent(
             hasActiveGeminiKey = uiState.hasActiveGeminiKey,
             geminiKeyMask = uiState.geminiKeyMask,
             onSaveGeminiKey = { key -> vm.saveGeminiApiKey(key) },
-            onDeleteGeminiKey = { vm.deleteGeminiApiKey() }
+            onDeleteGeminiKey = { vm.deleteGeminiApiKey() },
+            telegramConfig = uiState.telegramConfig,
+            isTestingTelegram = uiState.isTestingTelegram,
+            telegramTestResult = uiState.telegramTestResult,
+            onSaveTelegramConfig = { rawToken, rawChatId, enabled ->
+                vm.saveTelegramConfig(rawToken, rawChatId, enabled)
+            },
+            onSetTelegramEnabled = { vm.setTelegramEnabled(it) },
+            onClearTelegramConfig = { vm.clearTelegramConfig() },
+            onTestTelegramConnection = { draftToken, draftChatId ->
+                vm.testTelegramConnection(draftToken, draftChatId)
+            }
         )
         ActiveDrawer.BROKERS_HUB -> BrokerConnectionsSheet(
             connections = apiConnections,

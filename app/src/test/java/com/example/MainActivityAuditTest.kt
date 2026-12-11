@@ -901,7 +901,7 @@ class MainActivityAuditTest {
                                     isActiveFavorite = favToggled,
                                     onToggleActiveFavorite = { favToggled = !favToggled }
                                 )
-                                com.example.ui.components.WatchlistSheet(
+                                com.example.ui.components.GlobalSymbolSearchSheet(
                                     watchlist = items,
                                     customProviders = emptyList(),
                                     tickerQuotes = mergedQuotes,

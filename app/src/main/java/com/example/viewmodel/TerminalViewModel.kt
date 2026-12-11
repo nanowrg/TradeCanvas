@@ -16,6 +16,8 @@ import com.example.data.local.PineCopilotDraftStore
 import com.example.data.local.PineScriptEntity
 import com.example.data.local.PreferencesStore
 import com.example.data.local.WatchlistEntity
+import com.example.data.local.WatchlistGroupEntity
+import com.example.data.local.WatchlistGroupItemEntity
 import com.example.data.network.AuthTestResult
 import com.example.data.network.ExchangeAuthTester
 import com.example.data.network.MarketDataRepository
@@ -30,8 +32,11 @@ import com.example.data.repository.GeminiRepository
 import com.example.data.repository.GeminiResult
 import com.example.data.repository.GeminiRole
 import com.example.data.repository.PineCopilotEngine
+import com.example.data.repository.TelegramTestResult
 import com.example.data.security.GeminiKeyStore
 import com.example.data.security.LocalCredentialCrypto
+import com.example.data.security.TelegramConfigState
+import com.example.data.security.TelegramConfigStore
 import com.example.data.security.UrlSecurityValidator
 import com.example.engine.pine.BuiltInIndicatorSpec
 import com.example.engine.pine.IndicatorCatalog
@@ -200,7 +205,11 @@ data class TerminalUiState(
     val isCopilotLoading: Boolean = false,
     val copilotErrorMessage: String? = null,
     val copilotShowSaveDraftOption: Boolean = false,
-    val copilotDraftWithErrorsIds: Set<String> = emptySet()
+    val copilotDraftWithErrorsIds: Set<String> = emptySet(),
+    // Telegram Alerts Integration
+    val telegramConfig: TelegramConfigState = TelegramConfigState(),
+    val isTestingTelegram: Boolean = false,
+    val telegramTestResult: TelegramTestResult? = null
 )
 
 private sealed interface DrawingUndoAction {
@@ -226,6 +235,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private val mewEvaluator = MewEvoEvaluator()
     private val pineInterpreter = PineInterpreter()
     private val geminiKeyStore = GeminiKeyStore(application)
+    private val telegramConfigStore = TelegramConfigStore(application)
     internal var geminiRepository: GeminiRepository = GeminiRepository()
     private val pineCopilotDraftStore = PineCopilotDraftStore(application)
 
@@ -233,7 +243,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         TerminalUiState(
             hasActiveGeminiKey = geminiKeyStore.hasActiveGeminiKey.value,
             geminiKeyMask = geminiKeyStore.maskedKeyPreview.value,
-            copilotDraftWithErrorsIds = pineCopilotDraftStore.draftWithErrorIds.value
+            copilotDraftWithErrorsIds = pineCopilotDraftStore.draftWithErrorIds.value,
+            telegramConfig = telegramConfigStore.state.value
         )
     )
     val uiState: StateFlow<TerminalUiState> = _uiState.asStateFlow()
@@ -245,6 +256,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     val secondaryViewportState: StateFlow<ChartViewportState> = _secondaryViewportState.asStateFlow()
 
     val watchlist: StateFlow<List<WatchlistEntity>> = db.watchlistDao().observeWatchlist()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val watchlistGroups: StateFlow<List<WatchlistGroupEntity>> = db.watchlistGroupDao().observeGroups()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val watchlistGroupItems: StateFlow<List<WatchlistGroupItemEntity>> = db.watchlistGroupDao().observeAllGroupItems()
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val pineScripts: StateFlow<List<PineScriptEntity>> = db.pineScriptDao().observeScripts()
@@ -354,6 +371,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             pineCopilotDraftStore.draftWithErrorIds.collectLatest { ids ->
                 _uiState.update { it.copy(copilotDraftWithErrorsIds = ids) }
+            }
+        }
+
+        viewModelScope.launch {
+            telegramConfigStore.state.collectLatest { tg ->
+                _uiState.update { it.copy(telegramConfig = tg) }
             }
         }
 
@@ -604,6 +627,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val isExplicitCryptoPair = symbol.contains("/") || lower.endsWith("usdt") || lower.endsWith("usdc") || lower.endsWith("btc")
         val assetClass = when {
             lower.contains("xau") || lower.contains("gold") || lower.contains("oro") || lower.contains("paxg") -> AssetClass.GOLD
+            isForexPair(symbol) -> AssetClass.FOREX
             providerId == ExchangeId.INDICES.id ||
                 lower.contains("spx") || lower.contains("ndx") || lower.contains("nas100") ||
                 lower.contains("us30") || lower.contains("dji") || lower.contains("dow") || lower.contains("ws30") ||
@@ -623,12 +647,28 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             timezone = if (assetClass == AssetClass.INDEX || assetClass == AssetClass.STOCK) "America/New_York" else "UTC",
             minTick = when (assetClass) {
                 AssetClass.INDEX -> 0.25
+                AssetClass.FOREX -> if (lower.contains("jpy")) 0.001 else 0.0001
                 AssetClass.STOCK -> 0.01
                 else -> 0.01
             },
             providerId = providerId,
             providerShortName = shortName
         )
+    }
+
+    private fun isForexPair(symbol: String): Boolean {
+        val lower = symbol.trim().lowercase()
+        return lower.endsWith("=x") ||
+            lower.matches(Regex("^(eur|gbp|aud|nzd|usd|cad|chf)[/_-]?(usd|jpy|eur|gbp|cad|chf|aud|nzd)$"))
+    }
+
+    private fun activeTelegramCreds(): Pair<String, String> {
+        val st = telegramConfigStore.state.value
+        return if (st.isConfigured) {
+            telegramConfigStore.getBotToken() to telegramConfigStore.getChatId()
+        } else {
+            "" to ""
+        }
     }
 
     private fun startMarketStream(
@@ -727,6 +767,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 if (!replay.isActive && mergedCandles.isNotEmpty()) {
                     val latestBar = mergedCandles.last()
                     val prefs = _uiState.value.prefs
+                    val (tgToken, tgChatId) = activeTelegramCreds()
                     val alertEvent = alertDispatcher.evaluatePriceTick(
                         providerId = providerId,
                         providerShortName = meta.providerShortName,
@@ -735,7 +776,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         currentPrice = latestBar.close,
                         webhookUrl = prefs.webhookUrl,
                         soundEnabled = prefs.alertSoundEnabled,
-                        vibrateEnabled = prefs.alertVibrateEnabled
+                        vibrateEnabled = prefs.alertVibrateEnabled,
+                        timeframeLabel = prefs.activeTimeframe.label,
+                        telegramBotToken = tgToken,
+                        telegramChatId = tgChatId
                     )
                     if (alertEvent != null) {
                         _uiState.update { it.copy(latestAlertBanner = alertEvent) }
@@ -749,7 +793,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                             drawings = currentDrawings.value,
                             webhookUrl = prefs.webhookUrl,
                             soundEnabled = prefs.alertSoundEnabled,
-                            vibrateEnabled = prefs.alertVibrateEnabled
+                            vibrateEnabled = prefs.alertVibrateEnabled,
+                            timeframeLabel = prefs.activeTimeframe.label,
+                            telegramBotToken = tgToken,
+                            telegramChatId = tgChatId
                         )
                         if (drawEvent != null) {
                             _uiState.update { it.copy(latestAlertBanner = drawEvent) }
@@ -919,6 +966,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val triggers = models.flatMap { it.alertTriggers }
         if (!state.replay.isActive) {
             val prefs = state.prefs
+            val (tgToken, tgChatId) = activeTelegramCreds()
             val indEv = alertDispatcher.evaluateIndicatorAlerts(
                 providerId = meta.providerId,
                 providerShortName = meta.providerShortName,
@@ -927,7 +975,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 indicatorModels = models,
                 webhookUrl = prefs.webhookUrl,
                 soundEnabled = prefs.alertSoundEnabled,
-                vibrateEnabled = prefs.alertVibrateEnabled
+                vibrateEnabled = prefs.alertVibrateEnabled,
+                timeframeLabel = tf.label,
+                telegramBotToken = tgToken,
+                telegramChatId = tgChatId
             )
             val scriptEv = if (triggers.isNotEmpty()) {
                 alertDispatcher.evaluateScriptTriggers(
@@ -937,7 +988,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     triggers = triggers,
                     webhookUrl = prefs.webhookUrl,
                     soundEnabled = prefs.alertSoundEnabled,
-                    vibrateEnabled = prefs.alertVibrateEnabled
+                    vibrateEnabled = prefs.alertVibrateEnabled,
+                    timeframeLabel = tf.label,
+                    telegramBotToken = tgToken,
+                    telegramChatId = tgChatId
                 )
             } else null
             val bannerEv = indEv ?: scriptEv
@@ -971,6 +1025,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val isExplicitCryptoPair = symbol.contains("/") || lower.endsWith("usdt") || lower.endsWith("usdc") || lower.endsWith("btc")
         val assetClass = when {
             lower.contains("xau") || lower.contains("gold") || lower.contains("oro") || lower.contains("paxg") -> AssetClass.GOLD
+            isForexPair(symbol) -> AssetClass.FOREX
             providerId == ExchangeId.INDICES.id ||
                 lower.contains("spx") || lower.contains("ndx") || lower.contains("nas100") ||
                 lower.contains("us30") || lower.contains("dji") || lower.contains("dow") || lower.contains("ws30") ||
@@ -990,6 +1045,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             timezone = if (assetClass == AssetClass.INDEX || assetClass == AssetClass.STOCK) "America/New_York" else "UTC",
             minTick = when (assetClass) {
                 AssetClass.INDEX -> 0.25
+                AssetClass.FOREX -> if (lower.contains("jpy")) 0.001 else 0.0001
                 AssetClass.STOCK -> 0.01
                 else -> 0.01
             },
@@ -1261,6 +1317,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun removeWatchlistSymbol(item: WatchlistEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             db.watchlistDao().deleteSymbol(item.exchange, item.symbol)
+            db.watchlistGroupDao().deleteSymbolFromAllGroups(item.exchange, item.symbol)
             val state = _uiState.value
             if (state.prefs.activeProviderId == item.exchange &&
                 state.activeSymbolMeta.symbol.equals(item.symbol, ignoreCase = true)
@@ -1270,6 +1327,132 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     prefsStore.setActiveMarket(next.exchange, next.symbol)
                 }
             }
+        }
+    }
+
+    // ── Multi-List Watchlists Actions ──
+    fun selectWatchlistGroup(groupId: String) {
+        _uiState.update { state ->
+            state.copy(prefs = state.prefs.copy(activeWatchlistGroupId = groupId))
+        }
+        launchPrefsWrite { prefsStore.setActiveWatchlistGroupId(groupId) }
+    }
+
+    fun createWatchlistGroup(rawName: String, colorHex: Long) {
+        val clean = rawName.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = db.watchlistGroupDao().getGroups()
+            val id = "list_${UUID.randomUUID().toString().take(8)}"
+            val nextOrder = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
+            db.watchlistGroupDao().upsertGroup(
+                WatchlistGroupEntity(
+                    id = id,
+                    name = clean,
+                    colorHex = colorHex,
+                    sortOrder = nextOrder,
+                    createdAtMs = System.currentTimeMillis()
+                )
+            )
+            selectWatchlistGroup(id)
+        }
+    }
+
+    fun renameWatchlistGroup(groupId: String, newName: String) {
+        val clean = newName.trim()
+        if (clean.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            db.watchlistGroupDao().updateGroupName(groupId, clean)
+        }
+    }
+
+    fun updateWatchlistGroupColor(groupId: String, colorHex: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.watchlistGroupDao().updateGroupColor(groupId, colorHex)
+        }
+    }
+
+    fun deleteWatchlistGroup(groupId: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val groups = db.watchlistGroupDao().getGroups()
+            if (groups.size <= 1) return@launch
+            db.watchlistGroupDao().deleteGroupItems(groupId)
+            db.watchlistGroupDao().deleteGroup(groupId)
+            val remaining = groups.filter { it.id != groupId }
+            if (_uiState.value.prefs.activeWatchlistGroupId == groupId && remaining.isNotEmpty()) {
+                selectWatchlistGroup(remaining.first().id)
+            }
+        }
+    }
+
+    fun addSymbolToWatchlistGroup(
+        groupId: String,
+        providerId: String,
+        rawSymbol: String,
+        displayNameOverride: String? = null,
+        descriptionOverride: String? = null,
+        assetClassOverride: AssetClass? = null,
+        minTickOverride: Double? = null
+    ) {
+        val sym = rawSymbol.trim().uppercase()
+        if (sym.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val existingEntity = db.watchlistDao().getAll().firstOrNull {
+                it.exchange == providerId && it.symbol.equals(sym, ignoreCase = true)
+            }
+            if (existingEntity == null) {
+                val meta = resolveSymbolMeta(providerId, sym)
+                val asset = assetClassOverride ?: meta.assetClass
+                val tz = if (asset == AssetClass.INDEX || asset == AssetClass.STOCK) "America/New_York" else "UTC"
+                db.watchlistDao().upsert(
+                    WatchlistEntity(
+                        exchange = providerId,
+                        symbol = sym,
+                        displayName = displayNameOverride?.takeIf { it.isNotBlank() } ?: meta.displayName,
+                        description = descriptionOverride?.takeIf { it.isNotBlank() } ?: meta.description,
+                        assetClass = asset.name,
+                        timezone = tz,
+                        minTick = minTickOverride ?: meta.minTick,
+                        isFavorite = false,
+                        sortOrder = 50
+                    )
+                )
+            }
+            db.watchlistGroupDao().appendGroupItemIfAbsent(groupId, providerId, sym)
+            val groupName = db.watchlistGroupDao().getGroups().firstOrNull { it.id == groupId }?.name.orEmpty()
+            val label = displayNameOverride ?: sym
+            _uiState.update {
+                it.copy(
+                    toastMessage = if (groupName.isNotBlank()) {
+                        "$label → $groupName"
+                    } else {
+                        label
+                    }
+                )
+            }
+        }
+    }
+
+    fun removeSymbolFromWatchlistGroup(groupId: String, exchange: String, symbol: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.watchlistGroupDao().deleteItemFromGroup(groupId, exchange, symbol)
+        }
+    }
+
+    fun moveWatchlistGroupItem(groupId: String, exchange: String, symbol: String, delta: Int) {
+        if (delta == 0) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val items = db.watchlistGroupDao().getItemsForGroup(groupId).toMutableList()
+            val idx = items.indexOfFirst { it.exchange == exchange && it.symbol.equals(symbol, ignoreCase = true) }
+            if (idx < 0) return@launch
+            val targetIdx = (idx + delta).coerceIn(0, items.lastIndex)
+            if (targetIdx == idx) return@launch
+            val moved = items.removeAt(idx)
+            items.add(targetIdx, moved)
+            val reindexed = items.mapIndexed { orderIdx, item ->
+                item.copy(sortOrder = orderIdx)
+            }
+            db.watchlistGroupDao().replaceGroupOrder(groupId, reindexed)
         }
     }
 
@@ -1421,6 +1604,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             candles.lastOrNull { it.openTimeMs <= cutoffMs }?.close ?: window24h.first().open
         }
         val candleChgPct = if (refPrice > 0.0) ((latest.close - refPrice) / refPrice) * 100.0 else 0.0
+        val candleChgNet = if (refPrice > 0.0) latest.close - refPrice else null
         val candleHigh = window24h.maxOfOrNull { it.high }
         val candleLow = window24h.minOfOrNull { it.low }
         val candleVolQuote = window24h.sumOf { it.volume * it.close }
@@ -1431,6 +1615,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         return if (freshRestWindow && existingQuote != null) {
             existingQuote.copy(
                 lastPrice = latest.close,
+                priceChange24h = existingQuote.priceChange24h ?: candleChgNet,
                 updatedAtMs = System.currentTimeMillis()
             )
         } else {
@@ -1439,6 +1624,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 symbol = symbol,
                 lastPrice = latest.close,
                 change24hPct = candleChgPct,
+                priceChange24h = candleChgNet,
                 high24h = candleHigh,
                 low24h = candleLow,
                 volume24hQuote = candleVolQuote.takeIf { it > 0.0 }
@@ -2474,6 +2660,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             )
             val starterSymbol = when (provider.defaultAssetClass) {
                 AssetClass.INDEX.name -> "SPY"
+                AssetClass.FOREX.name -> "EURUSD=X"
                 AssetClass.STOCK.name -> "AAPL"
                 else -> "BTCUSDT"
             }
@@ -3211,6 +3398,53 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             val status = alertDispatcher.testWebhook(url)
             _uiState.update { it.copy(toastMessage = "Webhook: $status") }
+        }
+    }
+
+    fun saveTelegramConfig(rawToken: String?, rawChatId: String, enabled: Boolean): Boolean {
+        val ok = telegramConfigStore.saveConfig(rawToken, rawChatId, enabled)
+        _uiState.update {
+            it.copy(
+                telegramConfig = telegramConfigStore.state.value,
+                toastMessage = if (ok) "Telegram guardado" else "Ingresa Bot Token y Chat ID válidos"
+            )
+        }
+        return ok
+    }
+
+    fun setTelegramEnabled(enabled: Boolean) {
+        telegramConfigStore.setEnabled(enabled)
+        _uiState.update { it.copy(telegramConfig = telegramConfigStore.state.value) }
+    }
+
+    fun clearTelegramConfig() {
+        telegramConfigStore.clearConfig()
+        _uiState.update {
+            it.copy(
+                telegramConfig = telegramConfigStore.state.value,
+                telegramTestResult = null,
+                toastMessage = "Configuración de Telegram eliminada"
+            )
+        }
+    }
+
+    fun clearTelegramTestResult() {
+        _uiState.update { it.copy(telegramTestResult = null) }
+    }
+
+    fun testTelegramConnection(draftToken: String? = null, draftChatId: String? = null) {
+        val tokenToUse = draftToken?.trim()?.takeIf { it.isNotBlank() } ?: telegramConfigStore.getBotToken()
+        val chatIdToUse = draftChatId?.trim()?.takeIf { it.isNotBlank() } ?: telegramConfigStore.getChatId()
+        _uiState.update { it.copy(isTestingTelegram = true, telegramTestResult = null) }
+        viewModelScope.launch {
+            val result = alertDispatcher.testTelegramConnection(tokenToUse, chatIdToUse)
+            _uiState.update {
+                it.copy(
+                    isTestingTelegram = false,
+                    telegramTestResult = result,
+                    toastMessage = result.message
+                )
+            }
         }
     }
 

@@ -40,6 +40,7 @@ sealed interface AppStrings {
     val assetCrypto: String
     val assetGold: String
     val assetIndex: String
+    val assetForex: String
     val assetStock: String
     // Pine Studio
     val pineStudioTitle: String
@@ -701,6 +702,34 @@ sealed interface AppStrings {
     val copilotFixWithAiBtn: String
     val copilotOpenChatBtn: String
     val copilotBlockedApplyMsg: String
+    // Symbol Search, Multi-List Watchlists & Telegram Integration
+    val symbolSearchTitle: String
+    val symbolSearchSub: String
+    val addedToWatchlistShort: String
+    val watchlistManagerTitle: String
+    val newWatchlistBtn: String
+    val watchlistNameLabel: String
+    val editWatchlistTitle: String
+    val deleteWatchlistBtn: String
+    val watchlistColorLabel: String
+    val emptyWatchlistGroupHint: String
+    val watchlistOpenSearchBtn: String
+    val watchlistSwipeDeleteHint: String
+    val watchlistMoveUpDesc: String
+    val watchlistMoveDownDesc: String
+    val telegramSectionTitle: String
+    val telegramBotTokenLabel: String
+    val telegramBotTokenHint: String
+    val telegramChatIdLabel: String
+    val telegramChatIdHint: String
+    val telegramTestBtn: String
+    val telegramSaveBtn: String
+    val telegramClearBtn: String
+    val telegramEnabledLabel: String
+    val telegramStatusActive: String
+    val telegramStatusInactive: String
+    val telegramWebhookOptionalHint: String
+    val cancelLabel: String
 }
 
 object SpanishStrings : AppStrings {
@@ -726,6 +755,7 @@ object SpanishStrings : AppStrings {
     override val assetCrypto = "CRIPTO"
     override val assetGold = "ORO"
     override val assetIndex = "ÍNDICE"
+    override val assetForex = "FOREX"
     override val assetStock = "ACCIÓN"
     override val pineStudioTitle = "Pine Studio v6"
     override val tabInputs = "Parámetros"
@@ -1350,6 +1380,34 @@ object SpanishStrings : AppStrings {
     override val copilotFixWithAiBtn = "Corregir con IA"
     override val copilotOpenChatBtn = "Abrir chat IA"
     override val copilotBlockedApplyMsg = "No se aplicó al gráfico: corrige los errores primero"
+    // Symbol Search, Multi-List Watchlists & Telegram Integration
+    override val symbolSearchTitle = "Buscador de Símbolos"
+    override val symbolSearchSub = "Cripto, Oro/Metales, Índices, Forex y APIs activas"
+    override val addedToWatchlistShort = "+ Lista"
+    override val watchlistManagerTitle = "Listas de seguimiento"
+    override val newWatchlistBtn = "Nueva lista"
+    override val watchlistNameLabel = "Nombre de la lista"
+    override val editWatchlistTitle = "Editar lista"
+    override val deleteWatchlistBtn = "Eliminar lista"
+    override val watchlistColorLabel = "Color identificador"
+    override val emptyWatchlistGroupHint = "Esta lista está vacía. Agrega pares desde el buscador de símbolos."
+    override val watchlistOpenSearchBtn = "Buscar símbolos"
+    override val watchlistSwipeDeleteHint = "Desliza un activo para quitarlo o usa las flechas para reordenar"
+    override val watchlistMoveUpDesc = "Subir"
+    override val watchlistMoveDownDesc = "Bajar"
+    override val telegramSectionTitle = "Alertas en Telegram (Bot API)"
+    override val telegramBotTokenLabel = "Bot Token"
+    override val telegramBotTokenHint = "123456789:AAH..."
+    override val telegramChatIdLabel = "Chat ID"
+    override val telegramChatIdHint = "Ej. 123456789 o -100..."
+    override val telegramTestBtn = "Probar conexión"
+    override val telegramSaveBtn = "Guardar Telegram"
+    override val telegramClearBtn = "Limpiar"
+    override val telegramEnabledLabel = "Enviar alertas a Telegram"
+    override val telegramStatusActive = "Conectado"
+    override val telegramStatusInactive = "Inactivo"
+    override val telegramWebhookOptionalHint = "Opcional: Webhook HTTPS personalizado"
+    override val cancelLabel = "Cancelar"
 }
 
 object EnglishStrings : AppStrings {
@@ -1375,6 +1433,7 @@ object EnglishStrings : AppStrings {
     override val assetCrypto = "CRYPTO"
     override val assetGold = "GOLD"
     override val assetIndex = "INDEX"
+    override val assetForex = "FOREX"
     override val assetStock = "STOCK"
     override val pineStudioTitle = "Pine Studio v6"
     override val tabInputs = "Inputs"
@@ -1999,6 +2058,34 @@ object EnglishStrings : AppStrings {
     override val copilotFixWithAiBtn = "Fix with AI"
     override val copilotOpenChatBtn = "Open AI chat"
     override val copilotBlockedApplyMsg = "Not applied to chart: fix errors first"
+    // Symbol Search, Multi-List Watchlists & Telegram Integration
+    override val symbolSearchTitle = "Symbol Search"
+    override val symbolSearchSub = "Crypto, Gold/Metals, Indices, Forex & active APIs"
+    override val addedToWatchlistShort = "+ List"
+    override val watchlistManagerTitle = "Watchlists"
+    override val newWatchlistBtn = "New list"
+    override val watchlistNameLabel = "List name"
+    override val editWatchlistTitle = "Edit list"
+    override val deleteWatchlistBtn = "Delete list"
+    override val watchlistColorLabel = "Color tag"
+    override val emptyWatchlistGroupHint = "This list is empty. Add pairs from the symbol search."
+    override val watchlistOpenSearchBtn = "Search symbols"
+    override val watchlistSwipeDeleteHint = "Swipe an asset to remove or use arrows to reorder"
+    override val watchlistMoveUpDesc = "Move up"
+    override val watchlistMoveDownDesc = "Move down"
+    override val telegramSectionTitle = "Telegram Alerts (Bot API)"
+    override val telegramBotTokenLabel = "Bot Token"
+    override val telegramBotTokenHint = "123456789:AAH..."
+    override val telegramChatIdLabel = "Chat ID"
+    override val telegramChatIdHint = "e.g. 123456789 or -100..."
+    override val telegramTestBtn = "Test connection"
+    override val telegramSaveBtn = "Save Telegram"
+    override val telegramClearBtn = "Clear"
+    override val telegramEnabledLabel = "Send alerts to Telegram"
+    override val telegramStatusActive = "Active"
+    override val telegramStatusInactive = "Inactive"
+    override val telegramWebhookOptionalHint = "Optional: Custom HTTPS Webhook"
+    override val cancelLabel = "Cancel"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

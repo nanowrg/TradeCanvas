@@ -22,6 +22,7 @@ data class MarketTickerQuote(
     val symbol: String,
     val lastPrice: Double,
     val change24hPct: Double,
+    val priceChange24h: Double? = null,
     val high24h: Double? = null,
     val low24h: Double? = null,
     val volume24hQuote: Double? = null,
@@ -208,7 +209,10 @@ class SymbolCatalogService(
     }
 
     private suspend fun fetchIndicesTickers(): Map<String, MarketTickerQuote> = coroutineScope {
-        val symbols = listOf("GC=F", "^GSPC", "^NDX", "^DJI", "^GDAXI", "^RUT")
+        val symbols = listOf(
+            "GC=F", "^GSPC", "^NDX", "^DJI", "^GDAXI", "^RUT",
+            "EURUSD=X", "GBPUSD=X", "USDJPY=X", "AUDUSD=X", "USDCAD=X", "USDCHF=X"
+        )
         val pid = ExchangeId.INDICES.id
         val quotes = symbols.map { sym ->
             async(Dispatchers.IO) {
@@ -450,7 +454,13 @@ class SymbolCatalogService(
             "^DJI" to "US30 DJI DOW JONES WS30",
             "^RUT" to "US2000 RUT RUSSELL2000",
             "^GDAXI" to "DAX DAX40 GER40 DE40",
-            "PAXG" to "PAX GOLD ORO XAU"
+            "PAXG" to "PAX GOLD ORO XAU",
+            "EURUSD=X" to "EURUSD EUR USD EURO FOREX FX",
+            "GBPUSD=X" to "GBPUSD GBP USD CABLE POUND FOREX FX",
+            "USDJPY=X" to "USDJPY USD JPY YEN FOREX FX",
+            "AUDUSD=X" to "AUDUSD AUD USD AUSSIE FOREX FX",
+            "USDCAD=X" to "USDCAD USD CAD LOONIE FOREX FX",
+            "USDCHF=X" to "USDCHF USD CHF FRANC FOREX FX"
         )
 
         fun coinAliasFor(baseCoin: String): String =
@@ -596,7 +606,13 @@ class SymbolCatalogService(
                 RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^FTSE", "FTSE100", "FTSE", "GBP", "UK FTSE 100 Index (Yahoo Free)", AssetClass.INDEX, 0.5),
                 RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^N225", "JP225", "JP225", "JPY", "Japan Nikkei 225 (Yahoo Free)", AssetClass.INDEX, 1.0),
                 RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^HSI", "HSI", "HSI", "HKD", "Hong Kong Hang Seng (Yahoo Free)", AssetClass.INDEX, 1.0),
-                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^AXJO", "ASX200", "ASX", "AUD", "Australia ASX 200 (Yahoo Free)", AssetClass.INDEX, 0.5)
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "^AXJO", "ASX200", "ASX", "AUD", "Australia ASX 200 (Yahoo Free)", AssetClass.INDEX, 0.5),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "EURUSD=X", "EUR/USD", "EUR", "USD", "Euro / US Dollar Forex (Yahoo Free)", AssetClass.FOREX, 0.0001),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "GBPUSD=X", "GBP/USD", "GBP", "USD", "British Pound / US Dollar Forex (Yahoo Free)", AssetClass.FOREX, 0.0001),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "USDJPY=X", "USD/JPY", "USD", "JPY", "US Dollar / Japanese Yen Forex (Yahoo Free)", AssetClass.FOREX, 0.001),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "AUDUSD=X", "AUD/USD", "AUD", "USD", "Australian Dollar / US Dollar Forex (Yahoo Free)", AssetClass.FOREX, 0.0001),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "USDCAD=X", "USD/CAD", "USD", "CAD", "US Dollar / Canadian Dollar Forex (Yahoo Free)", AssetClass.FOREX, 0.0001),
+                RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "USDCHF=X", "USD/CHF", "USD", "CHF", "US Dollar / Swiss Franc Forex (Yahoo Free)", AssetClass.FOREX, 0.0001)
             )
             else -> emptyList()
         }
@@ -808,7 +824,10 @@ class SymbolCatalogService(
                 val sym = obj.optString("symbol").uppercase().trim()
                 val last = obj.optString("lastPr").toDoubleOrNull()?.takeIf { it > 0.0 } ?: continue
                 // Bitget change24h is fractional (e.g., "0.025" == +2.50%)
-                val chgPct = (obj.optString("change24h").toDoubleOrNull() ?: 0.0) * 100.0
+                val chgFrac = obj.optString("change24h").toDoubleOrNull() ?: 0.0
+                val chgPct = chgFrac * 100.0
+                val chgNet = obj.optString("changeUtc24h").toDoubleOrNull()?.takeIf { it.isFinite() }
+                    ?: if ((1.0 + chgFrac) > 1e-6) last - (last / (1.0 + chgFrac)) else null
                 val high = obj.optString("high24h").toDoubleOrNull()?.takeIf { it > 0.0 }
                 val low = obj.optString("low24h").toDoubleOrNull()?.takeIf { it > 0.0 }
                 val vol = obj.optString("usdtVolume").toDoubleOrNull()?.takeIf { it >= 0.0 }
@@ -819,6 +838,7 @@ class SymbolCatalogService(
                     symbol = sym,
                     lastPrice = last,
                     change24hPct = chgPct,
+                    priceChange24h = chgNet,
                     high24h = high,
                     low24h = low,
                     volume24hQuote = vol,
@@ -840,6 +860,11 @@ class SymbolCatalogService(
                 val sym = obj.optString("symbol").uppercase().trim()
                 val last = obj.optString("lastPrice").toDoubleOrNull()?.takeIf { it > 0.0 } ?: continue
                 val chgPct = obj.optString("priceChangePercent").toDoubleOrNull() ?: 0.0
+                val chgNet = obj.optString("priceChange").toDoubleOrNull()?.takeIf { it.isFinite() }
+                    ?: run {
+                        val denom = 1.0 + (chgPct / 100.0)
+                        if (denom > 1e-6) last - (last / denom) else null
+                    }
                 val high = obj.optString("highPrice").toDoubleOrNull()?.takeIf { it > 0.0 }
                 val low = obj.optString("lowPrice").toDoubleOrNull()?.takeIf { it > 0.0 }
                 val vol = obj.optString("quoteVolume").toDoubleOrNull()?.takeIf { it >= 0.0 }
@@ -848,6 +873,7 @@ class SymbolCatalogService(
                     symbol = sym,
                     lastPrice = last,
                     change24hPct = chgPct,
+                    priceChange24h = chgNet,
                     high24h = high,
                     low24h = low,
                     volume24hQuote = vol,
@@ -867,7 +893,9 @@ class SymbolCatalogService(
                 val obj = arr.optJSONObject(i) ?: continue
                 val sym = obj.optString("symbol").uppercase().trim()
                 val last = obj.optString("lastPrice").toDoubleOrNull()?.takeIf { it > 0.0 } ?: continue
-                val chgPct = (obj.optString("price24hPcnt").toDoubleOrNull() ?: 0.0) * 100.0
+                val chgFrac = obj.optString("price24hPcnt").toDoubleOrNull() ?: 0.0
+                val chgPct = chgFrac * 100.0
+                val chgNet = if ((1.0 + chgFrac) > 1e-6) last - (last / (1.0 + chgFrac)) else null
                 val high = obj.optString("highPrice24h").toDoubleOrNull()?.takeIf { it > 0.0 }
                 val low = obj.optString("lowPrice24h").toDoubleOrNull()?.takeIf { it > 0.0 }
                 val vol = obj.optString("turnover24h").toDoubleOrNull()?.takeIf { it >= 0.0 }
@@ -876,6 +904,7 @@ class SymbolCatalogService(
                     symbol = sym,
                     lastPrice = last,
                     change24hPct = chgPct,
+                    priceChange24h = chgNet,
                     high24h = high,
                     low24h = low,
                     volume24hQuote = vol,
@@ -897,6 +926,7 @@ class SymbolCatalogService(
                 val last = obj.optString("last").toDoubleOrNull()?.takeIf { it > 0.0 } ?: continue
                 val open24h = obj.optString("open24h").toDoubleOrNull()?.takeIf { it > 0.0 }
                 val chgPct = if (open24h != null) ((last - open24h) / open24h) * 100.0 else 0.0
+                val chgNet = if (open24h != null) last - open24h else null
                 val high = obj.optString("high24h").toDoubleOrNull()?.takeIf { it > 0.0 }
                 val low = obj.optString("low24h").toDoubleOrNull()?.takeIf { it > 0.0 }
                 val vol = obj.optString("volCcy24h").toDoubleOrNull()?.takeIf { it >= 0.0 }
@@ -905,6 +935,7 @@ class SymbolCatalogService(
                     symbol = sym,
                     lastPrice = last,
                     change24hPct = chgPct,
+                    priceChange24h = chgNet,
                     high24h = high,
                     low24h = low,
                     volume24hQuote = vol,

@@ -134,7 +134,8 @@ data class AppPrefs(
     val syncDrawingsBySymbol: Boolean = true,
     val secondaryProviderId: String = ExchangeId.BITGET_FUTURES.id,
     val secondarySymbol: String = "ETHUSDT",
-    val secondaryTimeframe: Timeframe = Timeframe.H1
+    val secondaryTimeframe: Timeframe = Timeframe.H1,
+    val activeWatchlistGroupId: String = "list_crypto"
 ) {
     val resolvedMagnetMode: MagnetMode
         get() = if (!crosshairMagnet) MagnetMode.OFF else MagnetMode.fromCode(magnetMode)
@@ -211,6 +212,7 @@ class PreferencesStore(private val context: Context) {
         val SECONDARY_PROVIDER_ID = stringPreferencesKey("secondary_provider_id")
         val SECONDARY_SYMBOL = stringPreferencesKey("secondary_symbol")
         val SECONDARY_TIMEFRAME = stringPreferencesKey("secondary_timeframe")
+        val ACTIVE_WATCHLIST_GROUP_ID = stringPreferencesKey("active_watchlist_group_id")
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -289,7 +291,8 @@ class PreferencesStore(private val context: Context) {
             syncDrawingsBySymbol = p[Keys.SYNC_DRAWINGS_BY_SYMBOL] ?: true,
             secondaryProviderId = p[Keys.SECONDARY_PROVIDER_ID] ?: normalizedProvider,
             secondarySymbol = p[Keys.SECONDARY_SYMBOL] ?: "ETHUSDT",
-            secondaryTimeframe = Timeframe.fromCode(p[Keys.SECONDARY_TIMEFRAME] ?: Timeframe.H1.code)
+            secondaryTimeframe = Timeframe.fromCode(p[Keys.SECONDARY_TIMEFRAME] ?: Timeframe.H1.code),
+            activeWatchlistGroupId = p[Keys.ACTIVE_WATCHLIST_GROUP_ID] ?: "list_crypto"
         )
     }
 
@@ -485,6 +488,7 @@ class PreferencesStore(private val context: Context) {
             it[Keys.SECONDARY_PROVIDER_ID] = currentPrefs.secondaryProviderId
             it[Keys.SECONDARY_SYMBOL] = currentPrefs.secondarySymbol
             it[Keys.SECONDARY_TIMEFRAME] = currentPrefs.secondaryTimeframe.code
+            it[Keys.ACTIVE_WATCHLIST_GROUP_ID] = currentPrefs.activeWatchlistGroupId
         }
     }
 
@@ -725,6 +729,11 @@ class PreferencesStore(private val context: Context) {
             it[Keys.SECONDARY_PROVIDER_ID] = restored.secondaryProviderId
             it[Keys.SECONDARY_SYMBOL] = restored.secondarySymbol
             it[Keys.SECONDARY_TIMEFRAME] = restored.secondaryTimeframe.code
+            it[Keys.ACTIVE_WATCHLIST_GROUP_ID] = restored.activeWatchlistGroupId
         }
+    }
+
+    suspend fun setActiveWatchlistGroupId(groupId: String) {
+        context.dataStore.edit { it[Keys.ACTIVE_WATCHLIST_GROUP_ID] = groupId }
     }
 }
