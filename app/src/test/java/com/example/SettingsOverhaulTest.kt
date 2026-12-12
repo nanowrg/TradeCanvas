@@ -173,14 +173,18 @@ class SettingsOverhaulTest {
         composeRule.onNodeWithTag("close_settings_button").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_tab_0").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_tab_1").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_tab_2").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_tab_2").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_tab_6").performScrollTo().assertIsDisplayed()
+        // No duplicate Pine Studio tile in quick grid alongside open_pine_manager_from_settings
+        composeRule.onNodeWithTag("menu_pine_studio_tile").assertDoesNotExist()
+        composeRule.onNodeWithTag("open_pine_manager_from_settings").assertIsDisplayed()
 
-        // Verify collapsible sections & collapse/expand toggle
-        composeRule.onNodeWithTag("settings_section_appearance").assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_section_appearance_header").performScrollTo().performClick()
+        // Navigate to Style tab -> verify collapsed-by-default & expand/collapse toggle
+        composeRule.onNodeWithTag("settings_tab_2").performScrollTo().performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_section_appearance_custom_palette").assertIsDisplayed()
         composeRule.onNodeWithTag("custom_palette_editor").assertDoesNotExist()
-        composeRule.onNodeWithTag("settings_section_appearance_header").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_section_appearance_custom_palette_header").performScrollTo().performClick()
         composeRule.waitForIdle()
 
         // Apply custom palette from editor
@@ -191,13 +195,17 @@ class SettingsOverhaulTest {
             vm.uiState.value.prefs.themePresetId == "CUSTOM"
         }
 
-        // Switch Icon Pack and Font Family
+        // Expand & switch Icon Pack and Font Family
+        composeRule.onNodeWithTag("settings_section_typography_icon_packs_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("icon_pack_option_IOS_STYLE").performScrollTo().performClick()
         composeRule.waitUntil(5_000) {
             ShadowLooper.idleMainLooper()
             vm.uiState.value.prefs.iconPackId == "IOS_STYLE"
         }
 
+        composeRule.onNodeWithTag("settings_section_typography_fonts_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("font_selector_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("font_option_OUTFIT").performScrollTo().performClick()
         composeRule.waitUntil(5_000) {
@@ -205,7 +213,12 @@ class SettingsOverhaulTest {
             vm.uiState.value.prefs.fontFamilyId == "OUTFIT"
         }
 
-        // Select autosave interval (1 min) and trigger manual save
+        // Navigate to Backup tab -> expand Autosave section, select 1 min, and trigger manual save
+        composeRule.onNodeWithTag("settings_tab_5").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("autosave_interval_1").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_section_backup_autosave_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("autosave_interval_1").performScrollTo().performClick()
         composeRule.waitUntil(5_000) {
             ShadowLooper.idleMainLooper()
@@ -217,7 +230,7 @@ class SettingsOverhaulTest {
             vm.uiState.value.prefs.lastAutoSavedAtMs > 0L && !vm.uiState.value.hasUnsavedSessionChanges
         }
 
-        // Verify search filters to matching section
+        // Verify search filters across tabs and auto-expands matching section
         composeRule.onNodeWithTag("settings_search_input").performTextInput("Telegram")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_section_alerts_telegram").performScrollTo().assertIsDisplayed()

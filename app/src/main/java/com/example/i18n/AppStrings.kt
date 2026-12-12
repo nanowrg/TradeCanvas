@@ -740,6 +740,25 @@ sealed interface AppStrings {
     val settingsSectionCredits: String
     val settingsViewAllTabs: String
     val settingsViewVisualTab: String
+    val settingsTabTools: String
+    val settingsTabStyle: String
+    val settingsTabData: String
+    val settingsTabBackup: String
+    val settingsTabInfo: String
+    val settingsSecChartElements: String
+    val settingsSecChartMagnet: String
+    val settingsSecChartLayout: String
+    val settingsSecThemes: String
+    val settingsSecQuickColors: String
+    val settingsSecCustomPalette: String
+    val settingsSecStreamHistory: String
+    val settingsSecGeminiAi: String
+    val settingsSecCacheCleanup: String
+    val settingsSecAlertsChannels: String
+    val settingsSecBackupJson: String
+    val settingsSecLicense: String
+    val settingsSecCredits: String
+    val alertsChannelsTitle: String
     val paletteEditorTitle: String
     val paletteEditorSub: String
     val paletteSyncedBadge: String
@@ -1462,6 +1481,25 @@ object SpanishStrings : AppStrings {
     override val settingsSectionCredits = "Créditos"
     override val settingsViewAllTabs = "Todo"
     override val settingsViewVisualTab = "Estilo y Gráfico"
+    override val settingsTabTools = "Menú"
+    override val settingsTabStyle = "Estilo"
+    override val settingsTabData = "Datos"
+    override val settingsTabBackup = "Respaldo"
+    override val settingsTabInfo = "Info"
+    override val settingsSecChartElements = "Elementos del gráfico"
+    override val settingsSecChartMagnet = "Imán OHLC"
+    override val settingsSecChartLayout = "Multi-Gráfico y Pantalla"
+    override val settingsSecThemes = "Modo y Temas preestablecidos"
+    override val settingsSecQuickColors = "Colores rápidos"
+    override val settingsSecCustomPalette = "Editor Avanzado HSL / HEX"
+    override val settingsSecStreamHistory = "Conexión e Historial"
+    override val settingsSecGeminiAi = "Asistente IA (Gemini)"
+    override val settingsSecCacheCleanup = "Caché y Limpieza"
+    override val settingsSecAlertsChannels = "Sonido, Vibración y Webhook"
+    override val settingsSecBackupJson = "Copia JSON y Colecciones"
+    override val settingsSecLicense = "Licencia GPL-3.0"
+    override val settingsSecCredits = "Créditos e Inspiración"
+    override val alertsChannelsTitle = "Canales (Telegram / Webhook / Audio)"
     override val paletteEditorTitle = "Editor de Paleta Personalizada"
     override val paletteEditorSub = "Rueda HSL, Hex y sincronización global de la app"
     override val paletteSyncedBadge = "UI Sincronizada"
@@ -2183,6 +2221,25 @@ object EnglishStrings : AppStrings {
     override val settingsSectionCredits = "Credits"
     override val settingsViewAllTabs = "All"
     override val settingsViewVisualTab = "Style & Chart"
+    override val settingsTabTools = "Tools"
+    override val settingsTabStyle = "Style"
+    override val settingsTabData = "Data"
+    override val settingsTabBackup = "Backup"
+    override val settingsTabInfo = "Info"
+    override val settingsSecChartElements = "Chart Elements"
+    override val settingsSecChartMagnet = "OHLC Magnet"
+    override val settingsSecChartLayout = "Multi-Chart & Screen"
+    override val settingsSecThemes = "Mode & Preset Themes"
+    override val settingsSecQuickColors = "Quick Colors"
+    override val settingsSecCustomPalette = "Advanced HSL / HEX Editor"
+    override val settingsSecStreamHistory = "Stream & History"
+    override val settingsSecGeminiAi = "AI Assistant (Gemini)"
+    override val settingsSecCacheCleanup = "Cache & Cleanup"
+    override val settingsSecAlertsChannels = "Sound, Vibration & Webhook"
+    override val settingsSecBackupJson = "JSON Backup & Collections"
+    override val settingsSecLicense = "GPL-3.0 License"
+    override val settingsSecCredits = "Credits & Attribution"
+    override val alertsChannelsTitle = "Channels (Telegram / Webhook / Audio)"
     override val paletteEditorTitle = "Custom Palette Editor"
     override val paletteEditorSub = "HSL color wheel, Hex & global app UI tint sync"
     override val paletteSyncedBadge = "Synced UI"

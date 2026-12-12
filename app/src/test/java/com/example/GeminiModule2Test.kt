@@ -168,7 +168,7 @@ class GeminiModule2Test {
         // Step A: Open Pine Studio -> Add New -> Step 1 Name -> Step 2 Code while API Key is INACTIVE
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("menu_pine_studio_tile").performClick()
+        composeRule.onNodeWithTag("open_pine_manager_from_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pine_hub_add_new_btn").performClick()
         composeRule.waitForIdle()
@@ -182,8 +182,12 @@ class GeminiModule2Test {
         composeRule.onNodeWithContentDescription("Close").performClick()
         composeRule.waitForIdle()
 
-        // Step B: Save Gemini API Key in Settings
+        // Step B: Save Gemini API Key in Settings -> Data tab
         composeRule.onNodeWithTag("nav_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_3").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_section_data_gemini_ai_header").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_gemini_section").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("gemini_api_key_input").performScrollTo().performTextInput("AIzaSyModule2CopilotTestKey1234")
@@ -244,7 +248,7 @@ class GeminiModule2Test {
         // Open Pine Studio -> Add New -> assign name -> Step 2
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("menu_pine_studio_tile").performClick()
+        composeRule.onNodeWithTag("open_pine_manager_from_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pine_hub_add_new_btn").performClick()
         composeRule.waitForIdle()
@@ -342,7 +346,7 @@ class GeminiModule2Test {
         // Create new script -> generate broken code -> Publish fails -> Corregir errores triggers 429
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("menu_pine_studio_tile").performClick()
+        composeRule.onNodeWithTag("open_pine_manager_from_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pine_hub_add_new_btn").performClick()
         composeRule.waitForIdle()
@@ -379,7 +383,7 @@ class GeminiModule2Test {
 
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("menu_pine_studio_tile").performClick()
+        composeRule.onNodeWithTag("open_pine_manager_from_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pine_hub_edit_btn").performClick()
         composeRule.waitForIdle()
@@ -412,7 +416,7 @@ class GeminiModule2Test {
         // 1. Enter Create Step 2 with INACTIVE Gemini key & enter broken Pine code manually
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("menu_pine_studio_tile").performClick()
+        composeRule.onNodeWithTag("open_pine_manager_from_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pine_hub_add_new_btn").performClick()
         composeRule.waitForIdle()

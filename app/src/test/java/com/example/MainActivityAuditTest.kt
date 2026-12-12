@@ -78,10 +78,10 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("close_watchlist_button").performClick()
         composeRule.waitForIdle()
 
-        // Open Menu (nav_settings), verify unified loose tools grid & Alerts flow
+        // Open Menu (nav_settings), verify dedicated tools grid (no Pine Studio duplicate) & Alerts flow
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_2").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_tab_6").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("menu_alerts_tile").assertIsDisplayed()
         composeRule.onNodeWithTag("menu_ruler_tile").assertIsDisplayed()
         composeRule.onNodeWithTag("menu_snapshot_tile").assertIsDisplayed()
@@ -89,10 +89,13 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("menu_replay_tile").assertIsDisplayed()
         composeRule.onNodeWithTag("menu_go_to_date_tile").assertIsDisplayed()
         composeRule.onNodeWithTag("menu_log_tile").assertIsDisplayed()
-        composeRule.onNodeWithTag("menu_pine_studio_tile").assertIsDisplayed()
+        composeRule.onNodeWithTag("menu_pine_studio_tile").assertDoesNotExist()
+        composeRule.onNodeWithTag("open_pine_manager_from_settings").assertIsDisplayed()
 
-        // Open Alerts from Menu, test webhook validation, and close cleanly
+        // Open Alerts from Menu, expand channels accordion, test webhook validation, and close cleanly
         composeRule.onNodeWithTag("menu_alerts_tile").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("alerts_channels_section_header").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("webhook_url_input").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("webhook_url_input").performTextInput("http://127.0.0.1:8080/hook")
@@ -331,12 +334,16 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("indicator_legend_toggle").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
 
-        // 3. Customize theme preset + bull/bear/bg colors in Settings -> Chart
+        // 3. Customize theme preset + bull/bear/bg colors in Settings -> Style tab
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_1").performClick()
+        composeRule.onNodeWithTag("settings_tab_2").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_section_appearance_themes_header").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("theme_preset_MIDNIGHT_GOLD").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_section_appearance_quick_colors_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("chart_bg_swatch_1").performScrollTo().performClick()
         composeRule.onNodeWithTag("settings_candle_theme_card").performScrollTo()
         composeRule.waitForIdle()
@@ -1421,17 +1428,17 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("brokers_empty_state").assertIsDisplayed()
 
-        // 2. SettingsSheet search across tabs, no settings_tab_2, empty state, and chart visual reset
+        // 2. SettingsSheet search across tabs, dedicated Info tab, empty state, and chart visual reset
         showSettings = true
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_2").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_tab_6").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("settings_search_input").performTextInput("watermark")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_watermark_toggle").performScrollTo().assertIsDisplayed()
 
         composeRule.onNodeWithTag("settings_search_clear").performClick()
-        composeRule.onNodeWithTag("settings_tab_1").performClick()
+        composeRule.onNodeWithTag("settings_tab_1").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_reset_chart_defaults_btn").performScrollTo().performClick()
         assertTrue(resetVisualDefaultsCalled)
@@ -1771,6 +1778,10 @@ class MainActivityAuditTest {
 
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_6").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_section_credits_attribution_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_credits_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("close_settings_button").performClick()
         composeRule.waitForIdle()
@@ -1977,10 +1988,12 @@ class MainActivityAuditTest {
     fun module4_templatesCustomFibCombosMagnetModeAndPlotStyles() {
         composeRule.waitForIdle()
 
-        // 1. Settings > Chart tab: verify Smart Magnet OFF / WEAK / STRONG segmented chips
+        // 1. Settings > Chart tab: expand magnet accordion & verify Smart Magnet OFF / WEAK / STRONG segmented chips
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_1").performClick()
+        composeRule.onNodeWithTag("settings_tab_1").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_section_chart_magnet_header").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("magnet_mode_WEAK").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -3229,7 +3242,11 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         assertTrue(prefs.multiChartEnabled)
 
-        // Export & Import separate collections from SettingsSheet General tab
+        // Export & Import separate collections from SettingsSheet Backup tab
+        composeRule.onNodeWithTag("settings_tab_5").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_section_backup_json_collections_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("export_templates_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(exportedTemplatesCalled)
@@ -3251,8 +3268,10 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         assertTrue(importedPinePayload.contains("ClipM8"))
 
-        // Switch to Chart Settings tab -> toggle syncDrawingsBySymbol off
-        composeRule.onNodeWithTag("settings_tab_1").performClick()
+        // Switch to Chart Settings tab -> expand Layout & toggle syncDrawingsBySymbol off
+        composeRule.onNodeWithTag("settings_tab_1").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_section_chart_layout_header").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_sync_drawings_symbol_toggle").performScrollTo().performClick()
         composeRule.waitForIdle()

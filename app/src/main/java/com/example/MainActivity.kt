@@ -688,8 +688,7 @@ private fun DegenViewApp(
                                     onSelectMarket = { pid, sym -> vm.selectMarket(pid, sym) },
                                     onOpenWatchlist = {
                                         watchlistForSecondaryPane = false
-                                        activeDrawer = ActiveDrawer.SYMBOL_SEARCH
-                                        vm.refreshRemoteCatalogs(false)
+                                        activeDrawer = ActiveDrawer.WATCHLIST
                                     },
                                     onSelectTimeframe = { vm.selectTimeframe(it) },
                                     onToggleFavoriteTimeframe = { vm.toggleFavoriteTimeframe(it) },
@@ -2269,6 +2268,13 @@ private fun DrawerSheetContent(
             onTestTelegramConnection = { draftToken, draftChatId ->
                 vm.testTelegramConnection(draftToken, draftChatId)
             },
+            alertSoundEnabled = uiState.prefs.alertSoundEnabled,
+            alertVibrateEnabled = uiState.prefs.alertVibrateEnabled,
+            webhookUrl = uiState.prefs.webhookUrl,
+            onSetAlertSound = { vm.setAlertSoundEnabled(it) },
+            onSetAlertVibrate = { vm.setAlertVibrateEnabled(it) },
+            onSaveWebhook = { vm.setWebhookUrl(it) },
+            onTestWebhook = { vm.testWebhook(it) },
             onApplyCustomPalette = { accentHex, bgHex, gridHex, bullHex, bearHex, textHex ->
                 vm.applyCustomPalette(accentHex, bgHex, gridHex, bullHex, bearHex, textHex)
             },

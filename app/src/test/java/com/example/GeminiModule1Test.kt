@@ -269,8 +269,12 @@ class GeminiModule1Test {
         composeRule.onNodeWithTag("ai_chart_analyst_button").assertDoesNotExist()
         composeRule.onNodeWithTag("chart_ai_analyst_sheet").assertDoesNotExist()
 
-        // Open Settings -> check Inactive status -> save valid Gemini API Key
+        // Open Settings -> Data tab -> expand Gemini AI -> check Inactive status -> save valid Gemini API Key
         composeRule.onNodeWithTag("nav_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_3").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_section_data_gemini_ai_header").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_gemini_section").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("gemini_status_badge").assertTextContains("Inactiva")
@@ -342,7 +346,10 @@ class GeminiModule1Test {
         // Deleting API key immediately hides AI sheet & TopTerminalBar icon
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("clear_cache_button").performScrollTo()
+        composeRule.onNodeWithTag("settings_tab_3").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_section_data_gemini_ai_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("delete_gemini_key_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("gemini_status_badge").assertTextContains("Inactiva")

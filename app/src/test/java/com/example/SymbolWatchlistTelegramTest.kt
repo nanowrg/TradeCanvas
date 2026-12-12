@@ -129,7 +129,10 @@ class SymbolWatchlistTelegramTest {
 
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_2").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_tab_4").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_section_alerts_telegram_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("telegram_integration_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("close_settings_button").performClick()
         composeRule.waitForIdle()
