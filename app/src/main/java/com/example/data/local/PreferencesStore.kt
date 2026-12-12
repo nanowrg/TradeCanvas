@@ -141,7 +141,10 @@ data class AppPrefs(
     val fontFamilyId: String = "DEFAULT",
     val iconPackId: String = "MATERIAL_EXPRESSIVE",
     val autoSaveIntervalMinutes: Int = 15,
-    val lastAutoSavedAtMs: Long = 0L
+    val lastAutoSavedAtMs: Long = 0L,
+    val floatingRailHorizontal: Boolean = false,
+    val floatingRailOffsetX: Int = 0,
+    val floatingRailOffsetY: Int = 0
 ) {
     val resolvedMagnetMode: MagnetMode
         get() = if (!crosshairMagnet) MagnetMode.OFF else MagnetMode.fromCode(magnetMode)
@@ -224,6 +227,9 @@ class PreferencesStore(private val context: Context) {
         val ICON_PACK_ID = stringPreferencesKey("icon_pack_id")
         val AUTO_SAVE_INTERVAL_MINUTES = intPreferencesKey("auto_save_interval_minutes")
         val LAST_AUTO_SAVED_AT_MS = longPreferencesKey("last_auto_saved_at_ms")
+        val FLOATING_RAIL_HORIZONTAL = booleanPreferencesKey("floating_rail_horizontal")
+        val FLOATING_RAIL_OFFSET_X = intPreferencesKey("floating_rail_offset_x")
+        val FLOATING_RAIL_OFFSET_Y = intPreferencesKey("floating_rail_offset_y")
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -310,7 +316,10 @@ class PreferencesStore(private val context: Context) {
             autoSaveIntervalMinutes = (p[Keys.AUTO_SAVE_INTERVAL_MINUTES] ?: 15).let {
                 if (it in listOf(0, 1, 5, 15, 30)) it else 15
             },
-            lastAutoSavedAtMs = p[Keys.LAST_AUTO_SAVED_AT_MS] ?: 0L
+            lastAutoSavedAtMs = p[Keys.LAST_AUTO_SAVED_AT_MS] ?: 0L,
+            floatingRailHorizontal = p[Keys.FLOATING_RAIL_HORIZONTAL] ?: false,
+            floatingRailOffsetX = p[Keys.FLOATING_RAIL_OFFSET_X] ?: 0,
+            floatingRailOffsetY = p[Keys.FLOATING_RAIL_OFFSET_Y] ?: 0
         )
     }
 
@@ -415,6 +424,17 @@ class PreferencesStore(private val context: Context) {
         context.dataStore.edit { it[Keys.SHOW_FLOATING_DRAWING_RAIL] = show }
     }
 
+    suspend fun setFloatingRailHorizontal(horizontal: Boolean) {
+        context.dataStore.edit { it[Keys.FLOATING_RAIL_HORIZONTAL] = horizontal }
+    }
+
+    suspend fun setFloatingRailOffset(offsetX: Int, offsetY: Int) {
+        context.dataStore.edit {
+            it[Keys.FLOATING_RAIL_OFFSET_X] = offsetX
+            it[Keys.FLOATING_RAIL_OFFSET_Y] = offsetY
+        }
+    }
+
     suspend fun recordRecentDrawingTool(toolName: String) {
         val clean = toolName.trim()
         if (clean.isEmpty() || clean == "NONE") return
@@ -514,6 +534,9 @@ class PreferencesStore(private val context: Context) {
             if (currentPrefs.lastAutoSavedAtMs > 0L) {
                 it[Keys.LAST_AUTO_SAVED_AT_MS] = currentPrefs.lastAutoSavedAtMs
             }
+            it[Keys.FLOATING_RAIL_HORIZONTAL] = currentPrefs.floatingRailHorizontal
+            it[Keys.FLOATING_RAIL_OFFSET_X] = currentPrefs.floatingRailOffsetX
+            it[Keys.FLOATING_RAIL_OFFSET_Y] = currentPrefs.floatingRailOffsetY
         }
     }
 
@@ -784,6 +807,9 @@ class PreferencesStore(private val context: Context) {
             it[Keys.FONT_FAMILY_ID] = restored.fontFamilyId
             it[Keys.ICON_PACK_ID] = restored.iconPackId
             it[Keys.AUTO_SAVE_INTERVAL_MINUTES] = restored.autoSaveIntervalMinutes
+            it[Keys.FLOATING_RAIL_HORIZONTAL] = restored.floatingRailHorizontal
+            it[Keys.FLOATING_RAIL_OFFSET_X] = restored.floatingRailOffsetX
+            it[Keys.FLOATING_RAIL_OFFSET_Y] = restored.floatingRailOffsetY
         }
     }
 

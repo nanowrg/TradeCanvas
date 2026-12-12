@@ -18,7 +18,9 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -31,12 +33,15 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -86,14 +91,21 @@ import androidx.compose.ui.graphics.layer.GraphicsLayer
 import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -379,12 +391,15 @@ private fun DegenViewApp(
                 .background(palette.bgVoid)
         ) {
             val rootMaxHeight = maxHeight
+            val density = LocalDensity.current
+            val isImeVisible = WindowInsets.ime.getBottom(density) > 0
             val isCompactHeight = rootMaxHeight < 520.dp
             val isLandscape = maxWidth > rootMaxHeight
             val useSideNavRail = maxWidth >= 600.dp || (isLandscape && isCompactHeight)
             val isTabletOrWide = maxWidth >= 720.dp
             val compactSingleTopRow = isLandscape && isCompactHeight
             val showChromeBars = !uiState.isZenMode
+            val showBottomChrome = showChromeBars && !isImeVisible
             val isBottomSheetDrawer = activeDrawer != ActiveDrawer.NONE &&
                 activeDrawer != ActiveDrawer.PINE_STUDIO &&
                 activeDrawer != ActiveDrawer.SETTINGS
@@ -452,7 +467,7 @@ private fun DegenViewApp(
                 },
                 bottomBar = {
                     AnimatedVisibility(
-                        visible = !useSideNavRail && showChromeBars,
+                        visible = !useSideNavRail && showBottomChrome,
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut()
                     ) {
@@ -478,7 +493,7 @@ private fun DegenViewApp(
                         .fillMaxSize()
                         .padding(innerPadding)
                 ) {
-                    AnimatedVisibility(visible = useSideNavRail && showChromeBars) {
+                    AnimatedVisibility(visible = useSideNavRail && showBottomChrome) {
                         TerminalNavRail(
                             activeDrawer = activeDrawer,
                             compact = isCompactHeight,
@@ -628,6 +643,22 @@ private fun DegenViewApp(
                                     modifier = Modifier.fillMaxSize()
                                 )
 
+                                if (showChartAiAnalyst &&
+                                    uiState.hasActiveGeminiKey &&
+                                    activeDrawer == ActiveDrawer.NONE &&
+                                    !uiState.isZenMode
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxSize()
+                                            .background(Color.Black.copy(alpha = 0.32f))
+                                            .pointerInput(Unit) {
+                                                detectTapGestures { showChartAiAnalyst = false }
+                                            }
+                                            .testTag("ai_analyst_scrim")
+                                    )
+                                }
+
                                 androidx.compose.animation.AnimatedVisibility(
                                     visible = showChartAiAnalyst &&
                                         uiState.hasActiveGeminiKey &&
@@ -637,7 +668,17 @@ private fun DegenViewApp(
                                     exit = slideOutVertically(targetOffsetY = { it / 2 }) + fadeOut(),
                                     modifier = Modifier
                                         .align(Alignment.BottomCenter)
+                                        .imePadding()
                                         .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        .pointerInput(Unit) {
+                                            awaitPointerEventScope {
+                                                while (true) {
+                                                    awaitPointerEvent(PointerEventPass.Main).changes.forEach {
+                                                        if (!it.isConsumed) it.consume()
+                                                    }
+                                                }
+                                            }
+                                        }
                                 ) {
                                     val contextSummary = remember(
                                         uiState.activeSymbolMeta,
@@ -674,7 +715,7 @@ private fun DegenViewApp(
                             }
 
                             AnimatedVisibility(
-                                visible = showChromeBars,
+                                visible = showBottomChrome,
                                 enter = expandVertically() + fadeIn(),
                                 exit = shrinkVertically() + fadeOut()
                             ) {
@@ -725,82 +766,6 @@ private fun DegenViewApp(
                                 )
                             }
                         }
-
-                        if (!isTabletOrWide) {
-                            PhoneBottomSheetOverlay(
-                                visible = isBottomSheetDrawer,
-                                borderColor = palette.border,
-                                modifier = Modifier
-                                    .align(Alignment.BottomCenter)
-                                    .heightIn(max = rootMaxHeight * 0.90f)
-                            ) {
-                                DrawerSheetContent(
-                                    activeDrawer = activeDrawer,
-                                    pineOpenMode = pineOpenMode,
-                                    vm = vm,
-                                    uiState = uiState,
-                                    watchlist = watchlist,
-                                    watchlistGroups = watchlistGroups,
-                                    watchlistGroupItems = watchlistGroupItems,
-                                    pineScripts = pineScripts,
-                                    alertRules = alertRules,
-                                    alertEvents = alertEvents,
-                                    apiConnections = apiConnections,
-                                    customProviders = customProviders,
-                                    lastPrice = lastPrice,
-                                    onOpenBrokersHub = {
-                                        vm.clearAuthTestResult()
-                                        activeDrawer = ActiveDrawer.BROKERS_HUB
-                                    },
-                                    onOpenPineManager = {
-                                        pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
-                                        activeDrawer = ActiveDrawer.PINE_STUDIO
-                                    },
-                                    onOpenSymbolSearch = {
-                                        watchlistForSecondaryPane = false
-                                        activeDrawer = ActiveDrawer.SYMBOL_SEARCH
-                                        vm.refreshRemoteCatalogs(false)
-                                    },
-                                    onDismiss = { activeDrawer = ActiveDrawer.NONE },
-                                    activeAlertCount = activeAlertCount,
-                                    activeIndicatorCount = activeIndicatorCount,
-                                    isReplayActive = uiState.replay.isActive || uiState.replay.isPickingCut,
-                                    logBadgeCount = logBadgeCount,
-                                    onOpenAlertsFromMenu = { activeDrawer = ActiveDrawer.ALERTS },
-                                    onActivateRulerFromMenu = {
-                                        activeDrawer = ActiveDrawer.NONE
-                                        toggleRulerRequestTick++
-                                    },
-                                    onCaptureSnapshotFromMenu = {
-                                        activeDrawer = ActiveDrawer.NONE
-                                        coroutineScope.launch { captureAndSaveSnapshot() }
-                                    },
-                                    onOpenIndicatorsFromMenu = {
-                                        activeDrawer = ActiveDrawer.NONE
-                                        sideDrawerTab = 1
-                                        sideDrawerOpen = true
-                                    },
-                                    onToggleReplayFromMenu = {
-                                        activeDrawer = ActiveDrawer.NONE
-                                        if (uiState.replay.isActive || uiState.replay.isPickingCut) {
-                                            vm.exitReplay()
-                                        } else {
-                                            vm.startReplayPickMode()
-                                        }
-                                    },
-                                    onOpenGoToDateFromMenu = {
-                                        activeDrawer = ActiveDrawer.NONE
-                                        openGoToDateRequestTick++
-                                    },
-                                    onOpenLogFromMenu = {
-                                        activeDrawer = ActiveDrawer.NONE
-                                        showTerminalLogDialog = true
-                                    },
-                                    watchlistForSecondaryPane = watchlistForSecondaryPane,
-                                    onSelectWatchlistTargetPane = { watchlistForSecondaryPane = it }
-                                )
-                            }
-                        }
                     }
 
                     if (isTabletOrWide && isBottomSheetDrawer) {
@@ -810,6 +775,16 @@ private fun DegenViewApp(
                                 .fillMaxHeight()
                                 .background(palette.surface)
                                 .border(1.dp, palette.border)
+                                .imePadding()
+                                .pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(PointerEventPass.Main).changes.forEach {
+                                                if (!it.isConsumed) it.consume()
+                                            }
+                                        }
+                                    }
+                                }
                         ) {
                             DrawerSheetContent(
                                 activeDrawer = activeDrawer,
@@ -881,6 +856,94 @@ private fun DegenViewApp(
                 }
             }
 
+            if (!isTabletOrWide && isBottomSheetDrawer) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.45f))
+                        .pointerInput(Unit) {
+                            detectTapGestures { activeDrawer = ActiveDrawer.NONE }
+                        }
+                        .testTag("bottom_sheet_scrim")
+                )
+            }
+
+            if (!isTabletOrWide) {
+                PhoneBottomSheetOverlay(
+                    visible = isBottomSheetDrawer,
+                    borderColor = palette.border,
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .heightIn(max = rootMaxHeight * 0.90f)
+                ) {
+                    DrawerSheetContent(
+                        activeDrawer = activeDrawer,
+                        pineOpenMode = pineOpenMode,
+                        vm = vm,
+                        uiState = uiState,
+                        watchlist = watchlist,
+                        watchlistGroups = watchlistGroups,
+                        watchlistGroupItems = watchlistGroupItems,
+                        pineScripts = pineScripts,
+                        alertRules = alertRules,
+                        alertEvents = alertEvents,
+                        apiConnections = apiConnections,
+                        customProviders = customProviders,
+                        lastPrice = lastPrice,
+                        onOpenBrokersHub = {
+                            vm.clearAuthTestResult()
+                            activeDrawer = ActiveDrawer.BROKERS_HUB
+                        },
+                        onOpenPineManager = {
+                            pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
+                            activeDrawer = ActiveDrawer.PINE_STUDIO
+                        },
+                        onOpenSymbolSearch = {
+                            watchlistForSecondaryPane = false
+                            activeDrawer = ActiveDrawer.SYMBOL_SEARCH
+                            vm.refreshRemoteCatalogs(false)
+                        },
+                        onDismiss = { activeDrawer = ActiveDrawer.NONE },
+                        activeAlertCount = activeAlertCount,
+                        activeIndicatorCount = activeIndicatorCount,
+                        isReplayActive = uiState.replay.isActive || uiState.replay.isPickingCut,
+                        logBadgeCount = logBadgeCount,
+                        onOpenAlertsFromMenu = { activeDrawer = ActiveDrawer.ALERTS },
+                        onActivateRulerFromMenu = {
+                            activeDrawer = ActiveDrawer.NONE
+                            toggleRulerRequestTick++
+                        },
+                        onCaptureSnapshotFromMenu = {
+                            activeDrawer = ActiveDrawer.NONE
+                            coroutineScope.launch { captureAndSaveSnapshot() }
+                        },
+                        onOpenIndicatorsFromMenu = {
+                            activeDrawer = ActiveDrawer.NONE
+                            sideDrawerTab = 1
+                            sideDrawerOpen = true
+                        },
+                        onToggleReplayFromMenu = {
+                            activeDrawer = ActiveDrawer.NONE
+                            if (uiState.replay.isActive || uiState.replay.isPickingCut) {
+                                vm.exitReplay()
+                            } else {
+                                vm.startReplayPickMode()
+                            }
+                        },
+                        onOpenGoToDateFromMenu = {
+                            activeDrawer = ActiveDrawer.NONE
+                            openGoToDateRequestTick++
+                        },
+                        onOpenLogFromMenu = {
+                            activeDrawer = ActiveDrawer.NONE
+                            showTerminalLogDialog = true
+                        },
+                        watchlistForSecondaryPane = watchlistForSecondaryPane,
+                        onSelectWatchlistTargetPane = { watchlistForSecondaryPane = it }
+                    )
+                }
+            }
+
             // Full-Screen Pine Studio v6 overlay (phone + tablet)
             AnimatedVisibility(
                 visible = activeDrawer == ActiveDrawer.PINE_STUDIO,
@@ -888,35 +951,51 @@ private fun DegenViewApp(
                 exit = slideOutVertically(targetOffsetY = { it / 4 }) + fadeOut(),
                 modifier = Modifier.fillMaxSize()
             ) {
-                DrawerSheetContent(
-                    activeDrawer = ActiveDrawer.PINE_STUDIO,
-                    pineOpenMode = pineOpenMode,
-                    vm = vm,
-                    uiState = uiState,
-                    watchlist = watchlist,
-                    watchlistGroups = watchlistGroups,
-                    watchlistGroupItems = watchlistGroupItems,
-                    pineScripts = pineScripts,
-                    alertRules = alertRules,
-                    alertEvents = alertEvents,
-                    apiConnections = apiConnections,
-                    customProviders = customProviders,
-                    lastPrice = lastPrice,
-                    onOpenBrokersHub = {
-                        vm.clearAuthTestResult()
-                        activeDrawer = ActiveDrawer.BROKERS_HUB
-                    },
-                    onOpenPineManager = {
-                        pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
-                        activeDrawer = ActiveDrawer.PINE_STUDIO
-                    },
-                    onOpenSymbolSearch = {
-                        watchlistForSecondaryPane = false
-                        activeDrawer = ActiveDrawer.SYMBOL_SEARCH
-                        vm.refreshRemoteCatalogs(false)
-                    },
-                    onDismiss = { activeDrawer = ActiveDrawer.NONE }
-                )
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(palette.bgVoid)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Main).changes.forEach {
+                                        if (!it.isConsumed) it.consume()
+                                    }
+                                }
+                            }
+                        }
+                        .imePadding()
+                ) {
+                    DrawerSheetContent(
+                        activeDrawer = ActiveDrawer.PINE_STUDIO,
+                        pineOpenMode = pineOpenMode,
+                        vm = vm,
+                        uiState = uiState,
+                        watchlist = watchlist,
+                        watchlistGroups = watchlistGroups,
+                        watchlistGroupItems = watchlistGroupItems,
+                        pineScripts = pineScripts,
+                        alertRules = alertRules,
+                        alertEvents = alertEvents,
+                        apiConnections = apiConnections,
+                        customProviders = customProviders,
+                        lastPrice = lastPrice,
+                        onOpenBrokersHub = {
+                            vm.clearAuthTestResult()
+                            activeDrawer = ActiveDrawer.BROKERS_HUB
+                        },
+                        onOpenPineManager = {
+                            pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
+                            activeDrawer = ActiveDrawer.PINE_STUDIO
+                        },
+                        onOpenSymbolSearch = {
+                            watchlistForSecondaryPane = false
+                            activeDrawer = ActiveDrawer.SYMBOL_SEARCH
+                            vm.refreshRemoteCatalogs(false)
+                        },
+                        onDismiss = { activeDrawer = ActiveDrawer.NONE }
+                    )
+                }
             }
 
             // Full-Screen Settings & Customization overlay (phone + tablet)
@@ -926,70 +1005,104 @@ private fun DegenViewApp(
                 exit = slideOutVertically(targetOffsetY = { it / 5 }) + fadeOut(),
                 modifier = Modifier.fillMaxSize()
             ) {
-                DrawerSheetContent(
-                    activeDrawer = ActiveDrawer.SETTINGS,
-                    pineOpenMode = pineOpenMode,
-                    vm = vm,
-                    uiState = uiState,
-                    watchlist = watchlist,
-                    watchlistGroups = watchlistGroups,
-                    watchlistGroupItems = watchlistGroupItems,
-                    pineScripts = pineScripts,
-                    alertRules = alertRules,
-                    alertEvents = alertEvents,
-                    apiConnections = apiConnections,
-                    customProviders = customProviders,
-                    lastPrice = lastPrice,
-                    onOpenBrokersHub = {
-                        vm.clearAuthTestResult()
-                        activeDrawer = ActiveDrawer.BROKERS_HUB
-                    },
-                    onOpenPineManager = {
-                        pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
-                        activeDrawer = ActiveDrawer.PINE_STUDIO
-                    },
-                    onOpenSymbolSearch = {
-                        watchlistForSecondaryPane = false
-                        activeDrawer = ActiveDrawer.SYMBOL_SEARCH
-                        vm.refreshRemoteCatalogs(false)
-                    },
-                    onDismiss = { activeDrawer = ActiveDrawer.NONE },
-                    activeAlertCount = activeAlertCount,
-                    activeIndicatorCount = activeIndicatorCount,
-                    isReplayActive = uiState.replay.isActive || uiState.replay.isPickingCut,
-                    logBadgeCount = logBadgeCount,
-                    onOpenAlertsFromMenu = { activeDrawer = ActiveDrawer.ALERTS },
-                    onActivateRulerFromMenu = {
-                        activeDrawer = ActiveDrawer.NONE
-                        toggleRulerRequestTick++
-                    },
-                    onCaptureSnapshotFromMenu = {
-                        activeDrawer = ActiveDrawer.NONE
-                        coroutineScope.launch { captureAndSaveSnapshot() }
-                    },
-                    onOpenIndicatorsFromMenu = {
-                        activeDrawer = ActiveDrawer.NONE
-                        sideDrawerTab = 1
-                        sideDrawerOpen = true
-                    },
-                    onToggleReplayFromMenu = {
-                        activeDrawer = ActiveDrawer.NONE
-                        if (uiState.replay.isActive || uiState.replay.isPickingCut) {
-                            vm.exitReplay()
-                        } else {
-                            vm.startReplayPickMode()
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(palette.bgVoid)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent(PointerEventPass.Main).changes.forEach {
+                                        if (!it.isConsumed) it.consume()
+                                    }
+                                }
+                            }
                         }
-                    },
-                    onOpenGoToDateFromMenu = {
-                        activeDrawer = ActiveDrawer.NONE
-                        openGoToDateRequestTick++
-                    },
-                    onOpenLogFromMenu = {
-                        activeDrawer = ActiveDrawer.NONE
-                        showTerminalLogDialog = true
-                    },
-                    watchlistForSecondaryPane = watchlistForSecondaryPane,
-                    onSelectWatchlistTargetPane = { watchlistForSecondaryPane = it }
+                        .imePadding()
+                ) {
+                    DrawerSheetContent(
+                        activeDrawer = ActiveDrawer.SETTINGS,
+                        pineOpenMode = pineOpenMode,
+                        vm = vm,
+                        uiState = uiState,
+                        watchlist = watchlist,
+                        watchlistGroups = watchlistGroups,
+                        watchlistGroupItems = watchlistGroupItems,
+                        pineScripts = pineScripts,
+                        alertRules = alertRules,
+                        alertEvents = alertEvents,
+                        apiConnections = apiConnections,
+                        customProviders = customProviders,
+                        lastPrice = lastPrice,
+                        onOpenBrokersHub = {
+                            vm.clearAuthTestResult()
+                            activeDrawer = ActiveDrawer.BROKERS_HUB
+                        },
+                        onOpenPineManager = {
+                            pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
+                            activeDrawer = ActiveDrawer.PINE_STUDIO
+                        },
+                        onOpenSymbolSearch = {
+                            watchlistForSecondaryPane = false
+                            activeDrawer = ActiveDrawer.SYMBOL_SEARCH
+                            vm.refreshRemoteCatalogs(false)
+                        },
+                        onDismiss = { activeDrawer = ActiveDrawer.NONE },
+                        activeAlertCount = activeAlertCount,
+                        activeIndicatorCount = activeIndicatorCount,
+                        isReplayActive = uiState.replay.isActive || uiState.replay.isPickingCut,
+                        logBadgeCount = logBadgeCount,
+                        onOpenAlertsFromMenu = { activeDrawer = ActiveDrawer.ALERTS },
+                        onActivateRulerFromMenu = {
+                            activeDrawer = ActiveDrawer.NONE
+                            toggleRulerRequestTick++
+                        },
+                        onCaptureSnapshotFromMenu = {
+                            activeDrawer = ActiveDrawer.NONE
+                            coroutineScope.launch { captureAndSaveSnapshot() }
+                        },
+                        onOpenIndicatorsFromMenu = {
+                            activeDrawer = ActiveDrawer.NONE
+                            sideDrawerTab = 1
+                            sideDrawerOpen = true
+                        },
+                        onToggleReplayFromMenu = {
+                            activeDrawer = ActiveDrawer.NONE
+                            if (uiState.replay.isActive || uiState.replay.isPickingCut) {
+                                vm.exitReplay()
+                            } else {
+                                vm.startReplayPickMode()
+                            }
+                        },
+                        onOpenGoToDateFromMenu = {
+                            activeDrawer = ActiveDrawer.NONE
+                            openGoToDateRequestTick++
+                        },
+                        onOpenLogFromMenu = {
+                            activeDrawer = ActiveDrawer.NONE
+                            showTerminalLogDialog = true
+                        },
+                        watchlistForSecondaryPane = watchlistForSecondaryPane,
+                        onSelectWatchlistTargetPane = { watchlistForSecondaryPane = it }
+                    )
+                }
+            }
+
+            if (isImeVisible) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .fillMaxWidth()
+                        .windowInsetsBottomHeight(WindowInsets.ime)
+                        .zIndex(100f)
+                        .pointerInput(Unit) {
+                            awaitPointerEventScope {
+                                while (true) {
+                                    awaitPointerEvent().changes.forEach { it.consume() }
+                                }
+                            }
+                        }
+                        .testTag("ime_bottom_touch_blocker")
                 )
             }
 
@@ -1226,6 +1339,23 @@ private fun ChartViewportSection(
             }
         }
 
+        val density = LocalDensity.current
+        var topCenterBannerHeightPx by remember { mutableIntStateOf(0) }
+        val showAnyTopBanner = uiState.latestAlertBanner != null ||
+            (!isCapturingSnapshot && uiState.activeDrawingTool != DrawingToolType.NONE) ||
+            (!isCapturingSnapshot && pineErrorPairs.isNotEmpty() && pineErrorText != dismissedErrorSignature)
+        LaunchedEffect(showAnyTopBanner) {
+            if (!showAnyTopBanner) topCenterBannerHeightPx = 0
+        }
+        val topOverlayClearanceDp = if (topCenterBannerHeightPx > 0) {
+            with(density) { topCenterBannerHeightPx.toDp() } + 8.dp
+        } else {
+            0.dp
+        }
+        val hasExternalBottomOverlayBar = drawingToolbarExpanded ||
+            (selectedDrawing != null && !uiState.prefs.hideAllDrawings && uiState.activeDrawingTool == DrawingToolType.NONE) ||
+            (uiState.replay.isActive && !uiState.replay.isPickingCut)
+
         PrimaryChartCanvasSlot(
             candles = uiState.visibleCandles,
             indicators = uiState.indicatorModels,
@@ -1277,11 +1407,15 @@ private fun ChartViewportSection(
             lockAllDrawings = uiState.prefs.lockAllDrawings,
             openGoToDateRequestTick = openGoToDateRequestTick,
             toggleRulerRequestTick = toggleRulerRequestTick,
+            isZenMode = uiState.isZenMode,
+            topOverlayClearanceDp = topOverlayClearanceDp,
+            hasExternalBottomOverlayBar = hasExternalBottomOverlayBar,
             drawablesSnapshotLayer = drawablesSnapshotLayer
         )
 
         if (!isCapturingSnapshot) {
-        ChartDrawingToolbarOverlay(
+        if (!uiState.replay.isActive && !uiState.replay.isPickingCut) {
+            ChartDrawingToolbarOverlay(
             isExpanded = drawingToolbarExpanded,
             activeTool = uiState.activeDrawingTool,
             favoriteToolNames = uiState.prefs.favoriteDrawingTools,
@@ -1332,6 +1466,7 @@ private fun ChartViewportSection(
                     bottom = subpaneReserveDp + 6.dp
                 )
         )
+        }
 
         if (uiState.prefs.showFloatingDrawingRail && !uiState.isZenMode && !uiState.replay.isPickingCut) {
             val railVisibility by animateFloatAsState(
@@ -1339,6 +1474,9 @@ private fun ChartViewportSection(
                 animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
                 label = "floating_rail_vis"
             )
+            val maxRailDragX = with(density) { (this@BoxWithConstraints.maxWidth - 76.dp).roundToPx() }.coerceAtLeast(80)
+            val maxRailDragY = with(density) { (this@BoxWithConstraints.maxHeight - subpaneReserveDp - 140.dp).roundToPx() }.coerceAtLeast(80)
+            val minRailDragY = with(density) { (-56.dp).roundToPx() }
             FloatingFavoriteDrawingRail(
                 activeTool = uiState.activeDrawingTool,
                 favoriteToolNames = uiState.prefs.favoriteDrawingTools,
@@ -1370,6 +1508,15 @@ private fun ChartViewportSection(
                     else vm.clearMarketDrawings()
                 },
                 onClearAll = { vm.clearMarketDrawings() },
+                initialCollapsed = true,
+                isHorizontal = uiState.prefs.floatingRailHorizontal,
+                savedOffset = IntOffset(uiState.prefs.floatingRailOffsetX, uiState.prefs.floatingRailOffsetY),
+                minDragX = 0,
+                maxDragX = maxRailDragX,
+                minDragY = minRailDragY,
+                maxDragY = maxRailDragY,
+                onOrientationChange = { horizontal -> vm.setFloatingRailHorizontal(horizontal) },
+                onOffsetCommitted = { off -> vm.setFloatingRailOffset(off.x, off.y) },
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(
@@ -1412,105 +1559,163 @@ private fun ChartViewportSection(
                     .padding(
                         start = 10.dp,
                         end = 72.dp,
-                        bottom = subpaneReserveDp + 48.dp
+                        bottom = if (drawingToolbarExpanded) subpaneReserveDp + 142.dp else subpaneReserveDp + 8.dp
                     )
             )
         }
 
-        if (uiState.activeDrawingTool != DrawingToolType.NONE) {
-            DrawingPlacementBanner(
-                activeTool = uiState.activeDrawingTool,
-                magnetEnabled = uiState.prefs.crosshairMagnet,
-                continuousMode = uiState.continuousDrawingMode,
-                draftStep = drawingDraftStep,
-                directDrawMode = uiState.prefs.directDrawMode,
-                angleSnapEnabled = uiState.prefs.drawingAngleSnap,
-                onToggleMagnet = { vm.setCrosshairMagnet(!uiState.prefs.crosshairMagnet) },
-                magnetMode = uiState.prefs.resolvedMagnetMode,
-                onCycleMagnetMode = { vm.cycleMagnetMode() },
-                onToggleContinuous = { vm.toggleContinuousDrawingMode() },
-                onToggleDirectDrawMode = { vm.toggleDirectDrawMode() },
-                onToggleAngleSnap = { vm.toggleDrawingAngleSnap() },
-                onCancel = { vm.setDrawingTool(DrawingToolType.NONE) },
+        if (showAnyTopBanner) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 8.dp, start = 12.dp, end = 12.dp)
-            )
-        }
-
-        if (pineErrorPairs.isNotEmpty() && pineErrorText != dismissedErrorSignature) {
-            val topPad = if (uiState.activeDrawingTool != DrawingToolType.NONE) 52.dp else 8.dp
-            Surface(
-                color = palette.cardElevated.copy(alpha = 0.96f),
-                shape = RoundedCornerShape(10.dp),
-                tonalElevation = 6.dp,
-                modifier = Modifier
-                    .testTag("pine_runtime_error_banner")
-                    .align(Alignment.TopCenter)
-                    .padding(top = topPad, start = 12.dp, end = 12.dp)
-                    .border(1.dp, palette.bear, RoundedCornerShape(10.dp))
+                    .padding(top = 8.dp, start = 12.dp, end = 68.dp)
+                    .onSizeChanged { topCenterBannerHeightPx = it.height }
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(
-                        Icons.Rounded.Warning,
-                        contentDescription = null,
-                        tint = palette.bear,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = pineErrorPairs.first() + if (pineErrorPairs.size > 1) " (+${pineErrorPairs.size - 1})" else "",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.textPrimary,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f)
-                    )
-                    Spacer(Modifier.width(6.dp))
+                uiState.latestAlertBanner?.let { ev ->
                     Surface(
-                        color = palette.bear.copy(alpha = 0.22f),
-                        shape = RoundedCornerShape(7.dp),
+                        color = palette.accent,
+                        shape = RoundedCornerShape(10.dp),
                         modifier = Modifier
-                            .testTag("copy_pine_error_button")
+                            .testTag("alert_triggered_banner")
                             .clickable {
-                                clipboardManager.setText(AnnotatedString(pineErrorText))
-                                vm.showToast(strings.pineErrorCopiedMsg)
+                                vm.dismissAlertBanner()
+                                onOpenAlerts()
                             }
                     ) {
                         Row(
-                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Rounded.ContentCopy,
-                                contentDescription = strings.pineErrorCopyBtn,
-                                tint = palette.bear,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(Modifier.width(4.dp))
+                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(8.dp))
                             Text(
-                                text = strings.pineErrorCopyBtn,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.bear,
-                                fontWeight = FontWeight.Bold
+                                text = "${ev.symbol}: ${ev.title} — ${ev.message}",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.onAccent,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f, fill = false)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Icon(
+                                imageVector = Icons.Rounded.Close,
+                                contentDescription = "Dismiss",
+                                tint = palette.onAccent,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .testTag("alert_banner_dismiss_button")
+                                    .clickable { vm.dismissAlertBanner() }
+                                    .padding(2.dp)
                             )
                         }
                     }
-                    Spacer(Modifier.width(4.dp))
-                    Icon(
-                        Icons.Rounded.Close,
-                        contentDescription = "Dismiss",
-                        tint = palette.textSecondary,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .clickable { dismissedErrorSignature = pineErrorText }
-                            .padding(2.dp)
+                }
+
+                if (uiState.activeDrawingTool != DrawingToolType.NONE) {
+                    DrawingPlacementBanner(
+                        activeTool = uiState.activeDrawingTool,
+                        magnetEnabled = uiState.prefs.crosshairMagnet,
+                        continuousMode = uiState.continuousDrawingMode,
+                        draftStep = drawingDraftStep,
+                        directDrawMode = uiState.prefs.directDrawMode,
+                        angleSnapEnabled = uiState.prefs.drawingAngleSnap,
+                        onToggleMagnet = { vm.setCrosshairMagnet(!uiState.prefs.crosshairMagnet) },
+                        magnetMode = uiState.prefs.resolvedMagnetMode,
+                        onCycleMagnetMode = { vm.cycleMagnetMode() },
+                        onToggleContinuous = { vm.toggleContinuousDrawingMode() },
+                        onToggleDirectDrawMode = { vm.toggleDirectDrawMode() },
+                        onToggleAngleSnap = { vm.toggleDrawingAngleSnap() },
+                        onCancel = { vm.setDrawingTool(DrawingToolType.NONE) }
                     )
                 }
+
+                if (pineErrorPairs.isNotEmpty() && pineErrorText != dismissedErrorSignature) {
+                    Surface(
+                        color = palette.cardElevated.copy(alpha = 0.96f),
+                        shape = RoundedCornerShape(10.dp),
+                        tonalElevation = 6.dp,
+                        modifier = Modifier
+                            .testTag("pine_runtime_error_banner")
+                            .border(1.dp, palette.bear, RoundedCornerShape(10.dp))
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Icon(
+                                Icons.Rounded.Warning,
+                                contentDescription = null,
+                                tint = palette.bear,
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text(
+                                text = pineErrorPairs.first() + if (pineErrorPairs.size > 1) " (+${pineErrorPairs.size - 1})" else "",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textPrimary,
+                                maxLines = 2,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(Modifier.width(6.dp))
+                            Surface(
+                                color = palette.bear.copy(alpha = 0.22f),
+                                shape = RoundedCornerShape(7.dp),
+                                modifier = Modifier
+                                    .testTag("copy_pine_error_button")
+                                    .clickable {
+                                        clipboardManager.setText(AnnotatedString(pineErrorText))
+                                        vm.showToast(strings.pineErrorCopiedMsg)
+                                    }
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Icon(
+                                        Icons.Rounded.ContentCopy,
+                                        contentDescription = strings.pineErrorCopyBtn,
+                                        tint = palette.bear,
+                                        modifier = Modifier.size(13.dp)
+                                    )
+                                    Spacer(Modifier.width(4.dp))
+                                    Text(
+                                        text = strings.pineErrorCopyBtn,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.bear,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            Spacer(Modifier.width(4.dp))
+                            Icon(
+                                Icons.Rounded.Close,
+                                contentDescription = "Dismiss",
+                                tint = palette.textSecondary,
+                                modifier = Modifier
+                                    .size(20.dp)
+                                    .clickable { dismissedErrorSignature = pineErrorText }
+                                    .padding(2.dp)
+                            )
+                        }
+                    }
+                }
             }
+        }
+
+        if (sideDrawerOpen) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(Color.Black.copy(alpha = 0.35f))
+                    .pointerInput(Unit) {
+                        detectTapGestures { onToggleSideDrawer() }
+                    }
+                    .testTag("side_drawer_scrim")
+            )
         }
 
         ChartSideDrawer(
@@ -1623,49 +1828,6 @@ private fun ChartViewportSection(
                     .align(Alignment.BottomCenter)
                     .padding(bottom = subpaneReserveDp + 10.dp)
             )
-        }
-
-        uiState.latestAlertBanner?.let { ev ->
-            Surface(
-                color = palette.accent,
-                shape = RoundedCornerShape(10.dp),
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 8.dp, start = 12.dp, end = 12.dp)
-                    .testTag("alert_triggered_banner")
-                    .clickable {
-                        vm.dismissAlertBanner()
-                        onOpenAlerts()
-                    }
-            ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = "${ev.symbol}: ${ev.title} — ${ev.message}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.onAccent,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 2,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false)
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Icon(
-                        imageVector = Icons.Rounded.Close,
-                        contentDescription = "Dismiss",
-                        tint = palette.onAccent,
-                        modifier = Modifier
-                            .size(20.dp)
-                            .testTag("alert_banner_dismiss_button")
-                            .clickable { vm.dismissAlertBanner() }
-                            .padding(2.dp)
-                    )
-                }
-            }
         }
         } // end if (!isCapturingSnapshot) overlays
     }
@@ -1924,6 +2086,9 @@ private fun PrimaryChartCanvasSlot(
     lockAllDrawings: Boolean,
     openGoToDateRequestTick: Int,
     toggleRulerRequestTick: Int,
+    isZenMode: Boolean = false,
+    topOverlayClearanceDp: Dp = 0.dp,
+    hasExternalBottomOverlayBar: Boolean = false,
     drawablesSnapshotLayer: GraphicsLayer
 ) {
     val palette = LocalDegenColors.current
@@ -1978,6 +2143,8 @@ private fun PrimaryChartCanvasSlot(
             showFloatingUtilityButtons = false,
             openGoToDateRequestTick = openGoToDateRequestTick,
             toggleRulerRequestTick = toggleRulerRequestTick,
+            topOverlayClearanceDp = topOverlayClearanceDp,
+            hasExternalBottomOverlayBar = hasExternalBottomOverlayBar,
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithContent {
@@ -1995,7 +2162,7 @@ private fun PrimaryChartCanvasSlot(
                 tonalElevation = 4.dp,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 8.dp, end = 72.dp)
+                    .padding(top = if (isZenMode) 50.dp else 8.dp, end = 72.dp)
                     .border(1.dp, palette.accent.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                     .testTag("timeframe_switching_indicator")
             ) {
@@ -2506,7 +2673,18 @@ private fun PhoneBottomSheetOverlay(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
                 .border(1.dp, borderColor, RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp))
+                .pointerInput(Unit) {
+                    awaitPointerEventScope {
+                        while (true) {
+                            awaitPointerEvent(PointerEventPass.Main).changes.forEach {
+                                if (!it.isConsumed) it.consume()
+                            }
+                        }
+                    }
+                }
         ) {
             content()
         }

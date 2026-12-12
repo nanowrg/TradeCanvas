@@ -30,6 +30,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.foundation.layout.offset
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.unit.IntOffset
 import kotlin.math.roundToInt
@@ -138,6 +139,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -301,14 +303,35 @@ fun FloatingFavoriteDrawingRail(
     onTrashAction: () -> Unit = {},
     onDeleteSelected: () -> Unit = onTrashAction,
     onClearAll: () -> Unit = {},
+    initialCollapsed: Boolean = true,
+    isHorizontal: Boolean = false,
+    savedOffset: IntOffset = IntOffset.Zero,
+    minDragX: Int = -200,
+    maxDragX: Int = 720,
+    minDragY: Int = -120,
+    maxDragY: Int = 900,
+    onOrientationChange: (Boolean) -> Unit = {},
+    onOffsetCommitted: (IntOffset) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     val toolMetaMap = rememberDrawingToolMetaMap(strings)
-    var collapsed by remember { mutableStateOf(false) }
-    var isHorizontal by remember { mutableStateOf(false) }
-    var dragOffset by remember { mutableStateOf(IntOffset.Zero) }
+    var collapsed by remember { mutableStateOf(initialCollapsed) }
+    var localHorizontal by remember(isHorizontal) { mutableStateOf(isHorizontal) }
+    var dragOffset by remember(savedOffset, minDragX, maxDragX, minDragY, maxDragY) {
+        mutableStateOf(
+            IntOffset(
+                x = savedOffset.x.coerceIn(minDragX, maxDragX),
+                y = savedOffset.y.coerceIn(minDragY, maxDragY)
+            )
+        )
+    }
+    val latestMinX by rememberUpdatedState(minDragX)
+    val latestMaxX by rememberUpdatedState(maxDragX)
+    val latestMinY by rememberUpdatedState(minDragY)
+    val latestMaxY by rememberUpdatedState(maxDragY)
+    val latestOnOffsetCommitted by rememberUpdatedState(onOffsetCommitted)
 
     val railTools = remember(favoriteToolNames, recentToolNames) {
         val favs = DrawingToolType.allDrawableTools.filter { it.name in favoriteToolNames }
@@ -330,11 +353,14 @@ fun FloatingFavoriteDrawingRail(
     }
 
     val dragModifier = Modifier.pointerInput(Unit) {
-        detectDragGestures { change, dragAmount ->
+        detectDragGestures(
+            onDragEnd = { latestOnOffsetCommitted(dragOffset) },
+            onDragCancel = { latestOnOffsetCommitted(dragOffset) }
+        ) { change, dragAmount ->
             change.consume()
             dragOffset = IntOffset(
-                x = (dragOffset.x + dragAmount.x.roundToInt()).coerceIn(-200, 720),
-                y = (dragOffset.y + dragAmount.y.roundToInt()).coerceIn(-120, 900)
+                x = (dragOffset.x + dragAmount.x.roundToInt()).coerceIn(latestMinX, latestMaxX),
+                y = (dragOffset.y + dragAmount.y.roundToInt()).coerceIn(latestMinY, latestMaxY)
             )
         }
     }
@@ -380,11 +406,20 @@ fun FloatingFavoriteDrawingRail(
         tonalElevation = 6.dp,
         modifier = modifier
             .offset { dragOffset }
-            .then(if (isHorizontal) Modifier.height(50.dp).widthIn(max = 360.dp) else Modifier.width(48.dp))
+            .then(if (localHorizontal) Modifier.height(50.dp).widthIn(max = 360.dp) else Modifier.width(48.dp))
             .border(1.dp, palette.border.copy(alpha = 0.70f), RoundedCornerShape(16.dp))
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Main).changes.forEach {
+                            if (!it.isConsumed) it.consume()
+                        }
+                    }
+                }
+            }
             .testTag("floating_favorite_drawing_rail")
     ) {
-        if (isHorizontal) {
+        if (localHorizontal) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
@@ -414,7 +449,10 @@ fun FloatingFavoriteDrawingRail(
                     contentDescription = strings.drawRailRotateDesc,
                     testTag = "floating_rail_orientation_btn",
                     compactHorizontal = true,
-                    onClick = { isHorizontal = false }
+                    onClick = {
+                        localHorizontal = false
+                        onOrientationChange(false)
+                    }
                 )
                 VerticalDivider(
                     color = palette.border.copy(alpha = 0.55f),
@@ -563,7 +601,10 @@ fun FloatingFavoriteDrawingRail(
                     icon = Icons.Rounded.SwapHoriz,
                     contentDescription = strings.drawRailRotateDesc,
                     testTag = "floating_rail_orientation_btn",
-                    onClick = { isHorizontal = true }
+                    onClick = {
+                        localHorizontal = true
+                        onOrientationChange(true)
+                    }
                 )
 
                 HorizontalDivider(

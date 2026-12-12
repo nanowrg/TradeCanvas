@@ -86,7 +86,10 @@ object LocalBackupManager {
             "textColorHex" to prefs.textColorHex,
             "fontFamilyId" to prefs.fontFamilyId,
             "iconPackId" to prefs.iconPackId,
-            "autoSaveIntervalMinutes" to prefs.autoSaveIntervalMinutes
+            "autoSaveIntervalMinutes" to prefs.autoSaveIntervalMinutes,
+            "floatingRailHorizontal" to prefs.floatingRailHorizontal,
+            "floatingRailOffsetX" to prefs.floatingRailOffsetX,
+            "floatingRailOffsetY" to prefs.floatingRailOffsetY
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -283,7 +286,10 @@ object LocalBackupManager {
                     iconPackId = pObj.optString("iconPackId", fallbackPrefs.iconPackId),
                     autoSaveIntervalMinutes = pObj.optInt("autoSaveIntervalMinutes", fallbackPrefs.autoSaveIntervalMinutes).let {
                         if (it in listOf(0, 1, 5, 15, 30)) it else fallbackPrefs.autoSaveIntervalMinutes
-                    }
+                    },
+                    floatingRailHorizontal = pObj.optBoolean("floatingRailHorizontal", fallbackPrefs.floatingRailHorizontal),
+                    floatingRailOffsetX = pObj.optInt("floatingRailOffsetX", fallbackPrefs.floatingRailOffsetX),
+                    floatingRailOffsetY = pObj.optInt("floatingRailOffsetY", fallbackPrefs.floatingRailOffsetY)
                 )
             } else fallbackPrefs
 

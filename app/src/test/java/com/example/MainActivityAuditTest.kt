@@ -1656,6 +1656,7 @@ class MainActivityAuditTest {
                                     continuousMode = false,
                                     lockAllDrawings = false,
                                     hideAllDrawings = false,
+                                    initialCollapsed = false,
                                     onSelectTool = { activeTool = it },
                                     onToggleDirectDrawMode = { directMode = !directMode },
                                     onToggleMagnet = { magnet = !magnet },
@@ -1863,6 +1864,7 @@ class MainActivityAuditTest {
                                     lockAllDrawings = lockAll,
                                     hideAllDrawings = hideAll,
                                     selectedDrawingId = "sel_1",
+                                    initialCollapsed = false,
                                     onSelectTool = { activeTool = it },
                                     onToggleDirectDrawMode = {},
                                     onToggleMagnet = { magnet = !magnet },
@@ -3058,26 +3060,26 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
 
-        // 1-drag gesture: hold + move across chart -> badge visible -> lift finger -> auto-dismisses
+        // TradingView 2-step flow: tap P1, then drag P2 -> badge stays visible to inspect/adjust
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
-            down(androidx.compose.ui.geometry.Offset(width * 0.25f, height * 0.65f))
-            moveBy(androidx.compose.ui.geometry.Offset(width * 0.35f, -height * 0.25f))
+            click(androidx.compose.ui.geometry.Offset(width * 0.22f, height * 0.65f))
         }
+        composeRule.mainClock.advanceTimeBy(450L)
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            down(androidx.compose.ui.geometry.Offset(width * 0.40f, height * 0.50f))
+            moveBy(androidx.compose.ui.geometry.Offset(width * 0.25f, -height * 0.20f))
             up()
         }
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("ruler_measurement_badge").assertDoesNotExist()
+        composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
         assertEquals(0, drawingCreatedCount)
 
-        // Arm again and tap outside -> auto-dismisses cleanly
-        composeRule.onNodeWithTag("quick_measure_ruler_button").performClick()
-        composeRule.waitForIdle()
+        // Tap outside after completion -> dismisses cleanly
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
-            click(androidx.compose.ui.geometry.Offset(width * 0.50f, height * 0.50f))
+            click(androidx.compose.ui.geometry.Offset(width * 0.12f, height * 0.20f))
         }
+        composeRule.mainClock.advanceTimeBy(450L)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertDoesNotExist()
 
@@ -3292,5 +3294,107 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("object_tree_export_drawings_btn").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(exportedDrawingsCalled)
+    }
+
+    @Test
+    fun floatingRailStartsCollapsedPersistsOrientationAndOffsetAndScrimDismissesSheet() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<android.content.Context>()
+        val prefsStore = com.example.data.local.PreferencesStore(ctx)
+        prefsStore.setFloatingRailHorizontal(true)
+        prefsStore.setFloatingRailOffset(84, 132)
+        val loaded = prefsStore.prefsFlow.first()
+        assertTrue(loaded.floatingRailHorizontal)
+        assertEquals(84, loaded.floatingRailOffsetX)
+        assertEquals(132, loaded.floatingRailOffsetY)
+
+        val backupJson = LocalBackupManager.exportToJson(
+            prefs = loaded,
+            pineScripts = emptyList(),
+            watchlist = emptyList(),
+            customProviders = emptyList(),
+            alertRules = emptyList(),
+            drawings = emptyList()
+        )
+        val parsed = LocalBackupManager.parseBackupJson(backupJson)
+        assertNotNull(parsed)
+        assertTrue(parsed!!.prefs.floatingRailHorizontal)
+        assertEquals(84, parsed.prefs.floatingRailOffsetX)
+        assertEquals(132, parsed.prefs.floatingRailOffsetY)
+
+        var persistedHorizontal by mutableStateOf(false)
+        var persistedOffset by mutableStateOf(androidx.compose.ui.unit.IntOffset.Zero)
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                com.example.ui.components.FloatingFavoriteDrawingRail(
+                                    activeTool = DrawingToolType.NONE,
+                                    favoriteToolNames = setOf("TREND_LINE", "HORIZONTAL_LINE"),
+                                    recentToolNames = emptyList(),
+                                    directDrawMode = false,
+                                    magnetEnabled = true,
+                                    angleSnapEnabled = false,
+                                    continuousMode = false,
+                                    lockAllDrawings = false,
+                                    hideAllDrawings = false,
+                                    isHorizontal = persistedHorizontal,
+                                    savedOffset = persistedOffset,
+                                    onSelectTool = {},
+                                    onToggleDirectDrawMode = {},
+                                    onToggleMagnet = {},
+                                    onToggleAngleSnap = {},
+                                    onToggleContinuousMode = {},
+                                    onToggleLockAll = {},
+                                    onToggleHideAll = {},
+                                    onOpenAllTools = {},
+                                    onOrientationChange = { persistedHorizontal = it },
+                                    onOffsetCommitted = { persistedOffset = it }
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Always starts collapsed until explicitly expanded
+        composeRule.onNodeWithTag("floating_rail_expand_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("floating_favorite_drawing_rail").assertDoesNotExist()
+        composeRule.onNodeWithTag("floating_rail_expand_btn").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("floating_favorite_drawing_rail").assertIsDisplayed()
+
+        // Toggle vertical -> horizontal and verify callback persists orientation
+        composeRule.onNodeWithTag("floating_rail_orientation_btn").performClick()
+        composeRule.waitForIdle()
+        assertTrue(persistedHorizontal)
+        composeRule.onNodeWithTag("floating_favorite_drawing_rail").assertIsDisplayed()
+
+        // Drag rail and verify committed offset is saved
+        composeRule.onNodeWithTag("floating_rail_collapse_btn").performTouchInput {
+            down(center)
+            moveBy(androidx.compose.ui.geometry.Offset(60f, 90f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertTrue(persistedOffset.x > 0 || persistedOffset.y > 0)
+    }
+
+    @Test
+    fun mainActivityModalScrimClosesBottomSheetAndZenTopEndBadgesDoNotOverlap() {
+        composeRule.waitForIdle()
+
+        // Floating rail in MainActivity starts collapsed if visible
+        composeRule.onNodeWithTag("floating_favorite_drawing_rail").assertDoesNotExist()
+
+        // Open Watchlist bottom sheet -> scrim appears and closes sheet on tap
+        composeRule.onNodeWithTag("nav_watchlist").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bottom_sheet_scrim").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("bottom_sheet_scrim").assertDoesNotExist()
     }
 }

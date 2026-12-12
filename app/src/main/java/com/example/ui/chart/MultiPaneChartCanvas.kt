@@ -21,10 +21,12 @@ import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
@@ -96,6 +98,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.input.pointer.PointerEventPass
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -124,6 +127,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -284,6 +288,8 @@ fun MultiPaneChartCanvas(
     showFloatingUtilityButtons: Boolean = true,
     openGoToDateRequestTick: Int = 0,
     toggleRulerRequestTick: Int = 0,
+    topOverlayClearanceDp: Dp = 0.dp,
+    hasExternalBottomOverlayBar: Boolean = false,
     modifier: Modifier = Modifier,
     viewportSnapshotState: State<ChartViewportState>? = null
 ) {
@@ -291,6 +297,7 @@ fun MultiPaneChartCanvas(
     val palette = LocalDegenColors.current
     val textMeasurer = rememberTextMeasurer()
     val density = LocalDensity.current
+    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
 
@@ -361,9 +368,8 @@ fun MultiPaneChartCanvas(
     var canvasSizePx by remember { mutableStateOf(IntSize(800, 600)) }
     val nowMsState = remember { mutableLongStateOf(System.currentTimeMillis()) }
 
-    // Module 2 & 8: Temporary Ruler & Quick 1-Drag Auto-Dismiss Measure state
+    // Module 2 & 8: TradingView-style 2-step Ruler (pick P1 -> trace/tap P2)
     var isRulerActive by remember { mutableStateOf(false) }
-    var isQuickMeasureMode by remember { mutableStateOf(false) }
     var rulerBar1 by remember { mutableStateOf<Float?>(null) }
     var rulerPrice1 by remember { mutableStateOf<Double?>(null) }
     var rulerTime1 by remember { mutableStateOf<Long?>(null) }
@@ -378,6 +384,7 @@ fun MultiPaneChartCanvas(
     var showGoToDateDialog by remember { mutableStateOf(false) }
     var showPriceScaleMenu by remember { mutableStateOf(false) }
     var scaleMenuTappedPrice by remember { mutableStateOf<Double?>(null) }
+    var topLeftHudHeightPx by remember { mutableIntStateOf(0) }
 
     fun clearRulerPoints() {
         rulerBar1 = null
@@ -490,7 +497,7 @@ fun MultiPaneChartCanvas(
     val latestOrderedSubpaneModels by rememberUpdatedState(orderedSubpaneModels)
     val latestSubpaneGroupInputs by rememberUpdatedState(subpaneGroupInputs)
     val latestIsRulerActive by rememberUpdatedState(isRulerActive)
-    val latestIsQuickMeasureMode by rememberUpdatedState(isQuickMeasureMode)
+    val latestIsImeVisible by rememberUpdatedState(isImeVisible)
     val latestRulerMagnetEnabled by rememberUpdatedState(rulerMagnetEnabled)
     val latestRulerBar1 by rememberUpdatedState(rulerBar1)
     val latestRulerPrice1 by rememberUpdatedState(rulerPrice1)
@@ -811,6 +818,7 @@ fun MultiPaneChartCanvas(
                     fun currentVp(): ChartViewportState = viewportSnapshotState?.value ?: latestStaticViewport
                     detectTapGestures(
                         onDoubleTap = { offset ->
+                            if (latestIsImeVisible) return@detectTapGestures
                             flingJob?.cancel()
                             val vp = currentVp()
                             val layout = computePaneLayout(
@@ -867,6 +875,7 @@ fun MultiPaneChartCanvas(
                             clearCrosshair()
                         },
                         onTap = { offset ->
+                            if (latestIsImeVisible) return@detectTapGestures
                             val c = latestCandles
                             val vp = currentVp()
                             val layout = computePaneLayout(
@@ -943,10 +952,6 @@ fun MultiPaneChartCanvas(
                                 (offset.x > layout.plotRight || offset.y !in layout.mainTop..layout.mainBottom)
                             ) {
                                 isRulerActive = false
-                                clearRulerPoints()
-                            } else if (latestIsQuickMeasureMode) {
-                                // Tapping outside while quick-measure is armed cancels it cleanly
-                                isQuickMeasureMode = false
                                 clearRulerPoints()
                             } else if (latestActiveTool != DrawingToolType.NONE &&
                                 !latestActiveTool.isFreehand &&
@@ -1169,6 +1174,7 @@ fun MultiPaneChartCanvas(
                             }
                         },
                         onLongPress = { offset ->
+                            if (latestIsImeVisible) return@detectTapGestures
                             flingJob?.cancel()
                             val c = latestCandles
                             if (c.isNotEmpty()) {
@@ -1209,6 +1215,10 @@ fun MultiPaneChartCanvas(
                     fun currentVp(): ChartViewportState = viewportSnapshotState?.value ?: latestStaticViewport
                     awaitEachGesture {
                         val down = awaitFirstDown(requireUnconsumed = false)
+                        if (latestIsImeVisible) {
+                            down.consume()
+                            return@awaitEachGesture
+                        }
                         flingJob?.cancel()
 
                         val isAxisDrag = down.position.x > (size.width - priceAxisWidthPx)
@@ -1234,16 +1244,7 @@ fun MultiPaneChartCanvas(
                         val isDividerDrag = latestShowSubpane &&
                             abs(down.position.y - (initialLayout.mainBottom + subpaneDividerHeightPx * 0.5f)) <= 32f
                         val isTimeAxisDrag = !isAxisDrag && !isDividerDrag && down.position.y >= maxPaneBottomInitial - 6f
-                        val isQuickMeasureCandidate = !isAxisDrag &&
-                            !isDividerDrag &&
-                            !isTimeAxisDrag &&
-                            !latestIsReplayPicking &&
-                            latestActiveTool == DrawingToolType.NONE &&
-                            latestIsQuickMeasureMode &&
-                            latestCandles.isNotEmpty() &&
-                            down.position.x <= initialLayout.plotRight &&
-                            down.position.y in initialLayout.mainTop..initialLayout.mainBottom
-                        val isAnyRulerCandidate = isQuickMeasureCandidate || (!isAxisDrag &&
+                        val isAnyRulerCandidate = !isAxisDrag &&
                             !isDividerDrag &&
                             !isTimeAxisDrag &&
                             !latestIsReplayPicking &&
@@ -1251,7 +1252,7 @@ fun MultiPaneChartCanvas(
                             latestIsRulerActive &&
                             latestCandles.isNotEmpty() &&
                             down.position.x <= initialLayout.plotRight &&
-                            down.position.y in initialLayout.mainTop..initialLayout.mainBottom)
+                            down.position.y in initialLayout.mainTop..initialLayout.mainBottom
                         var rulerDragStarted = false
                         var draggingRulerEndpoint = 2
 
@@ -2030,7 +2031,7 @@ fun MultiPaneChartCanvas(
                             if (pressedChanges.size == 1 && isAnyRulerCandidate && c.isNotEmpty()) {
                                 val pos = pressedChanges.first().position
                                 val moveDist = kotlin.math.hypot(pos.x - down.position.x, pos.y - down.position.y)
-                                val dragThreshold = if (isQuickMeasureCandidate) 4f else 8f
+                                val dragThreshold = 6f
                                 if (rulerDragStarted || moveDist > dragThreshold) {
                                     val geo = ChartGeometry.compute(
                                         candles = c,
@@ -2051,10 +2052,10 @@ fun MultiPaneChartCanvas(
                                         val existingP1 = latestRulerPrice1
                                         val existingB2 = latestRulerBar2
                                         val existingP2 = latestRulerPrice2
-                                        if (!isQuickMeasureCandidate && existingB1 != null && existingP1 != null && existingB2 == null) {
-                                            // P1 already fixed by tap: freely drag P2 without overwriting P1
+                                        if (existingB1 != null && existingP1 != null && existingB2 == null) {
+                                            // P1 already fixed by tap: freely trace P2 without overwriting P1
                                             draggingRulerEndpoint = 2
-                                        } else if (!isQuickMeasureCandidate && existingB1 != null && existingP1 != null && existingB2 != null && existingP2 != null) {
+                                        } else if (existingB1 != null && existingP1 != null && existingB2 != null && existingP2 != null) {
                                             val x1Px = geo.barToX(existingB1)
                                             val y1Px = geo.priceToMainY(existingP1)
                                             val x2Px = geo.barToX(existingB2)
@@ -2298,12 +2299,6 @@ fun MultiPaneChartCanvas(
                                 }
                                 event.changes.forEach { if (it.positionChanged()) it.consume() }
                             }
-                        }
-
-                        if (isQuickMeasureCandidate) {
-                            // Auto-dismiss on finger lift (after drag or tap outside) without persisting any drawing object
-                            isQuickMeasureMode = false
-                            clearRulerPoints()
                         }
 
                         if (isDividerDrag) {
@@ -2772,8 +2767,8 @@ fun MultiPaneChartCanvas(
                     )
                 }
 
-                // Quick temporary Ruler & 1-Drag Measure overlay
-                if ((isRulerActive || isQuickMeasureMode) && rulerBar1 != null && rulerPrice1 != null) {
+                // TradingView-style 2-step Ruler overlay
+                if (isRulerActive && rulerBar1 != null && rulerPrice1 != null) {
                     val rx1 = geo.barToX(rulerBar1!!)
                     val ry1 = geo.priceToMainY(rulerPrice1!!)
                     val rb2 = rulerBar2
@@ -2834,10 +2829,12 @@ fun MultiPaneChartCanvas(
                 }
             }
 
-            // Live Price Pill + Bar Countdown on right axis (right-aligned & clipped inside axis gutter)
+            // Live Price Pill + Bar Countdown on right axis (right-aligned & clipped inside axis gutter, above A/L buttons)
             val axisRightPad = 5f
+            val cornerReservePx = with(density) { 30.dp.toPx() }
+            val maxMainAxisBottom = (layout.mainBottom - cornerReservePx).coerceAtLeast(layout.mainTop + 26f)
             candles.lastOrNull()?.let { last ->
-                val ly = geo.priceToMainY(last.close).coerceIn(layout.mainTop + 12f, layout.mainBottom - 18f)
+                val ly = geo.priceToMainY(last.close).coerceIn(layout.mainTop + 12f, (maxMainAxisBottom - 12f).coerceAtLeast(layout.mainTop + 12f))
                 val col = if (last.close >= last.open) bullColor else bearColor
                 val textCol = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
                 val txt = geo.formatAxisPrice(last.close, minTick)
@@ -2849,7 +2846,7 @@ fun MultiPaneChartCanvas(
                     boldOverride = true
                 )
                 val pillH = measured.size.height + 6f
-                clipRect(layout.plotRight + 1f, layout.mainTop, totalW, layout.mainBottom) {
+                clipRect(layout.plotRight + 1f, layout.mainTop, totalW, maxMainAxisBottom) {
                     drawRoundRect(
                         color = col,
                         topLeft = Offset(layout.plotRight + 2f, ly - pillH / 2f),
@@ -2875,8 +2872,8 @@ fun MultiPaneChartCanvas(
                         colorOverride = col
                     )
                     val cdY = ly + pillH / 2f + 2f
-                    if (cdY + cdMeasured.size.height < layout.mainBottom - 2f) {
-                        clipRect(layout.plotRight + 1f, layout.mainTop, totalW, layout.mainBottom) {
+                    if (cdY + cdMeasured.size.height < maxMainAxisBottom - 2f) {
+                        clipRect(layout.plotRight + 1f, layout.mainTop, totalW, maxMainAxisBottom) {
                             drawRoundRect(
                                 color = surfaceColor.copy(alpha = 0.94f),
                                 topLeft = Offset(layout.plotRight + 2f, cdY),
@@ -2895,7 +2892,7 @@ fun MultiPaneChartCanvas(
 
             // Right-axis price pill for currently dragged alert
             liveMovedAlert?.let { (_, movedPrice) ->
-                val ay = geo.priceToMainY(movedPrice).coerceIn(layout.mainTop + 12f, layout.mainBottom - 12f)
+                val ay = geo.priceToMainY(movedPrice).coerceIn(layout.mainTop + 12f, (maxMainAxisBottom - 12f).coerceAtLeast(layout.mainTop + 12f))
                 val txt = geo.formatAxisPrice(movedPrice, minTick)
                 val m = renderCache.measure(textMeasurer, txt, alertPillTextStyle)
                 val pillH = m.size.height + 6f
@@ -3092,8 +3089,16 @@ fun MultiPaneChartCanvas(
                             boldOverride = true
                         )
                         val pillH = m.size.height + 6f
-                        val clampedPillTop = (cy - pillH / 2f).coerceIn(layout.mainTop + 2f, maxPaneBottom - pillH - 2f)
-                        clipRect(layout.plotRight + 1f, layout.mainTop, totalW, maxPaneBottom) {
+                        val pillBottomLimit = if (crosshairSubpaneValue == null) {
+                            maxMainAxisBottom
+                        } else {
+                            maxPaneBottom
+                        }
+                        val clampedPillTop = (cy - pillH / 2f).coerceIn(
+                            layout.mainTop + 2f,
+                            (pillBottomLimit - pillH - 2f).coerceAtLeast(layout.mainTop + 2f)
+                        )
+                        clipRect(layout.plotRight + 1f, layout.mainTop, totalW, pillBottomLimit) {
                             drawRoundRect(
                                 color = accentColor,
                                 topLeft = Offset(layout.plotRight + 2f, clampedPillTop),
@@ -3220,8 +3225,13 @@ fun MultiPaneChartCanvas(
                     boldOverride = true
                 )
                 val pPillH = pm.size.height + 6f
-                val pPillTop = (activeAimPos.y - pPillH * 0.5f).coerceIn(aimPane.top + 2f, (aimPane.bottom - pPillH - 2f).coerceAtLeast(aimPane.top + 2f))
-                clipRect(layout.plotRight + 1f, aimPane.top, totalW, aimPane.bottom) {
+                val aimPillBottomLimit = if (aimPane.paneId == "main") {
+                    (aimPane.bottom - cornerReservePx).coerceAtLeast(aimPane.top + pPillH + 4f)
+                } else {
+                    aimPane.bottom
+                }
+                val pPillTop = (activeAimPos.y - pPillH * 0.5f).coerceIn(aimPane.top + 2f, (aimPillBottomLimit - pPillH - 2f).coerceAtLeast(aimPane.top + 2f))
+                clipRect(layout.plotRight + 1f, aimPane.top, totalW, aimPillBottomLimit) {
                     drawRoundRect(
                         color = accentColor,
                         topLeft = Offset(layout.plotRight + 2f, pPillTop),
@@ -3278,134 +3288,27 @@ fun MultiPaneChartCanvas(
             }
         }
 
-        // Temporary Ruler / Quick 1-Drag Measure crisp floating card
-        if (!isCapturingSnapshot && (isRulerActive || isQuickMeasureMode)) {
-            val hasFullMeasure = rulerBar1 != null && rulerPrice1 != null && rulerBar2 != null && rulerPrice2 != null
-            val rTrendColor = if (hasFullMeasure) {
-                if (rulerPrice2!! >= rulerPrice1!!) palette.bull else palette.bear
-            } else palette.accent
-            Surface(
-                color = palette.surface.copy(alpha = 0.96f),
-                shape = RoundedCornerShape(12.dp),
-                tonalElevation = 8.dp,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = 10.dp, start = 12.dp, end = 74.dp)
-                    .border(1.2.dp, rTrendColor.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
-                    .testTag("ruler_measurement_badge")
-            ) {
-                Column(
-                    verticalArrangement = Arrangement.spacedBy(3.dp),
-                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(7.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Straighten,
-                            contentDescription = strings.rulerToolDesc,
-                            tint = rTrendColor,
-                            modifier = Modifier.size(16.dp)
-                        )
-                        if (hasFullMeasure) {
-                            val dp = rulerPrice2!! - rulerPrice1!!
-                            val pct = if (abs(rulerPrice1!!) > 1e-12) (dp / rulerPrice1!!) * 100.0 else 0.0
-                            val sign = if (dp >= 0.0) "+" else ""
-                            Text(
-                                text = "$sign${PineTechnicalLib.formatPrice(dp, minTick)} ($sign${"%.2f".format(Locale.US, pct)}%)",
-                                style = MaterialTheme.typography.labelMedium,
-                                color = rTrendColor,
-                                fontWeight = FontWeight.ExtraBold
-                            )
-                        } else {
-                            val hintText = when {
-                                isQuickMeasureMode -> strings.quickMeasureDragHint
-                                rulerBar1 != null -> strings.rulerTapOrDragP2Hint
-                                else -> strings.rulerPickP1Hint
-                            }
-                            Text(
-                                text = hintText,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                        if (!isQuickMeasureMode) {
-                            Surface(
-                                color = if (rulerMagnetEnabled) palette.accentDim else palette.card,
-                                shape = RoundedCornerShape(7.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(7.dp))
-                                    .border(
-                                        1.dp,
-                                        if (rulerMagnetEnabled) palette.accent else palette.border,
-                                        RoundedCornerShape(7.dp)
-                                    )
-                                    .clickable { rulerMagnetEnabled = !rulerMagnetEnabled }
-                                    .testTag("ruler_magnet_toggle")
-                            ) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.MyLocation,
-                                        contentDescription = strings.rulerMagnetLabel,
-                                        tint = if (rulerMagnetEnabled) palette.accent else palette.textSecondary,
-                                        modifier = Modifier.size(12.dp)
-                                    )
-                                    Text(
-                                        text = "OHLC",
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                        color = if (rulerMagnetEnabled) palette.accent else palette.textSecondary,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                }
-                            }
-                        }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(28.dp)
-                                .clip(CircleShape)
-                                .background(palette.card.copy(alpha = 0.85f))
-                                .clickable {
-                                    isRulerActive = false
-                                    isQuickMeasureMode = false
-                                    clearRulerPoints()
-                                }
-                                .testTag("ruler_close_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Close,
-                                contentDescription = strings.rulerClearBtn,
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
-                    }
-                    if (hasFullMeasure) {
-                        val barsCount = abs((rulerBar2!! - rulerBar1!!).roundToInt())
-                        val durStr = formatRulerDuration(abs((rulerTime2 ?: 0L) - (rulerTime1 ?: 0L)))
-                        val snapSuffix = buildString {
-                            if (rulerSnapTag1.isNotEmpty() || rulerSnapTag2.isNotEmpty()) {
-                                append(" · ")
-                                if (rulerSnapTag1.isNotEmpty()) append(rulerSnapTag1)
-                                if (rulerSnapTag1.isNotEmpty() && rulerSnapTag2.isNotEmpty()) append("→")
-                                if (rulerSnapTag2.isNotEmpty()) append(rulerSnapTag2)
-                            }
-                        }
-                        Text(
-                            text = "$barsCount ${strings.rulerBarsLabel} • $durStr$snapSuffix • ${strings.rulerTapOutsideHint}",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = palette.textSecondary
-                        )
-                    }
-                }
-            }
+        val isAimConfirmVisible = !isCapturingSnapshot &&
+            activeDrawingTool != DrawingToolType.NONE &&
+            !activeDrawingTool.isFreehand &&
+            aimTargetPos != null &&
+            renderCandles.isNotEmpty() &&
+            !isReplayPickingCut &&
+            (!directDrawMode || draftStep > 1 || ((activeDrawingTool.isVariablePolyline || activeDrawingTool.isMultiVertexPattern) && draftDrawing != null))
+        val isReplayConfirmVisible = !isCapturingSnapshot &&
+            isReplayPickingCut &&
+            replayPickBarIndex != null &&
+            renderCandles.isNotEmpty()
+        val bottomBarLiftDp = if (hasExternalBottomOverlayBar || isAimConfirmVisible || isReplayConfirmVisible) 56.dp else 0.dp
+
+        val hasTopLeftHud = !isCapturingSnapshot && (
+            (crosshairBarIndex == null && (indicators.isNotEmpty() || (appearance.showLegendHud && mewStats != null))) ||
+                (crosshairBarIndex != null && crosshairBarIndex in renderCandles.indices)
+            )
+        LaunchedEffect(hasTopLeftHud) {
+            if (!hasTopLeftHud) topLeftHudHeightPx = 0
         }
+        val topLeftHudClearanceDp = with(density) { topLeftHudHeightPx.toDp() }
 
         // BottomEnd Quick Pro Controls inside plot (Quick Measure, Jump-to-Latest, optional utility buttons)
         if (!isCapturingSnapshot) {
@@ -3415,7 +3318,7 @@ fun MultiPaneChartCanvas(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 70.dp, bottom = subpaneReserveDp + 6.dp)
+                    .padding(end = 70.dp, bottom = subpaneReserveDp + 6.dp + bottomBarLiftDp)
             ) {
                 if (!isReplayPickingCut) {
                     Row(
@@ -3429,24 +3332,21 @@ fun MultiPaneChartCanvas(
                                     .minimumInteractiveComponentSize()
                                     .testTag("quick_measure_ruler_button")
                                     .clickable {
-                                        val next = !isQuickMeasureMode
-                                        isQuickMeasureMode = next
+                                        val next = !isRulerActive
+                                        isRulerActive = next
+                                        clearRulerPoints()
                                         if (next) {
-                                            isRulerActive = false
-                                            clearRulerPoints()
                                             clearCrosshair()
                                             draftDrawing = null
-                                        } else {
-                                            clearRulerPoints()
                                         }
                                     }
                             ) {
                                 Surface(
-                                    color = if (isQuickMeasureMode) palette.accentDim else palette.card.copy(alpha = 0.92f),
+                                    color = if (isRulerActive) palette.accentDim else palette.card.copy(alpha = 0.92f),
                                     shape = RoundedCornerShape(9.dp),
                                     modifier = Modifier.border(
                                         1.dp,
-                                        if (isQuickMeasureMode) palette.accent else palette.border.copy(alpha = 0.8f),
+                                        if (isRulerActive) palette.accent else palette.border.copy(alpha = 0.8f),
                                         RoundedCornerShape(9.dp)
                                     )
                                 ) {
@@ -3458,13 +3358,13 @@ fun MultiPaneChartCanvas(
                                         Icon(
                                             imageVector = Icons.Rounded.Straighten,
                                             contentDescription = strings.quickMeasureBtnLabel,
-                                            tint = if (isQuickMeasureMode) palette.accent else palette.textPrimary,
+                                            tint = if (isRulerActive) palette.accent else palette.textPrimary,
                                             modifier = Modifier.size(14.dp)
                                         )
                                         Text(
                                             text = strings.quickMeasureBtnLabel,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                            color = if (isQuickMeasureMode) palette.accent else palette.textSecondary
+                                            color = if (isRulerActive) palette.accent else palette.textSecondary
                                         )
                                     }
                                 }
@@ -3855,6 +3755,7 @@ fun MultiPaneChartCanvas(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .padding(start = 8.dp, top = 8.dp)
+                    .onSizeChanged { topLeftHudHeightPx = it.height }
                     .border(1.dp, palette.border.copy(alpha = 0.75f), RoundedCornerShape(8.dp))
             ) {
                 Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
@@ -4218,6 +4119,7 @@ fun MultiPaneChartCanvas(
                     modifier = Modifier
                         .align(Alignment.TopStart)
                         .padding(start = 8.dp, top = 8.dp)
+                        .onSizeChanged { topLeftHudHeightPx = it.height }
                         .testTag("crosshair_ohlcv_hud")
                         .border(1.dp, palette.border, RoundedCornerShape(8.dp))
                 ) {
@@ -4306,6 +4208,11 @@ fun MultiPaneChartCanvas(
             model.tables.forEachIndexed { tableIdx, table ->
                 val tableKey = "${model.scriptId}_$tableIdx"
                 val curOffset = dashboardDragOffsets[tableKey] ?: Offset.Zero
+                val tableTopPad = when (table.position) {
+                    PineTablePosition.TOP_LEFT -> if (topLeftHudHeightPx > 0) topLeftHudClearanceDp + 14.dp else 10.dp
+                    PineTablePosition.TOP_CENTER -> topOverlayClearanceDp + 10.dp
+                    else -> 10.dp
+                }
                 PineDashboardOverlay(
                     table = table,
                     dragOffset = curOffset,
@@ -4323,7 +4230,7 @@ fun MultiPaneChartCanvas(
                     modifier = Modifier
                         .align(mapTableAlignment(table.position))
                         .padding(
-                            top = 10.dp,
+                            top = tableTopPad,
                             start = 10.dp,
                             end = 74.dp,
                             bottom = subpaneReserveDp
@@ -4332,29 +4239,279 @@ fun MultiPaneChartCanvas(
             }
         }
 
-        // Replay pick top hint & bottom interactive cut confirmation bar
-        if (!isCapturingSnapshot && isReplayPickingCut) {
-            Surface(
-                color = palette.accent,
-                shape = RoundedCornerShape(20.dp),
+        // Consolidated TopCenter Stack (Replay Hint, TradingView 2-Step Ruler Badge, Live Measurement HUD)
+        val liveHudEntity = if (!isCapturingSnapshot && renderCandles.isNotEmpty() && !isReplayPickingCut) {
+            liveEditedDrawing
+        } else null
+        val liveHudDraft = if (!isCapturingSnapshot && renderCandles.isNotEmpty() && !isReplayPickingCut &&
+            liveHudEntity == null && activeDrawingTool != DrawingToolType.NONE && !activeDrawingTool.isFreehand && draftDrawing != null
+        ) {
+            val curDraft = draftDrawing!!
+            val aimPos = aimTargetPos
+            if (aimPos != null) {
+                val vp = viewportSnapshotState?.value ?: viewport
+                val layout = computePaneLayout(
+                    totalW = canvasSizePx.width.toFloat().coerceAtLeast(300f),
+                    totalH = canvasSizePx.height.toFloat().coerceAtLeast(300f),
+                    showSubpane = hasSubpane && vp.showSubpane,
+                    subpaneHeightFraction = vp.subpaneHeightFraction,
+                    priceAxisWidthPx = priceAxisWidthPx,
+                    timeAxisHeightPx = timeAxisHeightPx,
+                    subpaneDividerHeightPx = subpaneDividerHeightPx
+                )
+                val geo = ChartGeometry.compute(
+                    candles = renderCandles,
+                    viewport = vp,
+                    plotLeft = layout.plotLeft,
+                    plotRight = layout.plotRight,
+                    mainTop = layout.mainTop,
+                    mainBottom = layout.mainBottom,
+                    subTop = layout.subTop,
+                    subBottom = layout.subBottom
+                )
+                val hudSlots = computeSlotsFor(
+                    c = renderCandles,
+                    layout = layout,
+                    geo = geo,
+                    showSub = hasSubpane && vp.showSubpane,
+                    groups = subpaneGroupInputs,
+                    srcIdx = chartSeries.sourceBarIndices
+                )
+                val hudPane = resolvePaneForY(
+                    y = aimPos.y,
+                    layout = layout,
+                    geo = geo,
+                    slots = hudSlots,
+                    forcedPaneId = curDraft.paneId
+                )
+                val aimTime = DrawingMath.barFloatToTime(renderCandles, geo.xToBarFloat(aimPos.x), timeframe.ms)
+                val aimPrice = hudPane.yToValue(aimPos.y.coerceIn(hudPane.top, hudPane.bottom))
+                if (activeDrawingTool.isMultiVertexPattern || activeDrawingTool.isVariablePolyline) {
+                    curDraft.copy(
+                        timeMs2 = aimTime,
+                        price2 = aimPrice,
+                        strokePoints = curDraft.strokePoints + (aimTime to aimPrice)
+                    )
+                } else if (draftStep == 3) {
+                    val p3 = if (activeDrawingTool.supportsFreeTimeThirdAnchor) {
+                        aimPrice
+                    } else {
+                        DrawingMath.computeParallelChannelOffsetPrice3(
+                            candles = renderCandles,
+                            timeframeMs = timeframe.ms,
+                            timeMs1 = curDraft.timeMs1,
+                            price1 = curDraft.price1,
+                            timeMs2 = curDraft.timeMs2,
+                            price2 = curDraft.price2,
+                            rawTimeMs3 = aimTime,
+                            rawPrice3 = aimPrice
+                        )
+                    }
+                    curDraft.copy(timeMs3 = aimTime, price3 = p3)
+                } else {
+                    curDraft.copy(timeMs2 = aimTime, price2 = aimPrice)
+                }
+            } else {
+                curDraft
+            }
+        } else null
+        val liveHudText = when {
+            liveHudEntity != null -> DrawingMath.formatDraftMeasurement(
+                tool = DrawingToolType.fromName(liveHudEntity.toolType),
+                timeMs1 = liveHudEntity.timeMs1,
+                price1 = liveHudEntity.price1,
+                timeMs2 = liveHudEntity.timeMs2,
+                price2 = liveHudEntity.price2,
+                price3 = liveHudEntity.price3,
+                candles = renderCandles,
+                timeframeMs = timeframe.ms,
+                minTick = minTick,
+                snapAngleDeg = activeAngleSnapDeg,
+                vertexCount = DrawingMath.resolveStoredVertices(liveHudEntity).size
+            )
+            liveHudDraft != null -> DrawingMath.formatDraftMeasurement(
+                tool = liveHudDraft.toolType,
+                timeMs1 = liveHudDraft.timeMs1,
+                price1 = liveHudDraft.price1,
+                timeMs2 = liveHudDraft.timeMs2,
+                price2 = liveHudDraft.price2,
+                price3 = liveHudDraft.price3,
+                candles = renderCandles,
+                timeframeMs = timeframe.ms,
+                minTick = minTick,
+                snapAngleDeg = activeAngleSnapDeg,
+                vertexCount = liveHudDraft.strokePoints.size
+            )
+            else -> ""
+        }
+        if (!isCapturingSnapshot && (isReplayPickingCut || isRulerActive || liveHudText.isNotBlank())) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 10.dp, start = 12.dp, end = 12.dp)
+                    .padding(top = 8.dp + topOverlayClearanceDp, start = 12.dp, end = 74.dp)
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                ) {
-                    Icon(Icons.Rounded.FastRewind, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(15.dp))
-                    Text(
-                        text = strings.replaySelectPrompt,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.onAccent,
-                        fontWeight = FontWeight.Bold
-                    )
+                if (isReplayPickingCut) {
+                    Surface(
+                        color = palette.accent,
+                        shape = RoundedCornerShape(20.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                        ) {
+                            Icon(Icons.Rounded.FastRewind, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(15.dp))
+                            Text(
+                                text = strings.replaySelectPrompt,
+                                style = MaterialTheme.typography.labelMedium,
+                                color = palette.onAccent,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+                if (isRulerActive) {
+                    val hasFullMeasure = rulerBar1 != null && rulerPrice1 != null && rulerBar2 != null && rulerPrice2 != null
+                    val rTrendColor = if (hasFullMeasure) {
+                        if (rulerPrice2!! >= rulerPrice1!!) palette.bull else palette.bear
+                    } else palette.accent
+                    Surface(
+                        color = palette.surface.copy(alpha = 0.96f),
+                        shape = RoundedCornerShape(12.dp),
+                        tonalElevation = 8.dp,
+                        modifier = Modifier
+                            .border(1.2.dp, rTrendColor.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                            .testTag("ruler_measurement_badge")
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(3.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(7.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Straighten,
+                                    contentDescription = strings.rulerToolDesc,
+                                    tint = rTrendColor,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                if (hasFullMeasure) {
+                                    val dp = rulerPrice2!! - rulerPrice1!!
+                                    val pct = if (abs(rulerPrice1!!) > 1e-12) (dp / rulerPrice1!!) * 100.0 else 0.0
+                                    val sign = if (dp >= 0.0) "+" else ""
+                                    Text(
+                                        text = "$sign${PineTechnicalLib.formatPrice(dp, minTick)} ($sign${"%.2f".format(Locale.US, pct)}%)",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = rTrendColor,
+                                        fontWeight = FontWeight.ExtraBold
+                                    )
+                                } else {
+                                    val hintText = if (rulerBar1 != null) strings.rulerTapOrDragP2Hint else strings.rulerPickP1Hint
+                                    Text(
+                                        text = hintText,
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Surface(
+                                    color = if (rulerMagnetEnabled) palette.accentDim else palette.card,
+                                    shape = RoundedCornerShape(7.dp),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(7.dp))
+                                        .border(
+                                            1.dp,
+                                            if (rulerMagnetEnabled) palette.accent else palette.border,
+                                            RoundedCornerShape(7.dp)
+                                        )
+                                        .clickable { rulerMagnetEnabled = !rulerMagnetEnabled }
+                                        .testTag("ruler_magnet_toggle")
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.MyLocation,
+                                            contentDescription = strings.rulerMagnetLabel,
+                                            tint = if (rulerMagnetEnabled) palette.accent else palette.textSecondary,
+                                            modifier = Modifier.size(12.dp)
+                                        )
+                                        Text(
+                                            text = "OHLC",
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                            color = if (rulerMagnetEnabled) palette.accent else palette.textSecondary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(28.dp)
+                                        .clip(CircleShape)
+                                        .background(palette.card.copy(alpha = 0.85f))
+                                        .clickable {
+                                            isRulerActive = false
+                                            clearRulerPoints()
+                                        }
+                                        .testTag("ruler_close_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = strings.rulerClearBtn,
+                                        tint = palette.textPrimary,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                }
+                            }
+                            if (hasFullMeasure) {
+                                val barsCount = abs((rulerBar2!! - rulerBar1!!).roundToInt())
+                                val durStr = formatRulerDuration(abs((rulerTime2 ?: 0L) - (rulerTime1 ?: 0L)))
+                                val snapSuffix = buildString {
+                                    if (rulerSnapTag1.isNotEmpty() || rulerSnapTag2.isNotEmpty()) {
+                                        append(" · ")
+                                        if (rulerSnapTag1.isNotEmpty()) append(rulerSnapTag1)
+                                        if (rulerSnapTag1.isNotEmpty() && rulerSnapTag2.isNotEmpty()) append("→")
+                                        if (rulerSnapTag2.isNotEmpty()) append(rulerSnapTag2)
+                                    }
+                                }
+                                Text(
+                                    text = "$barsCount ${strings.rulerBarsLabel} • $durStr$snapSuffix • ${strings.rulerTapOutsideHint}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = palette.textSecondary
+                                )
+                            }
+                        }
+                    }
+                }
+                if (liveHudText.isNotBlank()) {
+                    Surface(
+                        color = palette.surface.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(10.dp),
+                        tonalElevation = 4.dp,
+                        modifier = Modifier
+                            .border(1.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                            .testTag("live_drawing_measurement_hud")
+                    ) {
+                        Text(
+                            text = liveHudText,
+                            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                            color = palette.accent,
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        )
+                    }
                 }
             }
+        }
+
+        // Replay interactive cut confirmation bar
+        if (!isCapturingSnapshot && isReplayPickingCut) {
 
             val pickIdx = replayPickBarIndex
             if (pickIdx != null && renderCandles.isNotEmpty()) {
@@ -4443,139 +4600,8 @@ fun MultiPaneChartCanvas(
             }
         }
 
-        // Live Measurement HUD (live Δ, %, bars, angle°, R:R during drag or placement)
-        if (!isCapturingSnapshot && renderCandles.isNotEmpty() && !isReplayPickingCut) {
-            val hudEntity = liveEditedDrawing
-            val hudDraft = if (hudEntity == null && activeDrawingTool != DrawingToolType.NONE && !activeDrawingTool.isFreehand && draftDrawing != null) {
-                val curDraft = draftDrawing!!
-                val aimPos = aimTargetPos
-                if (aimPos != null) {
-                    val vp = viewportSnapshotState?.value ?: viewport
-                    val layout = computePaneLayout(
-                        totalW = canvasSizePx.width.toFloat().coerceAtLeast(300f),
-                        totalH = canvasSizePx.height.toFloat().coerceAtLeast(300f),
-                        showSubpane = hasSubpane && vp.showSubpane,
-                        subpaneHeightFraction = vp.subpaneHeightFraction,
-                        priceAxisWidthPx = priceAxisWidthPx,
-                        timeAxisHeightPx = timeAxisHeightPx,
-                        subpaneDividerHeightPx = subpaneDividerHeightPx
-                    )
-                    val geo = ChartGeometry.compute(
-                        candles = renderCandles,
-                        viewport = vp,
-                        plotLeft = layout.plotLeft,
-                        plotRight = layout.plotRight,
-                        mainTop = layout.mainTop,
-                        mainBottom = layout.mainBottom,
-                        subTop = layout.subTop,
-                        subBottom = layout.subBottom
-                    )
-                    val hudSlots = computeSlotsFor(
-                        c = renderCandles,
-                        layout = layout,
-                        geo = geo,
-                        showSub = hasSubpane && vp.showSubpane,
-                        groups = subpaneGroupInputs,
-                        srcIdx = chartSeries.sourceBarIndices
-                    )
-                    val hudPane = resolvePaneForY(
-                        y = aimPos.y,
-                        layout = layout,
-                        geo = geo,
-                        slots = hudSlots,
-                        forcedPaneId = curDraft.paneId
-                    )
-                    val aimTime = DrawingMath.barFloatToTime(renderCandles, geo.xToBarFloat(aimPos.x), timeframe.ms)
-                    val aimPrice = hudPane.yToValue(aimPos.y.coerceIn(hudPane.top, hudPane.bottom))
-                    if (activeDrawingTool.isMultiVertexPattern || activeDrawingTool.isVariablePolyline) {
-                        curDraft.copy(
-                            timeMs2 = aimTime,
-                            price2 = aimPrice,
-                            strokePoints = curDraft.strokePoints + (aimTime to aimPrice)
-                        )
-                    } else if (draftStep == 3) {
-                        val p3 = if (activeDrawingTool.supportsFreeTimeThirdAnchor) {
-                            aimPrice
-                        } else {
-                            DrawingMath.computeParallelChannelOffsetPrice3(
-                                candles = renderCandles,
-                                timeframeMs = timeframe.ms,
-                                timeMs1 = curDraft.timeMs1,
-                                price1 = curDraft.price1,
-                                timeMs2 = curDraft.timeMs2,
-                                price2 = curDraft.price2,
-                                rawTimeMs3 = aimTime,
-                                rawPrice3 = aimPrice
-                            )
-                        }
-                        curDraft.copy(timeMs3 = aimTime, price3 = p3)
-                    } else {
-                        curDraft.copy(timeMs2 = aimTime, price2 = aimPrice)
-                    }
-                } else {
-                    curDraft
-                }
-            } else null
-
-            val hudText = when {
-                hudEntity != null -> DrawingMath.formatDraftMeasurement(
-                    tool = DrawingToolType.fromName(hudEntity.toolType),
-                    timeMs1 = hudEntity.timeMs1,
-                    price1 = hudEntity.price1,
-                    timeMs2 = hudEntity.timeMs2,
-                    price2 = hudEntity.price2,
-                    price3 = hudEntity.price3,
-                    candles = renderCandles,
-                    timeframeMs = timeframe.ms,
-                    minTick = minTick,
-                    snapAngleDeg = activeAngleSnapDeg,
-                    vertexCount = DrawingMath.resolveStoredVertices(hudEntity).size
-                )
-                hudDraft != null -> DrawingMath.formatDraftMeasurement(
-                    tool = hudDraft.toolType,
-                    timeMs1 = hudDraft.timeMs1,
-                    price1 = hudDraft.price1,
-                    timeMs2 = hudDraft.timeMs2,
-                    price2 = hudDraft.price2,
-                    price3 = hudDraft.price3,
-                    candles = renderCandles,
-                    timeframeMs = timeframe.ms,
-                    minTick = minTick,
-                    snapAngleDeg = activeAngleSnapDeg,
-                    vertexCount = hudDraft.strokePoints.size
-                )
-                else -> ""
-            }
-            if (hudText.isNotBlank()) {
-                Surface(
-                    color = palette.surface.copy(alpha = 0.94f),
-                    shape = RoundedCornerShape(10.dp),
-                    tonalElevation = 4.dp,
-                    modifier = Modifier
-                        .align(Alignment.TopCenter)
-                        .padding(top = 56.dp, start = 16.dp, end = 16.dp)
-                        .border(1.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
-                        .testTag("live_drawing_measurement_hud")
-                ) {
-                    Text(
-                        text = hudText,
-                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                        color = palette.accent,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                    )
-                }
-            }
-        }
-
         // Movable Crosshair (+) Confirm Bar when placing a non-freehand drawing tool
-        if (!isCapturingSnapshot &&
-            activeDrawingTool != DrawingToolType.NONE &&
-            !activeDrawingTool.isFreehand &&
-            aimTargetPos != null &&
-            renderCandles.isNotEmpty() &&
-            !isReplayPickingCut &&
-            (!directDrawMode || draftStep > 1 || ((activeDrawingTool.isVariablePolyline || activeDrawingTool.isMultiVertexPattern) && draftDrawing != null))
-        ) {
+        if (isAimConfirmVisible) {
             val placedVertCount = draftDrawing?.strokePoints?.size ?: 0
             val nextVertNumber = placedVertCount + 1
             val btnLabel = when {
@@ -4604,6 +4630,7 @@ fun MultiPaneChartCanvas(
                 else -> palette.accent
             }
             val btnContentColor = if (btnContainerColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+            val aimConfirmBottomDp = if (hasExternalBottomOverlayBar) subpaneReserveDp + 142.dp else subpaneReserveDp + 8.dp
 
             Surface(
                 color = palette.surface.copy(alpha = 0.96f),
@@ -4611,7 +4638,7 @@ fun MultiPaneChartCanvas(
                 tonalElevation = 6.dp,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(start = 10.dp, end = 72.dp, bottom = subpaneReserveDp + 48.dp)
+                    .padding(start = 10.dp, end = 72.dp, bottom = aimConfirmBottomDp)
                     .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
                     .testTag("drawing_aim_confirm_bar")
             ) {
@@ -4935,26 +4962,36 @@ fun MultiPaneChartCanvas(
         // Floating On-Chart Quick Alert Config Popover (Price OR Indicator)
         if (!isCapturingSnapshot) {
             quickAlertDraft?.let { draft ->
-                OnChartQuickAlertPopover(
-                    draft = draft,
-                    minTick = minTick,
-                    indicators = visibleIndicators,
-                    onDismiss = { quickAlertDraft = null },
-                    onConfirmPrice = { cond, price ->
-                        onCreateAlertAtPriceWithCondition(cond, price)
-                        quickAlertDraft = null
-                        clearCrosshair()
-                    },
-                    onConfirmIndicator = { sid, title, cond, thresh ->
-                        onCreateIndicatorAlert(sid, title, cond, thresh)
-                        quickAlertDraft = null
-                        clearCrosshair()
-                    },
+                Box(
+                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .align(Alignment.Center)
-                        .imePadding()
-                        .padding(horizontal = 16.dp)
-                )
+                        .fillMaxSize()
+                        .background(Color.Black.copy(alpha = 0.48f))
+                        .pointerInput(Unit) {
+                            detectTapGestures { quickAlertDraft = null }
+                        }
+                        .testTag("on_chart_alert_scrim")
+                ) {
+                    OnChartQuickAlertPopover(
+                        draft = draft,
+                        minTick = minTick,
+                        indicators = visibleIndicators,
+                        onDismiss = { quickAlertDraft = null },
+                        onConfirmPrice = { cond, price ->
+                            onCreateAlertAtPriceWithCondition(cond, price)
+                            quickAlertDraft = null
+                            clearCrosshair()
+                        },
+                        onConfirmIndicator = { sid, title, cond, thresh ->
+                            onCreateIndicatorAlert(sid, title, cond, thresh)
+                            quickAlertDraft = null
+                            clearCrosshair()
+                        },
+                        modifier = Modifier
+                            .imePadding()
+                            .padding(horizontal = 16.dp)
+                    )
+                }
             }
         }
         // Go-To-Date Dialog
@@ -6683,6 +6720,15 @@ private fun OnChartQuickAlertPopover(
             .widthIn(min = 260.dp, max = 330.dp)
             .testTag("on_chart_alert_config_card")
             .border(1.dp, WarnOrange.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Main).changes.forEach {
+                            if (!it.isConsumed) it.consume()
+                        }
+                    }
+                }
+            }
     ) {
         Column(
             modifier = Modifier.padding(14.dp),

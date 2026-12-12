@@ -8,6 +8,8 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
@@ -172,6 +174,15 @@ fun ChartSideDrawer(
                     }
                     .border(1.dp, palette.border)
                     .imePadding()
+                    .pointerInput(Unit) {
+                        awaitPointerEventScope {
+                            while (true) {
+                                awaitPointerEvent(PointerEventPass.Main).changes.forEach {
+                                    if (!it.isConsumed) it.consume()
+                                }
+                            }
+                        }
+                    }
             ) {
                 Column(modifier = Modifier.fillMaxHeight().padding(10.dp)) {
                     Row(

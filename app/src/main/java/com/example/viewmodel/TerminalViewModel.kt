@@ -1954,6 +1954,29 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         setShowFloatingDrawingRail(!_uiState.value.prefs.showFloatingDrawingRail)
     }
 
+    fun setFloatingRailHorizontal(horizontal: Boolean) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(floatingRailHorizontal = horizontal),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setFloatingRailHorizontal(horizontal) }
+    }
+
+    fun setFloatingRailOffset(offsetX: Int, offsetY: Int) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(
+                    floatingRailOffsetX = offsetX,
+                    floatingRailOffsetY = offsetY
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setFloatingRailOffset(offsetX, offsetY) }
+    }
+
     fun setDrawingTool(tool: DrawingToolType) {
         if (tool != DrawingToolType.NONE && _uiState.value.prefs.hideAllDrawings) {
             setHideAllDrawings(false)
