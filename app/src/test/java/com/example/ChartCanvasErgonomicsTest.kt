@@ -16,6 +16,10 @@ import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.dp
+import com.example.engine.pine.IndicatorRenderModel
 import com.example.model.Candle
 import com.example.model.Timeframe
 import com.example.ui.chart.ChartGeometry
@@ -25,6 +29,7 @@ import com.example.ui.chart.MultiPaneChartCanvas
 import com.example.ui.chart.PriceScaleMode
 import com.example.ui.components.BottomChartWheelBar
 import com.example.ui.components.ChartSideDrawer
+import com.example.ui.components.FloatingFavoriteDrawingRail
 import com.example.ui.theme.DegenViewTheme
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -280,5 +285,180 @@ class ChartCanvasErgonomicsTest {
         assertTrue("Expected at least 3 nice price ticks", ticks.size >= 3)
         val formatted = ticks.map { geo.formatAxisPrice(it, 0.5) }.distinct()
         assertEquals(ticks.size, formatted.size)
+    }
+
+    @Test
+    fun rulerResetsWhenSymbolOrTimeframeChanges() {
+        var candles by mutableStateOf(sampleCandles(60, Timeframe.M15))
+        var symbol by mutableStateOf("BTC/USDT")
+        var tf by mutableStateOf(Timeframe.M15)
+        var vpState by mutableStateOf(ChartViewportState())
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                MultiPaneChartCanvas(
+                                    candles = candles,
+                                    indicators = emptyList(),
+                                    minTick = 0.5,
+                                    timeframe = tf,
+                                    viewport = vpState,
+                                    onViewportChange = { vpState = it },
+                                    isReplayPickingCut = false,
+                                    onReplayBarPicked = {},
+                                    activeDrawingTool = DrawingToolType.NONE,
+                                    symbolLabel = symbol
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("chart_ruler_toggle").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
+
+        // Switching symbol resets active ruler
+        symbol = "ETH/USDT"
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_measurement_badge").assertDoesNotExist()
+
+        // Re-activate and switch timeframe -> resets active ruler
+        composeRule.onNodeWithTag("chart_ruler_toggle").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
+
+        tf = Timeframe.H1
+        candles = sampleCandles(60, Timeframe.H1)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_measurement_badge").assertDoesNotExist()
+    }
+
+    @Test
+    fun topCenterRulerBadgeClearsTopLeftHudAndBottomControlsClearExternalOverlay() {
+        val candles = sampleCandles()
+        var vpState by mutableStateOf(ChartViewportState())
+        val dummyIndicators = listOf(
+            IndicatorRenderModel(
+                scriptId = "ema_20",
+                scriptTitle = "EMA 20"
+            )
+        )
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                MultiPaneChartCanvas(
+                                    candles = candles,
+                                    indicators = dummyIndicators,
+                                    minTick = 0.5,
+                                    timeframe = Timeframe.M15,
+                                    viewport = vpState,
+                                    onViewportChange = { vpState = it },
+                                    isReplayPickingCut = false,
+                                    onReplayBarPicked = {},
+                                    activeDrawingTool = DrawingToolType.NONE,
+                                    symbolLabel = "BTC/USDT",
+                                    hasExternalBottomOverlayBar = true,
+                                    externalBottomOverlayHeightDp = 140.dp
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("chart_ruler_toggle").performClick()
+        composeRule.waitForIdle()
+
+        val legendBounds = composeRule.onNodeWithTag("indicator_legend_toggle").fetchSemanticsNode().boundsInRoot
+        val badgeBounds = composeRule.onNodeWithTag("ruler_measurement_badge").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Ruler badge top (${badgeBounds.top}) should clear top-left legend HUD bottom (${legendBounds.bottom})",
+            badgeBounds.top >= legendBounds.bottom
+        )
+
+        val canvasBounds = composeRule.onNodeWithTag("multi_pane_chart_canvas").fetchSemanticsNode().boundsInRoot
+        val rulerBtnBounds = composeRule.onNodeWithTag("quick_measure_ruler_button").fetchSemanticsNode().boundsInRoot
+        val density = composeRule.density.density
+        val liftedBottomPx = rulerBtnBounds.bottom
+        assertTrue(
+            "Bottom-end quick ruler button ($liftedBottomPx) should stay lifted above 140dp external overlay (canvas bottom=${canvasBounds.bottom})",
+            canvasBounds.bottom - liftedBottomPx >= 140f * density
+        )
+    }
+
+    @Test
+    fun floatingRailClampsInsideBoundsWhenToggledHorizontalNearRightEdge() {
+        var isHorizontal by mutableStateOf(false)
+        var offset by mutableStateOf(IntOffset(650, 80))
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            Box(modifier = Modifier.fillMaxSize()) {
+                                FloatingFavoriteDrawingRail(
+                                    activeTool = DrawingToolType.NONE,
+                                    favoriteToolNames = setOf("TREND_LINE", "HORIZONTAL_LINE", "RECTANGLE"),
+                                    recentToolNames = emptyList(),
+                                    directDrawMode = false,
+                                    magnetEnabled = true,
+                                    angleSnapEnabled = false,
+                                    continuousMode = false,
+                                    lockAllDrawings = false,
+                                    hideAllDrawings = false,
+                                    onSelectTool = {},
+                                    onToggleDirectDrawMode = {},
+                                    onToggleMagnet = {},
+                                    onToggleAngleSnap = {},
+                                    onToggleContinuousMode = {},
+                                    onToggleLockAll = {},
+                                    onToggleHideAll = {},
+                                    onOpenAllTools = {},
+                                    selectedDrawingId = null,
+                                    onDeleteSelected = {},
+                                    onTrashAction = {},
+                                    onClearAll = {},
+                                    initialCollapsed = false,
+                                    isHorizontal = isHorizontal,
+                                    savedOffset = offset,
+                                    minDragX = 0,
+                                    maxDragX = 720,
+                                    minDragY = 0,
+                                    maxDragY = 1000,
+                                    containerWidthPx = 800,
+                                    containerHeightPx = 1200,
+                                    onOrientationChange = { isHorizontal = it },
+                                    onOffsetCommitted = { offset = it }
+                                )
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("floating_rail_orientation_btn").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        val railBounds = composeRule.onNodeWithTag("floating_favorite_drawing_rail").fetchSemanticsNode().boundsInRoot
+        assertTrue(
+            "Horizontal rail right (${railBounds.right}) must remain clamped within containerWidthPx=800",
+            railBounds.right <= 802f
+        )
     }
 }

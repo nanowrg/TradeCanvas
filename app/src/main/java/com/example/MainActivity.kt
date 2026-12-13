@@ -1341,20 +1341,65 @@ private fun ChartViewportSection(
 
         val density = LocalDensity.current
         var topCenterBannerHeightPx by remember { mutableIntStateOf(0) }
+        var chartTopLeftHudHeightPx by remember { mutableIntStateOf(0) }
+        var expandedToolbarHeightPx by remember { mutableIntStateOf(0) }
+        var quickEditBarHeightPx by remember { mutableIntStateOf(0) }
+        var replayControlBarHeightPx by remember { mutableIntStateOf(0) }
         val showAnyTopBanner = uiState.latestAlertBanner != null ||
             (!isCapturingSnapshot && uiState.activeDrawingTool != DrawingToolType.NONE) ||
             (!isCapturingSnapshot && pineErrorPairs.isNotEmpty() && pineErrorText != dismissedErrorSignature)
+        val showQuickEditBar = !isCapturingSnapshot &&
+            selectedDrawing != null &&
+            !uiState.prefs.hideAllDrawings &&
+            uiState.activeDrawingTool == DrawingToolType.NONE
+        val showReplayControlBar = !isCapturingSnapshot &&
+            uiState.replay.isActive &&
+            !uiState.replay.isPickingCut
         LaunchedEffect(showAnyTopBanner) {
             if (!showAnyTopBanner) topCenterBannerHeightPx = 0
         }
+        LaunchedEffect(drawingToolbarExpanded, uiState.replay.isActive, uiState.replay.isPickingCut, isCapturingSnapshot) {
+            if (!drawingToolbarExpanded || uiState.replay.isActive || uiState.replay.isPickingCut || isCapturingSnapshot) {
+                expandedToolbarHeightPx = 0
+            }
+        }
+        LaunchedEffect(showQuickEditBar) {
+            if (!showQuickEditBar) quickEditBarHeightPx = 0
+        }
+        LaunchedEffect(showReplayControlBar) {
+            if (!showReplayControlBar) replayControlBarHeightPx = 0
+        }
+        val mainTopBannerClearanceDp = maxOf(
+            8.dp,
+            if (uiState.isZenMode) 50.dp else 8.dp,
+            if (chartTopLeftHudHeightPx > 0) with(density) { chartTopLeftHudHeightPx.toDp() } + 12.dp else 8.dp
+        )
         val topOverlayClearanceDp = if (topCenterBannerHeightPx > 0) {
-            with(density) { topCenterBannerHeightPx.toDp() } + 8.dp
+            mainTopBannerClearanceDp + with(density) { topCenterBannerHeightPx.toDp() } + 4.dp
         } else {
             0.dp
         }
+        val expandedToolbarHeightDp = if (drawingToolbarExpanded && expandedToolbarHeightPx > 0) {
+            with(density) { expandedToolbarHeightPx.toDp() }
+        } else 0.dp
+        val quickEditBottomDp = if (drawingToolbarExpanded) {
+            subpaneReserveDp + maxOf(142.dp, expandedToolbarHeightDp + 12.dp)
+        } else {
+            subpaneReserveDp + 8.dp
+        }
+        val externalBottomOverlayHeightDp = maxOf(
+            expandedToolbarHeightDp,
+            if (showQuickEditBar && quickEditBarHeightPx > 0) {
+                val qDp = with(density) { quickEditBarHeightPx.toDp() }
+                (quickEditBottomDp - subpaneReserveDp) + qDp
+            } else 0.dp,
+            if (showReplayControlBar && replayControlBarHeightPx > 0) {
+                with(density) { replayControlBarHeightPx.toDp() } + 4.dp
+            } else 0.dp
+        )
         val hasExternalBottomOverlayBar = drawingToolbarExpanded ||
-            (selectedDrawing != null && !uiState.prefs.hideAllDrawings && uiState.activeDrawingTool == DrawingToolType.NONE) ||
-            (uiState.replay.isActive && !uiState.replay.isPickingCut)
+            showQuickEditBar ||
+            showReplayControlBar
 
         PrimaryChartCanvasSlot(
             candles = uiState.visibleCandles,
@@ -1410,6 +1455,8 @@ private fun ChartViewportSection(
             isZenMode = uiState.isZenMode,
             topOverlayClearanceDp = topOverlayClearanceDp,
             hasExternalBottomOverlayBar = hasExternalBottomOverlayBar,
+            externalBottomOverlayHeightDp = externalBottomOverlayHeightDp,
+            onTopLeftHudHeightChange = { chartTopLeftHudHeightPx = it },
             drawablesSnapshotLayer = drawablesSnapshotLayer
         )
 
@@ -1465,6 +1512,9 @@ private fun ChartViewportSection(
                     end = 74.dp,
                     bottom = subpaneReserveDp + 6.dp
                 )
+                .onSizeChanged {
+                    expandedToolbarHeightPx = if (drawingToolbarExpanded) it.height else 0
+                }
         )
         }
 
@@ -1477,6 +1527,8 @@ private fun ChartViewportSection(
             val maxRailDragX = with(density) { (this@BoxWithConstraints.maxWidth - 76.dp).roundToPx() }.coerceAtLeast(80)
             val maxRailDragY = with(density) { (this@BoxWithConstraints.maxHeight - subpaneReserveDp - 140.dp).roundToPx() }.coerceAtLeast(80)
             val minRailDragY = with(density) { (-56.dp).roundToPx() }
+            val containerRailWidthPx = with(density) { (this@BoxWithConstraints.maxWidth - 12.dp).roundToPx() }.coerceAtLeast(80)
+            val containerRailHeightPx = with(density) { (this@BoxWithConstraints.maxHeight - 68.dp - subpaneReserveDp - 8.dp).roundToPx() }.coerceAtLeast(80)
             FloatingFavoriteDrawingRail(
                 activeTool = uiState.activeDrawingTool,
                 favoriteToolNames = uiState.prefs.favoriteDrawingTools,
@@ -1515,6 +1567,8 @@ private fun ChartViewportSection(
                 maxDragX = maxRailDragX,
                 minDragY = minRailDragY,
                 maxDragY = maxRailDragY,
+                containerWidthPx = containerRailWidthPx,
+                containerHeightPx = containerRailHeightPx,
                 onOrientationChange = { horizontal -> vm.setFloatingRailHorizontal(horizontal) },
                 onOffsetCommitted = { off -> vm.setFloatingRailOffset(off.x, off.y) },
                 modifier = Modifier
@@ -1559,8 +1613,9 @@ private fun ChartViewportSection(
                     .padding(
                         start = 10.dp,
                         end = 72.dp,
-                        bottom = if (drawingToolbarExpanded) subpaneReserveDp + 142.dp else subpaneReserveDp + 8.dp
+                        bottom = quickEditBottomDp
                     )
+                    .onSizeChanged { quickEditBarHeightPx = it.height }
             )
         }
 
@@ -1570,7 +1625,7 @@ private fun ChartViewportSection(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 8.dp, start = 12.dp, end = 68.dp)
+                    .padding(top = mainTopBannerClearanceDp, start = 12.dp, end = 68.dp)
                     .onSizeChanged { topCenterBannerHeightPx = it.height }
             ) {
                 uiState.latestAlertBanner?.let { ev ->
@@ -1827,6 +1882,7 @@ private fun ChartViewportSection(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(bottom = subpaneReserveDp + 10.dp)
+                    .onSizeChanged { replayControlBarHeightPx = it.height }
             )
         }
         } // end if (!isCapturingSnapshot) overlays
@@ -2089,6 +2145,8 @@ private fun PrimaryChartCanvasSlot(
     isZenMode: Boolean = false,
     topOverlayClearanceDp: Dp = 0.dp,
     hasExternalBottomOverlayBar: Boolean = false,
+    externalBottomOverlayHeightDp: Dp = 0.dp,
+    onTopLeftHudHeightChange: (Int) -> Unit = {},
     drawablesSnapshotLayer: GraphicsLayer
 ) {
     val palette = LocalDegenColors.current
@@ -2145,6 +2203,10 @@ private fun PrimaryChartCanvasSlot(
             toggleRulerRequestTick = toggleRulerRequestTick,
             topOverlayClearanceDp = topOverlayClearanceDp,
             hasExternalBottomOverlayBar = hasExternalBottomOverlayBar,
+            externalBottomOverlayHeightDp = externalBottomOverlayHeightDp,
+            isZenMode = isZenMode,
+            isSwitchingTimeframe = isSwitchingTimeframe,
+            onTopLeftHudHeightChange = onTopLeftHudHeightChange,
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithContent {

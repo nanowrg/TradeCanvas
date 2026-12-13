@@ -7,6 +7,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -184,7 +185,13 @@ fun BrokerConnectionsSheet(
             .imePadding()
             .heightIn(max = 650.dp)
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val ultraCompactScroll = maxHeight < 370.dp && editingProvider == null && activeTab == 0
+            Column(
+                modifier = Modifier
+                    .then(if (ultraCompactScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                    .padding(16.dp)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -353,7 +360,11 @@ fun BrokerConnectionsSheet(
                     }
                 } else {
                     LazyColumn(
-                        modifier = Modifier.weight(1f, fill = false).testTag("brokers_list"),
+                        modifier = (if (ultraCompactScroll) {
+                            Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 260.dp)
+                        } else {
+                            Modifier.weight(1f, fill = false)
+                        }).testTag("brokers_list"),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(shown, key = { it.providerId }) { spec ->
@@ -428,6 +439,7 @@ fun BrokerConnectionsSheet(
                     },
                     modifier = Modifier.weight(1f, fill = false)
                 )
+            }
             }
         }
     }

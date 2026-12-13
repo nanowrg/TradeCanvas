@@ -135,6 +135,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -147,11 +148,13 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.zIndex
@@ -310,6 +313,8 @@ fun FloatingFavoriteDrawingRail(
     maxDragX: Int = 720,
     minDragY: Int = -120,
     maxDragY: Int = 900,
+    containerWidthPx: Int = 0,
+    containerHeightPx: Int = 0,
     onOrientationChange: (Boolean) -> Unit = {},
     onOffsetCommitted: (IntOffset) -> Unit = {},
     modifier: Modifier = Modifier
@@ -319,18 +324,52 @@ fun FloatingFavoriteDrawingRail(
     val toolMetaMap = rememberDrawingToolMetaMap(strings)
     var collapsed by remember { mutableStateOf(initialCollapsed) }
     var localHorizontal by remember(isHorizontal) { mutableStateOf(isHorizontal) }
-    var dragOffset by remember(savedOffset, minDragX, maxDragX, minDragY, maxDragY) {
+    val density = androidx.compose.ui.platform.LocalDensity.current
+    val maxHorizontalWidthDp = if (containerWidthPx > 0) {
+        with(density) { containerWidthPx.toDp() }.coerceIn(48.dp, 360.dp)
+    } else {
+        360.dp
+    }
+    var railSize by remember { mutableStateOf(IntSize.Zero) }
+
+    val effectiveMaxX = if (containerWidthPx > 0 && railSize.width > 0) {
+        minOf(maxDragX, (containerWidthPx - railSize.width).coerceAtLeast(minDragX))
+    } else {
+        maxDragX
+    }.coerceAtLeast(minDragX)
+    val effectiveMaxY = if (containerHeightPx > 0 && railSize.height > 0) {
+        minOf(maxDragY, (containerHeightPx - railSize.height).coerceAtLeast(minDragY))
+    } else {
+        maxDragY
+    }.coerceAtLeast(minDragY)
+
+    var dragOffset by remember {
         mutableStateOf(
             IntOffset(
-                x = savedOffset.x.coerceIn(minDragX, maxDragX),
-                y = savedOffset.y.coerceIn(minDragY, maxDragY)
+                x = savedOffset.x.coerceIn(minDragX, effectiveMaxX),
+                y = savedOffset.y.coerceIn(minDragY, effectiveMaxY)
             )
         )
     }
+    LaunchedEffect(savedOffset) {
+        dragOffset = IntOffset(
+            x = savedOffset.x.coerceIn(minDragX, effectiveMaxX),
+            y = savedOffset.y.coerceIn(minDragY, effectiveMaxY)
+        )
+    }
+    LaunchedEffect(minDragX, effectiveMaxX, minDragY, effectiveMaxY) {
+        val clamped = IntOffset(
+            x = dragOffset.x.coerceIn(minDragX, effectiveMaxX),
+            y = dragOffset.y.coerceIn(minDragY, effectiveMaxY)
+        )
+        if (clamped != dragOffset) {
+            dragOffset = clamped
+        }
+    }
     val latestMinX by rememberUpdatedState(minDragX)
-    val latestMaxX by rememberUpdatedState(maxDragX)
+    val latestMaxX by rememberUpdatedState(effectiveMaxX)
     val latestMinY by rememberUpdatedState(minDragY)
-    val latestMaxY by rememberUpdatedState(maxDragY)
+    val latestMaxY by rememberUpdatedState(effectiveMaxY)
     val latestOnOffsetCommitted by rememberUpdatedState(onOffsetCommitted)
 
     val railTools = remember(favoriteToolNames, recentToolNames) {
@@ -371,7 +410,13 @@ fun FloatingFavoriteDrawingRail(
             shape = RoundedCornerShape(14.dp),
             tonalElevation = 4.dp,
             modifier = modifier
-                .offset { dragOffset }
+                .offset {
+                    IntOffset(
+                        x = dragOffset.x.coerceIn(minDragX, effectiveMaxX),
+                        y = dragOffset.y.coerceIn(minDragY, effectiveMaxY)
+                    )
+                }
+                .onSizeChanged { railSize = it }
                 .minimumInteractiveComponentSize()
                 .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
                 .then(dragModifier)
@@ -405,8 +450,14 @@ fun FloatingFavoriteDrawingRail(
         shape = RoundedCornerShape(16.dp),
         tonalElevation = 6.dp,
         modifier = modifier
-            .offset { dragOffset }
-            .then(if (localHorizontal) Modifier.height(50.dp).widthIn(max = 360.dp) else Modifier.width(48.dp))
+            .offset {
+                IntOffset(
+                    x = dragOffset.x.coerceIn(minDragX, effectiveMaxX),
+                    y = dragOffset.y.coerceIn(minDragY, effectiveMaxY)
+                )
+            }
+            .onSizeChanged { railSize = it }
+            .then(if (localHorizontal) Modifier.height(50.dp).widthIn(max = maxHorizontalWidthDp) else Modifier.width(48.dp))
             .border(1.dp, palette.border.copy(alpha = 0.70f), RoundedCornerShape(16.dp))
             .pointerInput(Unit) {
                 awaitPointerEventScope {

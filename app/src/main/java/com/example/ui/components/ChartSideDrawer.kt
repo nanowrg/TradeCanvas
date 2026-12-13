@@ -13,12 +13,16 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -27,6 +31,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -184,7 +189,16 @@ fun ChartSideDrawer(
                         }
                     }
             ) {
-                Column(modifier = Modifier.fillMaxHeight().padding(10.dp)) {
+                val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+                BoxWithConstraints(modifier = Modifier.fillMaxHeight().fillMaxWidth()) {
+                    val compactDrawer = maxHeight < 380.dp || isImeVisible
+                    val ultraCompactDrawer = maxHeight < 340.dp
+                    Column(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .then(if (ultraCompactDrawer) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                            .padding(10.dp)
+                    ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -398,7 +412,7 @@ fun ChartSideDrawer(
                                 .distinct()
                                 .take(6)
                         }
-                        if (!favOnly && toolSearch.isBlank() && toolCategory == null && recentTools.isNotEmpty()) {
+                        if (!compactDrawer && !favOnly && toolSearch.isBlank() && toolCategory == null && recentTools.isNotEmpty()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -476,7 +490,11 @@ fun ChartSideDrawer(
                         }
                         LazyColumn(
                             state = toolsListState,
-                            modifier = Modifier.weight(1f),
+                            modifier = if (ultraCompactDrawer) {
+                                Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 240.dp)
+                            } else {
+                                Modifier.weight(1f)
+                            },
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             items(shownTools, key = { it.name }) { tool ->
@@ -720,7 +738,7 @@ fun ChartSideDrawer(
                         }
                         var isSavingCombo by remember { mutableStateOf(false) }
                         var comboNameDraft by remember { mutableStateOf("") }
-                        if (!favOnly && search.isBlank()) {
+                        if (!compactDrawer && !favOnly && search.isBlank()) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -877,7 +895,11 @@ fun ChartSideDrawer(
                         }
                         LazyColumn(
                             state = indicatorListState,
-                            modifier = Modifier.weight(1f),
+                            modifier = if (ultraCompactDrawer) {
+                                Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 240.dp)
+                            } else {
+                                Modifier.weight(1f)
+                            },
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             if (shownUserScripts.isEmpty() && shownIndicators.isEmpty()) {
@@ -1096,6 +1118,7 @@ fun ChartSideDrawer(
                                 }
                             }
                         }
+                    }
                     }
                 }
             }

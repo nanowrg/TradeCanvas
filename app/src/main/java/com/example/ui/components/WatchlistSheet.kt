@@ -7,13 +7,16 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -24,6 +27,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.ArrowDownward
@@ -62,6 +66,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -181,7 +186,16 @@ fun WatchlistSheet(
             .heightIn(max = 640.dp)
             .testTag("watchlist_manager_sheet")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        val density = LocalDensity.current
+        val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val compactHeight = maxHeight < 420.dp || isImeVisible
+            val ultraCompactScroll = maxHeight < 350.dp
+            Column(
+                modifier = Modifier
+                    .then(if (ultraCompactScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                    .padding(16.dp)
+            ) {
             // Top header
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -213,13 +227,15 @@ fun WatchlistSheet(
                                 CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp, color = palette.accent)
                             }
                         }
-                        Text(
-                            text = strings.watchlistSwipeDeleteHint,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                            color = palette.textMuted,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
+                        if (!compactHeight) {
+                            Text(
+                                text = strings.watchlistSwipeDeleteHint,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = palette.textMuted,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -380,9 +396,11 @@ fun WatchlistSheet(
                 }
             } else {
                 LazyColumn(
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .testTag("watchlist_group_items_list")
+                    modifier = (if (ultraCompactScroll) {
+                        Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 240.dp)
+                    } else {
+                        Modifier.weight(1f, fill = false)
+                    }).testTag("watchlist_group_items_list")
                 ) {
                     itemsIndexed(
                         items = activeRows,
@@ -558,6 +576,7 @@ fun WatchlistSheet(
                         HorizontalDivider(color = palette.border.copy(alpha = 0.35f))
                     }
                 }
+            }
             }
         }
     }

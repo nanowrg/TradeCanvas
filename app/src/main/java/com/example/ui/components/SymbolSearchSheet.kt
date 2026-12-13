@@ -7,12 +7,15 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -23,6 +26,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
 import androidx.compose.material.icons.filled.Add
@@ -57,6 +61,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -292,7 +297,16 @@ fun GlobalSymbolSearchSheet(
             .heightIn(max = 650.dp)
             .testTag("symbol_search_sheet")
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
+        val density = LocalDensity.current
+        val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+        BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            val compactHeight = maxHeight < 430.dp || isImeVisible
+            val ultraCompactScroll = maxHeight < 370.dp
+            Column(
+                modifier = Modifier
+                    .then(if (ultraCompactScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                    .padding(16.dp)
+            ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -312,7 +326,9 @@ fun GlobalSymbolSearchSheet(
                             )
                         }
                     }
-                    Text(strings.symbolSearchSub, style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
+                    if (!compactHeight) {
+                        Text(strings.symbolSearchSub, style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
+                    }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     IconButton(
@@ -470,7 +486,7 @@ fun GlobalSymbolSearchSheet(
                 }
             }
 
-            if (activeQuote != null || activeWatchlistItem != null) {
+            if (!compactHeight && (activeQuote != null || activeWatchlistItem != null)) {
                 Spacer(Modifier.height(6.dp))
                 val activeShort = ProviderCatalog.shortNameFor(targetProviderId, customProviders)
                 val activeTick = activeWatchlistItem?.minTick ?: 0.01
@@ -722,7 +738,13 @@ fun GlobalSymbolSearchSheet(
             Spacer(Modifier.height(6.dp))
             HorizontalDivider(color = palette.border)
 
-            LazyColumn(modifier = Modifier.weight(1f, fill = false)) {
+            LazyColumn(
+                modifier = if (ultraCompactScroll) {
+                    Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 260.dp)
+                } else {
+                    Modifier.weight(1f, fill = false)
+                }
+            ) {
                 if (cleanCustomCandidate.isNotBlank() && !hasExactCandidateMatch) {
                     item(key = "quick_add_custom") {
                         val targetShort = ProviderCatalog.shortNameFor(effectiveTargetProvider, customProviders)
@@ -1068,6 +1090,7 @@ fun GlobalSymbolSearchSheet(
                     }
                     HorizontalDivider(color = palette.border.copy(alpha = 0.25f))
                 }
+            }
             }
         }
     }

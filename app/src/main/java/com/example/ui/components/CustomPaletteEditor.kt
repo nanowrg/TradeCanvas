@@ -143,9 +143,33 @@ fun CustomPaletteEditor(
     val initialHsl = remember(selectedRole, draftBg, draftBull, draftBear, draftGrid, draftText, draftAccent) {
         hexToHsl(currentRoleHex())
     }
-    var hue by remember(selectedRole) { mutableFloatStateOf(initialHsl[0]) }
-    var sat by remember(selectedRole) { mutableFloatStateOf(initialHsl[1]) }
-    var light by remember(selectedRole) { mutableFloatStateOf(initialHsl[2]) }
+    var hue by remember(
+        selectedRole,
+        prefs.chartBgColorHex,
+        prefs.bullCandleColorHex,
+        prefs.bearCandleColorHex,
+        prefs.gridColorHex,
+        prefs.textColorHex,
+        prefs.accentColorHex
+    ) { mutableFloatStateOf(initialHsl[0]) }
+    var sat by remember(
+        selectedRole,
+        prefs.chartBgColorHex,
+        prefs.bullCandleColorHex,
+        prefs.bearCandleColorHex,
+        prefs.gridColorHex,
+        prefs.textColorHex,
+        prefs.accentColorHex
+    ) { mutableFloatStateOf(initialHsl[1]) }
+    var light by remember(
+        selectedRole,
+        prefs.chartBgColorHex,
+        prefs.bullCandleColorHex,
+        prefs.bearCandleColorHex,
+        prefs.gridColorHex,
+        prefs.textColorHex,
+        prefs.accentColorHex
+    ) { mutableFloatStateOf(initialHsl[2]) }
     var hexText by remember(selectedRole, draftBg, draftBull, draftBear, draftGrid, draftText, draftAccent) {
         mutableStateOf(formatHexRgb(currentRoleHex()))
     }
@@ -412,10 +436,16 @@ fun CustomPaletteEditor(
                         center = Offset(tx, ty)
                     )
                     drawCircle(
-                        color = Color.White,
-                        radius = 8.dp.toPx(),
+                        color = Color.Black.copy(alpha = 0.6f),
+                        radius = 9.dp.toPx(),
                         center = Offset(tx, ty),
-                        style = Stroke(width = 2.2.dp.toPx())
+                        style = Stroke(width = 1.5.dp.toPx())
+                    )
+                    drawCircle(
+                        color = Color.White,
+                        radius = 7.8.dp.toPx(),
+                        center = Offset(tx, ty),
+                        style = Stroke(width = 1.8.dp.toPx())
                     )
                 }
             }
@@ -502,6 +532,14 @@ fun CustomPaletteEditor(
                     onClick = {
                         draftText = 0L
                         onApplyCustomPalette(draftAccent, draftBg, draftGrid, draftBull, draftBear, 0L)
+                        val autoHex = previewPalette.textPrimary.toArgb().toLong() and 0xFFFFFFFFL
+                        if (selectedRole == PaletteColorRole.TEXT) {
+                            val hsl = hexToHsl(autoHex)
+                            hue = hsl[0]
+                            sat = hsl[1]
+                            light = hsl[2]
+                            hexText = formatHexRgb(autoHex)
+                        }
                     },
                     modifier = Modifier
                         .weight(1f)

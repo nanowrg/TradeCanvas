@@ -1,6 +1,10 @@
 package com.example
 
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextContains
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
@@ -10,9 +14,11 @@ import androidx.lifecycle.ViewModelProvider
 import com.example.data.local.AppPrefs
 import com.example.data.local.LocalBackupManager
 import com.example.data.local.PreferencesStore
+import com.example.ui.components.CustomPaletteEditor
 import com.example.ui.theme.AppFontOption
 import com.example.ui.theme.AppIconPack
 import com.example.ui.theme.DegenPalette
+import com.example.ui.theme.DegenViewTheme
 import com.example.ui.theme.IconPackStyle
 import com.example.ui.theme.deriveGridHexFromBg
 import com.example.ui.theme.deriveSurfaceHexFromBg
@@ -239,5 +245,31 @@ class SettingsOverhaulTest {
         composeRule.onNodeWithTag("close_settings_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("fullscreen_settings_screen").assertDoesNotExist()
+    }
+
+    @Test
+    fun customPaletteEditor_syncsHexAndHslWhenPrefsChangeExternally() {
+        var prefsState by mutableStateOf(AppPrefs(chartBgColorHex = 0xFF0B0E14L))
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            CustomPaletteEditor(
+                                prefs = prefsState,
+                                onApplyCustomPalette = { _, _, _, _, _, _ -> }
+                            )
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("palette_hex_input").assertTextContains("#0B0E14")
+        prefsState = prefsState.copy(chartBgColorHex = 0xFF223344L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("palette_hex_input").assertTextContains("#223344")
     }
 }

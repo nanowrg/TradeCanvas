@@ -37,6 +37,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Undo
 import androidx.compose.material.icons.rounded.Add
@@ -290,6 +291,10 @@ fun MultiPaneChartCanvas(
     toggleRulerRequestTick: Int = 0,
     topOverlayClearanceDp: Dp = 0.dp,
     hasExternalBottomOverlayBar: Boolean = false,
+    externalBottomOverlayHeightDp: Dp = 0.dp,
+    isZenMode: Boolean = false,
+    isSwitchingTimeframe: Boolean = false,
+    onTopLeftHudHeightChange: (Int) -> Unit = {},
     modifier: Modifier = Modifier,
     viewportSnapshotState: State<ChartViewportState>? = null
 ) {
@@ -395,6 +400,11 @@ fun MultiPaneChartCanvas(
         rulerTime2 = null
         rulerSnapTag1 = ""
         rulerSnapTag2 = ""
+    }
+
+    LaunchedEffect(symbolLabel, timeframe) {
+        isRulerActive = false
+        clearRulerPoints()
     }
 
     val chartSeries = remember(candles, chartType, chartBoxConfig) {
@@ -3299,7 +3309,38 @@ fun MultiPaneChartCanvas(
             isReplayPickingCut &&
             replayPickBarIndex != null &&
             renderCandles.isNotEmpty()
-        val bottomBarLiftDp = if (hasExternalBottomOverlayBar || isAimConfirmVisible || isReplayConfirmVisible) 56.dp else 0.dp
+
+        var aimConfirmBarHeightPx by remember { mutableIntStateOf(0) }
+        var replayConfirmBarHeightPx by remember { mutableIntStateOf(0) }
+        LaunchedEffect(isAimConfirmVisible) {
+            if (!isAimConfirmVisible) aimConfirmBarHeightPx = 0
+        }
+        LaunchedEffect(isReplayConfirmVisible) {
+            if (!isReplayConfirmVisible) replayConfirmBarHeightPx = 0
+        }
+
+        val aimConfirmBottomDp = when {
+            externalBottomOverlayHeightDp > 0.dp -> subpaneReserveDp + externalBottomOverlayHeightDp + 12.dp
+            hasExternalBottomOverlayBar -> subpaneReserveDp + 142.dp
+            else -> subpaneReserveDp + 8.dp
+        }
+        val internalBottomClearanceDp = when {
+            isAimConfirmVisible -> {
+                val hDp = if (aimConfirmBarHeightPx > 0) with(density) { aimConfirmBarHeightPx.toDp() } else 52.dp
+                (aimConfirmBottomDp - subpaneReserveDp) + hDp
+            }
+            isReplayConfirmVisible -> {
+                val hDp = if (replayConfirmBarHeightPx > 0) with(density) { replayConfirmBarHeightPx.toDp() } else 52.dp
+                8.dp + hDp
+            }
+            else -> 0.dp
+        }
+        val externalBottomClearanceDp = when {
+            externalBottomOverlayHeightDp > 0.dp -> externalBottomOverlayHeightDp + 10.dp
+            hasExternalBottomOverlayBar -> 56.dp
+            else -> 0.dp
+        }
+        val bottomBarLiftDp = maxOf(internalBottomClearanceDp, externalBottomClearanceDp)
 
         val hasTopLeftHud = !isCapturingSnapshot && (
             (crosshairBarIndex == null && (indicators.isNotEmpty() || (appearance.showLegendHud && mewStats != null))) ||
@@ -3307,6 +3348,9 @@ fun MultiPaneChartCanvas(
             )
         LaunchedEffect(hasTopLeftHud) {
             if (!hasTopLeftHud) topLeftHudHeightPx = 0
+        }
+        LaunchedEffect(topLeftHudHeightPx) {
+            onTopLeftHudHeightChange(topLeftHudHeightPx)
         }
         val topLeftHudClearanceDp = with(density) { topLeftHudHeightPx.toDp() }
 
@@ -4208,9 +4252,20 @@ fun MultiPaneChartCanvas(
             model.tables.forEachIndexed { tableIdx, table ->
                 val tableKey = "${model.scriptId}_$tableIdx"
                 val curOffset = dashboardDragOffsets[tableKey] ?: Offset.Zero
+                val topEndOverlayClearanceDp = when {
+                    isZenMode && isSwitchingTimeframe -> 82.dp
+                    isZenMode -> 50.dp
+                    isSwitchingTimeframe -> 38.dp
+                    else -> 10.dp
+                }
                 val tableTopPad = when (table.position) {
                     PineTablePosition.TOP_LEFT -> if (topLeftHudHeightPx > 0) topLeftHudClearanceDp + 14.dp else 10.dp
-                    PineTablePosition.TOP_CENTER -> topOverlayClearanceDp + 10.dp
+                    PineTablePosition.TOP_CENTER -> maxOf(
+                        topOverlayClearanceDp + 10.dp,
+                        if (topLeftHudHeightPx > 0) topLeftHudClearanceDp + 14.dp else 10.dp,
+                        if (isZenMode) 50.dp else 10.dp
+                    )
+                    PineTablePosition.TOP_RIGHT -> topEndOverlayClearanceDp
                     else -> 10.dp
                 }
                 PineDashboardOverlay(
@@ -4345,12 +4400,17 @@ fun MultiPaneChartCanvas(
             else -> ""
         }
         if (!isCapturingSnapshot && (isReplayPickingCut || isRulerActive || liveHudText.isNotBlank())) {
+            val effectiveTopCenterDp = maxOf(
+                8.dp + topOverlayClearanceDp,
+                if (topLeftHudHeightPx > 0) topLeftHudClearanceDp + 12.dp else 8.dp,
+                if (isZenMode) 50.dp else 8.dp
+            )
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 8.dp + topOverlayClearanceDp, start = 12.dp, end = 74.dp)
+                    .padding(top = effectiveTopCenterDp, start = 12.dp, end = 74.dp)
             ) {
                 if (isReplayPickingCut) {
                     Surface(
@@ -4524,6 +4584,7 @@ fun MultiPaneChartCanvas(
                     modifier = Modifier
                         .align(Alignment.BottomCenter)
                         .padding(start = 8.dp, end = 70.dp, bottom = subpaneReserveDp + 8.dp)
+                        .onSizeChanged { replayConfirmBarHeightPx = it.height }
                         .border(1.dp, palette.accent.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
                         .testTag("replay_cut_confirm_bar")
                 ) {
@@ -4630,7 +4691,6 @@ fun MultiPaneChartCanvas(
                 else -> palette.accent
             }
             val btnContentColor = if (btnContainerColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
-            val aimConfirmBottomDp = if (hasExternalBottomOverlayBar) subpaneReserveDp + 142.dp else subpaneReserveDp + 8.dp
 
             Surface(
                 color = palette.surface.copy(alpha = 0.96f),
@@ -4639,6 +4699,7 @@ fun MultiPaneChartCanvas(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(start = 10.dp, end = 72.dp, bottom = aimConfirmBottomDp)
+                    .onSizeChanged { aimConfirmBarHeightPx = it.height }
                     .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
                     .testTag("drawing_aim_confirm_bar")
             ) {
@@ -6731,7 +6792,9 @@ private fun OnChartQuickAlertPopover(
             }
     ) {
         Column(
-            modifier = Modifier.padding(14.dp),
+            modifier = Modifier
+                .verticalScroll(rememberScrollState())
+                .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
@@ -7051,7 +7114,9 @@ private fun GoToDateDialog(
                 .testTag("go_to_date_dialog")
         ) {
             Column(
-                modifier = Modifier.padding(16.dp),
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Row(

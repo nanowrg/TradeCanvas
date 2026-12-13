@@ -1052,6 +1052,7 @@ fun AlertsSheet(
             modifier = Modifier
                 .matchParentSize()
                 .background(Color.Black.copy(alpha = 0.58f))
+                .imePadding()
                 .clickable(onClick = { editingRule = null })
                 .padding(16.dp)
         ) {
@@ -1066,7 +1067,9 @@ fun AlertsSheet(
                     .clickable(enabled = false, onClick = {})
             ) {
                 Column(
-                    modifier = Modifier.padding(14.dp),
+                    modifier = Modifier
+                        .verticalScroll(rememberScrollState())
+                        .padding(14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Text(
