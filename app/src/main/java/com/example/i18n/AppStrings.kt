@@ -794,6 +794,13 @@ sealed interface AppStrings {
     val autosaveLastSavedLabel: String
     val autosaveNeverLabel: String
     val autosaveManualBtn: String
+    // Redesigned Mockup UI Strings
+    val navExplore: String
+    val scaleAutoShortLabel: String
+    val toggleThemeDesc: String
+    val chartMoreToolsDesc: String
+    val quickPlusAlertDesc: String
+    val indActionBtnLabel: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1534,6 +1541,12 @@ object SpanishStrings : AppStrings {
     override val rulerMagnetLabel = "Imán OHLC"
     override val rulerTapOrDragP2Hint = "Toca o arrastra el punto final"
     override val rulerTapOutsideHint = "Toca fuera o ✕ para cerrar"
+    override val navExplore = "Explorar"
+    override val scaleAutoShortLabel = "Auto"
+    override val toggleThemeDesc = "Cambiar tema claro/oscuro"
+    override val chartMoreToolsDesc = "Más herramientas"
+    override val quickPlusAlertDesc = "Alerta rápida en precio actual"
+    override val indActionBtnLabel = "Indicadores"
 }
 
 object EnglishStrings : AppStrings {
@@ -2274,6 +2287,12 @@ object EnglishStrings : AppStrings {
     override val rulerMagnetLabel = "OHLC Magnet"
     override val rulerTapOrDragP2Hint = "Tap or drag end point"
     override val rulerTapOutsideHint = "Tap outside or ✕ to close"
+    override val navExplore = "Explore"
+    override val scaleAutoShortLabel = "Auto"
+    override val toggleThemeDesc = "Toggle light/dark theme"
+    override val chartMoreToolsDesc = "More chart tools"
+    override val quickPlusAlertDesc = "Quick alert at current price"
+    override val indActionBtnLabel = "Indicators"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

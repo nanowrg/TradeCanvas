@@ -4,9 +4,11 @@ import androidx.compose.animation.core.AnimationState
 import androidx.compose.animation.core.animateDecay
 import androidx.compose.animation.core.exponentialDecay
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.gestures.calculateCentroid
@@ -225,6 +227,7 @@ private fun computePaneLayout(
     return PaneLayout(plotLeft, plotRight, mainTop, mainBottom, subTop, subBottom)
 }
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun MultiPaneChartCanvas(
     candles: List<Candle>,
@@ -295,6 +298,7 @@ fun MultiPaneChartCanvas(
     isZenMode: Boolean = false,
     isSwitchingTimeframe: Boolean = false,
     onTopLeftHudHeightChange: (Int) -> Unit = {},
+    onRulerActiveChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     viewportSnapshotState: State<ChartViewportState>? = null
 ) {
@@ -405,6 +409,9 @@ fun MultiPaneChartCanvas(
     LaunchedEffect(symbolLabel, timeframe) {
         isRulerActive = false
         clearRulerPoints()
+    }
+    LaunchedEffect(isRulerActive) {
+        onRulerActiveChanged(isRulerActive)
     }
 
     val chartSeries = remember(candles, chartType, chartBoxConfig) {
@@ -2467,8 +2474,6 @@ fun MultiPaneChartCanvas(
 
             // 1. Precompute right-axis pill bands to prevent grid tick label overlap
             val blockedAxisBands = ArrayList<AxisBand>(6)
-            val cornerReserveH = with(density) { 29.dp.toPx() }
-            blockedAxisBands.add(AxisBand(layout.mainBottom - cornerReserveH, layout.mainBottom + 4f))
 
             renderCandles.lastOrNull()?.let { last ->
                 val ly = geo.priceToMainY(last.close).coerceIn(layout.mainTop + 12f, layout.mainBottom - 18f)
@@ -2839,10 +2844,9 @@ fun MultiPaneChartCanvas(
                 }
             }
 
-            // Live Price Pill + Bar Countdown on right axis (right-aligned & clipped inside axis gutter, above A/L buttons)
+            // Live Price Pill + Bar Countdown on right axis (right-aligned & clipped inside axis gutter)
             val axisRightPad = 5f
-            val cornerReservePx = with(density) { 30.dp.toPx() }
-            val maxMainAxisBottom = (layout.mainBottom - cornerReservePx).coerceAtLeast(layout.mainTop + 26f)
+            val maxMainAxisBottom = (layout.mainBottom - 2f).coerceAtLeast(layout.mainTop + 26f)
             candles.lastOrNull()?.let { last ->
                 val ly = geo.priceToMainY(last.close).coerceIn(layout.mainTop + 12f, (maxMainAxisBottom - 12f).coerceAtLeast(layout.mainTop + 12f))
                 val col = if (last.close >= last.open) bullColor else bearColor
@@ -3235,11 +3239,7 @@ fun MultiPaneChartCanvas(
                     boldOverride = true
                 )
                 val pPillH = pm.size.height + 6f
-                val aimPillBottomLimit = if (aimPane.paneId == "main") {
-                    (aimPane.bottom - cornerReservePx).coerceAtLeast(aimPane.top + pPillH + 4f)
-                } else {
-                    aimPane.bottom
-                }
+                val aimPillBottomLimit = aimPane.bottom
                 val pPillTop = (activeAimPos.y - pPillH * 0.5f).coerceIn(aimPane.top + 2f, (aimPillBottomLimit - pPillH - 2f).coerceAtLeast(aimPane.top + 2f))
                 clipRect(layout.plotRight + 1f, aimPane.top, totalW, aimPillBottomLimit) {
                     drawRoundRect(
@@ -3354,122 +3354,150 @@ fun MultiPaneChartCanvas(
         }
         val topLeftHudClearanceDp = with(density) { topLeftHudHeightPx.toDp() }
 
-        // BottomEnd Quick Pro Controls inside plot (Quick Measure, Jump-to-Latest, optional utility buttons)
+        // BottomEnd Quick Pro Controls inside plot matching mockup: [+] [Auto] [Ruler / Jump-to-Latest] + Contextual Scale Menu
         if (!isCapturingSnapshot) {
             val activeVpUi = viewportSnapshotState?.value ?: viewport
-            Column(
-                horizontalAlignment = Alignment.End,
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+            Box(
                 modifier = Modifier
                     .align(Alignment.BottomEnd)
-                    .padding(end = 70.dp, bottom = subpaneReserveDp + 6.dp + bottomBarLiftDp)
+                    .padding(end = 72.dp, bottom = subpaneReserveDp + 8.dp + bottomBarLiftDp)
             ) {
                 if (!isReplayPickingCut) {
                     Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        if (activeDrawingTool == DrawingToolType.NONE) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("quick_measure_ruler_button")
-                                    .clickable {
-                                        val next = !isRulerActive
-                                        isRulerActive = next
-                                        clearRulerPoints()
-                                        if (next) {
-                                            clearCrosshair()
-                                            draftDrawing = null
-                                        }
-                                    }
-                            ) {
-                                Surface(
-                                    color = if (isRulerActive) palette.accentDim else palette.card.copy(alpha = 0.92f),
-                                    shape = RoundedCornerShape(9.dp),
-                                    modifier = Modifier.border(
-                                        1.dp,
-                                        if (isRulerActive) palette.accent else palette.border.copy(alpha = 0.8f),
-                                        RoundedCornerShape(9.dp)
+                        // 1. Circular '+' quick alert button
+                        Surface(
+                            color = palette.card.copy(alpha = 0.92f),
+                            shape = CircleShape,
+                            modifier = Modifier
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .border(1.dp, palette.border.copy(alpha = 0.85f), CircleShape)
+                                .clickable(enabled = renderCandles.isNotEmpty()) {
+                                    val closePrice = renderCandles.lastOrNull()?.close ?: return@clickable
+                                    quickAlertDraft = QuickAlertDraft(
+                                        isIndicator = false,
+                                        targetPrice = closePrice,
+                                        priceCondition = "PRICE_ABOVE",
+                                        scriptId = "",
+                                        plotTitle = "",
+                                        isOverlayIndicator = false,
+                                        indCondition = "CROSS_ABOVE",
+                                        indThreshold = null,
+                                        isRsiLike = false
                                     )
-                                ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Straighten,
-                                            contentDescription = strings.quickMeasureBtnLabel,
-                                            tint = if (isRulerActive) palette.accent else palette.textPrimary,
-                                            modifier = Modifier.size(14.dp)
-                                        )
-                                        Text(
-                                            text = strings.quickMeasureBtnLabel,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                            color = if (isRulerActive) palette.accent else palette.textSecondary
-                                        )
-                                    }
                                 }
+                                .testTag("chart_quick_plus_button")
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Add,
+                                    contentDescription = strings.quickPlusAlertDesc,
+                                    tint = palette.textPrimary,
+                                    modifier = Modifier.size(17.dp)
+                                )
                             }
                         }
+
+                        // 2. 'Auto' pill button (tap toggles AutoFit, long-press opens price scale menu)
+                        val autoSelected = viewportAutoFitUi
+                        val scaleBadgeSuffix = buildString {
+                            if (activeVpUi.scaleMode == PriceScaleMode.LOG) append("·L")
+                            else if (activeVpUi.scaleMode == PriceScaleMode.PERCENT) append("·%")
+                            if (activeVpUi.invertPriceAxis) append("·Inv")
+                        }
+                        val autoLabelText = if (autoSelected) {
+                            "${strings.scaleAutoShortLabel}$scaleBadgeSuffix"
+                        } else {
+                            "Manual$scaleBadgeSuffix"
+                        }
+                        Surface(
+                            color = if (autoSelected) palette.card.copy(alpha = 0.95f) else palette.accentDim,
+                            shape = RoundedCornerShape(17.dp),
+                            modifier = Modifier
+                                .heightIn(min = 34.dp)
+                                .clip(RoundedCornerShape(17.dp))
+                                .border(
+                                    1.dp,
+                                    if (autoSelected) palette.border.copy(alpha = 0.9f) else palette.accent,
+                                    RoundedCornerShape(17.dp)
+                                )
+                                .combinedClickable(
+                                    onClick = {
+                                        val cur = viewportSnapshotState?.value ?: viewport
+                                        if (!cur.autoFit) {
+                                            onViewportChange(
+                                                cur.copy(
+                                                    manualPriceScale = 1f,
+                                                    manualPriceOffset = 0.0,
+                                                    lockedMinPrice = null,
+                                                    lockedMaxPrice = null,
+                                                    autoFit = true
+                                                )
+                                            )
+                                        } else {
+                                            onViewportChange(cur.copy(autoFit = false))
+                                        }
+                                    },
+                                    onLongClick = {
+                                        scaleMenuTappedPrice = renderCandles.lastOrNull()?.close
+                                        showPriceScaleMenu = true
+                                    }
+                                )
+                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .testTag("scale_mode_auto")
+                        ) {
+                            Box(contentAlignment = Alignment.Center) {
+                                Text(
+                                    text = autoLabelText,
+                                    style = MaterialTheme.typography.labelMedium.copy(
+                                        fontSize = 11.5.sp,
+                                        fontWeight = FontWeight.SemiBold
+                                    ),
+                                    color = if (autoSelected) palette.accent else palette.textPrimary
+                                )
+                            }
+                        }
+
+                        // 3. Circular 3rd button: Jump-to-Latest when scrolled back, else Quick Measure Ruler
                         if (showJumpToLatestUi) {
-                            Box(
-                                contentAlignment = Alignment.Center,
+                            Surface(
+                                color = palette.card.copy(alpha = 0.94f),
+                                shape = CircleShape,
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("jump_to_latest_button")
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, palette.accent.copy(alpha = 0.8f), CircleShape)
                                     .clickable {
                                         flingJob?.cancel()
                                         val cur = viewportSnapshotState?.value ?: viewport
                                         onViewportChange(cur.copy(rightOffsetBars = 8f))
                                     }
+                                    .testTag("jump_to_latest_button")
                             ) {
-                                Surface(
-                                    color = palette.card.copy(alpha = 0.94f),
-                                    shape = RoundedCornerShape(9.dp),
-                                    modifier = Modifier.border(1.dp, palette.accent.copy(alpha = 0.75f), RoundedCornerShape(9.dp))
-                                ) {
-                                    Box(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.KeyboardDoubleArrowRight,
-                                            contentDescription = strings.jumpToLatest,
-                                            tint = palette.accent,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.KeyboardDoubleArrowRight,
+                                        contentDescription = strings.jumpToLatest,
+                                        tint = palette.accent,
+                                        modifier = Modifier.size(16.dp)
+                                    )
                                 }
                             }
-                        }
-                        if (showFloatingUtilityButtons) {
-                            Box(
-                                contentAlignment = Alignment.Center,
+                        } else if (activeDrawingTool == DrawingToolType.NONE) {
+                            Surface(
+                                color = if (isRulerActive) palette.accentDim else palette.card.copy(alpha = 0.92f),
+                                shape = CircleShape,
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("go_to_date_button")
-                                    .clickable { showGoToDateDialog = true }
-                            ) {
-                                Surface(
-                                    color = palette.card.copy(alpha = 0.92f),
-                                    shape = RoundedCornerShape(9.dp),
-                                    modifier = Modifier.border(1.dp, palette.border.copy(alpha = 0.8f), RoundedCornerShape(9.dp))
-                                ) {
-                                    Box(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.CalendarMonth,
-                                            contentDescription = strings.goToDateDesc,
-                                            tint = palette.textPrimary,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("chart_ruler_toggle")
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .border(
+                                        1.dp,
+                                        if (isRulerActive) palette.accent else palette.border.copy(alpha = 0.85f),
+                                        CircleShape
+                                    )
                                     .clickable {
                                         val next = !isRulerActive
                                         isRulerActive = next
@@ -3479,122 +3507,39 @@ fun MultiPaneChartCanvas(
                                             draftDrawing = null
                                         }
                                     }
+                                    .testTag("quick_measure_ruler_button")
                             ) {
-                                Surface(
-                                    color = if (isRulerActive) palette.accentDim else palette.card.copy(alpha = 0.92f),
-                                    shape = RoundedCornerShape(9.dp),
-                                    modifier = Modifier.border(
-                                        1.dp,
-                                        if (isRulerActive) palette.accent else palette.border.copy(alpha = 0.8f),
-                                        RoundedCornerShape(9.dp)
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Straighten,
+                                        contentDescription = strings.quickMeasureBtnLabel,
+                                        tint = if (isRulerActive) palette.accent else palette.textPrimary,
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                ) {
-                                    Box(modifier = Modifier.padding(horizontal = 7.dp, vertical = 4.dp)) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Straighten,
-                                            contentDescription = strings.rulerToolDesc,
-                                            tint = if (isRulerActive) palette.accent else palette.textPrimary,
-                                            modifier = Modifier.size(15.dp)
-                                        )
-                                    }
                                 }
                             }
                         }
-                    }
-                }
-            }
 
-            // TradingView-style Right Price Scale Bottom Corner ('A' Auto + 'L' Log) + Contextual Scale Menu
-            Box(
-                modifier = Modifier
-                    .align(Alignment.BottomEnd)
-                    .padding(
-                        end = 4.dp,
-                        bottom = if (showSubpane) (maxHeight * subpaneFractionUi + 26.dp) else 25.dp
-                    )
-            ) {
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(3.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    val autoSelected = viewportAutoFitUi
-                    Surface(
-                        color = if (autoSelected) palette.accentDim else palette.card.copy(alpha = 0.94f),
-                        shape = RoundedCornerShape(5.dp),
-                        modifier = Modifier
-                            .size(width = 27.dp, height = 24.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .border(
-                                1.dp,
-                                if (autoSelected) palette.accent else palette.border.copy(alpha = 0.85f),
-                                RoundedCornerShape(5.dp)
-                            )
-                            .clickable {
-                                val cur = viewportSnapshotState?.value ?: viewport
-                                if (!cur.autoFit) {
-                                    onViewportChange(
-                                        cur.copy(
-                                            manualPriceScale = 1f,
-                                            manualPriceOffset = 0.0,
-                                            lockedMinPrice = null,
-                                            lockedMaxPrice = null,
-                                            autoFit = true
-                                        )
+                        if (showFloatingUtilityButtons) {
+                            Surface(
+                                color = palette.card.copy(alpha = 0.92f),
+                                shape = CircleShape,
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(CircleShape)
+                                    .border(1.dp, palette.border.copy(alpha = 0.85f), CircleShape)
+                                    .clickable { showGoToDateDialog = true }
+                                    .testTag("go_to_date_button")
+                            ) {
+                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CalendarMonth,
+                                        contentDescription = strings.goToDateDesc,
+                                        tint = palette.textPrimary,
+                                        modifier = Modifier.size(15.dp)
                                     )
-                                } else {
-                                    onViewportChange(cur.copy(autoFit = false))
                                 }
                             }
-                            .testTag("scale_mode_auto")
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Text(
-                                text = "A",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                color = if (autoSelected) palette.accent else palette.textSecondary
-                            )
-                        }
-                    }
-                    val logSelected = activeVpUi.scaleMode == PriceScaleMode.LOG
-                    Surface(
-                        color = if (logSelected) palette.accentDim else palette.card.copy(alpha = 0.94f),
-                        shape = RoundedCornerShape(5.dp),
-                        modifier = Modifier
-                            .size(width = 27.dp, height = 24.dp)
-                            .clip(RoundedCornerShape(5.dp))
-                            .border(
-                                1.dp,
-                                if (logSelected) palette.accent else palette.border.copy(alpha = 0.85f),
-                                RoundedCornerShape(5.dp)
-                            )
-                            .clickable {
-                                val cur = viewportSnapshotState?.value ?: viewport
-                                val next = if (cur.scaleMode == PriceScaleMode.LOG) PriceScaleMode.LINEAR else PriceScaleMode.LOG
-                                onViewportChange(
-                                    cur.copy(
-                                        scaleMode = next,
-                                        manualPriceScale = 1f,
-                                        manualPriceOffset = 0.0,
-                                        lockedMinPrice = null,
-                                        lockedMaxPrice = null,
-                                        autoFit = true
-                                    )
-                                )
-                            }
-                            .testTag("scale_mode_log")
-                    ) {
-                        Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                            Text(
-                                text = "L",
-                                style = MaterialTheme.typography.labelSmall.copy(
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.ExtraBold
-                                ),
-                                color = if (logSelected) palette.accent else palette.textSecondary
-                            )
                         }
                     }
                 }
@@ -3670,7 +3615,7 @@ fun MultiPaneChartCanvas(
                             )
                             showPriceScaleMenu = false
                         },
-                        modifier = Modifier.testTag("scale_menu_log")
+                        modifier = Modifier.testTag("scale_mode_log")
                     )
                     DropdownMenuItem(
                         text = {
@@ -3791,313 +3736,454 @@ fun MultiPaneChartCanvas(
             }
         }
 
-        // Single Consolidated Top-Left Interactive Indicator HUD (replaces duplicate subpane strips)
+        // Top-Left Interactive Indicator HUD (mockup-style stacked translucent pills when collapsed, full controls on expand)
         if (!isCapturingSnapshot && crosshairBarIndex == null && (indicators.isNotEmpty() || (appearance.showLegendHud && mewStats != null))) {
-            Surface(
-                color = palette.surface.copy(alpha = 0.90f),
-                shape = RoundedCornerShape(8.dp),
+            Column(
+                verticalArrangement = Arrangement.spacedBy(4.dp),
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 8.dp, top = 8.dp)
+                    .padding(start = 10.dp, top = 8.dp)
                     .onSizeChanged { topLeftHudHeightPx = it.height }
-                    .border(1.dp, palette.border.copy(alpha = 0.75f), RoundedCornerShape(8.dp))
             ) {
-                Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(5.dp),
-                        modifier = Modifier
-                            .testTag("indicator_legend_toggle")
-                            .clickable { legendExpanded = !legendExpanded }
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Layers,
-                            contentDescription = strings.indLegendTitle,
-                            tint = palette.accent,
-                            modifier = Modifier.size(13.dp)
-                        )
-                        Text(
-                            text = "${strings.indLegendTitle} (${visibleIndicators.size}/${indicators.size})",
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                            color = palette.textPrimary
-                        )
-                        Icon(
-                            imageVector = if (legendExpanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
-                            contentDescription = strings.indLegendTitle,
-                            tint = palette.textSecondary,
-                            modifier = Modifier.size(14.dp)
-                        )
-                    }
-
+                if (!legendExpanded) {
                     if (appearance.showLegendHud && mewStats != null && !hasTopLeftTable) {
-                        val emaLine = when {
-                            mewStats.isOrbIndex -> {
-                                val e = mewStats.latestEma200H1Value?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—"
-                                "EMA 200 1H  $e"
+                        Surface(
+                            color = palette.surface.copy(alpha = 0.84f),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier
+                                .border(0.8.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(7.dp))
+                                .clickable { legendExpanded = true }
+                                .then(if (indicators.isEmpty()) Modifier.testTag("indicator_legend_toggle") else Modifier)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
+                            ) {
+                                val emaLine = when {
+                                    mewStats.isOrbIndex -> {
+                                        val e = mewStats.latestEma200H1Value?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—"
+                                        "EMA 200 1H  $e"
+                                    }
+                                    mewStats.isMewSupported -> {
+                                        val e = mewStats.latestEmaValue?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—"
+                                        "EMA(${timeframe.label})  $e"
+                                    }
+                                    else -> strings.mewDivOnlyHint
+                                }
+                                Text(
+                                    text = emaLine,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = if (mewStats.isOrbIndex || mewStats.isMewSupported) InfoBlue else palette.textSecondary
+                                )
+                                if (mewStats.activeStatusText.isNotBlank()) {
+                                    val badgeCol = when {
+                                        mewStats.activeDir > 0 -> palette.bull
+                                        mewStats.activeDir < 0 -> palette.bear
+                                        else -> WarnOrange
+                                    }
+                                    Text(
+                                        text = mewStats.activeStatusText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                        color = badgeCol
+                                    )
+                                }
                             }
-                            mewStats.isMewSupported -> {
-                                val e = mewStats.latestEmaValue?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—"
-                                "EMA(${timeframe.label})  $e"
-                            }
-                            else -> strings.mewDivOnlyHint
-                        }
-                        Text(
-                            text = emaLine,
-                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                            color = if (mewStats.isOrbIndex || mewStats.isMewSupported) InfoBlue else palette.textSecondary
-                        )
-                        if (mewStats.activeStatusText.isNotBlank()) {
-                            val badgeCol = when {
-                                mewStats.activeDir > 0 -> palette.bull
-                                mewStats.activeDir < 0 -> palette.bear
-                                else -> WarnOrange
-                            }
-                            Text(
-                                text = mewStats.activeStatusText,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                                color = badgeCol
-                            )
-                        } else if (mewStats.isMewSupported) {
-                            Text(
-                                text = strings.setupWaitingCross,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                color = palette.textSecondary
-                            )
                         }
                     }
 
-                    if (legendExpanded && indicators.isNotEmpty()) {
-                        Spacer(Modifier.size(4.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    indicators.take(4).forEachIndexed { idx, model ->
+                        val isHidden = model.scriptId in hiddenIndicatorIds
+                        val allVisiblePlots = (model.overlayPlots + model.subpanePlots).filter { it.visible }
+                        val valuesSummary = remember(allVisiblePlots, isHidden, minTick) {
+                            if (isHidden || allVisiblePlots.isEmpty()) ""
+                            else allVisiblePlots.take(2).mapNotNull { plot ->
+                                val v = plot.values.lastOrNull { !it.isNaN() } ?: return@mapNotNull null
+                                if (plot in model.overlayPlots) PineTechnicalLib.formatPrice(v, minTick)
+                                else formatSubAxisVal(v)
+                            }.joinToString(" ")
+                        }
+                        Surface(
+                            color = palette.surface.copy(alpha = 0.84f),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier
+                                .border(0.8.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(7.dp))
                         ) {
-                            if (hasSubpane) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(end = 6.dp)
+                            ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
                                     modifier = Modifier
-                                        .testTag("toggle_subpane_from_legend")
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(palette.card.copy(alpha = 0.8f))
-                                        .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
-                                        .clickable {
-                                            val cur = viewportSnapshotState?.value ?: viewport
-                                            onViewportChange(cur.copy(showSubpane = !cur.showSubpane))
-                                        }
-                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        .then(if (idx == 0) Modifier.testTag("indicator_legend_toggle") else Modifier)
+                                        .clickable { legendExpanded = true }
+                                        .padding(start = 8.dp, end = 2.dp, top = 4.dp, bottom = 4.dp)
                                 ) {
                                     Text(
-                                        text = strings.toggleSubpanesLabel,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
-                                        color = if (viewportShowSubpane) palette.accent else palette.textSecondary
+                                        text = model.scriptTitle,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.5.sp,
+                                            fontWeight = FontWeight.SemiBold
+                                        ),
+                                        color = if (isHidden) palette.textMuted else palette.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = 120.dp)
                                     )
+                                    if (valuesSummary.isNotBlank()) {
+                                        Text(
+                                            text = valuesSummary,
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 10.5.sp,
+                                                fontWeight = FontWeight.Medium,
+                                                fontFeatureSettings = "tnum"
+                                            ),
+                                            color = allVisiblePlots.firstOrNull()?.defaultColor ?: palette.accent,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(20.dp)
+                                        .clip(CircleShape)
+                                        .clickable { onToggleIndicatorVisibility(model.scriptId) }
+                                ) {
                                     Icon(
-                                        imageVector = if (viewportShowSubpane) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
-                                        contentDescription = strings.toggleSubpanesLabel,
-                                        tint = if (viewportShowSubpane) palette.accent else palette.textSecondary,
+                                        imageVector = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                        contentDescription = if (isHidden) strings.indShow else strings.indHide,
+                                        tint = if (isHidden) palette.textMuted else palette.textSecondary,
                                         modifier = Modifier.size(13.dp)
                                     )
                                 }
-                                if (viewportShowSubpane) {
-                                    val isSubpaneExpanded = subpaneFractionUi >= 0.42f
+                            }
+                        }
+                    }
+                    if (indicators.size > 4) {
+                        Surface(
+                            color = palette.surface.copy(alpha = 0.84f),
+                            shape = RoundedCornerShape(7.dp),
+                            modifier = Modifier
+                                .border(0.8.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(7.dp))
+                                .clickable { legendExpanded = true }
+                        ) {
+                            Text(
+                                text = "+${indicators.size - 4} ${strings.indLegendTitle}",
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
+                                color = palette.accent,
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
+                    }
+                } else {
+                    Surface(
+                        color = palette.surface.copy(alpha = 0.94f),
+                        shape = RoundedCornerShape(8.dp),
+                        modifier = Modifier
+                            .border(1.dp, palette.border.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
+                    ) {
+                        Column(modifier = Modifier.padding(horizontal = 8.dp, vertical = 5.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                modifier = Modifier
+                                    .testTag("indicator_legend_toggle")
+                                    .clickable { legendExpanded = false }
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Layers,
+                                    contentDescription = strings.indLegendTitle,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(13.dp)
+                                )
+                                Text(
+                                    text = "${strings.indLegendTitle} (${visibleIndicators.size}/${indicators.size})",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                    color = palette.textPrimary
+                                )
+                                Icon(
+                                    imageVector = Icons.Rounded.ExpandLess,
+                                    contentDescription = strings.indLegendTitle,
+                                    tint = palette.textSecondary,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                            }
+
+                            if (appearance.showLegendHud && mewStats != null && !hasTopLeftTable) {
+                                val emaLine = when {
+                                    mewStats.isOrbIndex -> {
+                                        val e = mewStats.latestEma200H1Value?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—"
+                                        "EMA 200 1H  $e"
+                                    }
+                                    mewStats.isMewSupported -> {
+                                        val e = mewStats.latestEmaValue?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—"
+                                        "EMA(${timeframe.label})  $e"
+                                    }
+                                    else -> strings.mewDivOnlyHint
+                                }
+                                Text(
+                                    text = emaLine,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                    color = if (mewStats.isOrbIndex || mewStats.isMewSupported) InfoBlue else palette.textSecondary
+                                )
+                                if (mewStats.activeStatusText.isNotBlank()) {
+                                    val badgeCol = when {
+                                        mewStats.activeDir > 0 -> palette.bull
+                                        mewStats.activeDir < 0 -> palette.bear
+                                        else -> WarnOrange
+                                    }
+                                    Text(
+                                        text = mewStats.activeStatusText,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                        color = badgeCol
+                                    )
+                                } else if (mewStats.isMewSupported) {
+                                    Text(
+                                        text = strings.setupWaitingCross,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                        color = palette.textSecondary
+                                    )
+                                }
+                            }
+
+                            if (indicators.isNotEmpty()) {
+                                Spacer(Modifier.size(4.dp))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    if (hasSubpane) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                            modifier = Modifier
+                                                .testTag("toggle_subpane_from_legend")
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(palette.card.copy(alpha = 0.8f))
+                                                .border(1.dp, palette.border.copy(alpha = 0.65f), RoundedCornerShape(6.dp))
+                                                .clickable {
+                                                    val cur = viewportSnapshotState?.value ?: viewport
+                                                    onViewportChange(cur.copy(showSubpane = !cur.showSubpane))
+                                                }
+                                                .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = strings.toggleSubpanesLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.SemiBold),
+                                                color = if (viewportShowSubpane) palette.accent else palette.textSecondary
+                                            )
+                                            Icon(
+                                                imageVector = if (viewportShowSubpane) Icons.Rounded.ExpandMore else Icons.Rounded.ExpandLess,
+                                                contentDescription = strings.toggleSubpanesLabel,
+                                                tint = if (viewportShowSubpane) palette.accent else palette.textSecondary,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                        if (viewportShowSubpane) {
+                                            val isSubpaneExpanded = subpaneFractionUi >= 0.42f
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                                modifier = Modifier
+                                                    .testTag("toggle_subpane_maximize_button")
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(if (isSubpaneExpanded) palette.accentDim else palette.card.copy(alpha = 0.8f))
+                                                    .border(
+                                                        1.dp,
+                                                        if (isSubpaneExpanded) palette.accent else palette.border.copy(alpha = 0.65f),
+                                                        RoundedCornerShape(6.dp)
+                                                    )
+                                                    .clickable {
+                                                        val cur = viewportSnapshotState?.value ?: viewport
+                                                        val nextFrac = if (cur.subpaneHeightFraction >= 0.42f) 0.26f else 0.50f
+                                                        onViewportChange(cur.copy(subpaneHeightFraction = nextFrac))
+                                                        onSubpaneFractionCommitted(nextFrac)
+                                                    }
+                                                    .padding(horizontal = 6.dp, vertical = 3.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isSubpaneExpanded) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
+                                                    contentDescription = if (isSubpaneExpanded) strings.subpaneRestoreDesc else strings.subpaneMaximizeDesc,
+                                                    tint = if (isSubpaneExpanded) palette.accent else palette.textSecondary,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                        }
+                                    }
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.spacedBy(3.dp),
                                         modifier = Modifier
-                                            .testTag("toggle_subpane_maximize_button")
+                                            .testTag("ind_hud_add_button")
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(if (isSubpaneExpanded) palette.accentDim else palette.card.copy(alpha = 0.8f))
-                                            .border(
-                                                1.dp,
-                                                if (isSubpaneExpanded) palette.accent else palette.border.copy(alpha = 0.65f),
-                                                RoundedCornerShape(6.dp)
-                                            )
-                                            .clickable {
-                                                val cur = viewportSnapshotState?.value ?: viewport
-                                                val nextFrac = if (cur.subpaneHeightFraction >= 0.42f) 0.26f else 0.50f
-                                                onViewportChange(cur.copy(subpaneHeightFraction = nextFrac))
-                                                onSubpaneFractionCommitted(nextFrac)
-                                            }
-                                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                                            .background(palette.accentDim)
+                                            .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
+                                            .clickable { onOpenIndicatorsDrawer() }
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = if (isSubpaneExpanded) Icons.Rounded.CloseFullscreen else Icons.Rounded.OpenInFull,
-                                            contentDescription = if (isSubpaneExpanded) strings.subpaneRestoreDesc else strings.subpaneMaximizeDesc,
-                                            tint = if (isSubpaneExpanded) palette.accent else palette.textSecondary,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                    }
-                                }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                modifier = Modifier
-                                    .testTag("ind_hud_add_button")
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(palette.accentDim)
-                                    .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(6.dp))
-                                    .clickable { onOpenIndicatorsDrawer() }
-                                    .padding(horizontal = 7.dp, vertical = 3.dp)
-                            ) {
-                                Text(
-                                    text = strings.indAddMoreBtn,
-                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                                    color = palette.accent
-                                )
-                            }
-                        }
-                        Spacer(Modifier.size(4.dp))
-                        indicators.forEach { model ->
-                            val isHidden = model.scriptId in hiddenIndicatorIds
-                            val allVisiblePlots = (model.overlayPlots + model.subpanePlots).filter { it.visible }
-                            val primaryPlot = allVisiblePlots.firstOrNull()
-                            val latestVal = primaryPlot?.values?.lastOrNull { !it.isNaN() }
-                            val valLabel = latestVal?.let {
-                                if (primaryPlot in model.overlayPlots) PineTechnicalLib.formatPrice(it, minTick)
-                                else formatSubAxisVal(it)
-                            }
-                            val subIdx = if (!isHidden && model.hasSubpane) {
-                                orderedSubpaneModels.indexOfFirst { it.scriptId == model.scriptId }
-                            } else -1
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(3.dp),
-                                modifier = Modifier.padding(vertical = 2.dp)
-                            ) {
-                                Column(modifier = Modifier.widthIn(max = 210.dp)) {
-                                    Text(
-                                        text = if (allVisiblePlots.size <= 1 && valLabel != null && !isHidden) "${model.scriptTitle}: $valLabel" else model.scriptTitle,
-                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
-                                        color = if (isHidden) palette.textSecondary.copy(alpha = 0.55f) else (primaryPlot?.defaultColor ?: palette.textPrimary),
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    if (!isHidden && allVisiblePlots.size > 1) {
-                                        val multiPlotText = buildAnnotatedString {
-                                            allVisiblePlots.take(3).forEachIndexed { idx, plot ->
-                                                val v = plot.values.lastOrNull { !it.isNaN() }
-                                                val formatted = v?.let {
-                                                    if (plot in model.overlayPlots) PineTechnicalLib.formatPrice(it, minTick)
-                                                    else formatSubAxisVal(it)
-                                                } ?: "—"
-                                                if (idx > 0) {
-                                                    withStyle(SpanStyle(color = palette.textSecondary)) { append(" · ") }
-                                                }
-                                                withStyle(SpanStyle(color = plot.defaultColor, fontWeight = FontWeight.Medium)) {
-                                                    append("${plot.title} $formatted")
-                                                }
-                                            }
-                                        }
                                         Text(
-                                            text = multiPlotText,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                            modifier = Modifier.testTag("ind_hud_values_${model.scriptId}")
+                                            text = strings.indAddMoreBtn,
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
+                                            color = palette.accent
                                         )
                                     }
                                 }
-                                if (orderedSubpaneModels.size > 1 && subIdx > 0) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .testTag("ind_move_up_${model.scriptId}")
-                                            .clickable { onMoveSubpaneIndicator(model.scriptId, -1) }
+                                Spacer(Modifier.size(4.dp))
+                                indicators.forEach { model ->
+                                    val isHidden = model.scriptId in hiddenIndicatorIds
+                                    val allVisiblePlots = (model.overlayPlots + model.subpanePlots).filter { it.visible }
+                                    val primaryPlot = allVisiblePlots.firstOrNull()
+                                    val latestVal = primaryPlot?.values?.lastOrNull { !it.isNaN() }
+                                    val valLabel = latestVal?.let {
+                                        if (primaryPlot in model.overlayPlots) PineTechnicalLib.formatPrice(it, minTick)
+                                        else formatSubAxisVal(it)
+                                    }
+                                    val subIdx = if (!isHidden && model.hasSubpane) {
+                                        orderedSubpaneModels.indexOfFirst { it.scriptId == model.scriptId }
+                                    } else -1
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                        modifier = Modifier.padding(vertical = 2.dp)
                                     ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowUpward,
-                                            contentDescription = strings.indMoveUp,
-                                            tint = palette.textSecondary,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                    }
-                                }
-                                if (orderedSubpaneModels.size > 1 && subIdx in 0 until orderedSubpaneModels.lastIndex) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .size(22.dp)
-                                            .testTag("ind_move_down_${model.scriptId}")
-                                            .clickable { onMoveSubpaneIndicator(model.scriptId, +1) }
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.ArrowDownward,
-                                            contentDescription = strings.indMoveDown,
-                                            tint = palette.textSecondary,
-                                            modifier = Modifier.size(12.dp)
-                                        )
-                                    }
-                                }
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clickable { onToggleIndicatorVisibility(model.scriptId) }
-                                ) {
-                                    Icon(
-                                        imageVector = if (isHidden) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
-                                        contentDescription = if (isHidden) strings.indShow else strings.indHide,
-                                        tint = if (isHidden) palette.accent else palette.textSecondary,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .testTag("ind_alert_btn_${model.scriptId}")
-                                        .clickable {
-                                            val isOverlay = primaryPlot != null && primaryPlot in model.overlayPlots
-                                            val pTitle = primaryPlot?.title ?: model.scriptTitle
-                                            val isRsi = pTitle.contains("RSI", true) || pTitle.contains("STOCH", true)
-                                            quickAlertDraft = QuickAlertDraft(
-                                                isIndicator = true,
-                                                targetPrice = null,
-                                                priceCondition = "PRICE_ABOVE",
-                                                scriptId = model.scriptId,
-                                                plotTitle = pTitle,
-                                                isOverlayIndicator = isOverlay,
-                                                indCondition = if (isOverlay) "PRICE_CROSS_IND_ABOVE" else "INDICATOR_ABOVE",
-                                                indThreshold = latestVal ?: if (isRsi) 70.0 else null,
-                                                isRsiLike = isRsi
+                                        Column(modifier = Modifier.widthIn(max = 210.dp)) {
+                                            Text(
+                                                text = if (allVisiblePlots.size <= 1 && valLabel != null && !isHidden) "${model.scriptTitle}: $valLabel" else model.scriptTitle,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.SemiBold),
+                                                color = if (isHidden) palette.textSecondary.copy(alpha = 0.55f) else (primaryPlot?.defaultColor ?: palette.textPrimary),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                            if (!isHidden && allVisiblePlots.size > 1) {
+                                                val multiPlotText = buildAnnotatedString {
+                                                    allVisiblePlots.take(3).forEachIndexed { idx, plot ->
+                                                        val v = plot.values.lastOrNull { !it.isNaN() }
+                                                        val formatted = v?.let {
+                                                            if (plot in model.overlayPlots) PineTechnicalLib.formatPrice(it, minTick)
+                                                            else formatSubAxisVal(it)
+                                                        } ?: "—"
+                                                        if (idx > 0) {
+                                                            withStyle(SpanStyle(color = palette.textSecondary)) { append(" · ") }
+                                                        }
+                                                        withStyle(SpanStyle(color = plot.defaultColor, fontWeight = FontWeight.Medium)) {
+                                                            append("${plot.title} $formatted")
+                                                        }
+                                                    }
+                                                }
+                                                Text(
+                                                    text = multiPlotText,
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    modifier = Modifier.testTag("ind_hud_values_${model.scriptId}")
+                                                )
+                                            }
+                                        }
+                                        if (orderedSubpaneModels.size > 1 && subIdx > 0) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .testTag("ind_move_up_${model.scriptId}")
+                                                    .clickable { onMoveSubpaneIndicator(model.scriptId, -1) }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ArrowUpward,
+                                                    contentDescription = strings.indMoveUp,
+                                                    tint = palette.textSecondary,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                        }
+                                        if (orderedSubpaneModels.size > 1 && subIdx in 0 until orderedSubpaneModels.lastIndex) {
+                                            Box(
+                                                contentAlignment = Alignment.Center,
+                                                modifier = Modifier
+                                                    .size(22.dp)
+                                                    .testTag("ind_move_down_${model.scriptId}")
+                                                    .clickable { onMoveSubpaneIndicator(model.scriptId, +1) }
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.ArrowDownward,
+                                                    contentDescription = strings.indMoveDown,
+                                                    tint = palette.textSecondary,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                            }
+                                        }
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clickable { onToggleIndicatorVisibility(model.scriptId) }
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                contentDescription = if (isHidden) strings.indShow else strings.indHide,
+                                                tint = if (isHidden) palette.accent else palette.textSecondary,
+                                                modifier = Modifier.size(13.dp)
                                             )
                                         }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.AddAlert,
-                                        contentDescription = strings.alertQuickIndTitle,
-                                        tint = WarnOrange,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clickable { onOpenIndicatorSettings(model.scriptId) }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Tune,
-                                        contentDescription = model.scriptTitle,
-                                        tint = palette.accent,
-                                        modifier = Modifier.size(13.dp)
-                                    )
-                                }
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(24.dp)
-                                        .clickable { onRemoveIndicator(model.scriptId) }
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Close,
-                                        contentDescription = strings.indRemove,
-                                        tint = palette.bear,
-                                        modifier = Modifier.size(13.dp)
-                                    )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .testTag("ind_alert_btn_${model.scriptId}")
+                                                .clickable {
+                                                    val isOverlay = primaryPlot != null && primaryPlot in model.overlayPlots
+                                                    val pTitle = primaryPlot?.title ?: model.scriptTitle
+                                                    val isRsi = pTitle.contains("RSI", true) || pTitle.contains("STOCH", true)
+                                                    quickAlertDraft = QuickAlertDraft(
+                                                        isIndicator = true,
+                                                        targetPrice = null,
+                                                        priceCondition = "PRICE_ABOVE",
+                                                        scriptId = model.scriptId,
+                                                        plotTitle = pTitle,
+                                                        isOverlayIndicator = isOverlay,
+                                                        indCondition = if (isOverlay) "PRICE_CROSS_IND_ABOVE" else "INDICATOR_ABOVE",
+                                                        indThreshold = latestVal ?: if (isRsi) 70.0 else null,
+                                                        isRsiLike = isRsi
+                                                    )
+                                                }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.AddAlert,
+                                                contentDescription = strings.alertQuickIndTitle,
+                                                tint = WarnOrange,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clickable { onOpenIndicatorSettings(model.scriptId) }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Tune,
+                                                contentDescription = model.scriptTitle,
+                                                tint = palette.accent,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .size(24.dp)
+                                                .clickable { onRemoveIndicator(model.scriptId) }
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Close,
+                                                contentDescription = strings.indRemove,
+                                                tint = palette.bear,
+                                                modifier = Modifier.size(13.dp)
+                                            )
+                                        }
+                                    }
                                 }
                             }
                         }
@@ -6515,6 +6601,16 @@ private fun DrawScope.drawTimeAxis(
         start = Offset(0f, yBase),
         end = Offset(totalW, yBase),
         strokeWidth = 1f
+    )
+    // Draw UTC label centered in bottom-right price-axis gutter
+    val utcMeasured = renderCache.measure(textMeasurer, "UTC", axisStyle)
+    val gutterCenterX = (geo.plotRight + totalW) * 0.5f
+    drawText(
+        utcMeasured,
+        topLeft = Offset(
+            (gutterCenterX - utcMeasured.size.width * 0.5f).coerceAtLeast(geo.plotRight + 4f),
+            yBase + 4f
+        )
     )
     if (candles.isEmpty()) return
     val range = geo.visibleRange()

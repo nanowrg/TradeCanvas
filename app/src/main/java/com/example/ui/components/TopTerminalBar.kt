@@ -144,7 +144,9 @@ fun TopTerminalBar(
     onToggleMultiChart: () -> Unit = {},
     hasActiveGeminiKey: Boolean = false,
     isAiAnalystOpen: Boolean = false,
-    onOpenAiAnalyst: () -> Unit = {}
+    onOpenAiAnalyst: () -> Unit = {},
+    isDarkMode: Boolean = true,
+    onToggleDarkMode: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
@@ -174,102 +176,129 @@ fun TopTerminalBar(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             if (minimalHeaderMode) {
-                // Ultra-clean single-row TradingView-style header (~42dp): Ticker + Chart Type on left, Live Price & Status on right
+                // TradingView / Mockup clean single-row header:
+                // Left: Asset Badge + Ticker + Provider · Right: Live Price Pill + [Gemini] + Alerts + Theme Toggle
+                val iconPack = LocalIconPack.current
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 8.dp, vertical = 4.dp),
+                        .padding(horizontal = 10.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
+                    TickerSelectorCluster(
+                        symbolMeta = symbolMeta,
+                        canCycleSymbols = canCycleSymbols,
+                        onOpenWatchlist = onOpenWatchlist,
+                        onPrevSymbol = onPrevSymbol,
+                        onNextSymbol = onNextSymbol,
+                        compact = true,
+                        showSideArrows = false,
+                        modifier = Modifier.weight(1f)
+                    )
+
+                    Spacer(Modifier.width(6.dp))
+
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier.weight(1f, fill = false)
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
-                        TickerSelectorCluster(
+                        LivePriceCluster(
                             symbolMeta = symbolMeta,
-                            canCycleSymbols = false,
+                            lastPrice = lastPrice,
+                            pctDelta = pctDelta,
+                            activeTickerQuote = activeTickerQuote,
+                            isActiveFavorite = isActiveFavorite,
+                            onToggleActiveFavorite = onToggleActiveFavorite,
                             onOpenWatchlist = onOpenWatchlist,
-                            onPrevSymbol = onPrevSymbol,
-                            onNextSymbol = onNextSymbol,
-                            compact = true,
-                            modifier = Modifier.weight(1f, fill = false)
+                            minTick = symbolMeta.minTick,
+                            streamHealth = streamHealth,
+                            isReplayActive = isReplayActive,
+                            isLoadingOlderHistory = isLoadingOlderHistory,
+                            onRetryStream = onRetryStream,
+                            inline = true,
+                            pillStyled = true
                         )
-                        MinimalChartTypePicker(
-                            chartType = chartType,
-                            chartMenuOpen = chartMenuOpen,
-                            onSetChartMenuOpen = { chartMenuOpen = it },
-                            onSelectChartType = onSelectChartType,
-                            onOpenBoxConfig = triggerBoxConfig,
-                            strings = strings
-                        )
-                        val iconPack = LocalIconPack.current
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .testTag("multi_chart_toggle_button")
-                                .heightIn(min = 30.dp)
-                                .clip(RoundedCornerShape(iconPack.style.cornerRadius.coerceAtMost(10.dp)))
-                                .background(if (multiChartEnabled) palette.accentDim else palette.card)
-                                .border(
-                                    1.dp,
-                                    if (multiChartEnabled) palette.accent else palette.border,
-                                    RoundedCornerShape(iconPack.style.cornerRadius.coerceAtMost(10.dp))
-                                )
-                                .clickable { onToggleMultiChart() }
-                                .padding(horizontal = 6.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = iconPack.multiChart,
-                                contentDescription = strings.multiChartToggleLabel,
-                                tint = if (multiChartEnabled) palette.accent else palette.textSecondary,
-                                modifier = Modifier.size(15.dp)
-                            )
-                        }
+
                         if (hasActiveGeminiKey) {
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .testTag("ai_chart_analyst_button")
-                                    .heightIn(min = 30.dp)
-                                    .clip(RoundedCornerShape(iconPack.style.cornerRadius.coerceAtMost(10.dp)))
+                                    .size(34.dp)
+                                    .clip(CircleShape)
                                     .background(if (isAiAnalystOpen) palette.accentDim else InfoBlue.copy(alpha = 0.14f))
                                     .border(
                                         1.dp,
-                                        if (isAiAnalystOpen) palette.accent else InfoBlue.copy(alpha = 0.65f),
-                                        RoundedCornerShape(iconPack.style.cornerRadius.coerceAtMost(10.dp))
+                                        if (isAiAnalystOpen) palette.accent else InfoBlue.copy(alpha = 0.55f),
+                                        CircleShape
                                     )
                                     .clickable { onOpenAiAnalyst() }
-                                    .padding(horizontal = 6.dp, vertical = 4.dp)
                             ) {
                                 Icon(
                                     imageVector = iconPack.aiSparkle,
                                     contentDescription = strings.aiAnalystEntryDesc,
                                     tint = if (isAiAnalystOpen) palette.accent else InfoBlue,
-                                    modifier = Modifier.size(15.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             }
                         }
+
+                        // Alerts icon button
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .testTag("top_alerts_button")
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .background(if (activeAlertCount > 0) WarnOrange.copy(alpha = 0.14f) else Color.Transparent)
+                                .clickable { onOpenAlerts() }
+                        ) {
+                            Icon(
+                                imageVector = iconPack.alerts,
+                                contentDescription = strings.navAlerts,
+                                tint = if (activeAlertCount > 0) WarnOrange else palette.textSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                            if (activeAlertCount > 0) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .align(Alignment.TopEnd)
+                                        .padding(top = 2.dp, end = 2.dp)
+                                        .size(13.dp)
+                                        .clip(CircleShape)
+                                        .background(WarnOrange)
+                                ) {
+                                    Text(
+                                        text = if (activeAlertCount > 9) "9+" else "$activeAlertCount",
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 8.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        ),
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+
+                        // Dark / Light mode toggle
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .testTag("top_theme_toggle_button")
+                                .size(34.dp)
+                                .clip(CircleShape)
+                                .clickable { onToggleDarkMode() }
+                        ) {
+                            Icon(
+                                imageVector = if (isDarkMode) iconPack.lightMode else iconPack.darkMode,
+                                contentDescription = strings.toggleThemeDesc,
+                                tint = palette.textSecondary,
+                                modifier = Modifier.size(19.dp)
+                            )
+                        }
                     }
-
-                    Spacer(Modifier.width(8.dp))
-
-                    LivePriceCluster(
-                        symbolMeta = symbolMeta,
-                        lastPrice = lastPrice,
-                        pctDelta = pctDelta,
-                        activeTickerQuote = activeTickerQuote,
-                        isActiveFavorite = isActiveFavorite,
-                        onToggleActiveFavorite = onToggleActiveFavorite,
-                        onOpenWatchlist = onOpenWatchlist,
-                        minTick = symbolMeta.minTick,
-                        streamHealth = streamHealth,
-                        isReplayActive = isReplayActive,
-                        isLoadingOlderHistory = isLoadingOlderHistory,
-                        onRetryStream = onRetryStream,
-                        inline = true
-                    )
                 }
             } else if (compactSingleRow) {
                 // Landscape ultra-compact single-row terminal header (~46dp)
@@ -474,18 +503,37 @@ private fun TickerSelectorCluster(
     onPrevSymbol: () -> Unit,
     onNextSymbol: () -> Unit,
     compact: Boolean,
+    showSideArrows: Boolean = canCycleSymbols,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     var dragAccumulator by remember { mutableFloatStateOf(0f) }
 
+    val badgeLabel = remember(symbolMeta.symbol, symbolMeta.assetClass) {
+        val sym = symbolMeta.symbol.uppercase(Locale.US)
+        when {
+            sym.startsWith("XAU") -> "Au"
+            sym.startsWith("XAG") -> "Ag"
+            sym.startsWith("XPT") -> "Pt"
+            else -> sym.take(2).ifBlank { "TC" }
+        }
+    }
+    val isGoldLike = remember(symbolMeta.symbol, symbolMeta.assetClass) {
+        val sym = symbolMeta.symbol.uppercase(Locale.US)
+        symbolMeta.assetClass == com.example.model.AssetClass.GOLD ||
+            sym.startsWith("XAU") || sym.contains("GOLD")
+    }
+    val emblemBg = if (isGoldLike) Color(0xFF423210) else palette.accentDim
+    val emblemStroke = if (isGoldLike) Color(0xFFD49E2A) else palette.accent.copy(alpha = 0.7f)
+    val emblemText = if (isGoldLike) Color(0xFFF3C64F) else palette.accent
+
     Row(
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(3.dp),
         modifier = modifier
     ) {
-        if (canCycleSymbols) {
+        if (canCycleSymbols && showSideArrows) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -507,13 +555,12 @@ private fun TickerSelectorCluster(
 
         Row(
             verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
                 .weight(1f, fill = false)
                 .testTag("ticker_selector_button")
-                .heightIn(min = 32.dp)
+                .heightIn(min = 34.dp)
                 .clip(RoundedCornerShape(10.dp))
-                .background(palette.card)
-                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
                 .pointerInput(canCycleSymbols) {
                     if (!canCycleSymbols) return@pointerInput
                     detectHorizontalDragGestures(
@@ -533,31 +580,56 @@ private fun TickerSelectorCluster(
                     )
                 }
                 .clickable { onOpenWatchlist() }
-                .padding(horizontal = if (compact) 8.dp else 8.dp, vertical = 4.dp)
+                .padding(horizontal = 4.dp, vertical = 2.dp)
         ) {
             if (compact) {
-                Text(
-                    text = symbolMeta.displayName,
-                    style = MaterialTheme.typography.labelLarge,
-                    color = palette.textPrimary,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                Spacer(Modifier.width(4.dp))
-                Text(
-                    text = symbolMeta.providerShortName,
-                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                    color = palette.textSecondary,
-                    maxLines = 1
-                )
-                Spacer(Modifier.width(2.dp))
-                Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
-                    contentDescription = strings.marketsTitle,
-                    tint = palette.accent,
-                    modifier = Modifier.size(15.dp)
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(28.dp)
+                        .clip(CircleShape)
+                        .background(emblemBg)
+                        .border(1.dp, emblemStroke, CircleShape)
+                ) {
+                    Text(
+                        text = badgeLabel,
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold
+                        ),
+                        color = emblemText,
+                        maxLines = 1
+                    )
+                }
+                Column(modifier = Modifier.weight(1f, fill = false)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            text = symbolMeta.displayName,
+                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 14.sp),
+                            color = palette.textPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Spacer(Modifier.width(2.dp))
+                        Icon(
+                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = strings.marketsTitle,
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Text(
+                        text = symbolMeta.providerShortName.uppercase(Locale.US),
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 9.sp,
+                            letterSpacing = 0.4.sp
+                        ),
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
             } else {
                 Column {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -588,7 +660,7 @@ private fun TickerSelectorCluster(
             }
         }
 
-        if (canCycleSymbols) {
+        if (canCycleSymbols && showSideArrows) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
@@ -634,7 +706,8 @@ private fun LivePriceCluster(
     isReplayActive: Boolean,
     isLoadingOlderHistory: Boolean,
     onRetryStream: () -> Unit,
-    inline: Boolean
+    inline: Boolean,
+    pillStyled: Boolean = false
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
@@ -652,7 +725,77 @@ private fun LivePriceCluster(
         (streamHealth == StreamHealth.ERROR || streamHealth == StreamHealth.CACHED_OFFLINE)
 
     Box {
-        if (inline) {
+        if (inline && pillStyled) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                modifier = Modifier
+                    .testTag("top_price_details_trigger")
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(palette.card)
+                    .border(1.dp, palette.border.copy(alpha = 0.85f), RoundedCornerShape(9.dp))
+                    .clickable { detailsMenuOpen = true }
+                    .padding(horizontal = 9.dp, vertical = 5.dp)
+            ) {
+                if (isLoadingOlderHistory) {
+                    CircularProgressIndicator(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .testTag("history_backfill_spinner"),
+                        strokeWidth = 1.5.dp,
+                        color = palette.accent
+                    )
+                } else {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(dotColor)
+                    )
+                }
+                Text(
+                    text = lastPrice?.let { PineTechnicalLib.formatPrice(it, minTick) } ?: "—",
+                    style = MaterialTheme.typography.labelLarge.copy(
+                        fontSize = 12.5.sp,
+                        fontFeatureSettings = "tnum"
+                    ),
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                if (pctDelta != null) {
+                    val sign = if (pctDelta >= 0.0) "+" else ""
+                    Text(
+                        text = "$sign${"%.2f".format(Locale.US, pctDelta)}%",
+                        style = MaterialTheme.typography.labelSmall.copy(
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFeatureSettings = "tnum"
+                        ),
+                        color = if (pctDelta >= 0.0) palette.bull else palette.bear,
+                        maxLines = 1
+                    )
+                }
+                if (canReconnect) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .testTag("retry_stream_button")
+                            .clip(RoundedCornerShape(5.dp))
+                            .background(dotColor.copy(alpha = 0.16f))
+                            .clickable { onRetryStream() }
+                            .padding(3.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = strings.reconnectStream,
+                            tint = dotColor,
+                            modifier = Modifier.size(11.dp)
+                        )
+                    }
+                }
+            }
+        } else if (inline) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(5.dp)
@@ -944,7 +1087,7 @@ private fun MinimalChartTypePicker(
 }
 
 @Composable
-private fun ChartTypeDropdownMenu(
+internal fun ChartTypeDropdownMenu(
     chartType: ChartType,
     expanded: Boolean,
     onDismiss: () -> Unit,

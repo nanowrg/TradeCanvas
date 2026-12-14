@@ -37,7 +37,9 @@ class MultiChartSplitTest {
         val initialSecTf = vm.uiState.value.prefs.secondaryTimeframe
 
         try {
-            // Enable Multi-Chart mode from the top bar
+            // Enable Multi-Chart mode from bottom toolbar More Tools menu
+            composeRule.onNodeWithTag("chart_more_tools_button").performClick()
+            composeRule.waitForIdle()
             composeRule.onNodeWithTag("multi_chart_toggle_button").performClick()
             composeRule.waitForIdle()
             composeRule.onNodeWithTag("multi_chart_control_bar").assertIsDisplayed()

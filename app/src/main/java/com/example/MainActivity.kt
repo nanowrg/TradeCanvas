@@ -272,6 +272,7 @@ private fun DegenViewApp(
     var showChartBoxConfigDialog by remember { mutableStateOf(false) }
     var openGoToDateRequestTick by remember { mutableIntStateOf(0) }
     var toggleRulerRequestTick by remember { mutableIntStateOf(0) }
+    var isPrimaryRulerActive by remember { mutableStateOf(false) }
     var sideDrawerOpen by remember { mutableStateOf(false) }
     var sideDrawerTab by remember { mutableIntStateOf(0) }
     var isCapturingSnapshot by remember { mutableStateOf(false) }
@@ -481,6 +482,15 @@ private fun DegenViewApp(
                                 }
                             },
                             onSelectChart = { activeDrawer = ActiveDrawer.NONE },
+                            onSelectExplore = {
+                                watchlistForSecondaryPane = false
+                                if (activeDrawer == ActiveDrawer.SYMBOL_SEARCH) {
+                                    activeDrawer = ActiveDrawer.NONE
+                                } else {
+                                    activeDrawer = ActiveDrawer.SYMBOL_SEARCH
+                                    vm.refreshRemoteCatalogs(false)
+                                }
+                            },
                             onSelectMenu = {
                                 activeDrawer = if (activeDrawer == ActiveDrawer.SETTINGS) ActiveDrawer.NONE else ActiveDrawer.SETTINGS
                             }
@@ -504,6 +514,15 @@ private fun DegenViewApp(
                                 }
                             },
                             onSelectChart = { activeDrawer = ActiveDrawer.NONE },
+                            onSelectExplore = {
+                                watchlistForSecondaryPane = false
+                                if (activeDrawer == ActiveDrawer.SYMBOL_SEARCH) {
+                                    activeDrawer = ActiveDrawer.NONE
+                                } else {
+                                    activeDrawer = ActiveDrawer.SYMBOL_SEARCH
+                                    vm.refreshRemoteCatalogs(false)
+                                }
+                            },
                             onSelectMenu = {
                                 activeDrawer = if (activeDrawer == ActiveDrawer.SETTINGS) ActiveDrawer.NONE else ActiveDrawer.SETTINGS
                             }
@@ -592,7 +611,9 @@ private fun DegenViewApp(
                                     onOpenAiAnalyst = {
                                         activeDrawer = ActiveDrawer.NONE
                                         showChartAiAnalyst = !showChartAiAnalyst
-                                    }
+                                    },
+                                    isDarkMode = uiState.prefs.isDarkMode,
+                                    onToggleDarkMode = { vm.setDarkMode(!uiState.prefs.isDarkMode) }
                                 )
                             }
 
@@ -635,6 +656,7 @@ private fun DegenViewApp(
                                     onOpenAlerts = { activeDrawer = ActiveDrawer.ALERTS },
                                     openGoToDateRequestTick = openGoToDateRequestTick,
                                     toggleRulerRequestTick = toggleRulerRequestTick,
+                                    onRulerActiveChanged = { isPrimaryRulerActive = it },
                                     onOpenWatchlistForPane = { isSecondary ->
                                         watchlistForSecondaryPane = isSecondary
                                         activeDrawer = ActiveDrawer.SYMBOL_SEARCH
@@ -762,6 +784,34 @@ private fun DegenViewApp(
                                     },
                                     onCaptureSnapshot = {
                                         coroutineScope.launch { captureAndSaveSnapshot() }
+                                    },
+                                    chartType = uiState.prefs.chartType,
+                                    onSelectChartType = { vm.setChartType(it) },
+                                    onOpenBoxConfig = { showChartBoxConfigDialog = true },
+                                    isRulerActive = isPrimaryRulerActive,
+                                    onToggleRuler = {
+                                        activeDrawer = ActiveDrawer.NONE
+                                        toggleRulerRequestTick++
+                                    },
+                                    multiChartEnabled = uiState.prefs.multiChartEnabled,
+                                    onToggleMultiChart = { vm.toggleMultiChart() },
+                                    isReplayActive = uiState.replay.isActive,
+                                    isReplayPicking = uiState.replay.isPickingCut,
+                                    onToggleReplay = {
+                                        activeDrawer = ActiveDrawer.NONE
+                                        if (uiState.replay.isActive || uiState.replay.isPickingCut) {
+                                            vm.exitReplay()
+                                        } else {
+                                            vm.startReplayPickMode()
+                                        }
+                                    },
+                                    onOpenGoToDate = {
+                                        activeDrawer = ActiveDrawer.NONE
+                                        openGoToDateRequestTick++
+                                    },
+                                    showFloatingRail = uiState.prefs.showFloatingDrawingRail,
+                                    onToggleFloatingRail = {
+                                        vm.setShowFloatingDrawingRail(!uiState.prefs.showFloatingDrawingRail)
                                     }
                                 )
                             }
@@ -1235,6 +1285,7 @@ private fun ChartViewportSection(
     onOpenAlerts: () -> Unit = {},
     openGoToDateRequestTick: Int = 0,
     toggleRulerRequestTick: Int = 0,
+    onRulerActiveChanged: (Boolean) -> Unit = {},
     onOpenWatchlistForPane: (isSecondary: Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -1452,6 +1503,7 @@ private fun ChartViewportSection(
             lockAllDrawings = uiState.prefs.lockAllDrawings,
             openGoToDateRequestTick = openGoToDateRequestTick,
             toggleRulerRequestTick = toggleRulerRequestTick,
+            onRulerActiveChanged = onRulerActiveChanged,
             isZenMode = uiState.isZenMode,
             topOverlayClearanceDp = topOverlayClearanceDp,
             hasExternalBottomOverlayBar = hasExternalBottomOverlayBar,
@@ -2142,6 +2194,7 @@ private fun PrimaryChartCanvasSlot(
     lockAllDrawings: Boolean,
     openGoToDateRequestTick: Int,
     toggleRulerRequestTick: Int,
+    onRulerActiveChanged: (Boolean) -> Unit = {},
     isZenMode: Boolean = false,
     topOverlayClearanceDp: Dp = 0.dp,
     hasExternalBottomOverlayBar: Boolean = false,
@@ -2201,6 +2254,7 @@ private fun PrimaryChartCanvasSlot(
             showFloatingUtilityButtons = false,
             openGoToDateRequestTick = openGoToDateRequestTick,
             toggleRulerRequestTick = toggleRulerRequestTick,
+            onRulerActiveChanged = onRulerActiveChanged,
             topOverlayClearanceDp = topOverlayClearanceDp,
             hasExternalBottomOverlayBar = hasExternalBottomOverlayBar,
             externalBottomOverlayHeightDp = externalBottomOverlayHeightDp,
@@ -2510,7 +2564,8 @@ private fun DrawerSheetContent(
             onSetFontFamily = { vm.setFontFamily(it) },
             onSetIconPack = { vm.setIconPack(it) },
             onSetAutoSaveIntervalMinutes = { vm.setAutoSaveIntervalMinutes(it) },
-            onManualSaveSession = { vm.saveLocalSession() }
+            onManualSaveSession = { vm.saveLocalSession() },
+            onSetShowFloatingDrawingRail = { vm.setShowFloatingDrawingRail(it) }
         )
         ActiveDrawer.BROKERS_HUB -> BrokerConnectionsSheet(
             connections = apiConnections,
@@ -2536,6 +2591,7 @@ private fun TerminalBottomBar(
     fullScreenImmersive: Boolean,
     onSelectWatchlist: () -> Unit,
     onSelectChart: () -> Unit,
+    onSelectExplore: () -> Unit,
     onSelectMenu: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -2543,6 +2599,7 @@ private fun TerminalBottomBar(
     val iconPack = LocalIconPack.current
     val isWatchlistSel = activeDrawer == ActiveDrawer.WATCHLIST
     val isChartSel = activeDrawer == ActiveDrawer.NONE
+    val isExploreSel = activeDrawer == ActiveDrawer.SYMBOL_SEARCH
     val isMenuSel = activeDrawer == ActiveDrawer.SETTINGS ||
         activeDrawer == ActiveDrawer.BROKERS_HUB ||
         activeDrawer == ActiveDrawer.PINE_STUDIO ||
@@ -2562,7 +2619,7 @@ private fun TerminalBottomBar(
                     .height(50.dp)
                     .padding(horizontal = 8.dp, vertical = 2.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
                 SlimBottomNavItem(
                     label = strings.navWatchlistShort,
@@ -2580,6 +2637,15 @@ private fun TerminalBottomBar(
                     unselectedIcon = iconPack.navChartUnselected,
                     onClick = onSelectChart,
                     testTag = "nav_chart",
+                    modifier = Modifier.weight(1f)
+                )
+                SlimBottomNavItem(
+                    label = strings.navExplore,
+                    selected = isExploreSel,
+                    selectedIcon = iconPack.navExploreSelected,
+                    unselectedIcon = iconPack.navExploreUnselected,
+                    onClick = onSelectExplore,
+                    testTag = "nav_explore",
                     modifier = Modifier.weight(1f)
                 )
                 SlimBottomNavItem(
@@ -2646,6 +2712,7 @@ private fun TerminalNavRail(
     compact: Boolean = false,
     onSelectWatchlist: () -> Unit,
     onSelectChart: () -> Unit,
+    onSelectExplore: () -> Unit,
     onSelectMenu: () -> Unit
 ) {
     val strings = LocalStrings.current
@@ -2660,6 +2727,7 @@ private fun TerminalNavRail(
     )
     val isWatchlistSel = activeDrawer == ActiveDrawer.WATCHLIST
     val isChartSel = activeDrawer == ActiveDrawer.NONE
+    val isExploreSel = activeDrawer == ActiveDrawer.SYMBOL_SEARCH
     val isMenuSel = activeDrawer == ActiveDrawer.SETTINGS ||
         activeDrawer == ActiveDrawer.BROKERS_HUB ||
         activeDrawer == ActiveDrawer.PINE_STUDIO ||
@@ -2700,6 +2768,21 @@ private fun TerminalNavRail(
             },
             colors = itemColors,
             modifier = Modifier.testTag("nav_chart")
+        )
+        NavigationRailItem(
+            selected = isExploreSel,
+            onClick = onSelectExplore,
+            icon = {
+                Icon(
+                    if (isExploreSel) iconPack.navExploreSelected else iconPack.navExploreUnselected,
+                    contentDescription = strings.navExplore
+                )
+            },
+            label = if (compact) null else {
+                { Text(strings.navExplore, style = MaterialTheme.typography.labelSmall) }
+            },
+            colors = itemColors,
+            modifier = Modifier.testTag("nav_explore")
         )
         NavigationRailItem(
             selected = isMenuSel,

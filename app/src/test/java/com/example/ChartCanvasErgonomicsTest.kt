@@ -126,13 +126,13 @@ class ChartCanvasErgonomicsTest {
         composeRule.onNodeWithTag("top_indicators_button").assertIsDisplayed()
         composeRule.onNodeWithTag("bottom_more_menu_button").assertDoesNotExist()
 
-        // Only compact A and L corner buttons are shown on the price scale; % and INV are in the scale context menu
+        // Compact Auto button is on canvas; Log, % and INV live cleanly inside the price-scale context menu
         composeRule.onNodeWithTag("scale_mode_auto").assertIsDisplayed()
-        composeRule.onNodeWithTag("scale_mode_log").assertIsDisplayed()
+        composeRule.onNodeWithTag("scale_mode_log").assertDoesNotExist()
         composeRule.onNodeWithTag("scale_mode_percent").assertDoesNotExist()
         composeRule.onNodeWithTag("scale_mode_invert").assertDoesNotExist()
 
-        // Toggle A (Auto) off and back on
+        // Toggle Auto off and back on
         composeRule.onNodeWithTag("scale_mode_auto").performClick()
         composeRule.waitForIdle()
         assertEquals(false, vpState.autoFit)
@@ -140,7 +140,17 @@ class ChartCanvasErgonomicsTest {
         composeRule.waitForIdle()
         assertEquals(true, vpState.autoFit)
 
-        // Tap right price axis to open contextual menu and toggle % and Invert
+        // Tap right price axis to open contextual menu and toggle Log, % and Invert
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            click(Offset(right - 16f, centerY))
+        }
+        composeRule.mainClock.advanceTimeBy(450L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("price_scale_context_menu").assertIsDisplayed()
+        composeRule.onNodeWithTag("scale_mode_log").performClick()
+        composeRule.waitForIdle()
+        assertEquals(PriceScaleMode.LOG, vpState.scaleMode)
+
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
             click(Offset(right - 16f, centerY))
         }
@@ -193,7 +203,7 @@ class ChartCanvasErgonomicsTest {
         composeRule.waitForIdle()
 
         // Activate ruler
-        composeRule.onNodeWithTag("chart_ruler_toggle").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quick_measure_ruler_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
         composeRule.onNodeWithTag("ruler_magnet_toggle").assertIsDisplayed().performClick()
@@ -320,7 +330,7 @@ class ChartCanvasErgonomicsTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("chart_ruler_toggle").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quick_measure_ruler_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
 
@@ -330,7 +340,7 @@ class ChartCanvasErgonomicsTest {
         composeRule.onNodeWithTag("ruler_measurement_badge").assertDoesNotExist()
 
         // Re-activate and switch timeframe -> resets active ruler
-        composeRule.onNodeWithTag("chart_ruler_toggle").performClick()
+        composeRule.onNodeWithTag("quick_measure_ruler_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
 
@@ -379,7 +389,7 @@ class ChartCanvasErgonomicsTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("chart_ruler_toggle").performClick()
+        composeRule.onNodeWithTag("quick_measure_ruler_button").performClick()
         composeRule.waitForIdle()
 
         val legendBounds = composeRule.onNodeWithTag("indicator_legend_toggle").fetchSemanticsNode().boundsInRoot

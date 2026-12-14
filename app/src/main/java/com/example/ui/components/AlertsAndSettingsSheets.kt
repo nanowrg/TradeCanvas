@@ -1223,7 +1223,8 @@ fun SettingsSheet(
     onSetFontFamily: (String) -> Unit = {},
     onSetIconPack: (String) -> Unit = {},
     onSetAutoSaveIntervalMinutes: (Int) -> Unit = {},
-    onManualSaveSession: () -> Unit = {}
+    onManualSaveSession: () -> Unit = {},
+    onSetShowFloatingDrawingRail: (Boolean) -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -1754,8 +1755,9 @@ fun SettingsSheet(
                     }
 
                     val showMultiChart = matches(strings.multiChartToggleLabel, strings.syncDrawingsBySymbolLabel, "multi", "chart", "sync", "dibujo", "símbolo", strings.settingsSecChartLayout)
+                    val showFloatingRailToggle = matches(strings.drawFloatingRailToggle, "rail", "barra", "acceso", "dibujo", "drawing", strings.settingsSecChartLayout)
                     val showFullscreen = matches(strings.fullScreenModeLabel, strings.fullScreenModeSub, "fullscreen", "immersive", "pantalla", strings.settingsSecChartLayout)
-                    if (showMultiChart || showFullscreen) {
+                    if (showMultiChart || showFloatingRailToggle || showFullscreen) {
                         val layoutBadge = if (prefs.multiChartEnabled) "Split" else if (prefs.fullScreenImmersive) "Full" else "1x"
                         CollapsibleSettingsSection(
                             title = strings.settingsSecChartLayout,
@@ -1780,6 +1782,16 @@ fun SettingsSheet(
                                     checked = prefs.syncDrawingsBySymbol,
                                     onCheckedChange = onSetSyncDrawingsBySymbol,
                                     modifier = Modifier.testTag("settings_sync_drawings_symbol_toggle")
+                                )
+                            }
+                            if (showFloatingRailToggle) {
+                                renderedCount++
+                                SettingsToggleRow(
+                                    title = strings.drawFloatingRailToggle,
+                                    subtitle = null,
+                                    checked = prefs.showFloatingDrawingRail,
+                                    onCheckedChange = onSetShowFloatingDrawingRail,
+                                    modifier = Modifier.testTag("settings_floating_rail_toggle")
                                 )
                             }
                             if (showFullscreen) {

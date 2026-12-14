@@ -100,6 +100,18 @@ import androidx.compose.material.icons.sharp.Straighten
 import androidx.compose.material.icons.sharp.Terminal
 import androidx.compose.material.icons.sharp.Tune
 import androidx.compose.material.icons.sharp.ViewColumn
+import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
+import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
+import androidx.compose.material.icons.automirrored.sharp.FormatListBulleted
+import androidx.compose.material.icons.outlined.DarkMode
+import androidx.compose.material.icons.outlined.Explore
+import androidx.compose.material.icons.outlined.LightMode
+import androidx.compose.material.icons.rounded.DarkMode
+import androidx.compose.material.icons.rounded.Explore
+import androidx.compose.material.icons.rounded.LightMode
+import androidx.compose.material.icons.sharp.DarkMode
+import androidx.compose.material.icons.sharp.Explore
+import androidx.compose.material.icons.sharp.LightMode
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
@@ -195,7 +207,11 @@ data class AppIconPack(
     val aiSparkle: ImageVector,
     val tune: ImageVector,
     val prevArrow: ImageVector,
-    val nextArrow: ImageVector
+    val nextArrow: ImageVector,
+    val navExploreSelected: ImageVector,
+    val navExploreUnselected: ImageVector,
+    val lightMode: ImageVector,
+    val darkMode: ImageVector
 ) {
     companion object {
         fun fromStyle(style: IconPackStyle): AppIconPack = when (style) {
@@ -235,13 +251,17 @@ data class AppIconPack(
                 aiSparkle = Icons.Rounded.AutoAwesome,
                 tune = Icons.Rounded.Tune,
                 prevArrow = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                nextArrow = Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                nextArrow = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                navExploreSelected = Icons.Rounded.Explore,
+                navExploreUnselected = Icons.Outlined.Explore,
+                lightMode = Icons.Rounded.LightMode,
+                darkMode = Icons.Rounded.DarkMode
             )
 
             IconPackStyle.IOS_STYLE -> AppIconPack(
                 style = style,
-                navWatchlistSelected = SfIcons.Watchlist,
-                navWatchlistUnselected = SfIcons.Watchlist,
+                navWatchlistSelected = Icons.AutoMirrored.Outlined.FormatListBulleted,
+                navWatchlistUnselected = Icons.AutoMirrored.Outlined.FormatListBulleted,
                 navChartSelected = SfIcons.Chart,
                 navChartUnselected = SfIcons.Chart,
                 navMenuSelected = SfIcons.Menu,
@@ -274,13 +294,17 @@ data class AppIconPack(
                 aiSparkle = Icons.Outlined.AutoAwesome,
                 tune = Icons.Outlined.Tune,
                 prevArrow = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                nextArrow = Icons.AutoMirrored.Outlined.KeyboardArrowRight
+                nextArrow = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                navExploreSelected = Icons.Rounded.Explore,
+                navExploreUnselected = Icons.Outlined.Explore,
+                lightMode = Icons.Outlined.LightMode,
+                darkMode = Icons.Outlined.DarkMode
             )
 
             IconPackStyle.HYPER_OS -> AppIconPack(
                 style = style,
-                navWatchlistSelected = Icons.Rounded.Bookmark,
-                navWatchlistUnselected = Icons.Outlined.Bookmarks,
+                navWatchlistSelected = Icons.AutoMirrored.Rounded.FormatListBulleted,
+                navWatchlistUnselected = Icons.AutoMirrored.Outlined.FormatListBulleted,
                 navChartSelected = Icons.Sharp.CandlestickChart,
                 navChartUnselected = Icons.Outlined.CandlestickChart,
                 navMenuSelected = Icons.Sharp.GridView,
@@ -313,7 +337,11 @@ data class AppIconPack(
                 aiSparkle = Icons.Rounded.AutoAwesome,
                 tune = Icons.Sharp.Tune,
                 prevArrow = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
-                nextArrow = Icons.AutoMirrored.Rounded.KeyboardArrowRight
+                nextArrow = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                navExploreSelected = Icons.Sharp.Explore,
+                navExploreUnselected = Icons.Outlined.Explore,
+                lightMode = Icons.Sharp.LightMode,
+                darkMode = Icons.Sharp.DarkMode
             )
 
             IconPackStyle.SOFT_CHIC -> AppIconPack(
@@ -352,7 +380,11 @@ data class AppIconPack(
                 aiSparkle = Icons.Rounded.AutoAwesome,
                 tune = Icons.Outlined.Tune,
                 prevArrow = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
-                nextArrow = Icons.AutoMirrored.Outlined.KeyboardArrowRight
+                nextArrow = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
+                navExploreSelected = Icons.Rounded.Explore,
+                navExploreUnselected = Icons.Outlined.Explore,
+                lightMode = Icons.Outlined.LightMode,
+                darkMode = Icons.Outlined.DarkMode
             )
         }
     }

@@ -13,6 +13,8 @@ import androidx.compose.ui.test.performTextClearance
 import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.swipeDown
+import androidx.compose.ui.test.swipeLeft
+import androidx.compose.ui.test.swipeRight
 import androidx.compose.ui.test.swipeUp
 import androidx.test.core.app.ApplicationProvider
 import com.example.data.local.DegenDatabase
@@ -61,15 +63,25 @@ class MainActivityAuditTest {
     fun mainActivity_launchesAndNavigatesCoreSheetsWithoutCrash() {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("multi_pane_chart_canvas").assertIsDisplayed()
-        composeRule.onNodeWithTag("symbol_wheel_picker").assertIsDisplayed()
+        composeRule.onNodeWithTag("ticker_selector_button").assertIsDisplayed()
         composeRule.onNodeWithTag("timeframe_wheel_picker").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_alerts_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_theme_toggle_button").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_watchlist").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_chart").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_explore").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_settings").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_scripts").assertDoesNotExist()
         composeRule.onNodeWithTag("top_replay_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("top_alerts_button").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_replay").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_alerts").assertDoesNotExist()
+
+        // Verify Explore tab opens Global Symbol Search cleanly
+        composeRule.onNodeWithTag("nav_explore").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("watchlist_search_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("close_watchlist_button").performClick()
+        composeRule.waitForIdle()
 
         // Verify Watchlist opens via slim bottom bar and closes cleanly
         composeRule.onNodeWithTag("nav_watchlist").performClick()
@@ -323,7 +335,13 @@ class MainActivityAuditTest {
         // 2. Single indicator HUD on chart tab & no duplicate save button initially
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("save_session_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("chart_more_tools_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("capture_snapshot_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(centerX, centerY))
+        }
+        composeRule.waitForIdle()
         composeRule.waitUntil(timeoutMillis = 5_000L) {
             runCatching {
                 composeRule.onNodeWithTag("indicator_legend_toggle").fetchSemanticsNode().let {
@@ -424,30 +442,34 @@ class MainActivityAuditTest {
         }
         assertTrue(vm.watchlist.value.size > 1)
         val initialSymbol = vm.uiState.value.activeSymbolMeta.symbol
-        composeRule.onNodeWithTag("symbol_wheel_picker").performTouchInput {
-            swipeUp(startY = height * 0.85f, endY = height * 0.05f, durationMillis = 150L)
+        composeRule.onNodeWithTag("ticker_selector_button").performTouchInput {
+            swipeLeft(startX = width * 0.90f, endX = width * 0.10f, durationMillis = 150L)
         }
         composeRule.waitForIdle()
-        val afterUpSymbol = vm.uiState.value.activeSymbolMeta.symbol
-        assertFalse(afterUpSymbol == initialSymbol)
-        composeRule.onNodeWithTag("symbol_wheel_picker").performTouchInput {
-            swipeDown(startY = height * 0.10f, endY = height * 0.90f, durationMillis = 150L)
+        val afterLeftSymbol = vm.uiState.value.activeSymbolMeta.symbol
+        assertFalse(afterLeftSymbol == initialSymbol)
+        composeRule.onNodeWithTag("ticker_selector_button").performTouchInput {
+            swipeRight(startX = width * 0.10f, endX = width * 0.90f, durationMillis = 150L)
         }
         composeRule.waitForIdle()
-        assertFalse(vm.uiState.value.activeSymbolMeta.symbol == afterUpSymbol)
+        assertFalse(vm.uiState.value.activeSymbolMeta.symbol == afterLeftSymbol)
 
-        // 4. Zen fullscreen mode hides TopTerminalBar/WheelBar/BottomBar & shows exit_zen_mode_button, then restores
+        // 4. Zen fullscreen mode hides TopTerminalBar/BottomChartBar/BottomNav & shows exit_zen_mode_button, then restores
+        composeRule.onNodeWithTag("chart_more_tools_button").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("zen_mode_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("exit_zen_mode_button").assertIsDisplayed()
         composeRule.onNodeWithTag("top_indicators_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("symbol_wheel_picker").assertDoesNotExist()
+        composeRule.onNodeWithTag("ticker_selector_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_explore").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_settings").assertDoesNotExist()
 
         composeRule.onNodeWithTag("exit_zen_mode_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("top_indicators_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("symbol_wheel_picker").assertIsDisplayed()
+        composeRule.onNodeWithTag("ticker_selector_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_explore").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_settings").assertIsDisplayed()
 
         // 5. favoriteTimeframes backup roundtrip
@@ -558,13 +580,21 @@ class MainActivityAuditTest {
         }
         composeRule.waitForIdle()
 
-        // Scale corner buttons (A, L) & right-axis contextual menu (%, INV)
+        // Auto pill & right-axis contextual menu (Log, %, INV)
         composeRule.onNodeWithTag("scale_mode_auto").assertIsDisplayed()
+        composeRule.onNodeWithTag("scale_mode_log").assertDoesNotExist()
+        composeRule.onNodeWithTag("scale_mode_percent").assertDoesNotExist()
+
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(right - 16f, centerY))
+        }
+        composeRule.mainClock.advanceTimeBy(450L)
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("price_scale_context_menu").assertIsDisplayed()
         composeRule.onNodeWithTag("scale_mode_log").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         assertEquals(com.example.ui.chart.PriceScaleMode.LOG, vpState.scaleMode)
 
-        composeRule.onNodeWithTag("scale_mode_percent").assertDoesNotExist()
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
             click(androidx.compose.ui.geometry.Offset(right - 16f, centerY))
         }
@@ -585,7 +615,7 @@ class MainActivityAuditTest {
         assertTrue(vpState.invertPriceAxis)
 
         // Ruler: activate -> drag/tap -> badge visible without persisting drawings -> close
-        composeRule.onNodeWithTag("chart_ruler_toggle").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quick_measure_ruler_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
@@ -3239,7 +3269,7 @@ class MainActivityAuditTest {
         }
         composeRule.waitForIdle()
 
-        // Toggle Multi-Chart from TopTerminalBar
+        // Toggle Multi-Chart from TopTerminalBar (legacy TopTerminalBar harness)
         composeRule.onNodeWithTag("multi_chart_toggle_button").performClick()
         composeRule.waitForIdle()
         assertTrue(prefs.multiChartEnabled)
