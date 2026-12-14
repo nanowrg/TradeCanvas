@@ -11,9 +11,11 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.assertTextEquals
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.layout.boundsInRoot
@@ -126,16 +128,20 @@ class ChartCanvasErgonomicsTest {
         composeRule.onNodeWithTag("top_indicators_button").assertIsDisplayed()
         composeRule.onNodeWithTag("bottom_more_menu_button").assertDoesNotExist()
 
-        // Compact Auto button is on canvas; Log, % and INV live cleanly inside the price-scale context menu
-        composeRule.onNodeWithTag("scale_mode_auto").assertIsDisplayed()
+        // Compact 'A' button is on canvas (no Auto/Manual text); Log, % and INV live cleanly inside the price-scale context menu
+        composeRule.onNodeWithTag("scale_mode_auto").assertIsDisplayed().assertTextEquals("A")
+        composeRule.onNodeWithText("Manual").assertDoesNotExist()
+        composeRule.onNodeWithText("Auto").assertDoesNotExist()
         composeRule.onNodeWithTag("scale_mode_log").assertDoesNotExist()
         composeRule.onNodeWithTag("scale_mode_percent").assertDoesNotExist()
         composeRule.onNodeWithTag("scale_mode_invert").assertDoesNotExist()
 
-        // Toggle Auto off and back on
+        // Toggle Auto off and back on — label remains compact 'A'
         composeRule.onNodeWithTag("scale_mode_auto").performClick()
         composeRule.waitForIdle()
         assertEquals(false, vpState.autoFit)
+        composeRule.onNodeWithTag("scale_mode_auto").assertTextEquals("A")
+        composeRule.onNodeWithText("Manual").assertDoesNotExist()
         composeRule.onNodeWithTag("scale_mode_auto").performClick()
         composeRule.waitForIdle()
         assertEquals(true, vpState.autoFit)

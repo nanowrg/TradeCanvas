@@ -492,19 +492,6 @@ fun BottomChartWheelBar(
                                         onToggleFloatingRail()
                                     }
                                 )
-                                if (hasUnsavedChanges) {
-                                    HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
-                                    ChartMoreMenuItem(
-                                        icon = iconPack.save,
-                                        label = strings.saveSessionBtnDesc,
-                                        active = true,
-                                        testTag = "menu_save_session_item",
-                                        onClick = {
-                                            moreToolsMenuOpen = false
-                                            onSaveSession()
-                                        }
-                                    )
-                                }
                             }
                         }
                     }

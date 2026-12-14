@@ -754,15 +754,50 @@ fun AlertsSheet(
                 SettingsToggleRow(strings.alertSoundLabel, null, alertSoundEnabled, onSetAlertSound)
                 SettingsToggleRow(strings.alertVibrateLabel, null, alertVibrateEnabled, onSetAlertVibrate)
 
-                TelegramIntegrationCard(
-                    config = telegramConfig,
-                    isTesting = isTestingTelegram,
-                    testResult = telegramTestResult,
-                    onSaveConfig = onSaveTelegramConfig,
-                    onSetEnabled = onSetTelegramEnabled,
-                    onClearConfig = onClearTelegramConfig,
-                    onTestConnection = onTestTelegramConnection
-                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("alerts_telegram_status_row")
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.card)
+                        .then(
+                            if (telegramConfig.isConfigured) {
+                                Modifier.clickable { onSetTelegramEnabled(!telegramConfig.enabled) }
+                            } else {
+                                Modifier
+                            }
+                        )
+                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Text(
+                            text = strings.telegramSectionTitle,
+                            style = MaterialTheme.typography.titleSmall,
+                            color = palette.textPrimary
+                        )
+                        Text(
+                            text = if (telegramConfig.isConfigured) {
+                                "${strings.telegramStatusActive} · ${strings.settingsTabAlerts}"
+                            } else {
+                                "${strings.telegramStatusInactive} · ${strings.navMenu} → ${strings.settingsTabAlerts}"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary
+                        )
+                    }
+                    if (telegramConfig.isConfigured) {
+                        Switch(
+                            checked = telegramConfig.enabled,
+                            onCheckedChange = null,
+                            colors = SwitchDefaults.colors(
+                                checkedThumbColor = palette.onAccent,
+                                checkedTrackColor = palette.accent
+                            )
+                        )
+                    }
+                }
             }
 
             Spacer(Modifier.height(6.dp))
@@ -1449,212 +1484,147 @@ fun SettingsSheet(
             ) {
                 var renderedCount = 0
 
-                // ── TAB 0: Tools & Hubs (zero duplicate Pine Studio tile) ──────
+                // ── TAB 0: Dedicated Hubs & Diagnostics (zero overlap with chart toolbar / ••• menu) ──
                 if (showTab(0)) {
-                    val showAlertsTile = matches(strings.navAlerts, "alert", "alerta")
-                    val showRulerTile = matches(strings.menuRulerTile, "ruler", "regla", "medir")
-                    val showSnapshotTile = matches(strings.menuSnapshotTile, "snapshot", "captura", "foto")
-                    val showIndicatorsTile = matches(strings.menuIndicatorsTile, "indicator", "indicador")
-                    val showReplayTile = matches(strings.navReplay, "replay")
-                    val showGoToDateTile = matches(strings.menuGoToDateTile, "date", "fecha", "ir a")
-                    val showLogTile = matches(strings.menuLogTile, "log", "consola", "console")
                     val showBrokersCard = matches(strings.openBrokersHubTitle, "broker", "exchange", "api", "bitget", "oanda")
-                    val showPineCard = matches(strings.pineSettingsCardTitle, strings.menuPineStudioTile, "pine", "script", "studio")
+                    val showPineCard = matches(strings.pineSettingsCardTitle, "pine", "script", "studio")
+                    val showLogCard = matches(strings.menuLogTile, strings.menuTerminalLogTitle, "log", "consola", "console", "diag")
 
-                    if (showIndicatorsTile || showAlertsTile || showRulerTile || showReplayTile || showGoToDateTile || showSnapshotTile || showLogTile) {
+                    if (showBrokersCard || showPineCard || showLogCard) {
                         SettingsGroupCaption(
-                            if (strings.language == AppLanguage.ES) "ACCIONES DEL GRÁFICO" else "CHART ACTIONS"
+                            if (strings.language == AppLanguage.ES) "CONEXIONES, ESTUDIO Y DIAGNÓSTICOS" else "HUBS, STUDIO & DIAGNOSTICS"
                         )
-                        Column(
+                    }
+
+                    if (showBrokersCard) {
+                        renderedCount++
+                        Row(
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 58.dp)
+                                .testTag("open_brokers_hub_button")
                                 .clip(RoundedCornerShape(iconPack.style.cornerRadius))
-                                .background(palette.surface)
-                                .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(iconPack.style.cornerRadius))
-                                .padding(8.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                                .background(palette.accentDim)
+                                .border(1.dp, palette.accent.copy(alpha = 0.85f), RoundedCornerShape(iconPack.style.cornerRadius))
+                                .clickable { onOpenBrokersHub() }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            if (showIndicatorsTile || showAlertsTile || showRulerTile || showReplayTile) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (showIndicatorsTile) {
-                                        renderedCount++
-                                        MenuQuickTile(
-                                            icon = iconPack.indicators,
-                                            label = strings.menuIndicatorsTile,
-                                            badge = if (activeIndicatorCount > 0) "$activeIndicatorCount" else null,
-                                            highlighted = activeIndicatorCount > 0,
-                                            highlightColor = palette.accent,
-                                            testTag = "menu_indicators_tile",
-                                            onClick = onOpenIndicatorsFromMenu,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    if (showAlertsTile) {
-                                        renderedCount++
-                                        MenuQuickTile(
-                                            icon = iconPack.alerts,
-                                            label = strings.navAlerts,
-                                            badge = if (activeAlertCount > 0) "$activeAlertCount" else null,
-                                            highlighted = activeAlertCount > 0,
-                                            highlightColor = WarnOrange,
-                                            testTag = "menu_alerts_tile",
-                                            onClick = onOpenAlertsFromMenu,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    if (showRulerTile) {
-                                        renderedCount++
-                                        MenuQuickTile(
-                                            icon = iconPack.ruler,
-                                            label = strings.menuRulerTile,
-                                            badge = null,
-                                            highlighted = false,
-                                            highlightColor = palette.accent,
-                                            testTag = "menu_ruler_tile",
-                                            onClick = onActivateRulerFromMenu,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    if (showReplayTile) {
-                                        renderedCount++
-                                        MenuQuickTile(
-                                            icon = iconPack.replay,
-                                            label = strings.navReplay,
-                                            badge = null,
-                                            highlighted = isReplayActive,
-                                            highlightColor = palette.accent,
-                                            testTag = "menu_replay_tile",
-                                            onClick = onToggleReplayFromMenu,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(iconPack.brokersHub, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
+                                Text(
+                                    text = strings.openBrokersHubTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
-                            if (showGoToDateTile || showSnapshotTile || showLogTile) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (showGoToDateTile) {
-                                        renderedCount++
-                                        MenuQuickTile(
-                                            icon = iconPack.goToDate,
-                                            label = strings.menuGoToDateTile,
-                                            badge = null,
-                                            highlighted = false,
-                                            highlightColor = palette.accent,
-                                            testTag = "menu_go_to_date_tile",
-                                            onClick = onOpenGoToDateFromMenu,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    if (showSnapshotTile) {
-                                        renderedCount++
-                                        MenuQuickTile(
-                                            icon = iconPack.snapshot,
-                                            label = strings.menuSnapshotTile,
-                                            badge = null,
-                                            highlighted = false,
-                                            highlightColor = palette.accent,
-                                            testTag = "menu_snapshot_tile",
-                                            onClick = onCaptureSnapshotFromMenu,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    if (showLogTile) {
-                                        renderedCount++
-                                        MenuQuickTile(
-                                            icon = iconPack.terminalLog,
-                                            label = strings.menuLogTile,
-                                            badge = if (logBadgeCount > 0) "$logBadgeCount" else null,
-                                            highlighted = logBadgeCount > 0,
-                                            highlightColor = InfoBlue,
-                                            testTag = "menu_log_tile",
-                                            onClick = onOpenLogFromMenu,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                            }
+                            Text(
+                                text = "$configuredConnectionCount/${allProviders.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.onAccent,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.accent)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
                         }
                     }
 
-                    if (showBrokersCard || showPineCard) {
-                        SettingsGroupCaption(
-                            if (strings.language == AppLanguage.ES) "CONEXIONES Y ESTUDIO" else "HUBS & STUDIO"
-                        )
+                    if (showPineCard) {
+                        renderedCount++
                         Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 58.dp)
+                                .testTag("open_pine_manager_from_settings")
+                                .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+                                .background(palette.surface)
+                                .border(1.dp, palette.border, RoundedCornerShape(iconPack.style.cornerRadius))
+                                .clickable { onOpenPineManager() }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            if (showBrokersCard) {
-                                renderedCount++
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 56.dp)
-                                        .testTag("open_brokers_hub_button")
-                                        .clip(RoundedCornerShape(iconPack.style.cornerRadius))
-                                        .background(palette.accentDim)
-                                        .border(1.dp, palette.accent.copy(alpha = 0.85f), RoundedCornerShape(iconPack.style.cornerRadius))
-                                        .clickable { onOpenBrokersHub() }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
-                                    Icon(iconPack.brokersHub, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(8.dp))
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(iconPack.pineCode, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
+                                Text(
+                                    text = strings.pineSettingsCardTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Icon(iconPack.nextArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                        }
+                    }
+
+                    if (showLogCard) {
+                        renderedCount++
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 58.dp)
+                                .testTag("menu_log_tile")
+                                .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+                                .background(palette.surface)
+                                .border(1.dp, palette.border, RoundedCornerShape(iconPack.style.cornerRadius))
+                                .clickable { onOpenLogFromMenu() }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    iconPack.terminalLog,
+                                    contentDescription = strings.menuLogTile,
+                                    tint = if (logBadgeCount > 0) InfoBlue else palette.accent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = strings.menuTerminalLogTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (logBadgeCount > 0) {
                                     Text(
-                                        text = strings.openBrokersHubTitle,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = palette.accent,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Text(
-                                        text = "$configuredConnectionCount/${allProviders.size}",
+                                        text = "$logBadgeCount",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = palette.onAccent,
+                                        color = Color.White,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(palette.accent)
-                                            .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            .background(InfoBlue)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
-                            }
-                            if (showPineCard) {
-                                renderedCount++
-                                Row(
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .heightIn(min = 56.dp)
-                                        .testTag("open_pine_manager_from_settings")
-                                        .clip(RoundedCornerShape(iconPack.style.cornerRadius))
-                                        .background(palette.surface)
-                                        .border(1.dp, palette.border, RoundedCornerShape(iconPack.style.cornerRadius))
-                                        .clickable { onOpenPineManager() }
-                                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Icon(iconPack.pineCode, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
-                                    Spacer(Modifier.width(8.dp))
-                                    Text(
-                                        text = strings.pineSettingsCardTitle,
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = palette.textPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        modifier = Modifier.weight(1f)
-                                    )
-                                    Icon(iconPack.nextArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
-                                }
+                                Icon(iconPack.nextArrow, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -1768,11 +1738,14 @@ fun SettingsSheet(
                         }
                     }
 
-                    val showMultiChart = matches(strings.multiChartToggleLabel, strings.syncDrawingsBySymbolLabel, "multi", "chart", "sync", "dibujo", "símbolo", strings.settingsSecChartLayout)
-                    val showFloatingRailToggle = matches(strings.drawFloatingRailToggle, "rail", "barra", "acceso", "dibujo", "drawing", strings.settingsSecChartLayout)
+                    val showSyncDrawings = matches(strings.syncDrawingsBySymbolLabel, strings.syncDrawingsBySymbolSub, "sync", "dibujo", "símbolo", strings.settingsSecChartLayout)
                     val showFullscreen = matches(strings.fullScreenModeLabel, strings.fullScreenModeSub, "fullscreen", "immersive", "pantalla", strings.settingsSecChartLayout)
-                    if (showMultiChart || showFloatingRailToggle || showFullscreen) {
-                        val layoutBadge = if (prefs.multiChartEnabled) "Split" else if (prefs.fullScreenImmersive) "Full" else "1x"
+                    if (showSyncDrawings || showFullscreen) {
+                        val layoutBadge = when {
+                            prefs.fullScreenImmersive -> "Full"
+                            prefs.syncDrawingsBySymbol -> "Sync"
+                            else -> null
+                        }
                         CollapsibleSettingsSection(
                             title = strings.settingsSecChartLayout,
                             icon = Icons.Rounded.Widgets,
@@ -1781,31 +1754,14 @@ fun SettingsSheet(
                             sectionId = "chart_layout",
                             summaryBadge = layoutBadge
                         ) {
-                            if (showMultiChart) {
+                            if (showSyncDrawings) {
                                 renderedCount++
-                                SettingsToggleRow(
-                                    title = strings.multiChartToggleLabel,
-                                    subtitle = null,
-                                    checked = prefs.multiChartEnabled,
-                                    onCheckedChange = onToggleMultiChart,
-                                    modifier = Modifier.testTag("settings_multi_chart_toggle")
-                                )
                                 SettingsToggleRow(
                                     title = strings.syncDrawingsBySymbolLabel,
                                     subtitle = strings.syncDrawingsBySymbolSub,
                                     checked = prefs.syncDrawingsBySymbol,
                                     onCheckedChange = onSetSyncDrawingsBySymbol,
                                     modifier = Modifier.testTag("settings_sync_drawings_symbol_toggle")
-                                )
-                            }
-                            if (showFloatingRailToggle) {
-                                renderedCount++
-                                SettingsToggleRow(
-                                    title = strings.drawFloatingRailToggle,
-                                    subtitle = null,
-                                    checked = prefs.showFloatingDrawingRail,
-                                    onCheckedChange = onSetShowFloatingDrawingRail,
-                                    modifier = Modifier.testTag("settings_floating_rail_toggle")
                                 )
                             }
                             if (showFullscreen) {
@@ -3245,80 +3201,6 @@ private fun SettingsToggleRow(
             onCheckedChange = null,
             colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
         )
-    }
-}
-
-@Composable
-private fun MenuQuickTile(
-    icon: androidx.compose.ui.graphics.vector.ImageVector,
-    label: String,
-    badge: String?,
-    highlighted: Boolean,
-    highlightColor: Color,
-    testTag: String,
-    onClick: () -> Unit,
-    modifier: Modifier = Modifier
-) {
-    val palette = LocalDegenColors.current
-    val iconPack = LocalIconPack.current
-    val bg = if (highlighted) highlightColor.copy(alpha = 0.14f) else palette.card
-    val border = if (highlighted) highlightColor.copy(alpha = 0.72f) else palette.border.copy(alpha = 0.85f)
-    val iconTint = if (highlighted) highlightColor else palette.textPrimary
-    Box(
-        modifier = modifier
-            .heightIn(min = 66.dp)
-            .testTag(testTag)
-            .clip(RoundedCornerShape(iconPack.style.cornerRadius))
-            .background(bg)
-            .border(1.dp, border, RoundedCornerShape(iconPack.style.cornerRadius))
-            .clickable { onClick() }
-            .padding(vertical = 8.dp, horizontal = 4.dp)
-    ) {
-        Column(
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp),
-            modifier = Modifier.fillMaxWidth().align(Alignment.Center)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(30.dp)
-                    .clip(RoundedCornerShape(8.dp))
-                    .background(if (highlighted) highlightColor.copy(alpha = 0.20f) else palette.bgVoid.copy(alpha = 0.7f))
-            ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = iconTint,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = if (highlighted) highlightColor else palette.textSecondary,
-                fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-        }
-        if (!badge.isNullOrBlank()) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 2.dp, end = 3.dp)
-                    .clip(CircleShape)
-                    .background(highlightColor)
-                    .padding(horizontal = 5.dp, vertical = 1.dp)
-            ) {
-                Text(
-                    text = badge,
-                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.ExtraBold),
-                    color = if (highlightColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
-                )
-            }
-        }
     }
 }
 

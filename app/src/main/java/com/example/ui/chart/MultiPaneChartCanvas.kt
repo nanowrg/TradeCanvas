@@ -3401,30 +3401,32 @@ fun MultiPaneChartCanvas(
                             }
                         }
 
-                        // 2. 'Auto' pill button (tap toggles AutoFit, long-press opens price scale menu)
+                        // 2. Small compact 'A' auto-scale button (tap toggles AutoFit, long-press opens price scale menu)
                         val autoSelected = viewportAutoFitUi
                         val scaleBadgeSuffix = buildString {
                             if (activeVpUi.scaleMode == PriceScaleMode.LOG) append("·L")
                             else if (activeVpUi.scaleMode == PriceScaleMode.PERCENT) append("·%")
                             if (activeVpUi.invertPriceAxis) append("·Inv")
                         }
-                        val autoLabelText = if (autoSelected) {
-                            "${strings.scaleAutoShortLabel}$scaleBadgeSuffix"
-                        } else {
-                            "Manual$scaleBadgeSuffix"
-                        }
+                        val autoLabelText = "A$scaleBadgeSuffix"
+                        val isCompactSingleA = scaleBadgeSuffix.isEmpty()
+                        val autoShape = if (isCompactSingleA) CircleShape else RoundedCornerShape(15.dp)
                         Surface(
-                            color = if (autoSelected) palette.card.copy(alpha = 0.95f) else palette.accentDim,
-                            shape = RoundedCornerShape(17.dp),
+                            color = if (autoSelected) palette.accentDim else palette.card.copy(alpha = 0.90f),
+                            shape = autoShape,
                             modifier = Modifier
-                                .heightIn(min = 34.dp)
-                                .clip(RoundedCornerShape(17.dp))
+                                .then(
+                                    if (isCompactSingleA) Modifier.size(30.dp)
+                                    else Modifier.heightIn(min = 30.dp)
+                                )
+                                .clip(autoShape)
                                 .border(
                                     1.dp,
-                                    if (autoSelected) palette.border.copy(alpha = 0.9f) else palette.accent,
-                                    RoundedCornerShape(17.dp)
+                                    if (autoSelected) palette.accent else palette.border.copy(alpha = 0.85f),
+                                    autoShape
                                 )
                                 .combinedClickable(
+                                    onClickLabel = strings.scaleAutoFullLabel,
                                     onClick = {
                                         val cur = viewportSnapshotState?.value ?: viewport
                                         if (!cur.autoFit) {
@@ -3446,17 +3448,20 @@ fun MultiPaneChartCanvas(
                                         showPriceScaleMenu = true
                                     }
                                 )
-                                .padding(horizontal = 12.dp, vertical = 7.dp)
+                                .then(
+                                    if (isCompactSingleA) Modifier
+                                    else Modifier.padding(horizontal = 8.dp, vertical = 5.dp)
+                                )
                                 .testTag("scale_mode_auto")
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Text(
                                     text = autoLabelText,
                                     style = MaterialTheme.typography.labelMedium.copy(
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.SemiBold
+                                        fontSize = 11.sp,
+                                        fontWeight = FontWeight.Bold
                                     ),
-                                    color = if (autoSelected) palette.accent else palette.textPrimary
+                                    color = if (autoSelected) palette.accent else palette.textSecondary
                                 )
                             }
                         }
