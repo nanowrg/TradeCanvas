@@ -1461,16 +1461,37 @@ fun SettingsSheet(
                     val showBrokersCard = matches(strings.openBrokersHubTitle, "broker", "exchange", "api", "bitget", "oanda")
                     val showPineCard = matches(strings.pineSettingsCardTitle, strings.menuPineStudioTile, "pine", "script", "studio")
 
-                    if (showAlertsTile || showRulerTile || showSnapshotTile || showIndicatorsTile || showReplayTile || showGoToDateTile || showLogTile) {
+                    if (showIndicatorsTile || showAlertsTile || showRulerTile || showReplayTile || showGoToDateTile || showSnapshotTile || showLogTile) {
+                        SettingsGroupCaption(
+                            if (strings.language == AppLanguage.ES) "ACCIONES DEL GRÁFICO" else "CHART ACTIONS"
+                        )
                         Column(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+                                .background(palette.surface)
+                                .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(iconPack.style.cornerRadius))
+                                .padding(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (showAlertsTile || showRulerTile || showSnapshotTile || showIndicatorsTile) {
+                            if (showIndicatorsTile || showAlertsTile || showRulerTile || showReplayTile) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
+                                    if (showIndicatorsTile) {
+                                        renderedCount++
+                                        MenuQuickTile(
+                                            icon = iconPack.indicators,
+                                            label = strings.menuIndicatorsTile,
+                                            badge = if (activeIndicatorCount > 0) "$activeIndicatorCount" else null,
+                                            highlighted = activeIndicatorCount > 0,
+                                            highlightColor = palette.accent,
+                                            testTag = "menu_indicators_tile",
+                                            onClick = onOpenIndicatorsFromMenu,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
                                     if (showAlertsTile) {
                                         renderedCount++
                                         MenuQuickTile(
@@ -1497,39 +1518,6 @@ fun SettingsSheet(
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
-                                    if (showSnapshotTile) {
-                                        renderedCount++
-                                        MenuQuickTile(
-                                            icon = iconPack.snapshot,
-                                            label = strings.menuSnapshotTile,
-                                            badge = null,
-                                            highlighted = false,
-                                            highlightColor = palette.accent,
-                                            testTag = "menu_snapshot_tile",
-                                            onClick = onCaptureSnapshotFromMenu,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                    if (showIndicatorsTile) {
-                                        renderedCount++
-                                        MenuQuickTile(
-                                            icon = iconPack.indicators,
-                                            label = strings.menuIndicatorsTile,
-                                            badge = if (activeIndicatorCount > 0) "$activeIndicatorCount" else null,
-                                            highlighted = activeIndicatorCount > 0,
-                                            highlightColor = palette.accent,
-                                            testTag = "menu_indicators_tile",
-                                            onClick = onOpenIndicatorsFromMenu,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                    }
-                                }
-                            }
-                            if (showReplayTile || showGoToDateTile || showLogTile) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
                                     if (showReplayTile) {
                                         renderedCount++
                                         MenuQuickTile(
@@ -1543,6 +1531,13 @@ fun SettingsSheet(
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
+                                }
+                            }
+                            if (showGoToDateTile || showSnapshotTile || showLogTile) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
                                     if (showGoToDateTile) {
                                         renderedCount++
                                         MenuQuickTile(
@@ -1553,6 +1548,19 @@ fun SettingsSheet(
                                             highlightColor = palette.accent,
                                             testTag = "menu_go_to_date_tile",
                                             onClick = onOpenGoToDateFromMenu,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                    }
+                                    if (showSnapshotTile) {
+                                        renderedCount++
+                                        MenuQuickTile(
+                                            icon = iconPack.snapshot,
+                                            label = strings.menuSnapshotTile,
+                                            badge = null,
+                                            highlighted = false,
+                                            highlightColor = palette.accent,
+                                            testTag = "menu_snapshot_tile",
+                                            onClick = onCaptureSnapshotFromMenu,
                                             modifier = Modifier.weight(1f)
                                         )
                                     }
@@ -1575,27 +1583,30 @@ fun SettingsSheet(
                     }
 
                     if (showBrokersCard || showPineCard) {
+                        SettingsGroupCaption(
+                            if (strings.language == AppLanguage.ES) "CONEXIONES Y ESTUDIO" else "HUBS & STUDIO"
+                        )
                         Row(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             if (showBrokersCard) {
                                 renderedCount++
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 48.dp)
+                                        .heightIn(min = 56.dp)
                                         .testTag("open_brokers_hub_button")
                                         .clip(RoundedCornerShape(iconPack.style.cornerRadius))
                                         .background(palette.accentDim)
                                         .border(1.dp, palette.accent.copy(alpha = 0.85f), RoundedCornerShape(iconPack.style.cornerRadius))
                                         .clickable { onOpenBrokersHub() }
-                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
-                                    Icon(iconPack.brokersHub, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
+                                    Icon(iconPack.brokersHub, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = strings.openBrokersHubTitle,
                                         style = MaterialTheme.typography.labelMedium,
@@ -1613,7 +1624,7 @@ fun SettingsSheet(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
                                             .background(palette.accent)
-                                            .padding(horizontal = 5.dp, vertical = 2.dp)
+                                            .padding(horizontal = 6.dp, vertical = 2.dp)
                                     )
                                 }
                             }
@@ -1622,17 +1633,17 @@ fun SettingsSheet(
                                 Row(
                                     modifier = Modifier
                                         .weight(1f)
-                                        .heightIn(min = 48.dp)
+                                        .heightIn(min = 56.dp)
                                         .testTag("open_pine_manager_from_settings")
                                         .clip(RoundedCornerShape(iconPack.style.cornerRadius))
                                         .background(palette.surface)
                                         .border(1.dp, palette.border, RoundedCornerShape(iconPack.style.cornerRadius))
                                         .clickable { onOpenPineManager() }
-                                        .padding(horizontal = 10.dp, vertical = 9.dp),
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Icon(iconPack.pineCode, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
+                                    Icon(iconPack.pineCode, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                                    Spacer(Modifier.width(8.dp))
                                     Text(
                                         text = strings.pineSettingsCardTitle,
                                         style = MaterialTheme.typography.labelMedium,
@@ -1651,6 +1662,9 @@ fun SettingsSheet(
 
                 // ── TAB 1: Chart & Scales (collapsed accordions) ─────────────
                 if (showTab(1)) {
+                    SettingsGroupCaption(
+                        if (strings.language == AppLanguage.ES) "LIENZO Y COMPORTAMIENTO" else "CANVAS & BEHAVIOR"
+                    )
                     val showGridToggle = matches(strings.showGridLabel, "grid", "cuadrícula", strings.settingsSecChartElements)
                     val showVolToggle = matches(strings.showVolumeLabel, "vol", "volumen", strings.settingsSecChartElements)
                     val showCountToggle = matches(strings.showCountdownLabel, "countdown", "cuenta", strings.settingsSecChartElements)
@@ -1809,6 +1823,7 @@ fun SettingsSheet(
                     val showResetVisual = matches(strings.settingsResetChartDefaults, "reset", "default", "restaurar", "gráfico", "chart")
                     if (showResetVisual) {
                         renderedCount++
+                        Spacer(Modifier.height(2.dp))
                         OutlinedButton(
                             onClick = onResetChartVisualDefaults,
                             modifier = Modifier
@@ -1832,87 +1847,112 @@ fun SettingsSheet(
                 if (showTab(2)) {
                     val showDarkMode = matches(strings.themeModeLabel, strings.darkModeBtn, strings.lightModeBtn, "dark", "light", "oscuro", "claro", strings.settingsSecThemes)
                     val showThemePresets = matches(strings.themePresetsLabel, "preset", "tema", "theme", "nord", "tradingview", "amoled", "gold", strings.settingsSecThemes)
-                    if (showDarkMode || showThemePresets) {
+
+                    // Direct 1-tap Light/Dark mode bar at top of Style (primary home since header toggle was removed)
+                    if (showDarkMode) {
+                        renderedCount++
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+                                .background(palette.surface)
+                                .border(1.dp, palette.border.copy(alpha = 0.75f), RoundedCornerShape(iconPack.style.cornerRadius))
+                                .padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Text(
+                                text = strings.themeModeLabel,
+                                style = MaterialTheme.typography.titleSmall,
+                                color = palette.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                listOf(
+                                    Triple(true, strings.darkModeBtn, iconPack.darkMode),
+                                    Triple(false, strings.lightModeBtn, iconPack.lightMode)
+                                ).forEach { (darkOpt, label, modeIcon) ->
+                                    val sel = prefs.isDarkMode == darkOpt
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("theme_mode_${if (darkOpt) "dark" else "light"}")
+                                            .clip(RoundedCornerShape(10.dp))
+                                            .background(if (sel) palette.accentDim else palette.card)
+                                            .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(10.dp))
+                                            .clickable { onSetDarkMode(darkOpt) }
+                                            .padding(vertical = 10.dp, horizontal = 8.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = modeIcon,
+                                            contentDescription = null,
+                                            tint = if (sel) palette.accent else palette.textSecondary,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (sel) palette.accent else palette.textSecondary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    SettingsGroupCaption(
+                        if (strings.language == AppLanguage.ES) "TEMAS Y PALETA" else "THEMES & PALETTE"
+                    )
+
+                    if (showThemePresets) {
                         val activePreset = DegenThemePresets.presets.firstOrNull { it.id == prefs.themePresetId }
                         val presetTitle = activePreset?.let { if (strings.language == AppLanguage.ES) it.labelEs else it.labelEn }
                             ?: if (prefs.themePresetId == "CUSTOM") "Custom" else prefs.themePresetId
                         CollapsibleSettingsSection(
-                            title = strings.settingsSecThemes,
+                            title = strings.themePresetsLabel,
                             icon = iconPack.palette,
                             expanded = isSearching || themesExpanded,
                             onToggle = { themesExpanded = !themesExpanded },
                             sectionId = "appearance_themes",
-                            summaryBadge = "$presetTitle · ${if (prefs.isDarkMode) strings.darkModeBtn else strings.lightModeBtn}"
+                            summaryBadge = presetTitle
                         ) {
-                            if (showDarkMode) {
-                                renderedCount++
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(palette.card)
-                                        .padding(12.dp)
+                            renderedCount++
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(12.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
                                 ) {
-                                    Text(strings.themeModeLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                                    Spacer(Modifier.height(8.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        listOf(true to strings.darkModeBtn, false to strings.lightModeBtn).forEach { (darkOpt, label) ->
-                                            val sel = prefs.isDarkMode == darkOpt
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .weight(1f)
-                                                    .heightIn(min = 44.dp)
-                                                    .testTag("theme_mode_${if (darkOpt) "dark" else "light"}")
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(if (sel) palette.accentDim else palette.bgVoid)
-                                                    .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                                    .clickable { onSetDarkMode(darkOpt) }
-                                                    .padding(vertical = 10.dp)
-                                            ) {
-                                                Text(label, style = MaterialTheme.typography.labelLarge, color = if (sel) palette.accent else palette.textSecondary, fontWeight = FontWeight.Bold)
+                                    DegenThemePresets.presets.forEach { preset ->
+                                        val sel = prefs.themePresetId == preset.id
+                                        val title = if (strings.language == AppLanguage.ES) preset.labelEs else preset.labelEn
+                                        Column(
+                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                            modifier = Modifier
+                                                .testTag("theme_preset_${preset.id}")
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (sel) palette.accentDim else palette.bgVoid)
+                                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                                .clickable { onApplyThemePreset(preset) }
+                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                        ) {
+                                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bgHex)).border(1.dp, palette.border, CircleShape))
+                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bullHex)))
+                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bearHex)))
+                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.accentHex)))
                                             }
-                                        }
-                                    }
-                                }
-                            }
-                            if (showThemePresets) {
-                                renderedCount++
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(palette.card)
-                                        .padding(12.dp)
-                                ) {
-                                    Text(strings.themePresetsLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                                    Spacer(Modifier.height(8.dp))
-                                    Row(
-                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        DegenThemePresets.presets.forEach { preset ->
-                                            val sel = prefs.themePresetId == preset.id
-                                            val title = if (strings.language == AppLanguage.ES) preset.labelEs else preset.labelEn
-                                            Column(
-                                                horizontalAlignment = Alignment.CenterHorizontally,
-                                                modifier = Modifier
-                                                    .testTag("theme_preset_${preset.id}")
-                                                    .clip(RoundedCornerShape(8.dp))
-                                                    .background(if (sel) palette.accentDim else palette.bgVoid)
-                                                    .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                                    .clickable { onApplyThemePreset(preset) }
-                                                    .padding(horizontal = 10.dp, vertical = 8.dp)
-                                            ) {
-                                                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                    Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bgHex)).border(1.dp, palette.border, CircleShape))
-                                                    Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bullHex)))
-                                                    Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bearHex)))
-                                                    Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.accentHex)))
-                                                }
-                                                Spacer(Modifier.height(4.dp))
-                                                Text(title, style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textSecondary)
-                                            }
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(title, style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textSecondary)
                                         }
                                     }
                                 }
@@ -2110,6 +2150,12 @@ fun SettingsSheet(
                     }
 
                     val showIconPacks = matches(strings.iconPackTitle, strings.iconPackSub, "icon", "icono", "material", "ios", "hyperos", "xiaomi", "pastel", "chic")
+                    val showFontSelector = matches(strings.fontSelectorTitle, strings.fontSelectorSub, "font", "fuente", "tipografía", "inter", "nothing", "pixel", "jetbrains", "space", "outfit", "poppins", "montserrat", "roboto", "jakarta")
+                    if (showIconPacks || showFontSelector) {
+                        SettingsGroupCaption(
+                            if (strings.language == AppLanguage.ES) "ÍCONOS Y TIPOGRAFÍA" else "ICONS & TYPOGRAPHY"
+                        )
+                    }
                     if (showIconPacks) {
                         renderedCount++
                         CollapsibleSettingsSection(
@@ -2191,7 +2237,6 @@ fun SettingsSheet(
                         }
                     }
 
-                    val showFontSelector = matches(strings.fontSelectorTitle, strings.fontSelectorSub, "font", "fuente", "tipografía", "inter", "nothing", "pixel", "jetbrains", "space", "outfit", "poppins", "montserrat", "roboto", "jakarta")
                     if (showFontSelector) {
                         renderedCount++
                         CollapsibleSettingsSection(
@@ -2266,46 +2311,60 @@ fun SettingsSheet(
                     }
                 }
 
-                // ── TAB 3: Data, APIs, Language & AI ─────────────────────────
+                // ── TAB 3: Data, APIs, Language & AI (ordered logically: Sources -> Stream -> AI -> Language -> Cleanup) ──
                 if (showTab(3)) {
+                    val showExchanges = matches(strings.visibleExchangesLabel, strings.visibleExchangesSub, "exchange", "broker")
+                    val showPolling = matches(strings.preferPollingSetting, strings.preferPollingSubtitle, "rest", "polling", "websocket", strings.settingsSecStreamHistory)
+                    val showHistory = matches(strings.historyDepthLabel, "history", "historial", "bars", "velas", strings.settingsSecStreamHistory)
+                    val showGemini = matches(strings.aiSectionTitle, strings.aiApiKeyLabel, strings.settingsSecGeminiAi, "gemini", "ia", "ai", "api key", "asistente", "assistant")
                     val showLanguage = matches(strings.languageSetting, "idioma", "language", "español", "english")
-                    if (showLanguage) {
+                    val showCache = matches(strings.cachedBarsStats, strings.clearCacheBtn, "cache", "caché", strings.settingsSecCacheCleanup)
+                    val showClearDraw = matches(strings.clearDrawingsBtn, "draw", "dibujo", strings.settingsSecCacheCleanup)
+
+                    if (showExchanges || showPolling || showHistory || showGemini) {
+                        SettingsGroupCaption(
+                            if (strings.language == AppLanguage.ES) "FUENTES DE DATOS E IA" else "DATA FEEDS & AI"
+                        )
+                    }
+
+                    if (showExchanges) {
                         renderedCount++
+                        val visibleCount = allProviders.count { it.providerId !in prefs.hiddenProviderIds }
                         CollapsibleSettingsSection(
-                            title = strings.languageSetting,
-                            icon = Icons.Rounded.FontDownload,
-                            expanded = isSearching || languageExpanded,
-                            onToggle = { languageExpanded = !languageExpanded },
-                            sectionId = "data_language",
-                            summaryBadge = prefs.language.label
+                            title = strings.visibleExchangesLabel,
+                            icon = iconPack.brokersHub,
+                            expanded = isSearching || connectorsExpanded,
+                            onToggle = { connectorsExpanded = !connectorsExpanded },
+                            sectionId = "data_connectors",
+                            summaryBadge = "$visibleCount/${allProviders.size}"
                         ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.card)
-                                    .padding(10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                AppLanguage.entries.forEach { lang ->
-                                    val selected = prefs.language == lang
-                                    Box(
-                                        contentAlignment = Alignment.Center,
+                            Text(strings.visibleExchangesSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                                allProviders.forEach { spec ->
+                                    val isVisible = spec.providerId !in prefs.hiddenProviderIds
+                                    Row(
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 44.dp)
-                                            .testTag("lang_option_${lang.code}")
+                                            .fillMaxWidth()
                                             .clip(RoundedCornerShape(8.dp))
-                                            .background(if (selected) palette.accentDim else palette.bgVoid)
-                                            .border(1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                            .clickable { onSetLanguage(lang) }
-                                            .padding(vertical = 10.dp)
+                                            .background(palette.card)
+                                            .clickable { onSetProviderHidden(spec.providerId, isVisible) }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
                                         Text(
-                                            lang.label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (selected) palette.accent else palette.textSecondary,
-                                            fontWeight = FontWeight.Bold
+                                            text = spec.displayName,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = palette.textPrimary,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Switch(
+                                            checked = isVisible,
+                                            onCheckedChange = null,
+                                            colors = SwitchDefaults.colors(
+                                                checkedThumbColor = palette.onAccent,
+                                                checkedTrackColor = palette.accent
+                                            )
                                         )
                                     }
                                 }
@@ -2313,8 +2372,6 @@ fun SettingsSheet(
                         }
                     }
 
-                    val showPolling = matches(strings.preferPollingSetting, strings.preferPollingSubtitle, "rest", "polling", "websocket", strings.settingsSecStreamHistory)
-                    val showHistory = matches(strings.historyDepthLabel, "history", "historial", "bars", "velas", strings.settingsSecStreamHistory)
                     if (showPolling || showHistory) {
                         CollapsibleSettingsSection(
                             title = strings.settingsSecStreamHistory,
@@ -2367,54 +2424,6 @@ fun SettingsSheet(
                         }
                     }
 
-                    val showExchanges = matches(strings.visibleExchangesLabel, strings.visibleExchangesSub, "exchange", "broker")
-                    if (showExchanges) {
-                        renderedCount++
-                        val visibleCount = allProviders.count { it.providerId !in prefs.hiddenProviderIds }
-                        CollapsibleSettingsSection(
-                            title = strings.visibleExchangesLabel,
-                            icon = iconPack.brokersHub,
-                            expanded = isSearching || connectorsExpanded,
-                            onToggle = { connectorsExpanded = !connectorsExpanded },
-                            sectionId = "data_connectors",
-                            summaryBadge = "$visibleCount/${allProviders.size}"
-                        ) {
-                            Text(strings.visibleExchangesSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                                allProviders.forEach { spec ->
-                                    val isVisible = spec.providerId !in prefs.hiddenProviderIds
-                                    Row(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(palette.card)
-                                            .padding(horizontal = 10.dp, vertical = 4.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween
-                                    ) {
-                                        Text(
-                                            text = spec.displayName,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = palette.textPrimary,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Switch(
-                                            checked = isVisible,
-                                            onCheckedChange = { checked ->
-                                                onSetProviderHidden(spec.providerId, !checked)
-                                            },
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = palette.onAccent,
-                                                checkedTrackColor = palette.accent
-                                            )
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    val showGemini = matches(strings.aiSectionTitle, strings.aiApiKeyLabel, strings.settingsSecGeminiAi, "gemini", "ia", "ai", "api key", "asistente", "assistant")
                     if (showGemini) {
                         renderedCount++
                         CollapsibleSettingsSection(
@@ -2574,8 +2583,56 @@ fun SettingsSheet(
                         }
                     }
 
-                    val showCache = matches(strings.cachedBarsStats, strings.clearCacheBtn, "cache", "caché", strings.settingsSecCacheCleanup)
-                    val showClearDraw = matches(strings.clearDrawingsBtn, "draw", "dibujo", strings.settingsSecCacheCleanup)
+                    if (showLanguage || showCache || showClearDraw) {
+                        SettingsGroupCaption(
+                            if (strings.language == AppLanguage.ES) "IDIOMA Y MANTENIMIENTO" else "LANGUAGE & MAINTENANCE"
+                        )
+                    }
+
+                    if (showLanguage) {
+                        renderedCount++
+                        CollapsibleSettingsSection(
+                            title = strings.languageSetting,
+                            icon = Icons.Rounded.FontDownload,
+                            expanded = isSearching || languageExpanded,
+                            onToggle = { languageExpanded = !languageExpanded },
+                            sectionId = "data_language",
+                            summaryBadge = prefs.language.label
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AppLanguage.entries.forEach { lang ->
+                                    val selected = prefs.language == lang
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 44.dp)
+                                            .testTag("lang_option_${lang.code}")
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (selected) palette.accentDim else palette.bgVoid)
+                                            .border(1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                            .clickable { onSetLanguage(lang) }
+                                            .padding(vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            lang.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selected) palette.accent else palette.textSecondary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (showCache || showClearDraw) {
                         CollapsibleSettingsSection(
                             title = strings.settingsSecCacheCleanup,
@@ -2620,6 +2677,9 @@ fun SettingsSheet(
 
                 // ── TAB 4: Alerts, Telegram & Webhook ────────────────────────
                 if (showTab(4)) {
+                    SettingsGroupCaption(
+                        if (strings.language == AppLanguage.ES) "CANALES DE ALERTAS" else "ALERT CHANNELS"
+                    )
                     if (matches(strings.telegramSectionTitle, "telegram", "bot", "token", "chat id", "alerta", "alert", strings.settingsSectionAlertsTelegram)) {
                         renderedCount++
                         CollapsibleSettingsSection(
@@ -2706,6 +2766,9 @@ fun SettingsSheet(
 
                 // ── TAB 5: Autosave & JSON Backup ────────────────────────────
                 if (showTab(5)) {
+                    SettingsGroupCaption(
+                        if (strings.language == AppLanguage.ES) "RESPALDO Y SESIÓN" else "BACKUP & SESSION"
+                    )
                     val showAutosave = matches(strings.autosaveTitle, strings.autosaveSub, "autosave", "autoguardado", "guardado", "intervalo", "respaldo")
                     if (showAutosave) {
                         renderedCount++
@@ -2957,6 +3020,9 @@ fun SettingsSheet(
 
                 // ── TAB 6: Info, License & Credits ───────────────────────────
                 if (showTab(6)) {
+                    SettingsGroupCaption(
+                        if (strings.language == AppLanguage.ES) "LICENCIA Y CRÉDITOS" else "LICENSE & CREDITS"
+                    )
                     val showLicense = matches(strings.aboutLicenseTitle, strings.aboutLicenseBody, strings.settingsSecLicense, "gpl", "license", "licencia")
                     if (showLicense) {
                         renderedCount++
@@ -3139,6 +3205,17 @@ private fun CollapsibleSettingsSection(
 }
 
 @Composable
+private fun SettingsGroupCaption(text: String) {
+    val palette = LocalDegenColors.current
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+        color = palette.textMuted,
+        modifier = Modifier.padding(start = 4.dp, top = 2.dp)
+    )
+}
+
+@Composable
 private fun SettingsToggleRow(
     title: String,
     subtitle: String?,
@@ -3165,7 +3242,7 @@ private fun SettingsToggleRow(
         }
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
+            onCheckedChange = null,
             colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
         )
     }
@@ -3189,30 +3266,40 @@ private fun MenuQuickTile(
     val iconTint = if (highlighted) highlightColor else palette.textPrimary
     Box(
         modifier = modifier
+            .heightIn(min = 66.dp)
             .testTag(testTag)
             .clip(RoundedCornerShape(iconPack.style.cornerRadius))
             .background(bg)
             .border(1.dp, border, RoundedCornerShape(iconPack.style.cornerRadius))
             .clickable { onClick() }
-            .padding(vertical = 7.dp, horizontal = 4.dp)
+            .padding(vertical = 8.dp, horizontal = 4.dp)
     ) {
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp),
-            modifier = Modifier.fillMaxWidth()
+            verticalArrangement = Arrangement.spacedBy(5.dp),
+            modifier = Modifier.fillMaxWidth().align(Alignment.Center)
         ) {
-            Icon(
-                imageVector = icon,
-                contentDescription = label,
-                tint = iconTint,
-                modifier = Modifier.size(19.dp)
-            )
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(30.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (highlighted) highlightColor.copy(alpha = 0.20f) else palette.bgVoid.copy(alpha = 0.7f))
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = label,
+                    tint = iconTint,
+                    modifier = Modifier.size(18.dp)
+                )
+            }
             Text(
                 text = label,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (highlighted) highlightColor else palette.textSecondary,
                 fontWeight = if (highlighted) FontWeight.Bold else FontWeight.Medium,
-                maxLines = 1
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
         }
         if (!badge.isNullOrBlank()) {
@@ -3220,10 +3307,10 @@ private fun MenuQuickTile(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(top = 1.dp, end = 2.dp)
+                    .padding(top = 2.dp, end = 3.dp)
                     .clip(CircleShape)
                     .background(highlightColor)
-                    .padding(horizontal = 4.dp, vertical = 1.dp)
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
             ) {
                 Text(
                     text = badge,

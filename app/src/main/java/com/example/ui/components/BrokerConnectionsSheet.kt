@@ -186,11 +186,8 @@ fun BrokerConnectionsSheet(
             .heightIn(max = 650.dp)
     ) {
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-            val ultraCompactScroll = maxHeight < 370.dp && editingProvider == null && activeTab == 0
             Column(
-                modifier = Modifier
-                    .then(if (ultraCompactScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                    .padding(16.dp)
+                modifier = Modifier.padding(16.dp)
             ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -360,11 +357,10 @@ fun BrokerConnectionsSheet(
                     }
                 } else {
                     LazyColumn(
-                        modifier = (if (ultraCompactScroll) {
-                            Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 260.dp)
-                        } else {
-                            Modifier.weight(1f, fill = false)
-                        }).testTag("brokers_list"),
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .heightIn(min = 120.dp)
+                            .testTag("brokers_list"),
                         verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
                         items(shown, key = { it.providerId }) { spec ->

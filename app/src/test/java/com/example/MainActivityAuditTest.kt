@@ -66,7 +66,7 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("ticker_selector_button").assertIsDisplayed()
         composeRule.onNodeWithTag("timeframe_wheel_picker").assertIsDisplayed()
         composeRule.onNodeWithTag("top_alerts_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("top_theme_toggle_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_theme_toggle_button").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_watchlist").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_chart").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_explore").assertIsDisplayed()

@@ -301,11 +301,8 @@ fun GlobalSymbolSearchSheet(
         val isImeVisible = WindowInsets.ime.getBottom(density) > 0
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val compactHeight = maxHeight < 430.dp || isImeVisible
-            val ultraCompactScroll = maxHeight < 370.dp
             Column(
-                modifier = Modifier
-                    .then(if (ultraCompactScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                    .padding(16.dp)
+                modifier = Modifier.padding(16.dp)
             ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -739,11 +736,9 @@ fun GlobalSymbolSearchSheet(
             HorizontalDivider(color = palette.border)
 
             LazyColumn(
-                modifier = if (ultraCompactScroll) {
-                    Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 260.dp)
-                } else {
-                    Modifier.weight(1f, fill = false)
-                }
+                modifier = Modifier
+                    .weight(1f, fill = false)
+                    .heightIn(min = 120.dp)
             ) {
                 if (cleanCustomCandidate.isNotBlank() && !hasExactCandidateMatch) {
                     item(key = "quick_add_custom") {

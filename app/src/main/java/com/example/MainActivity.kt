@@ -18,7 +18,8 @@ import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
@@ -611,9 +612,7 @@ private fun DegenViewApp(
                                     onOpenAiAnalyst = {
                                         activeDrawer = ActiveDrawer.NONE
                                         showChartAiAnalyst = !showChartAiAnalyst
-                                    },
-                                    isDarkMode = uiState.prefs.isDarkMode,
-                                    onToggleDarkMode = { vm.setDarkMode(!uiState.prefs.isDarkMode) }
+                                    }
                                 )
                             }
 
@@ -675,7 +674,25 @@ private fun DegenViewApp(
                                             .fillMaxSize()
                                             .background(Color.Black.copy(alpha = 0.32f))
                                             .pointerInput(Unit) {
-                                                detectTapGestures { showChartAiAnalyst = false }
+                                                awaitEachGesture {
+                                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                                    down.consume()
+                                                    var movedTooFar = false
+                                                    val slop = viewConfiguration.touchSlop
+                                                    while (true) {
+                                                        val event = awaitPointerEvent()
+                                                        event.changes.forEach { change ->
+                                                            if ((change.position - down.position).getDistance() > slop) {
+                                                                movedTooFar = true
+                                                            }
+                                                            change.consume()
+                                                        }
+                                                        if (event.changes.all { !it.pressed }) {
+                                                            if (!movedTooFar) showChartAiAnalyst = false
+                                                            break
+                                                        }
+                                                    }
+                                                }
                                             }
                                             .testTag("ai_analyst_scrim")
                                     )
@@ -695,9 +712,7 @@ private fun DegenViewApp(
                                         .pointerInput(Unit) {
                                             awaitPointerEventScope {
                                                 while (true) {
-                                                    awaitPointerEvent(PointerEventPass.Main).changes.forEach {
-                                                        if (!it.isConsumed) it.consume()
-                                                    }
+                                                    awaitPointerEvent(PointerEventPass.Final)
                                                 }
                                             }
                                         }
@@ -829,9 +844,7 @@ private fun DegenViewApp(
                                 .pointerInput(Unit) {
                                     awaitPointerEventScope {
                                         while (true) {
-                                            awaitPointerEvent(PointerEventPass.Main).changes.forEach {
-                                                if (!it.isConsumed) it.consume()
-                                            }
+                                            awaitPointerEvent(PointerEventPass.Final)
                                         }
                                     }
                                 }
@@ -912,7 +925,25 @@ private fun DegenViewApp(
                         .fillMaxSize()
                         .background(Color.Black.copy(alpha = 0.45f))
                         .pointerInput(Unit) {
-                            detectTapGestures { activeDrawer = ActiveDrawer.NONE }
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                var movedTooFar = false
+                                val slop = viewConfiguration.touchSlop
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    event.changes.forEach { change ->
+                                        if ((change.position - down.position).getDistance() > slop) {
+                                            movedTooFar = true
+                                        }
+                                        change.consume()
+                                    }
+                                    if (event.changes.all { !it.pressed }) {
+                                        if (!movedTooFar) activeDrawer = ActiveDrawer.NONE
+                                        break
+                                    }
+                                }
+                            }
                         }
                         .testTag("bottom_sheet_scrim")
                 )
@@ -1008,9 +1039,7 @@ private fun DegenViewApp(
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) {
-                                    awaitPointerEvent(PointerEventPass.Main).changes.forEach {
-                                        if (!it.isConsumed) it.consume()
-                                    }
+                                    awaitPointerEvent(PointerEventPass.Final)
                                 }
                             }
                         }
@@ -1062,9 +1091,7 @@ private fun DegenViewApp(
                         .pointerInput(Unit) {
                             awaitPointerEventScope {
                                 while (true) {
-                                    awaitPointerEvent(PointerEventPass.Main).changes.forEach {
-                                        if (!it.isConsumed) it.consume()
-                                    }
+                                    awaitPointerEvent(PointerEventPass.Final)
                                 }
                             }
                         }
@@ -1819,7 +1846,25 @@ private fun ChartViewportSection(
                     .fillMaxSize()
                     .background(Color.Black.copy(alpha = 0.35f))
                     .pointerInput(Unit) {
-                        detectTapGestures { onToggleSideDrawer() }
+                        awaitEachGesture {
+                            val down = awaitFirstDown(requireUnconsumed = false)
+                            down.consume()
+                            var movedTooFar = false
+                            val slop = viewConfiguration.touchSlop
+                            while (true) {
+                                val event = awaitPointerEvent()
+                                event.changes.forEach { change ->
+                                    if ((change.position - down.position).getDistance() > slop) {
+                                        movedTooFar = true
+                                    }
+                                    change.consume()
+                                }
+                                if (event.changes.all { !it.pressed }) {
+                                    if (!movedTooFar) onToggleSideDrawer()
+                                    break
+                                }
+                            }
+                        }
                     }
                     .testTag("side_drawer_scrim")
             )
@@ -2824,9 +2869,7 @@ private fun PhoneBottomSheetOverlay(
                 .pointerInput(Unit) {
                     awaitPointerEventScope {
                         while (true) {
-                            awaitPointerEvent(PointerEventPass.Main).changes.forEach {
-                                if (!it.isConsumed) it.consume()
-                            }
+                            awaitPointerEvent(PointerEventPass.Final)
                         }
                     }
                 }

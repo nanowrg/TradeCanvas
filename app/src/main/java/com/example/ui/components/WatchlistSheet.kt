@@ -190,11 +190,8 @@ fun WatchlistSheet(
         val isImeVisible = WindowInsets.ime.getBottom(density) > 0
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val compactHeight = maxHeight < 420.dp || isImeVisible
-            val ultraCompactScroll = maxHeight < 350.dp
             Column(
-                modifier = Modifier
-                    .then(if (ultraCompactScroll) Modifier.verticalScroll(rememberScrollState()) else Modifier)
-                    .padding(16.dp)
+                modifier = Modifier.padding(16.dp)
             ) {
             // Top header
             Row(
@@ -396,11 +393,10 @@ fun WatchlistSheet(
                 }
             } else {
                 LazyColumn(
-                    modifier = (if (ultraCompactScroll) {
-                        Modifier.fillMaxWidth().heightIn(min = 160.dp, max = 240.dp)
-                    } else {
-                        Modifier.weight(1f, fill = false)
-                    }).testTag("watchlist_group_items_list")
+                    modifier = Modifier
+                        .weight(1f, fill = false)
+                        .heightIn(min = 120.dp)
+                        .testTag("watchlist_group_items_list")
                 ) {
                     itemsIndexed(
                         items = activeRows,

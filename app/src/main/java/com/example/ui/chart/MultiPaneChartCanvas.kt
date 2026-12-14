@@ -6880,9 +6880,7 @@ private fun OnChartQuickAlertPopover(
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
-                        awaitPointerEvent(PointerEventPass.Main).changes.forEach {
-                            if (!it.isConsumed) it.consume()
-                        }
+                        awaitPointerEvent(PointerEventPass.Final)
                     }
                 }
             }

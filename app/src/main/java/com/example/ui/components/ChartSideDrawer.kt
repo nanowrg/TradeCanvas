@@ -13,25 +13,23 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
-import androidx.compose.foundation.layout.ime
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.requiredWidth
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
@@ -76,7 +74,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -134,9 +131,7 @@ fun ChartSideDrawer(
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     val clipboard = LocalClipboardManager.current
-    val density = LocalDensity.current
     val drawerWidth = 304.dp
-    val drawerWidthPx = with(density) { drawerWidth.toPx() }
     val slideProgress by animateFloatAsState(
         targetValue = if (isOpen) 1f else 0f,
         animationSpec = tween(durationMillis = 175, easing = FastOutSlowInEasing),
@@ -164,39 +159,47 @@ fun ChartSideDrawer(
         BackHandler { onToggleOpen() }
     }
 
-    Box(modifier = modifier.fillMaxHeight()) {
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier.fillMaxHeight()
+    ) {
         if (isOpen || slideProgress > 0.01f) {
-            Surface(
-                color = palette.surface.copy(alpha = 0.98f),
-                tonalElevation = 8.dp,
+            Box(
+                contentAlignment = Alignment.CenterEnd,
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .width(drawerWidth)
+                    .width(drawerWidth * slideProgress)
                     .fillMaxHeight()
-                    .graphicsLayer {
-                        translationX = -drawerWidthPx * (1f - slideProgress)
-                        alpha = (slideProgress * 1.15f).coerceIn(0f, 1f)
-                    }
-                    .border(1.dp, palette.border)
-                    .imePadding()
-                    .pointerInput(Unit) {
-                        awaitPointerEventScope {
-                            while (true) {
-                                awaitPointerEvent(PointerEventPass.Main).changes.forEach {
-                                    if (!it.isConsumed) it.consume()
-                                }
-                            }
-                        }
-                    }
+                    .clipToBounds()
             ) {
-                val isImeVisible = WindowInsets.ime.getBottom(density) > 0
-                BoxWithConstraints(modifier = Modifier.fillMaxHeight().fillMaxWidth()) {
-                    val compactDrawer = maxHeight < 380.dp || isImeVisible
-                    val ultraCompactDrawer = maxHeight < 340.dp
+                Surface(
+                    color = palette.surface.copy(alpha = 0.98f),
+                    tonalElevation = 8.dp,
+                    modifier = Modifier
+                        .requiredWidth(drawerWidth)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            alpha = (slideProgress * 1.15f).coerceIn(0f, 1f)
+                        }
+                        .border(1.dp, palette.border)
+                        .imePadding()
+                        .then(
+                            if (isOpen) {
+                                Modifier.pointerInput(Unit) {
+                                    awaitPointerEventScope {
+                                        while (true) {
+                                            awaitPointerEvent(PointerEventPass.Final)
+                                        }
+                                    }
+                                }
+                            } else {
+                                Modifier
+                            }
+                        )
+                ) {
                     Column(
                         modifier = Modifier
                             .fillMaxHeight()
-                            .then(if (ultraCompactDrawer) Modifier.verticalScroll(rememberScrollState()) else Modifier)
+                            .fillMaxWidth()
                             .padding(10.dp)
                     ) {
                     Row(
@@ -412,59 +415,6 @@ fun ChartSideDrawer(
                                 .distinct()
                                 .take(6)
                         }
-                        if (!compactDrawer && !favOnly && toolSearch.isBlank() && toolCategory == null && recentTools.isNotEmpty()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 6.dp)
-                                    .testTag("drawer_recent_tools_row"),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = strings.drawRecentsStripLabel,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.accent,
-                                    fontWeight = FontWeight.Bold
-                                )
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    recentTools.forEach { rTool ->
-                                        val rMeta = toolMetaMap.getValue(rTool)
-                                        val isSel = activeTool == rTool
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .testTag("drawer_recent_tool_${rTool.name}")
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(if (isSel) palette.accentDim else palette.card)
-                                                .border(1.dp, if (isSel) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                                .clickable {
-                                                    onSelectDrawingTool(rTool)
-                                                    onToggleOpen()
-                                                }
-                                                .padding(horizontal = 8.dp, vertical = 5.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = rMeta.icon,
-                                                contentDescription = rMeta.label,
-                                                tint = if (isSel) palette.accent else palette.textPrimary,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Spacer(Modifier.width(4.dp))
-                                            Text(
-                                                text = rMeta.label,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                color = palette.textPrimary
-                                            )
-                                        }
-                                    }
-                                }
-                            }
-                        }
 
                         val shownTools = remember(favOnly, favoriteDrawingTools, toolCategory, toolSearch, toolMetaMap) {
                             val q = toolSearch.trim()
@@ -490,13 +440,65 @@ fun ChartSideDrawer(
                         }
                         LazyColumn(
                             state = toolsListState,
-                            modifier = if (ultraCompactDrawer) {
-                                Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 240.dp)
-                            } else {
-                                Modifier.weight(1f)
-                            },
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(bottom = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            if (!favOnly && toolSearch.isBlank() && toolCategory == null && recentTools.isNotEmpty()) {
+                                item(key = "recent_tools_strip") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 4.dp)
+                                            .testTag("drawer_recent_tools_row"),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Text(
+                                            text = strings.drawRecentsStripLabel,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.accent,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                        ) {
+                                            recentTools.forEach { rTool ->
+                                                val rMeta = toolMetaMap.getValue(rTool)
+                                                val isSel = activeTool == rTool
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier
+                                                        .testTag("drawer_recent_tool_${rTool.name}")
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(if (isSel) palette.accentDim else palette.card)
+                                                        .border(1.dp, if (isSel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                                        .clickable {
+                                                            onSelectDrawingTool(rTool)
+                                                            onToggleOpen()
+                                                        }
+                                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = rMeta.icon,
+                                                        contentDescription = rMeta.label,
+                                                        tint = if (isSel) palette.accent else palette.textPrimary,
+                                                        modifier = Modifier.size(14.dp)
+                                                    )
+                                                    Spacer(Modifier.width(4.dp))
+                                                    Text(
+                                                        text = rMeta.label,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                        color = palette.textPrimary
+                                                    )
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             items(shownTools, key = { it.name }) { tool ->
                                 val meta = toolMetaMap.getValue(tool)
                                 val isSel = activeTool == tool
@@ -738,170 +740,169 @@ fun ChartSideDrawer(
                         }
                         var isSavingCombo by remember { mutableStateOf(false) }
                         var comboNameDraft by remember { mutableStateOf("") }
-                        if (!compactDrawer && !favOnly && search.isBlank()) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(bottom = 6.dp)
-                                    .testTag("drawer_indicator_combos_row"),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
-                                    verticalAlignment = Alignment.CenterVertically
-                                ) {
-                                    Text(
-                                        text = strings.indCombosTitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.accent,
-                                        fontWeight = FontWeight.Bold
-                                    )
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .testTag("drawer_export_templates_btn")
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(palette.card)
-                                                .border(1.dp, palette.border, RoundedCornerShape(6.dp))
-                                                .clickable {
-                                                    val json = onExportIndicatorTemplates()
-                                                    clipboard.setText(AnnotatedString(json))
-                                                    onNotifyMessage(strings.backupCopiedMsg)
-                                                }
-                                                .padding(horizontal = 5.dp, vertical = 3.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.ContentCopy, contentDescription = strings.exportTemplatesBtn, tint = palette.textSecondary, modifier = Modifier.size(11.dp))
-                                        }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .testTag("drawer_import_templates_btn")
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(palette.card)
-                                                .border(1.dp, palette.border, RoundedCornerShape(6.dp))
-                                                .clickable {
-                                                    val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                                    if (clip.isBlank()) {
-                                                        onNotifyMessage(strings.backupInvalidMsg)
-                                                    } else {
-                                                        onImportIndicatorTemplates(clip)
-                                                    }
-                                                }
-                                                .padding(horizontal = 5.dp, vertical = 3.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.ContentPaste, contentDescription = strings.importTemplatesBtn, tint = palette.textSecondary, modifier = Modifier.size(11.dp))
-                                        }
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .testTag("save_indicator_combo_btn")
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(palette.card)
-                                                .border(1.dp, palette.border, RoundedCornerShape(6.dp))
-                                                .clickable { isSavingCombo = !isSavingCombo }
-                                                .padding(horizontal = 6.dp, vertical = 3.dp)
-                                        ) {
-                                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(12.dp))
-                                            Spacer(Modifier.width(3.dp))
-                                            Text(strings.indSaveComboBtn, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textPrimary)
-                                        }
-                                    }
-                                }
-                                if (isSavingCombo) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        OutlinedTextField(
-                                            value = comboNameDraft,
-                                            onValueChange = { comboNameDraft = it },
-                                            placeholder = { Text(strings.indComboNameHint, style = MaterialTheme.typography.labelSmall, color = palette.textMuted) },
-                                            singleLine = true,
-                                            colors = OutlinedTextFieldDefaults.colors(
-                                                focusedBorderColor = palette.accent,
-                                                unfocusedBorderColor = palette.border,
-                                                focusedTextColor = palette.textPrimary,
-                                                unfocusedTextColor = palette.textPrimary
-                                            ),
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .testTag("save_indicator_combo_input")
-                                        )
-                                        Button(
-                                            enabled = comboNameDraft.trim().isNotEmpty(),
-                                            onClick = {
-                                                val clean = comboNameDraft.trim()
-                                                if (clean.isNotEmpty()) {
-                                                    onSaveIndicatorTemplate(clean)
-                                                    comboNameDraft = ""
-                                                    isSavingCombo = false
-                                                }
-                                            },
-                                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-                                            modifier = Modifier.testTag("save_indicator_combo_confirm")
-                                        ) {
-                                            Icon(Icons.Rounded.Check, contentDescription = "Save combo", modifier = Modifier.size(14.dp))
-                                        }
-                                    }
-                                }
-                                Row(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                ) {
-                                    allCombos.forEach { combo ->
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            modifier = Modifier
-                                                .testTag("ind_combo_${combo.id}")
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(palette.card)
-                                                .border(1.dp, palette.border, RoundedCornerShape(8.dp))
-                                                .clickable { onApplyIndicatorTemplate(combo) }
-                                                .padding(horizontal = 8.dp, vertical = 5.dp)
-                                        ) {
-                                            Text(
-                                                text = "${combo.name} (${combo.indicatorIds.size})",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                color = palette.textPrimary,
-                                                fontWeight = FontWeight.SemiBold
-                                            )
-                                            if (!combo.isBuiltIn) {
-                                                Icon(
-                                                    imageVector = Icons.Rounded.Close,
-                                                    contentDescription = "Delete combo",
-                                                    tint = palette.bear,
-                                                    modifier = Modifier
-                                                        .size(13.dp)
-                                                        .testTag("delete_ind_combo_${combo.id}")
-                                                        .clickable { onDeleteIndicatorTemplate(combo.id) }
-                                                )
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
                         LaunchedEffect(indicatorCategoryFilter, indicatorPanelFilter, favOnly, search) {
                             indicatorListState.scrollToItem(0)
                         }
                         LazyColumn(
                             state = indicatorListState,
-                            modifier = if (ultraCompactDrawer) {
-                                Modifier.fillMaxWidth().heightIn(min = 150.dp, max = 240.dp)
-                            } else {
-                                Modifier.weight(1f)
-                            },
+                            modifier = Modifier.weight(1f).fillMaxWidth(),
+                            contentPadding = PaddingValues(bottom = 12.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
+                            if (!favOnly && search.isBlank()) {
+                                item(key = "indicator_combos_strip") {
+                                    Column(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(bottom = 4.dp)
+                                            .testTag("drawer_indicator_combos_row"),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.SpaceBetween,
+                                            verticalAlignment = Alignment.CenterVertically
+                                        ) {
+                                            Text(
+                                                text = strings.indCombosTitle,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.accent,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                            ) {
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier
+                                                        .testTag("drawer_export_templates_btn")
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(palette.card)
+                                                        .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                                        .clickable {
+                                                            val json = onExportIndicatorTemplates()
+                                                            clipboard.setText(AnnotatedString(json))
+                                                            onNotifyMessage(strings.backupCopiedMsg)
+                                                        }
+                                                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.ContentCopy, contentDescription = strings.exportTemplatesBtn, tint = palette.textSecondary, modifier = Modifier.size(11.dp))
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier
+                                                        .testTag("drawer_import_templates_btn")
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(palette.card)
+                                                        .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                                        .clickable {
+                                                            val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                                            if (clip.isBlank()) {
+                                                                onNotifyMessage(strings.backupInvalidMsg)
+                                                            } else {
+                                                                onImportIndicatorTemplates(clip)
+                                                            }
+                                                        }
+                                                        .padding(horizontal = 5.dp, vertical = 3.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.ContentPaste, contentDescription = strings.importTemplatesBtn, tint = palette.textSecondary, modifier = Modifier.size(11.dp))
+                                                }
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    modifier = Modifier
+                                                        .testTag("save_indicator_combo_btn")
+                                                        .clip(RoundedCornerShape(6.dp))
+                                                        .background(palette.card)
+                                                        .border(1.dp, palette.border, RoundedCornerShape(6.dp))
+                                                        .clickable { isSavingCombo = !isSavingCombo }
+                                                        .padding(horizontal = 6.dp, vertical = 3.dp)
+                                                ) {
+                                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(12.dp))
+                                                    Spacer(Modifier.width(3.dp))
+                                                    Text(strings.indSaveComboBtn, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textPrimary)
+                                                }
+                                            }
+                                        }
+                                        if (isSavingCombo) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                modifier = Modifier.fillMaxWidth()
+                                            ) {
+                                                OutlinedTextField(
+                                                    value = comboNameDraft,
+                                                    onValueChange = { comboNameDraft = it },
+                                                    placeholder = { Text(strings.indComboNameHint, style = MaterialTheme.typography.labelSmall, color = palette.textMuted) },
+                                                    singleLine = true,
+                                                    colors = OutlinedTextFieldDefaults.colors(
+                                                        focusedBorderColor = palette.accent,
+                                                        unfocusedBorderColor = palette.border,
+                                                        focusedTextColor = palette.textPrimary,
+                                                        unfocusedTextColor = palette.textPrimary
+                                                    ),
+                                                    modifier = Modifier
+                                                        .weight(1f)
+                                                        .testTag("save_indicator_combo_input")
+                                                )
+                                                Button(
+                                                    enabled = comboNameDraft.trim().isNotEmpty(),
+                                                    onClick = {
+                                                        val clean = comboNameDraft.trim()
+                                                        if (clean.isNotEmpty()) {
+                                                            onSaveIndicatorTemplate(clean)
+                                                            comboNameDraft = ""
+                                                            isSavingCombo = false
+                                                        }
+                                                    },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                                                    modifier = Modifier.testTag("save_indicator_combo_confirm")
+                                                ) {
+                                                    Icon(Icons.Rounded.Check, contentDescription = "Save combo", modifier = Modifier.size(14.dp))
+                                                }
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .horizontalScroll(rememberScrollState()),
+                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                        ) {
+                                            allCombos.forEach { combo ->
+                                                Row(
+                                                    verticalAlignment = Alignment.CenterVertically,
+                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                                    modifier = Modifier
+                                                        .testTag("ind_combo_${combo.id}")
+                                                        .clip(RoundedCornerShape(8.dp))
+                                                        .background(palette.card)
+                                                        .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                                                        .clickable { onApplyIndicatorTemplate(combo) }
+                                                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                                                ) {
+                                                    Text(
+                                                        text = "${combo.name} (${combo.indicatorIds.size})",
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                        color = palette.textPrimary,
+                                                        fontWeight = FontWeight.SemiBold
+                                                    )
+                                                    if (!combo.isBuiltIn) {
+                                                        Icon(
+                                                            imageVector = Icons.Rounded.Close,
+                                                            contentDescription = "Delete combo",
+                                                            tint = palette.bear,
+                                                            modifier = Modifier
+                                                                .size(13.dp)
+                                                                .testTag("delete_ind_combo_${combo.id}")
+                                                                .clickable { onDeleteIndicatorTemplate(combo.id) }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             if (shownUserScripts.isEmpty() && shownIndicators.isEmpty()) {
                                 item(key = "ind_empty") {
                                     Text(
@@ -947,7 +948,7 @@ fun ChartSideDrawer(
                                             )
                                             Switch(
                                                 checked = script.isActive,
-                                                onCheckedChange = { onToggleUserScriptActive(script) },
+                                                onCheckedChange = null,
                                                 colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
                                             )
                                         }
@@ -1046,7 +1047,7 @@ fun ChartSideDrawer(
                                         }
                                         Switch(
                                             checked = isActive,
-                                            onCheckedChange = { onToggleCatalogIndicator(spec) },
+                                            onCheckedChange = null,
                                             colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
                                         )
                                     }
@@ -1119,21 +1120,17 @@ fun ChartSideDrawer(
                             }
                         }
                     }
-                    }
                 }
             }
         }
+        }
 
-        // Slim left-edge handle tab positioned smoothly on GPU without Row relayout
+        // Slim left-edge handle tab positioned smoothly inside Row bounds so hit-testing always matches visual bounds
         if (showEdgeToggleTab || isOpen || slideProgress > 0.01f) {
             Surface(
                 color = palette.card.copy(alpha = 0.90f),
                 shape = RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp),
                 modifier = Modifier
-                    .align(Alignment.CenterStart)
-                    .graphicsLayer {
-                        translationX = drawerWidthPx * slideProgress
-                    }
                     .testTag("toggle_side_drawer_button")
                     .minimumInteractiveComponentSize()
                     .border(1.dp, if (isOpen) palette.accent else palette.border, RoundedCornerShape(topEnd = 10.dp, bottomEnd = 10.dp))

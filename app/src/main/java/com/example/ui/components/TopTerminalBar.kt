@@ -177,7 +177,7 @@ fun TopTerminalBar(
         Column(modifier = Modifier.fillMaxWidth()) {
             if (minimalHeaderMode) {
                 // TradingView / Mockup clean single-row header:
-                // Left: Asset Badge + Ticker + Provider · Right: Live Price Pill + [Gemini] + Alerts + Theme Toggle
+                // Left: Asset Badge + Ticker + Provider · Right: Live Price Pill + [Gemini] + Alerts
                 val iconPack = LocalIconPack.current
                 Row(
                     modifier = Modifier
@@ -280,23 +280,6 @@ fun TopTerminalBar(
                                     )
                                 }
                             }
-                        }
-
-                        // Dark / Light mode toggle
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .testTag("top_theme_toggle_button")
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .clickable { onToggleDarkMode() }
-                        ) {
-                            Icon(
-                                imageVector = if (isDarkMode) iconPack.lightMode else iconPack.darkMode,
-                                contentDescription = strings.toggleThemeDesc,
-                                tint = palette.textSecondary,
-                                modifier = Modifier.size(19.dp)
-                            )
                         }
                     }
                 }
