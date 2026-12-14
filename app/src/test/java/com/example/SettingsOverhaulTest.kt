@@ -180,7 +180,9 @@ class SettingsOverhaulTest {
         composeRule.onNodeWithTag("settings_tab_0").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_tab_1").assertIsDisplayed()
         composeRule.onNodeWithTag("settings_tab_2").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_tab_6").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_tab_4").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_tab_5").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_tab_6").assertDoesNotExist()
         // No duplicate Pine Studio tile in quick grid alongside open_pine_manager_from_settings
         composeRule.onNodeWithTag("menu_pine_studio_tile").assertDoesNotExist()
         composeRule.onNodeWithTag("open_pine_manager_from_settings").assertIsDisplayed()
@@ -219,8 +221,8 @@ class SettingsOverhaulTest {
             vm.uiState.value.prefs.fontFamilyId == "OUTFIT"
         }
 
-        // Navigate to Backup tab -> expand Autosave section, select 1 min, and trigger manual save
-        composeRule.onNodeWithTag("settings_tab_5").performScrollTo().performClick()
+        // Navigate to Alertas y Respaldo tab -> expand Autosave section, select 1 min, and trigger manual save
+        composeRule.onNodeWithTag("settings_tab_4").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("autosave_interval_1").assertDoesNotExist()
         composeRule.onNodeWithTag("settings_section_backup_autosave_header").performScrollTo().performClick()

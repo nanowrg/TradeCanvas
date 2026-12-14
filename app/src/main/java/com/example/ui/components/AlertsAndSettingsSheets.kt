@@ -166,25 +166,16 @@ fun AlertsSheet(
     onAddIndicatorAlert: (scriptId: String, plotTitle: String, conditionType: String, thresholdValue: Double?) -> Unit = { _, _, _, _ -> },
     onToggleRule: (AlertRuleEntity) -> Unit,
     onDeleteRule: (Long) -> Unit,
-    onSaveWebhook: (String) -> Unit,
-    onTestWebhook: (String) -> Unit,
     onDismiss: () -> Unit,
     onUpdateRule: (AlertRuleEntity, String, Double?) -> Unit = { _, _, _ -> },
     onClearEvents: () -> Unit = {},
     alertSoundEnabled: Boolean = true,
     alertVibrateEnabled: Boolean = true,
-    onSetAlertSound: (Boolean) -> Unit = {},
-    onSetAlertVibrate: (Boolean) -> Unit = {},
     onCloneRule: (AlertRuleEntity) -> Unit = {},
     onToggleAllRules: (Boolean) -> Unit = {},
     onClearPausedRules: () -> Unit = {},
     telegramConfig: TelegramConfigState = TelegramConfigState(),
-    isTestingTelegram: Boolean = false,
-    telegramTestResult: TelegramTestResult? = null,
-    onSaveTelegramConfig: (rawToken: String?, rawChatId: String, enabled: Boolean) -> Boolean = { _, _, _ -> false },
-    onSetTelegramEnabled: (Boolean) -> Unit = {},
-    onClearTelegramConfig: () -> Unit = {},
-    onTestTelegramConnection: (draftToken: String?, draftChatId: String?) -> Unit = { _, _ -> }
+    onOpenAlertChannelsSettings: () -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -258,8 +249,6 @@ fun AlertsSheet(
             }
         )
     }
-    var webhookInput by remember(webhookUrl) { mutableStateOf(webhookUrl) }
-    var channelsExpanded by remember { mutableStateOf(false) }
     var onlyCurrentSymbol by remember { mutableStateOf(true) }
     var ruleStatusFilter by remember { mutableIntStateOf(0) } // 0=All, 1=Active, 2=Paused
     var editingRule by remember { mutableStateOf<AlertRuleEntity?>(null) }
@@ -684,119 +673,44 @@ fun AlertsSheet(
 
             Spacer(Modifier.height(8.dp))
 
-            val channelSummary = buildList {
-                if (telegramConfig.isConfigured && telegramConfig.enabled) add("TG")
-                if (webhookInput.isNotBlank()) add("Hook")
-                if (alertSoundEnabled || alertVibrateEnabled) add("Audio")
+            val channelBadges = buildList {
+                if (telegramConfig.isConfigured && telegramConfig.enabled) add("Telegram")
+                if (webhookUrl.isNotBlank()) add("Webhook")
+                if (alertSoundEnabled) add(strings.alertSoundLabel)
+                if (alertVibrateEnabled) add(strings.alertVibrateLabel)
             }.joinToString(" · ").ifBlank { strings.telegramStatusInactive }
 
-            CollapsibleSettingsSection(
-                title = strings.alertsChannelsTitle,
-                icon = iconPack.alerts,
-                expanded = channelsExpanded,
-                onToggle = { channelsExpanded = !channelsExpanded },
-                sectionId = "alerts_channels",
-                containerTag = "alerts_channels_section",
-                headerTag = "alerts_channels_section_header",
-                summaryBadge = channelSummary
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .testTag("alerts_channels_summary_card")
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.card)
+                    .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                val webhookValidation = if (webhookInput.isBlank()) {
-                    com.example.data.security.UrlSecurityValidator.ValidationResult(true)
-                } else {
-                    com.example.data.security.UrlSecurityValidator.validateHttpsEndpoint(webhookInput)
-                }
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedTextField(
-                        value = webhookInput,
-                        onValueChange = { next ->
-                            webhookInput = next
-                            val trimmed = next.trim()
-                            if (trimmed.isEmpty() || com.example.data.security.UrlSecurityValidator.validateHttpsEndpoint(trimmed).isValid) {
-                                onSaveWebhook(trimmed)
-                            }
-                        },
-                        label = { Text(strings.webhookUrlLabel, style = MaterialTheme.typography.labelSmall) },
-                        isError = webhookInput.isNotBlank() && !webhookValidation.isValid,
-                        supportingText = if (webhookInput.isNotBlank() && !webhookValidation.isValid) {
-                            { Text(webhookValidation.errorMessage, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.labelSmall) }
-                        } else null,
-                        trailingIcon = {
-                            if (webhookInput.isNotEmpty()) {
-                                IconButton(onClick = {
-                                    webhookInput = ""
-                                    onSaveWebhook("")
-                                }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
-                                }
-                            }
-                        },
-                        singleLine = true,
-                        colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = InfoBlue,
-                            unfocusedBorderColor = palette.border,
-                            focusedTextColor = palette.textPrimary,
-                            unfocusedTextColor = palette.textPrimary
-                        ),
-                        modifier = Modifier.weight(1f).testTag("webhook_url_input")
+                Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                    Text(
+                        text = strings.alertsChannelsTitle,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = palette.textPrimary,
+                        fontWeight = FontWeight.Bold
                     )
-                    OutlinedButton(
-                        onClick = { onTestWebhook(webhookInput) },
-                        modifier = Modifier.testTag("test_webhook_button")
-                    ) {
-                        Text(strings.testWebhook, style = MaterialTheme.typography.labelSmall, color = palette.accent)
-                    }
+                    Text(
+                        text = channelBadges,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textSecondary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
-
-                SettingsToggleRow(strings.alertSoundLabel, null, alertSoundEnabled, onSetAlertSound)
-                SettingsToggleRow(strings.alertVibrateLabel, null, alertVibrateEnabled, onSetAlertVibrate)
-
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .testTag("alerts_telegram_status_row")
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(palette.card)
-                        .then(
-                            if (telegramConfig.isConfigured) {
-                                Modifier.clickable { onSetTelegramEnabled(!telegramConfig.enabled) }
-                            } else {
-                                Modifier
-                            }
-                        )
-                        .padding(horizontal = 12.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween
+                OutlinedButton(
+                    onClick = onOpenAlertChannelsSettings,
+                    modifier = Modifier.testTag("alerts_open_channels_settings_button")
                 ) {
-                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
-                        Text(
-                            text = strings.telegramSectionTitle,
-                            style = MaterialTheme.typography.titleSmall,
-                            color = palette.textPrimary
-                        )
-                        Text(
-                            text = if (telegramConfig.isConfigured) {
-                                "${strings.telegramStatusActive} · ${strings.settingsTabAlerts}"
-                            } else {
-                                "${strings.telegramStatusInactive} · ${strings.navMenu} → ${strings.settingsTabAlerts}"
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = palette.textSecondary
-                        )
-                    }
-                    if (telegramConfig.isConfigured) {
-                        Switch(
-                            checked = telegramConfig.enabled,
-                            onCheckedChange = null,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = palette.onAccent,
-                                checkedTrackColor = palette.accent
-                            )
-                        )
-                    }
+                    Text(strings.alertsConfigureChannelsBtn, style = MaterialTheme.typography.labelSmall, color = palette.accent)
                 }
             }
 
@@ -1205,20 +1119,10 @@ fun SettingsSheet(
     onOpenPineManager: () -> Unit = {},
     onSetShowWatermark: (Boolean) -> Unit = {},
     onResetChartVisualDefaults: () -> Unit = {},
-    // Unified Menu Quick Actions
-    activeAlertCount: Int = 0,
-    activeIndicatorCount: Int = 0,
-    isReplayActive: Boolean = false,
+    initialTab: Int = 0,
     logBadgeCount: Int = 0,
-    onOpenAlertsFromMenu: () -> Unit = {},
-    onActivateRulerFromMenu: () -> Unit = {},
-    onCaptureSnapshotFromMenu: () -> Unit = {},
-    onOpenIndicatorsFromMenu: () -> Unit = {},
-    onToggleReplayFromMenu: () -> Unit = {},
-    onOpenGoToDateFromMenu: () -> Unit = {},
     onOpenLogFromMenu: () -> Unit = {},
     onSetMagnetMode: (MagnetMode) -> Unit = { onSetCrosshairMagnet(it.isEnabled) },
-    onToggleMultiChart: (Boolean) -> Unit = {},
     onSetSyncDrawingsBySymbol: (Boolean) -> Unit = {},
     onExportIndicatorTemplatesJson: () -> String = { "[]" },
     onImportIndicatorTemplatesJson: (String) -> Unit = {},
@@ -1258,8 +1162,7 @@ fun SettingsSheet(
     onSetFontFamily: (String) -> Unit = {},
     onSetIconPack: (String) -> Unit = {},
     onSetAutoSaveIntervalMinutes: (Int) -> Unit = {},
-    onManualSaveSession: () -> Unit = {},
-    onSetShowFloatingDrawingRail: (Boolean) -> Unit = {}
+    onManualSaveSession: () -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -1267,8 +1170,8 @@ fun SettingsSheet(
     val iconPack = LocalIconPack.current
     val clipboard = LocalClipboardManager.current
 
-    // 7 dedicated category tabs: 0=Tools, 1=Chart, 2=Style, 3=Data, 4=Alerts, 5=Backup, 6=Info
-    var selectedTab by remember { mutableIntStateOf(0) }
+    // 5 consolidated category tabs: 0=General, 1=Chart, 2=Style, 3=Data & AI, 4=Alerts & Backup
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
     var searchQuery by remember { mutableStateOf("") }
     var geminiKeyDraft by remember { mutableStateOf("") }
     var revealGeminiKey by remember { mutableStateOf(false) }
@@ -1319,13 +1222,11 @@ fun SettingsSheet(
     val saveTimeFmt = remember { SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()) }
 
     val settingsTabs = listOf(
-        Triple(0, strings.settingsTabTools, iconPack.navMenuSelected),
+        Triple(0, strings.settingsTabGeneral, iconPack.navMenuSelected),
         Triple(1, strings.settingsTabChart, iconPack.candleChart),
         Triple(2, strings.settingsTabStyle, iconPack.palette),
         Triple(3, strings.settingsTabData, iconPack.brokersHub),
-        Triple(4, strings.settingsTabAlerts, iconPack.alerts),
-        Triple(5, strings.settingsTabBackup, iconPack.autosave),
-        Triple(6, strings.settingsTabInfo, Icons.Rounded.Info)
+        Triple(4, strings.settingsTabAlertsBackup, iconPack.alerts)
     )
 
     Surface(
@@ -1484,11 +1385,14 @@ fun SettingsSheet(
             ) {
                 var renderedCount = 0
 
-                // ── TAB 0: Dedicated Hubs & Diagnostics (zero overlap with chart toolbar / ••• menu) ──
+                // ── TAB 0: General (Hubs, Studio, Diagnostics, Language & Info) ──
                 if (showTab(0)) {
                     val showBrokersCard = matches(strings.openBrokersHubTitle, "broker", "exchange", "api", "bitget", "oanda")
                     val showPineCard = matches(strings.pineSettingsCardTitle, "pine", "script", "studio")
                     val showLogCard = matches(strings.menuLogTile, strings.menuTerminalLogTitle, "log", "consola", "console", "diag")
+                    val showLanguage = matches(strings.languageSetting, "idioma", "language", "español", "english")
+                    val showLicense = matches(strings.aboutLicenseTitle, strings.aboutLicenseBody, strings.settingsSecLicense, "gpl", "license", "licencia")
+                    val showCredits = matches(strings.creditsTitle, strings.creditsBody, strings.settingsSecCredits, "créditos", "creditos", "inspiración", "inspiracion", "credits", "degenview", "github")
 
                     if (showBrokersCard || showPineCard || showLogCard) {
                         SettingsGroupCaption(
@@ -1625,6 +1529,116 @@ fun SettingsSheet(
                                     )
                                 }
                                 Icon(iconPack.nextArrow, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+
+                    if (showLanguage || showLicense || showCredits) {
+                        SettingsGroupCaption(
+                            if (strings.language == AppLanguage.ES) "PREFERENCIAS E INFORMACIÓN" else "PREFERENCES & INFO"
+                        )
+                    }
+
+                    if (showLanguage) {
+                        renderedCount++
+                        CollapsibleSettingsSection(
+                            title = strings.languageSetting,
+                            icon = Icons.Rounded.FontDownload,
+                            expanded = isSearching || languageExpanded,
+                            onToggle = { languageExpanded = !languageExpanded },
+                            sectionId = "data_language",
+                            summaryBadge = prefs.language.label
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AppLanguage.entries.forEach { lang ->
+                                    val selected = prefs.language == lang
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 44.dp)
+                                            .testTag("lang_option_${lang.code}")
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (selected) palette.accentDim else palette.bgVoid)
+                                            .border(1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                            .clickable { onSetLanguage(lang) }
+                                            .padding(vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            lang.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selected) palette.accent else palette.textSecondary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (showLicense) {
+                        renderedCount++
+                        CollapsibleSettingsSection(
+                            title = strings.settingsSecLicense,
+                            icon = Icons.Rounded.Info,
+                            expanded = isSearching || licenseExpanded,
+                            onToggle = { licenseExpanded = !licenseExpanded },
+                            sectionId = "credits_license",
+                            summaryBadge = "GPL-3.0"
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                                    .padding(12.dp)
+                            ) {
+                                Text(strings.aboutLicenseTitle, style = MaterialTheme.typography.labelLarge, color = palette.accent)
+                                Spacer(Modifier.height(4.dp))
+                                Text(strings.aboutLicenseBody, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                            }
+                        }
+                    }
+
+                    if (showCredits) {
+                        renderedCount++
+                        CollapsibleSettingsSection(
+                            title = strings.settingsSecCredits,
+                            icon = Icons.Rounded.AutoAwesome,
+                            expanded = isSearching || creditsExpanded,
+                            onToggle = { creditsExpanded = !creditsExpanded },
+                            sectionId = "credits_attribution",
+                            summaryBadge = "TradeCanvas"
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_credits_card")
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
+                                Text(
+                                    text = strings.creditsTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.textSecondary,
+                                    fontWeight = FontWeight.SemiBold
+                                )
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = strings.creditsBody,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.textMuted
+                                )
                             }
                         }
                     }
@@ -2267,13 +2281,12 @@ fun SettingsSheet(
                     }
                 }
 
-                // ── TAB 3: Data, APIs, Language & AI (ordered logically: Sources -> Stream -> AI -> Language -> Cleanup) ──
+                // ── TAB 3: Data, APIs, AI & Maintenance ──
                 if (showTab(3)) {
                     val showExchanges = matches(strings.visibleExchangesLabel, strings.visibleExchangesSub, "exchange", "broker")
                     val showPolling = matches(strings.preferPollingSetting, strings.preferPollingSubtitle, "rest", "polling", "websocket", strings.settingsSecStreamHistory)
                     val showHistory = matches(strings.historyDepthLabel, "history", "historial", "bars", "velas", strings.settingsSecStreamHistory)
                     val showGemini = matches(strings.aiSectionTitle, strings.aiApiKeyLabel, strings.settingsSecGeminiAi, "gemini", "ia", "ai", "api key", "asistente", "assistant")
-                    val showLanguage = matches(strings.languageSetting, "idioma", "language", "español", "english")
                     val showCache = matches(strings.cachedBarsStats, strings.clearCacheBtn, "cache", "caché", strings.settingsSecCacheCleanup)
                     val showClearDraw = matches(strings.clearDrawingsBtn, "draw", "dibujo", strings.settingsSecCacheCleanup)
 
@@ -2539,54 +2552,10 @@ fun SettingsSheet(
                         }
                     }
 
-                    if (showLanguage || showCache || showClearDraw) {
+                    if (showCache || showClearDraw) {
                         SettingsGroupCaption(
-                            if (strings.language == AppLanguage.ES) "IDIOMA Y MANTENIMIENTO" else "LANGUAGE & MAINTENANCE"
+                            if (strings.language == AppLanguage.ES) "MANTENIMIENTO" else "MAINTENANCE"
                         )
-                    }
-
-                    if (showLanguage) {
-                        renderedCount++
-                        CollapsibleSettingsSection(
-                            title = strings.languageSetting,
-                            icon = Icons.Rounded.FontDownload,
-                            expanded = isSearching || languageExpanded,
-                            onToggle = { languageExpanded = !languageExpanded },
-                            sectionId = "data_language",
-                            summaryBadge = prefs.language.label
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.card)
-                                    .padding(10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
-                            ) {
-                                AppLanguage.entries.forEach { lang ->
-                                    val selected = prefs.language == lang
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .heightIn(min = 44.dp)
-                                            .testTag("lang_option_${lang.code}")
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (selected) palette.accentDim else palette.bgVoid)
-                                            .border(1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                            .clickable { onSetLanguage(lang) }
-                                            .padding(vertical = 10.dp)
-                                    ) {
-                                        Text(
-                                            lang.label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (selected) palette.accent else palette.textSecondary,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
-                        }
                     }
 
                     if (showCache || showClearDraw) {
@@ -2631,7 +2600,7 @@ fun SettingsSheet(
                     }
                 }
 
-                // ── TAB 4: Alerts, Telegram & Webhook ────────────────────────
+                // ── TAB 4: Alerts, Telegram, Webhook, Autosave & JSON Backup ──
                 if (showTab(4)) {
                     SettingsGroupCaption(
                         if (strings.language == AppLanguage.ES) "CANALES DE ALERTAS" else "ALERT CHANNELS"
@@ -2718,10 +2687,7 @@ fun SettingsSheet(
                             }
                         }
                     }
-                }
 
-                // ── TAB 5: Autosave & JSON Backup ────────────────────────────
-                if (showTab(5)) {
                     SettingsGroupCaption(
                         if (strings.language == AppLanguage.ES) "RESPALDO Y SESIÓN" else "BACKUP & SESSION"
                     )
@@ -2969,74 +2935,6 @@ fun SettingsSheet(
                                     Spacer(Modifier.width(6.dp))
                                     Text(strings.pineImportScriptBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                 }
-                            }
-                        }
-                    }
-                }
-
-                // ── TAB 6: Info, License & Credits ───────────────────────────
-                if (showTab(6)) {
-                    SettingsGroupCaption(
-                        if (strings.language == AppLanguage.ES) "LICENCIA Y CRÉDITOS" else "LICENSE & CREDITS"
-                    )
-                    val showLicense = matches(strings.aboutLicenseTitle, strings.aboutLicenseBody, strings.settingsSecLicense, "gpl", "license", "licencia")
-                    if (showLicense) {
-                        renderedCount++
-                        CollapsibleSettingsSection(
-                            title = strings.settingsSecLicense,
-                            icon = Icons.Rounded.Info,
-                            expanded = isSearching || licenseExpanded,
-                            onToggle = { licenseExpanded = !licenseExpanded },
-                            sectionId = "credits_license",
-                            summaryBadge = "GPL-3.0"
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.card)
-                                    .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-                                    .padding(12.dp)
-                            ) {
-                                Text(strings.aboutLicenseTitle, style = MaterialTheme.typography.labelLarge, color = palette.accent)
-                                Spacer(Modifier.height(4.dp))
-                                Text(strings.aboutLicenseBody, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                            }
-                        }
-                    }
-
-                    val showCredits = matches(strings.creditsTitle, strings.creditsBody, strings.settingsSecCredits, "créditos", "creditos", "inspiración", "inspiracion", "credits", "degenview", "github")
-                    if (showCredits) {
-                        renderedCount++
-                        CollapsibleSettingsSection(
-                            title = strings.settingsSecCredits,
-                            icon = Icons.Rounded.AutoAwesome,
-                            expanded = isSearching || creditsExpanded,
-                            onToggle = { creditsExpanded = !creditsExpanded },
-                            sectionId = "credits_attribution",
-                            summaryBadge = "TradeCanvas"
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("settings_credits_card")
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.card)
-                                    .border(1.dp, palette.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                            ) {
-                                Text(
-                                    text = strings.creditsTitle,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = palette.textSecondary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
-                                Spacer(Modifier.height(3.dp))
-                                Text(
-                                    text = strings.creditsBody,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.textMuted
-                                )
                             }
                         }
                     }

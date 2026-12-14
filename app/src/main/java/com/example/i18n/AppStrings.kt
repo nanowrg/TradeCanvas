@@ -801,6 +801,12 @@ sealed interface AppStrings {
     val chartMoreToolsDesc: String
     val quickPlusAlertDesc: String
     val indActionBtnLabel: String
+    // Unified Markets Hub & Consolidated Settings
+    val navMarkets: String
+    val marketsTabLists: String
+    val marketsTabExplore: String
+    val alertsConfigureChannelsBtn: String
+    val settingsTabAlertsBackup: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1547,6 +1553,11 @@ object SpanishStrings : AppStrings {
     override val chartMoreToolsDesc = "Más herramientas"
     override val quickPlusAlertDesc = "Alerta rápida en precio actual"
     override val indActionBtnLabel = "Indicadores"
+    override val navMarkets = "Mercados"
+    override val marketsTabLists = "Mis Listas"
+    override val marketsTabExplore = "Explorar"
+    override val alertsConfigureChannelsBtn = "Configurar canales"
+    override val settingsTabAlertsBackup = "Alertas y Respaldo"
 }
 
 object EnglishStrings : AppStrings {
@@ -2293,6 +2304,11 @@ object EnglishStrings : AppStrings {
     override val chartMoreToolsDesc = "More chart tools"
     override val quickPlusAlertDesc = "Quick alert at current price"
     override val indActionBtnLabel = "Indicators"
+    override val navMarkets = "Markets"
+    override val marketsTabLists = "My Lists"
+    override val marketsTabExplore = "Explore"
+    override val alertsConfigureChannelsBtn = "Configure channels"
+    override val settingsTabAlertsBackup = "Alerts & Backup"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

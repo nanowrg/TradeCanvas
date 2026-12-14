@@ -58,6 +58,7 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -117,9 +118,12 @@ fun WatchlistSheet(
     onSelectMarket: (providerId: String, symbol: String) -> Unit,
     onRefreshTickers: () -> Unit = {},
     onOpenSymbolSearch: () -> Unit = {},
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    embeddedMode: Boolean = false
 ) {
-    BackHandler { onDismiss() }
+    if (!embeddedMode) {
+        BackHandler { onDismiss() }
+    }
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
 
@@ -176,22 +180,13 @@ fun WatchlistSheet(
         }
     }
 
-    Surface(
-        color = palette.surface,
-        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
-            .heightIn(max = 640.dp)
-            .testTag("watchlist_manager_sheet")
-    ) {
+    val containerContent: @Composable () -> Unit = {
         val density = LocalDensity.current
         val isImeVisible = WindowInsets.ime.getBottom(density) > 0
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val compactHeight = maxHeight < 420.dp || isImeVisible
             Column(
-                modifier = Modifier.padding(16.dp)
+                modifier = Modifier.padding(if (embeddedMode) 12.dp else 16.dp)
             ) {
             // Top header
             Row(
@@ -248,11 +243,13 @@ fun WatchlistSheet(
                     ) {
                         Icon(Icons.Default.Add, contentDescription = strings.watchlistOpenSearchBtn, tint = palette.accent, modifier = Modifier.size(20.dp))
                     }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("close_watchlist_button")
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
+                    if (!embeddedMode) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("close_watchlist_button")
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
+                        }
                     }
                 }
             }
@@ -577,6 +574,25 @@ fun WatchlistSheet(
         }
     }
 
+    if (embeddedMode) {
+        Box(modifier = Modifier.fillMaxWidth().testTag("watchlist_manager_sheet")) {
+            containerContent()
+        }
+    } else {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .heightIn(max = 640.dp)
+                .testTag("watchlist_manager_sheet")
+        ) {
+            containerContent()
+        }
+    }
+
     if (showCreateDialog) {
         var newName by remember { mutableStateOf("") }
         var newColor by remember { mutableLongStateOf(WATCHLIST_COLOR_PALETTE[0]) }
@@ -703,5 +719,186 @@ fun WatchlistSheet(
                 }
             }
         )
+    }
+}
+
+@Composable
+fun MarketsHubSheet(
+    initialTab: Int = 0,
+    watchlist: List<WatchlistEntity>,
+    watchlistGroups: List<WatchlistGroupEntity>,
+    watchlistGroupItems: List<WatchlistGroupItemEntity>,
+    activeGroupId: String,
+    customProviders: List<CustomProviderEntity>,
+    apiConnections: List<com.example.data.local.ApiConnectionEntity>,
+    remoteCatalog: List<com.example.data.network.RemoteSymbolEntry>,
+    tickerQuotes: Map<String, MarketTickerQuote>,
+    isLoadingCatalog: Boolean,
+    isLoadingTickers: Boolean,
+    hiddenProviderIds: Set<String>,
+    activeProviderId: String,
+    activeSymbol: String,
+    onSelectGroup: (String) -> Unit,
+    onCreateGroup: (name: String, colorHex: Long) -> Unit,
+    onRenameGroup: (groupId: String, newName: String) -> Unit,
+    onUpdateGroupColor: (groupId: String, colorHex: Long) -> Unit,
+    onDeleteGroup: (groupId: String) -> Unit,
+    onMoveItem: (groupId: String, exchange: String, symbol: String, delta: Int) -> Unit,
+    onRemoveFromGroup: (groupId: String, exchange: String, symbol: String) -> Unit,
+    onSelectMarket: (providerId: String, symbol: String) -> Unit,
+    onToggleFavorite: (WatchlistEntity) -> Unit,
+    onAddCustomSymbol: (providerId: String, symbol: String) -> Unit,
+    onSelectRemoteSymbol: (com.example.data.network.RemoteSymbolEntry) -> Unit,
+    onAddSymbolToGroup: (
+        groupId: String,
+        providerId: String,
+        symbol: String,
+        displayName: String,
+        description: String,
+        assetClass: AssetClass,
+        minTick: Double
+    ) -> Unit,
+    onRefreshTickers: () -> Unit,
+    onRefreshCatalog: () -> Unit,
+    onRefreshCatalogIfNeeded: () -> Unit,
+    onOpenBrokersHub: () -> Unit,
+    onDeleteSymbol: (WatchlistEntity) -> Unit,
+    multiChartEnabled: Boolean = false,
+    editingSecondaryPane: Boolean = false,
+    onSelectTargetPane: (isSecondary: Boolean) -> Unit = {},
+    secondaryProviderId: String = activeProviderId,
+    secondarySymbol: String = activeSymbol,
+    secondaryDisplayName: String = secondarySymbol,
+    onDismiss: () -> Unit
+) {
+    BackHandler { onDismiss() }
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    var activeTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 1)) }
+
+    Surface(
+        color = palette.surface,
+        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .navigationBarsPadding()
+            .imePadding()
+            .heightIn(max = 660.dp)
+            .testTag("markets_hub_sheet")
+    ) {
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 14.dp, end = 8.dp, top = 10.dp, bottom = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    listOf(
+                        0 to strings.marketsTabLists,
+                        1 to strings.marketsTabExplore
+                    ).forEach { (idx, label) ->
+                        val sel = activeTab == idx
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .weight(1f)
+                                .heightIn(min = 38.dp)
+                                .testTag(if (idx == 0) "markets_tab_lists" else "markets_tab_explore")
+                                .clip(RoundedCornerShape(10.dp))
+                                .background(if (sel) palette.accentDim else palette.card)
+                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(10.dp))
+                                .clickable {
+                                    activeTab = idx
+                                    if (idx == 1) onRefreshCatalogIfNeeded() else onRefreshTickers()
+                                }
+                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                        ) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = if (sel) palette.accent else palette.textSecondary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
+                }
+                Spacer(Modifier.width(6.dp))
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("close_watchlist_button")
+                ) {
+                    Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
+                }
+            }
+            HorizontalDivider(color = palette.border.copy(alpha = 0.6f))
+
+            if (activeTab == 0) {
+                WatchlistSheet(
+                    watchlist = watchlist,
+                    watchlistGroups = watchlistGroups,
+                    watchlistGroupItems = watchlistGroupItems,
+                    activeGroupId = activeGroupId,
+                    customProviders = customProviders,
+                    tickerQuotes = tickerQuotes,
+                    isLoadingTickers = isLoadingTickers,
+                    activeProviderId = activeProviderId,
+                    activeSymbol = activeSymbol,
+                    onSelectGroup = onSelectGroup,
+                    onCreateGroup = onCreateGroup,
+                    onRenameGroup = onRenameGroup,
+                    onUpdateGroupColor = onUpdateGroupColor,
+                    onDeleteGroup = onDeleteGroup,
+                    onMoveItem = onMoveItem,
+                    onRemoveFromGroup = onRemoveFromGroup,
+                    onSelectMarket = onSelectMarket,
+                    onRefreshTickers = onRefreshTickers,
+                    onOpenSymbolSearch = {
+                        activeTab = 1
+                        onRefreshCatalogIfNeeded()
+                    },
+                    onDismiss = onDismiss,
+                    embeddedMode = true
+                )
+            } else {
+                GlobalSymbolSearchSheet(
+                    watchlist = watchlist,
+                    watchlistGroups = watchlistGroups,
+                    customProviders = customProviders,
+                    apiConnections = apiConnections,
+                    remoteCatalog = remoteCatalog,
+                    tickerQuotes = tickerQuotes,
+                    isLoadingCatalog = isLoadingCatalog,
+                    isLoadingTickers = isLoadingTickers,
+                    hiddenProviderIds = hiddenProviderIds,
+                    activeProviderId = activeProviderId,
+                    activeSymbol = activeSymbol,
+                    onSelectMarket = onSelectMarket,
+                    onToggleFavorite = onToggleFavorite,
+                    onAddCustomSymbol = onAddCustomSymbol,
+                    onSelectRemoteSymbol = onSelectRemoteSymbol,
+                    onAddSymbolToGroup = onAddSymbolToGroup,
+                    onRefreshCatalog = onRefreshCatalog,
+                    onOpenBrokersHub = onOpenBrokersHub,
+                    onDismiss = onDismiss,
+                    onDeleteSymbol = onDeleteSymbol,
+                    multiChartEnabled = multiChartEnabled,
+                    editingSecondaryPane = editingSecondaryPane,
+                    onSelectTargetPane = onSelectTargetPane,
+                    secondaryProviderId = secondaryProviderId,
+                    secondarySymbol = secondarySymbol,
+                    secondaryDisplayName = secondaryDisplayName,
+                    embeddedMode = true
+                )
+            }
+        }
     }
 }

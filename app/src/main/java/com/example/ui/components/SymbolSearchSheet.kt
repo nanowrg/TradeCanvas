@@ -125,9 +125,12 @@ fun GlobalSymbolSearchSheet(
     onSelectTargetPane: (isSecondary: Boolean) -> Unit = {},
     secondaryProviderId: String = activeProviderId,
     secondarySymbol: String = activeSymbol,
-    secondaryDisplayName: String = secondarySymbol
+    secondaryDisplayName: String = secondarySymbol,
+    embeddedMode: Boolean = false
 ) {
-    BackHandler { onDismiss() }
+    if (!embeddedMode) {
+        BackHandler { onDismiss() }
+    }
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
 
@@ -287,22 +290,13 @@ fun GlobalSymbolSearchSheet(
         }
     }
 
-    Surface(
-        color = palette.surface,
-        shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
-        modifier = Modifier
-            .fillMaxWidth()
-            .navigationBarsPadding()
-            .imePadding()
-            .heightIn(max = 650.dp)
-            .testTag("symbol_search_sheet")
-    ) {
+    val searchBody: @Composable () -> Unit = {
         val density = LocalDensity.current
         val isImeVisible = WindowInsets.ime.getBottom(density) > 0
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val compactHeight = maxHeight < 430.dp || isImeVisible
             Column(
-                modifier = Modifier.padding(16.dp)
+                modifier = Modifier.padding(if (embeddedMode) 12.dp else 16.dp)
             ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
@@ -343,11 +337,13 @@ fun GlobalSymbolSearchSheet(
                         leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp)) },
                         label = { Text("+ API / Broker", color = palette.accent) }
                     )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("close_watchlist_button")
-                    ) {
-                        Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
+                    if (!embeddedMode) {
+                        IconButton(
+                            onClick = onDismiss,
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("close_watchlist_button")
+                        ) {
+                            Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
+                        }
                     }
                 }
             }
@@ -1087,6 +1083,25 @@ fun GlobalSymbolSearchSheet(
                 }
             }
             }
+        }
+    }
+
+    if (embeddedMode) {
+        Box(modifier = Modifier.fillMaxWidth().testTag("symbol_search_sheet")) {
+            searchBody()
+        }
+    } else {
+        Surface(
+            color = palette.surface,
+            shape = RoundedCornerShape(topStart = 18.dp, topEnd = 18.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding()
+                .imePadding()
+                .heightIn(max = 650.dp)
+                .testTag("symbol_search_sheet")
+        ) {
+            searchBody()
         }
     }
 

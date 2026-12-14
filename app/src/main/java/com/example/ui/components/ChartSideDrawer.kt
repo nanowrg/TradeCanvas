@@ -39,10 +39,6 @@ import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.ContentPaste
-import androidx.compose.material.icons.rounded.DeleteSweep
-import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.LockOpen
-import androidx.compose.material.icons.rounded.MyLocation
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Star
 import androidx.compose.material.icons.rounded.Tune
@@ -92,7 +88,6 @@ import com.example.ui.chart.IndicatorTemplate
 import com.example.ui.chart.TemplateJsonCodec
 import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.LocalDegenColors
-import com.example.ui.theme.WarnOrange
 
 @Composable
 fun ChartSideDrawer(
@@ -112,13 +107,6 @@ fun ChartSideDrawer(
     onSelectTab: (Int) -> Unit = {},
     showEdgeToggleTab: Boolean = true,
     recentDrawingTools: List<String> = emptyList(),
-    magnetEnabled: Boolean = true,
-    lockAllDrawings: Boolean = false,
-    hideAllDrawings: Boolean = false,
-    onToggleMagnet: () -> Unit = {},
-    onToggleLockAll: () -> Unit = {},
-    onToggleHideAll: () -> Unit = {},
-    onClearAllDrawings: () -> Unit = {},
     customIndicatorTemplatesJson: String = "[]",
     onApplyIndicatorTemplate: (IndicatorTemplate) -> Unit = {},
     onSaveIndicatorTemplate: (String) -> Unit = {},
@@ -539,76 +527,6 @@ fun ChartSideDrawer(
                                         )
                                     }
                                 }
-                            }
-                        }
-
-                        HorizontalDivider(color = palette.border, modifier = Modifier.padding(top = 6.dp, bottom = 6.dp))
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("drawer_tools_footer"),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            IconButton(
-                                onClick = onToggleMagnet,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (magnetEnabled) palette.accentDim else palette.card)
-                                    .testTag("drawer_footer_magnet")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.MyLocation,
-                                    contentDescription = strings.crosshairMagnetLabel,
-                                    tint = if (magnetEnabled) palette.accent else palette.textSecondary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onToggleLockAll,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (lockAllDrawings) WarnOrange.copy(alpha = 0.22f) else palette.card)
-                                    .testTag("drawer_footer_lock_all")
-                            ) {
-                                Icon(
-                                    imageVector = if (lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                                    contentDescription = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
-                                    tint = if (lockAllDrawings) WarnOrange else palette.textSecondary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onToggleHideAll,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(if (hideAllDrawings) palette.accentDim else palette.card)
-                                    .testTag("drawer_footer_hide_all")
-                            ) {
-                                Icon(
-                                    imageVector = if (hideAllDrawings) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                    contentDescription = if (hideAllDrawings) strings.drawShowAllDesc else strings.drawHideAllDesc,
-                                    tint = if (hideAllDrawings) palette.accent else palette.textSecondary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                            IconButton(
-                                onClick = onClearAllDrawings,
-                                modifier = Modifier
-                                    .size(36.dp)
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(palette.bear.copy(alpha = 0.16f))
-                                    .testTag("drawer_footer_clear_all")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.DeleteSweep,
-                                    contentDescription = strings.drawClearAll,
-                                    tint = palette.bear,
-                                    modifier = Modifier.size(17.dp)
-                                )
                             }
                         }
                     } else {

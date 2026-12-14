@@ -69,31 +69,35 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("top_theme_toggle_button").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_watchlist").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_chart").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_explore").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_explore").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_settings").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_scripts").assertDoesNotExist()
         composeRule.onNodeWithTag("top_replay_button").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_replay").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_alerts").assertDoesNotExist()
 
-        // Verify Explore tab opens Global Symbol Search cleanly
-        composeRule.onNodeWithTag("nav_explore").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("watchlist_search_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("close_watchlist_button").performClick()
-        composeRule.waitForIdle()
-
-        // Verify Watchlist opens via slim bottom bar and closes cleanly
+        // Verify Markets opens unified hub with Mis Listas + Explorar tabs cleanly
         composeRule.onNodeWithTag("nav_watchlist").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("markets_hub_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("watchlist_manager_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("watchlist_search_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("markets_tab_explore").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("symbol_search_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("watchlist_search_input").assertIsDisplayed()
+        composeRule.onNodeWithTag("markets_tab_lists").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("watchlist_manager_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("close_watchlist_button").performClick()
         composeRule.waitForIdle()
 
-        // Open Menu (nav_settings), verify dedicated hubs/diagnostics (no chart/toolbar duplicates)
+        // Open Menu (nav_settings), verify 5 clean tabs & dedicated hubs/diagnostics (no chart/toolbar duplicates)
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_6").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_tab_4").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_tab_5").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_tab_6").assertDoesNotExist()
         composeRule.onNodeWithTag("open_brokers_hub_button").assertIsDisplayed()
         composeRule.onNodeWithTag("open_pine_manager_from_settings").assertIsDisplayed()
         composeRule.onNodeWithTag("menu_log_tile").assertIsDisplayed()
@@ -107,17 +111,21 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("close_settings_button").performClick()
         composeRule.waitForIdle()
 
-        // Open Alerts from top bar, expand channels accordion, verify compact Telegram status row & webhook validation
+        // Open Alerts from top bar, verify compact channels summary card & 1-tap shortcut into Settings Alertas tab
         composeRule.onNodeWithTag("top_alerts_button").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("alerts_channels_section_header").performScrollTo().performClick()
+        composeRule.onNodeWithTag("alerts_channels_summary_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("alerts_channels_section_header").assertDoesNotExist()
+        composeRule.onNodeWithTag("webhook_url_input").assertDoesNotExist()
+        composeRule.onNodeWithTag("alerts_open_channels_settings_button").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("alerts_telegram_status_row").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("telegram_bot_token_input").assertDoesNotExist()
-        composeRule.onNodeWithTag("webhook_url_input").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("webhook_url_input").performTextInput("http://127.0.0.1:8080/hook")
+        composeRule.onNodeWithTag("fullscreen_settings_screen").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_section_alerts_notifications_header").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("close_alerts_button").performClick()
+        composeRule.onNodeWithTag("settings_webhook_url_input").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_webhook_url_input").performTextInput("http://127.0.0.1:8080/hook")
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("close_settings_button").performClick()
         composeRule.waitForIdle()
 
         // Open Menu -> Terminal Log dialog, switch tabs, and close cleanly
@@ -473,14 +481,14 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("exit_zen_mode_button").assertIsDisplayed()
         composeRule.onNodeWithTag("top_indicators_button").assertDoesNotExist()
         composeRule.onNodeWithTag("ticker_selector_button").assertDoesNotExist()
-        composeRule.onNodeWithTag("nav_explore").assertDoesNotExist()
+        composeRule.onNodeWithTag("nav_watchlist").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_settings").assertDoesNotExist()
 
         composeRule.onNodeWithTag("exit_zen_mode_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("top_indicators_button").assertIsDisplayed()
         composeRule.onNodeWithTag("ticker_selector_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("nav_explore").assertIsDisplayed()
+        composeRule.onNodeWithTag("nav_watchlist").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_settings").assertIsDisplayed()
 
         // 5. favoriteTimeframes backup roundtrip
@@ -1324,8 +1332,6 @@ class MainActivityAuditTest {
                                     onAddPriceAlert = { _, _ -> },
                                     onToggleRule = {},
                                     onDeleteRule = {},
-                                    onSaveWebhook = {},
-                                    onTestWebhook = {},
                                     onDismiss = {},
                                     onUpdateRule = { _, _, newP -> updatedRulePrice = newP },
                                     onCloneRule = { clonedId = it.id },
@@ -1469,10 +1475,12 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("brokers_empty_state").assertIsDisplayed()
 
-        // 2. SettingsSheet search across tabs, dedicated Info tab, empty state, and chart visual reset
+        // 2. SettingsSheet search across tabs, 5 consolidated tabs, empty state, and chart visual reset
         showSettings = true
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_6").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_tab_4").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_tab_5").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_tab_6").assertDoesNotExist()
 
         composeRule.onNodeWithTag("settings_search_input").performTextInput("watermark")
         composeRule.waitForIdle()
@@ -1820,7 +1828,7 @@ class MainActivityAuditTest {
 
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_6").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_tab_0").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_section_credits_attribution_header").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -1930,14 +1938,7 @@ class MainActivityAuditTest {
                                     onToggleFavoriteIndicator = {},
                                     onOpenIndicatorSettings = {},
                                     selectedTab = 0,
-                                    recentDrawingTools = listOf("CYPHER_PATTERN", "SCHIFF_PITCHFORK"),
-                                    magnetEnabled = magnet,
-                                    lockAllDrawings = lockAll,
-                                    hideAllDrawings = hideAll,
-                                    onToggleMagnet = { magnet = !magnet },
-                                    onToggleLockAll = { lockAll = !lockAll },
-                                    onToggleHideAll = { hideAll = !hideAll },
-                                    onClearAllDrawings = { trashClicks++ }
+                                    recentDrawingTools = listOf("CYPHER_PATTERN", "SCHIFF_PITCHFORK")
                                 )
                                 if (showCoordsDialog) {
                                     com.example.ui.components.DrawingCoordinatesDialog(
@@ -1999,7 +2000,7 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("drawer_recent_tools_row").assertIsDisplayed()
         composeRule.onNodeWithTag("drawer_tool_cat_GANN_FIB").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("drawer_tool_cat_TEXT_NOTES_STICKERS").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("drawer_tools_footer").assertIsDisplayed()
+        composeRule.onNodeWithTag("drawer_tools_footer").assertDoesNotExist()
         composeRule.onNodeWithTag("side_drawer_tool_search").performTextInput("cypher")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("drawer_tool_CYPHER_PATTERN").assertIsDisplayed()
@@ -3212,7 +3213,6 @@ class MainActivityAuditTest {
                                                 onClearCandleCache = {},
                                                 onClearAllDrawings = {},
                                                 onDismiss = {},
-                                                onToggleMultiChart = { enabled -> prefs = prefs.copy(multiChartEnabled = enabled) },
                                                 onSetSyncDrawingsBySymbol = { sync -> prefs = prefs.copy(syncDrawingsBySymbol = sync) },
                                                 onExportIndicatorTemplatesJson = {
                                                     exportedTemplatesCalled = true
@@ -3285,8 +3285,8 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         assertTrue(prefs.multiChartEnabled)
 
-        // Export & Import separate collections from SettingsSheet Backup tab
-        composeRule.onNodeWithTag("settings_tab_5").performScrollTo().performClick()
+        // Export & Import separate collections from SettingsSheet Alertas y Respaldo tab
+        composeRule.onNodeWithTag("settings_tab_4").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_section_backup_json_collections_header").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -3434,7 +3434,9 @@ class MainActivityAuditTest {
         // Open Watchlist bottom sheet -> scrim appears and closes sheet on tap
         composeRule.onNodeWithTag("nav_watchlist").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("bottom_sheet_scrim").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("bottom_sheet_scrim").assertIsDisplayed().performTouchInput {
+            click(androidx.compose.ui.geometry.Offset(centerX, 24f))
+        }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("bottom_sheet_scrim").assertDoesNotExist()
     }
