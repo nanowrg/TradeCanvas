@@ -188,62 +188,62 @@ fun WatchlistSheet(
             Column(
                 modifier = Modifier.padding(if (embeddedMode) 12.dp else 16.dp)
             ) {
-            // Top header
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
+            // Top header (standalone only — MarketsHubSheet provides the shared header/refresh/close row)
+            if (!embeddedMode) {
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    if (selectedGroup != null) {
-                        Box(
-                            modifier = Modifier
-                                .size(11.dp)
-                                .clip(CircleShape)
-                                .background(Color(selectedGroup.colorHex))
-                        )
-                    }
-                    Column {
-                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            Text(
-                                text = strings.watchlistManagerTitle,
-                                style = MaterialTheme.typography.titleMedium,
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.Bold
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.weight(1f)
+                    ) {
+                        if (selectedGroup != null) {
+                            Box(
+                                modifier = Modifier
+                                    .size(11.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(selectedGroup.colorHex))
                             )
-                            if (isLoadingTickers) {
-                                CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp, color = palette.accent)
+                        }
+                        Column {
+                            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = strings.watchlistManagerTitle,
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                if (isLoadingTickers) {
+                                    CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp, color = palette.accent)
+                                }
+                            }
+                            if (!compactHeight) {
+                                Text(
+                                    text = strings.watchlistSwipeDeleteHint,
+                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                    color = palette.textMuted,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
                             }
                         }
-                        if (!compactHeight) {
-                            Text(
-                                text = strings.watchlistSwipeDeleteHint,
-                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                color = palette.textMuted,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onRefreshTickers,
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("refresh_watchlist_tickers_btn")
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = strings.searchRefreshLabel, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
                         }
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onRefreshTickers,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("refresh_watchlist_tickers_btn")
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = strings.searchRefreshLabel, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
-                    }
-                    IconButton(
-                        onClick = { onOpenSymbolSearch() },
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("watchlist_open_symbol_search_button")
-                    ) {
-                        Icon(Icons.Default.Add, contentDescription = strings.watchlistOpenSearchBtn, tint = palette.accent, modifier = Modifier.size(20.dp))
-                    }
-                    if (!embeddedMode) {
+                        IconButton(
+                            onClick = { onOpenSymbolSearch() },
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("watchlist_open_symbol_search_button")
+                        ) {
+                            Icon(Icons.Default.Add, contentDescription = strings.watchlistOpenSearchBtn, tint = palette.accent, modifier = Modifier.size(20.dp))
+                        }
                         IconButton(
                             onClick = onDismiss,
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("close_watchlist_button")
@@ -252,9 +252,9 @@ fun WatchlistSheet(
                         }
                     }
                 }
-            }
 
-            Spacer(Modifier.height(6.dp))
+                Spacer(Modifier.height(6.dp))
+            }
 
             // Multi-list colored tabs + New List / Edit Active List controls
             Row(
@@ -830,6 +830,19 @@ fun MarketsHubSheet(
                     }
                 }
                 Spacer(Modifier.width(6.dp))
+                val hubRefreshing = if (activeTab == 0) isLoadingTickers else isLoadingCatalog
+                IconButton(
+                    onClick = { if (activeTab == 0) onRefreshTickers() else onRefreshCatalog() },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag(if (activeTab == 0) "refresh_watchlist_tickers_btn" else "refresh_catalog_button")
+                ) {
+                    if (hubRefreshing) {
+                        CircularProgressIndicator(modifier = Modifier.size(16.dp), strokeWidth = 1.8.dp, color = palette.accent)
+                    } else {
+                        Icon(Icons.Default.Refresh, contentDescription = strings.searchRefreshLabel, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                    }
+                }
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier

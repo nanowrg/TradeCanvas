@@ -120,8 +120,6 @@ fun TopTerminalBar(
     onSaveSession: () -> Unit = {},
     isReplayPicking: Boolean = false,
     onToggleReplay: () -> Unit = {},
-    activeAlertCount: Int = 0,
-    onOpenAlerts: () -> Unit = {},
     // Module 1 (UI Overhaul): Compact header, fx button, Zen mode, fav timeframes, symbol cycling
     activeIndicatorCount: Int = 0,
     isIndicatorsDrawerOpen: Boolean = false,
@@ -144,9 +142,7 @@ fun TopTerminalBar(
     onToggleMultiChart: () -> Unit = {},
     hasActiveGeminiKey: Boolean = false,
     isAiAnalystOpen: Boolean = false,
-    onOpenAiAnalyst: () -> Unit = {},
-    isDarkMode: Boolean = true,
-    onToggleDarkMode: () -> Unit = {}
+    onOpenAiAnalyst: () -> Unit = {}
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
@@ -243,44 +239,6 @@ fun TopTerminalBar(
                                 )
                             }
                         }
-
-                        // Alerts icon button
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .testTag("top_alerts_button")
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .background(if (activeAlertCount > 0) WarnOrange.copy(alpha = 0.14f) else Color.Transparent)
-                                .clickable { onOpenAlerts() }
-                        ) {
-                            Icon(
-                                imageVector = iconPack.alerts,
-                                contentDescription = strings.navAlerts,
-                                tint = if (activeAlertCount > 0) WarnOrange else palette.textSecondary,
-                                modifier = Modifier.size(19.dp)
-                            )
-                            if (activeAlertCount > 0) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .align(Alignment.TopEnd)
-                                        .padding(top = 2.dp, end = 2.dp)
-                                        .size(13.dp)
-                                        .clip(CircleShape)
-                                        .background(WarnOrange)
-                                ) {
-                                    Text(
-                                        text = if (activeAlertCount > 9) "9+" else "$activeAlertCount",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 8.sp,
-                                            fontWeight = FontWeight.ExtraBold
-                                        ),
-                                        color = Color.White
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
             } else if (compactSingleRow) {
@@ -344,8 +302,6 @@ fun TopTerminalBar(
                         hasUnsavedChanges = hasUnsavedChanges,
                         onSaveSession = onSaveSession,
                         onCaptureSnapshot = onCaptureSnapshot,
-                        activeAlertCount = activeAlertCount,
-                        onOpenAlerts = onOpenAlerts,
                         includeZenButton = true,
                         isZenMode = isZenMode,
                         onToggleZenMode = onToggleZenMode,
@@ -444,8 +400,6 @@ fun TopTerminalBar(
                             hasUnsavedChanges = hasUnsavedChanges,
                             onSaveSession = onSaveSession,
                             onCaptureSnapshot = onCaptureSnapshot,
-                            activeAlertCount = activeAlertCount,
-                            onOpenAlerts = onOpenAlerts,
                             includeZenButton = false,
                             isZenMode = isZenMode,
                             onToggleZenMode = onToggleZenMode,
@@ -1328,8 +1282,6 @@ private fun TopActionIconsStrip(
     hasUnsavedChanges: Boolean,
     onSaveSession: () -> Unit,
     onCaptureSnapshot: () -> Unit,
-    activeAlertCount: Int,
-    onOpenAlerts: () -> Unit,
     includeZenButton: Boolean,
     isZenMode: Boolean,
     onToggleZenMode: () -> Unit,
@@ -1475,42 +1427,6 @@ private fun TopActionIconsStrip(
                     tint = if (isAiAnalystOpen) palette.accent else InfoBlue,
                     modifier = Modifier.size(16.dp)
                 )
-            }
-        }
-
-        // Alerts button
-        Box(
-            contentAlignment = Alignment.Center,
-            modifier = Modifier
-                .testTag("top_alerts_button")
-                .heightIn(min = 30.dp)
-                .clip(RoundedCornerShape(7.dp))
-                .background(if (activeAlertCount > 0) WarnOrange.copy(alpha = 0.14f) else palette.card)
-                .border(
-                    1.dp,
-                    if (activeAlertCount > 0) WarnOrange.copy(alpha = 0.7f) else palette.border,
-                    RoundedCornerShape(7.dp)
-                )
-                .clickable { onOpenAlerts() }
-                .padding(horizontal = 6.dp, vertical = 5.dp)
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(2.dp)
-            ) {
-                Icon(
-                    imageVector = iconPack.alerts,
-                    contentDescription = strings.navAlerts,
-                    tint = if (activeAlertCount > 0) WarnOrange else palette.textSecondary,
-                    modifier = Modifier.size(15.dp)
-                )
-                if (activeAlertCount > 0) {
-                    Text(
-                        text = "$activeAlertCount",
-                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp, fontWeight = FontWeight.Bold),
-                        color = WarnOrange
-                    )
-                }
             }
         }
 

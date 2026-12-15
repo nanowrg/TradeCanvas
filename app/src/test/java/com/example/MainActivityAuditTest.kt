@@ -65,7 +65,8 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("multi_pane_chart_canvas").assertIsDisplayed()
         composeRule.onNodeWithTag("ticker_selector_button").assertIsDisplayed()
         composeRule.onNodeWithTag("timeframe_wheel_picker").assertIsDisplayed()
-        composeRule.onNodeWithTag("top_alerts_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("top_alerts_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("chart_quick_plus_button").assertDoesNotExist()
         composeRule.onNodeWithTag("top_theme_toggle_button").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_watchlist").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_chart").assertIsDisplayed()
@@ -111,8 +112,12 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("close_settings_button").performClick()
         composeRule.waitForIdle()
 
-        // Open Alerts from top bar, verify compact channels summary card & 1-tap shortcut into Settings Alertas tab
-        composeRule.onNodeWithTag("top_alerts_button").performClick()
+        // Open Alerts from Menu -> Alertas y Respaldo, verify compact channels summary card & 1-tap shortcut into Settings Alertas tab
+        composeRule.onNodeWithTag("nav_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_4").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("open_alerts_manager_from_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("alerts_channels_summary_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("alerts_channels_section_header").assertDoesNotExist()
@@ -1728,7 +1733,6 @@ class MainActivityAuditTest {
                                     drawingStrokeWidth = strokeWidth,
                                     directDrawMode = directMode,
                                     angleSnapEnabled = angleSnap,
-                                    showFloatingRail = true,
                                     onToggleExpanded = { toolbarExpanded = !toolbarExpanded },
                                     onSelectTool = { activeTool = it },
                                     onSelectColor = {},
@@ -2786,7 +2790,6 @@ class MainActivityAuditTest {
                                         isZenMode = false,
                                         isIndicatorsDrawerOpen = drawerOpen,
                                         activeIndicatorCount = 2,
-                                        activeAlertCount = 0,
                                         hasUnsavedChanges = false,
                                         isLoadingOlderHistory = false,
                                         onOpenWatchlist = {},
@@ -2802,7 +2805,6 @@ class MainActivityAuditTest {
                                         onToggleReplay = {},
                                         onSaveSession = {},
                                         onCaptureSnapshot = {},
-                                        onOpenAlerts = {},
                                         onToggleZenMode = {},
                                         onRetryStream = {}
                                     )
@@ -3167,7 +3169,6 @@ class MainActivityAuditTest {
                                         isZenMode = false,
                                         isIndicatorsDrawerOpen = false,
                                         activeIndicatorCount = 0,
-                                        activeAlertCount = 0,
                                         hasUnsavedChanges = false,
                                         isLoadingOlderHistory = false,
                                         onOpenWatchlist = {},
@@ -3181,7 +3182,6 @@ class MainActivityAuditTest {
                                         onToggleReplay = {},
                                         onSaveSession = {},
                                         onCaptureSnapshot = {},
-                                        onOpenAlerts = {},
                                         onToggleZenMode = {},
                                         onRetryStream = {},
                                         multiChartEnabled = prefs.multiChartEnabled,

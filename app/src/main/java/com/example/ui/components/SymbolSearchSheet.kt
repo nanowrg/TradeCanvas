@@ -298,14 +298,15 @@ fun GlobalSymbolSearchSheet(
             Column(
                 modifier = Modifier.padding(if (embeddedMode) 12.dp else 16.dp)
             ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+            if (embeddedMode) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(bottom = 4.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        Text(strings.symbolSearchTitle, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                         if (isLoadingCatalog) {
                             CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp, color = palette.accent)
                         } else if (remoteCatalog.isNotEmpty()) {
@@ -317,17 +318,6 @@ fun GlobalSymbolSearchSheet(
                             )
                         }
                     }
-                    if (!compactHeight) {
-                        Text(strings.symbolSearchSub, style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
-                    }
-                }
-                Row(verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(
-                        onClick = onRefreshCatalog,
-                        modifier = Modifier.minimumInteractiveComponentSize().testTag("refresh_catalog_button")
-                    ) {
-                        Icon(Icons.Default.Refresh, contentDescription = strings.searchRefreshLabel, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
-                    }
                     FilterChip(
                         selected = false,
                         onClick = {
@@ -337,7 +327,47 @@ fun GlobalSymbolSearchSheet(
                         leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp)) },
                         label = { Text("+ API / Broker", color = palette.accent) }
                     )
-                    if (!embeddedMode) {
+                }
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(modifier = Modifier.weight(1f)) {
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(strings.symbolSearchTitle, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
+                            if (isLoadingCatalog) {
+                                CircularProgressIndicator(modifier = Modifier.size(12.dp), strokeWidth = 1.6.dp, color = palette.accent)
+                            } else if (remoteCatalog.isNotEmpty()) {
+                                val enabledCount = remoteCatalog.count { it.providerId in enabledProviderIds }
+                                Text(
+                                    text = "$enabledCount ${strings.fullCatalogCountSuffix}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.accent
+                                )
+                            }
+                        }
+                        if (!compactHeight) {
+                            Text(strings.symbolSearchSub, style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
+                        }
+                    }
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        IconButton(
+                            onClick = onRefreshCatalog,
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("refresh_catalog_button")
+                        ) {
+                            Icon(Icons.Default.Refresh, contentDescription = strings.searchRefreshLabel, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                        }
+                        FilterChip(
+                            selected = false,
+                            onClick = {
+                                onDismiss()
+                                onOpenBrokersHub()
+                            },
+                            leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp)) },
+                            label = { Text("+ API / Broker", color = palette.accent) }
+                        )
                         IconButton(
                             onClick = onDismiss,
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("close_watchlist_button")

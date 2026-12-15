@@ -89,7 +89,6 @@ fun BottomChartWheelBar(
     activeIndicatorCount: Int,
     isIndicatorsDrawerOpen: Boolean,
     onToggleIndicators: () -> Unit,
-    onOpenMenu: () -> Unit,
     canUndoDrawing: Boolean,
     canRedoDrawing: Boolean,
     onUndoDrawing: () -> Unit,

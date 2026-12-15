@@ -574,10 +574,6 @@ private fun DegenViewApp(
                                             vm.startReplayPickMode()
                                         }
                                     },
-                                    activeAlertCount = alertRules.count { it.enabled },
-                                    onOpenAlerts = {
-                                        activeDrawer = if (activeDrawer == ActiveDrawer.ALERTS) ActiveDrawer.NONE else ActiveDrawer.ALERTS
-                                    },
                                     activeIndicatorCount = activeIndicatorCount,
                                     isIndicatorsDrawerOpen = sideDrawerOpen && sideDrawerTab == 1,
                                     onToggleIndicators = {
@@ -786,14 +782,6 @@ private fun DegenViewApp(
                                             sideDrawerOpen = true
                                         }
                                     },
-                                    onOpenMenu = {
-                                        if (activeDrawer == ActiveDrawer.SETTINGS) {
-                                            activeDrawer = ActiveDrawer.NONE
-                                        } else {
-                                            settingsInitialTab = 0
-                                            activeDrawer = ActiveDrawer.SETTINGS
-                                        }
-                                    },
                                     canUndoDrawing = uiState.canUndoDrawing,
                                     canRedoDrawing = uiState.canRedoDrawing,
                                     onUndoDrawing = { vm.undoDrawing() },
@@ -885,6 +873,7 @@ private fun DegenViewApp(
                                     settingsInitialTab = 4
                                     activeDrawer = ActiveDrawer.SETTINGS
                                 },
+                                onOpenAlertsManager = { activeDrawer = ActiveDrawer.ALERTS },
                                 onDismiss = { activeDrawer = ActiveDrawer.NONE },
                                 logBadgeCount = logBadgeCount,
                                 onOpenLogFromMenu = {
@@ -965,6 +954,7 @@ private fun DegenViewApp(
                             settingsInitialTab = 4
                             activeDrawer = ActiveDrawer.SETTINGS
                         },
+                        onOpenAlertsManager = { activeDrawer = ActiveDrawer.ALERTS },
                         onDismiss = { activeDrawer = ActiveDrawer.NONE },
                         logBadgeCount = logBadgeCount,
                         onOpenLogFromMenu = {
@@ -1070,6 +1060,7 @@ private fun DegenViewApp(
                             pineOpenMode = PineStudioOpenMode.SETTINGS_HUB
                             activeDrawer = ActiveDrawer.PINE_STUDIO
                         },
+                        onOpenAlertsManager = { activeDrawer = ActiveDrawer.ALERTS },
                         onDismiss = { activeDrawer = ActiveDrawer.NONE },
                         logBadgeCount = logBadgeCount,
                         onOpenLogFromMenu = {
@@ -1496,11 +1487,9 @@ private fun ChartViewportSection(
             drawingStrokeWidth = uiState.prefs.drawingStrokeWidth,
             directDrawMode = uiState.prefs.directDrawMode,
             angleSnapEnabled = uiState.prefs.drawingAngleSnap,
-            showFloatingRail = uiState.prefs.showFloatingDrawingRail,
             onCycleStrokeWidth = { vm.cycleDrawingStrokeWidth() },
             onToggleDirectDrawMode = { vm.toggleDirectDrawMode() },
             onToggleAngleSnap = { vm.toggleDrawingAngleSnap() },
-            onToggleFloatingRail = { vm.toggleFloatingDrawingRail() },
             modifier = Modifier
                 .align(Alignment.BottomStart)
                 .padding(
@@ -2279,6 +2268,7 @@ private fun DrawerSheetContent(
     onOpenBrokersHub: () -> Unit,
     onOpenPineManager: () -> Unit,
     onOpenAlertChannelsSettings: () -> Unit = {},
+    onOpenAlertsManager: () -> Unit = {},
     onDismiss: () -> Unit,
     logBadgeCount: Int = 0,
     onOpenLogFromMenu: () -> Unit = {},
@@ -2478,7 +2468,9 @@ private fun DrawerSheetContent(
             onSetFontFamily = { vm.setFontFamily(it) },
             onSetIconPack = { vm.setIconPack(it) },
             onSetAutoSaveIntervalMinutes = { vm.setAutoSaveIntervalMinutes(it) },
-            onManualSaveSession = { vm.saveLocalSession() }
+            onManualSaveSession = { vm.saveLocalSession() },
+            activeAlertCount = alertRules.count { it.enabled },
+            onOpenAlertsManager = onOpenAlertsManager
         )
         ActiveDrawer.BROKERS_HUB -> BrokerConnectionsSheet(
             connections = apiConnections,

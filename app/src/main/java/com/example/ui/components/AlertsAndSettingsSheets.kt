@@ -1162,7 +1162,9 @@ fun SettingsSheet(
     onSetFontFamily: (String) -> Unit = {},
     onSetIconPack: (String) -> Unit = {},
     onSetAutoSaveIntervalMinutes: (Int) -> Unit = {},
-    onManualSaveSession: () -> Unit = {}
+    onManualSaveSession: () -> Unit = {},
+    activeAlertCount: Int = 0,
+    onOpenAlertsManager: () -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -2602,6 +2604,58 @@ fun SettingsSheet(
 
                 // ── TAB 4: Alerts, Telegram, Webhook, Autosave & JSON Backup ──
                 if (showTab(4)) {
+                    val showAlertsManagerCard = matches(strings.manageAlertsTitle, strings.navAlerts, "alerta", "alert", "reglas", "rules")
+                    if (showAlertsManagerCard) {
+                        renderedCount++
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 54.dp)
+                                .testTag("open_alerts_manager_from_settings")
+                                .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+                                .background(palette.surface)
+                                .border(1.dp, palette.border, RoundedCornerShape(iconPack.style.cornerRadius))
+                                .clickable { onOpenAlertsManager() }
+                                .padding(horizontal = 14.dp, vertical = 10.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(iconPack.alerts, contentDescription = null, tint = WarnOrange, modifier = Modifier.size(20.dp))
+                                Text(
+                                    text = strings.manageAlertsTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                if (activeAlertCount > 0) {
+                                    Text(
+                                        text = "$activeAlertCount",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.onAccent,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(WarnOrange)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
+                                    )
+                                }
+                                Icon(iconPack.nextArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+
                     SettingsGroupCaption(
                         if (strings.language == AppLanguage.ES) "CANALES DE ALERTAS" else "ALERT CHANNELS"
                     )

@@ -91,7 +91,6 @@ sealed interface AppStrings {
     val aboutLicenseBody: String
     val settingsTabGeneral: String
     val settingsTabChart: String
-    val settingsTabAlerts: String
     val showGridLabel: String
     val showVolumeLabel: String
     val showCountdownLabel: String
@@ -425,7 +424,6 @@ sealed interface AppStrings {
     val settingsChartDefaultsResetMsg: String
     val settingsNoMatchesHint: String
     // Expressive Bottom Bar, Wheel Pickers, Unified Menu & Terminal Log
-    val navWatchlistShort: String
     val navMenu: String
     val menuToolsSection: String
     val menuMoreToolsDesc: String
@@ -740,11 +738,8 @@ sealed interface AppStrings {
     val settingsSectionCredits: String
     val settingsViewAllTabs: String
     val settingsViewVisualTab: String
-    val settingsTabTools: String
     val settingsTabStyle: String
     val settingsTabData: String
-    val settingsTabBackup: String
-    val settingsTabInfo: String
     val settingsSecChartElements: String
     val settingsSecChartMagnet: String
     val settingsSecChartLayout: String
@@ -795,11 +790,9 @@ sealed interface AppStrings {
     val autosaveNeverLabel: String
     val autosaveManualBtn: String
     // Redesigned Mockup UI Strings
-    val navExplore: String
     val scaleAutoShortLabel: String
-    val toggleThemeDesc: String
     val chartMoreToolsDesc: String
-    val quickPlusAlertDesc: String
+    val manageAlertsTitle: String
     val indActionBtnLabel: String
     // Unified Markets Hub & Consolidated Settings
     val navMarkets: String
@@ -879,7 +872,6 @@ object SpanishStrings : AppStrings {
     override val aboutLicenseBody = "Terminal móvil TradeCanvas (GPL-3.0-only) con indicador integrado Mew Evo (© rangfern). Ejecución 100% local en dispositivo."
     override val settingsTabGeneral = "General"
     override val settingsTabChart = "Gráfico"
-    override val settingsTabAlerts = "Alertas"
     override val showGridLabel = "Mostrar cuadrícula de precios"
     override val showVolumeLabel = "Mostrar histograma de volumen"
     override val showCountdownLabel = "Cuenta regresiva de vela"
@@ -1191,7 +1183,6 @@ object SpanishStrings : AppStrings {
     override val settingsResetChartDefaults = "Restaurar defaults visuales del gráfico"
     override val settingsChartDefaultsResetMsg = "Apariencia del gráfico restaurada"
     override val settingsNoMatchesHint = "Sin ajustes que coincidan con la búsqueda."
-    override val navWatchlistShort = "Lista seg."
     override val navMenu = "Menú"
     override val menuToolsSection = "Herramientas del gráfico"
     override val menuMoreToolsDesc = "Más herramientas"
@@ -1494,11 +1485,8 @@ object SpanishStrings : AppStrings {
     override val settingsSectionCredits = "Créditos"
     override val settingsViewAllTabs = "Todo"
     override val settingsViewVisualTab = "Estilo y Gráfico"
-    override val settingsTabTools = "Menú"
     override val settingsTabStyle = "Estilo"
     override val settingsTabData = "Datos"
-    override val settingsTabBackup = "Respaldo"
-    override val settingsTabInfo = "Info"
     override val settingsSecChartElements = "Elementos del gráfico"
     override val settingsSecChartMagnet = "Imán OHLC"
     override val settingsSecChartLayout = "Multi-Gráfico y Pantalla"
@@ -1547,11 +1535,9 @@ object SpanishStrings : AppStrings {
     override val rulerMagnetLabel = "Imán OHLC"
     override val rulerTapOrDragP2Hint = "Toca o arrastra el punto final"
     override val rulerTapOutsideHint = "Toca fuera o ✕ para cerrar"
-    override val navExplore = "Explorar"
     override val scaleAutoShortLabel = "Auto"
-    override val toggleThemeDesc = "Cambiar tema claro/oscuro"
     override val chartMoreToolsDesc = "Más herramientas"
-    override val quickPlusAlertDesc = "Alerta rápida en precio actual"
+    override val manageAlertsTitle = "Alertas activas"
     override val indActionBtnLabel = "Indicadores"
     override val navMarkets = "Mercados"
     override val marketsTabLists = "Mis Listas"
@@ -1630,7 +1616,6 @@ object EnglishStrings : AppStrings {
     override val aboutLicenseBody = "TradeCanvas mobile terminal (GPL-3.0-only) with built-in Mew Evo indicator (© rangfern). 100% local on-device execution."
     override val settingsTabGeneral = "General"
     override val settingsTabChart = "Chart"
-    override val settingsTabAlerts = "Alerts"
     override val showGridLabel = "Show price grid lines"
     override val showVolumeLabel = "Show volume histogram"
     override val showCountdownLabel = "Candle close countdown"
@@ -1942,7 +1927,6 @@ object EnglishStrings : AppStrings {
     override val settingsResetChartDefaults = "Reset chart visual defaults"
     override val settingsChartDefaultsResetMsg = "Chart visual defaults restored"
     override val settingsNoMatchesHint = "No settings match your search."
-    override val navWatchlistShort = "Watchlist"
     override val navMenu = "Menu"
     override val menuToolsSection = "Chart Tools"
     override val menuMoreToolsDesc = "More tools"
@@ -2245,11 +2229,8 @@ object EnglishStrings : AppStrings {
     override val settingsSectionCredits = "Credits"
     override val settingsViewAllTabs = "All"
     override val settingsViewVisualTab = "Style & Chart"
-    override val settingsTabTools = "Tools"
     override val settingsTabStyle = "Style"
     override val settingsTabData = "Data"
-    override val settingsTabBackup = "Backup"
-    override val settingsTabInfo = "Info"
     override val settingsSecChartElements = "Chart Elements"
     override val settingsSecChartMagnet = "OHLC Magnet"
     override val settingsSecChartLayout = "Multi-Chart & Screen"
@@ -2298,11 +2279,9 @@ object EnglishStrings : AppStrings {
     override val rulerMagnetLabel = "OHLC Magnet"
     override val rulerTapOrDragP2Hint = "Tap or drag end point"
     override val rulerTapOutsideHint = "Tap outside or ✕ to close"
-    override val navExplore = "Explore"
     override val scaleAutoShortLabel = "Auto"
-    override val toggleThemeDesc = "Toggle light/dark theme"
     override val chartMoreToolsDesc = "More chart tools"
-    override val quickPlusAlertDesc = "Quick alert at current price"
+    override val manageAlertsTitle = "Active alerts"
     override val indActionBtnLabel = "Indicators"
     override val navMarkets = "Markets"
     override val marketsTabLists = "My Lists"

@@ -104,13 +104,10 @@ import androidx.compose.material.icons.automirrored.outlined.FormatListBulleted
 import androidx.compose.material.icons.automirrored.rounded.FormatListBulleted
 import androidx.compose.material.icons.automirrored.sharp.FormatListBulleted
 import androidx.compose.material.icons.outlined.DarkMode
-import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.LightMode
 import androidx.compose.material.icons.rounded.DarkMode
-import androidx.compose.material.icons.rounded.Explore
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.sharp.DarkMode
-import androidx.compose.material.icons.sharp.Explore
 import androidx.compose.material.icons.sharp.LightMode
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
@@ -208,8 +205,6 @@ data class AppIconPack(
     val tune: ImageVector,
     val prevArrow: ImageVector,
     val nextArrow: ImageVector,
-    val navExploreSelected: ImageVector,
-    val navExploreUnselected: ImageVector,
     val lightMode: ImageVector,
     val darkMode: ImageVector
 ) {
@@ -252,8 +247,6 @@ data class AppIconPack(
                 tune = Icons.Rounded.Tune,
                 prevArrow = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 nextArrow = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                navExploreSelected = Icons.Rounded.Explore,
-                navExploreUnselected = Icons.Outlined.Explore,
                 lightMode = Icons.Rounded.LightMode,
                 darkMode = Icons.Rounded.DarkMode
             )
@@ -295,8 +288,6 @@ data class AppIconPack(
                 tune = Icons.Outlined.Tune,
                 prevArrow = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
                 nextArrow = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                navExploreSelected = Icons.Rounded.Explore,
-                navExploreUnselected = Icons.Outlined.Explore,
                 lightMode = Icons.Outlined.LightMode,
                 darkMode = Icons.Outlined.DarkMode
             )
@@ -338,8 +329,6 @@ data class AppIconPack(
                 tune = Icons.Sharp.Tune,
                 prevArrow = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
                 nextArrow = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                navExploreSelected = Icons.Sharp.Explore,
-                navExploreUnselected = Icons.Outlined.Explore,
                 lightMode = Icons.Sharp.LightMode,
                 darkMode = Icons.Sharp.DarkMode
             )
@@ -381,8 +370,6 @@ data class AppIconPack(
                 tune = Icons.Outlined.Tune,
                 prevArrow = Icons.AutoMirrored.Outlined.KeyboardArrowLeft,
                 nextArrow = Icons.AutoMirrored.Outlined.KeyboardArrowRight,
-                navExploreSelected = Icons.Rounded.Explore,
-                navExploreUnselected = Icons.Outlined.Explore,
                 lightMode = Icons.Outlined.LightMode,
                 darkMode = Icons.Outlined.DarkMode
             )

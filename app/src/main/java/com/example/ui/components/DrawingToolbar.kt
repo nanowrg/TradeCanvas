@@ -45,7 +45,6 @@ import androidx.compose.material.icons.automirrored.rounded.TrendingDown
 import androidx.compose.material.icons.automirrored.rounded.TrendingFlat
 import androidx.compose.material.icons.automirrored.rounded.TrendingUp
 import androidx.compose.material.icons.automirrored.rounded.Undo
-import androidx.compose.material.icons.automirrored.rounded.ViewSidebar
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AddAlert
 import androidx.compose.material.icons.rounded.AreaChart
@@ -844,11 +843,9 @@ fun ChartDrawingToolbarOverlay(
     drawingStrokeWidth: Float = 2.5f,
     directDrawMode: Boolean = false,
     angleSnapEnabled: Boolean = false,
-    showFloatingRail: Boolean = true,
     onCycleStrokeWidth: () -> Unit = {},
     onToggleDirectDrawMode: () -> Unit = {},
     onToggleAngleSnap: () -> Unit = {},
-    onToggleFloatingRail: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -1135,25 +1132,6 @@ fun ChartDrawingToolbarOverlay(
                                 Icons.Rounded.MyLocation,
                                 contentDescription = strings.crosshairMagnetLabel,
                                 tint = if (magnetEnabled) palette.accent else palette.textSecondary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                        }
-
-                        // Floating Favorites Rail visibility toggle
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .testTag("draw_rail_toggle")
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(if (showFloatingRail) palette.accentDim else palette.card)
-                                .border(1.dp, if (showFloatingRail) palette.accent else palette.border, RoundedCornerShape(6.dp))
-                                .clickable { onToggleFloatingRail() }
-                                .padding(horizontal = 7.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                Icons.AutoMirrored.Rounded.ViewSidebar,
-                                contentDescription = strings.drawFloatingRailToggle,
-                                tint = if (showFloatingRail) palette.accent else palette.textSecondary,
                                 modifier = Modifier.size(14.dp)
                             )
                         }

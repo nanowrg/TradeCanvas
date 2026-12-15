@@ -3354,7 +3354,7 @@ fun MultiPaneChartCanvas(
         }
         val topLeftHudClearanceDp = with(density) { topLeftHudHeightPx.toDp() }
 
-        // BottomEnd Quick Pro Controls inside plot matching mockup: [+] [Auto] [Ruler / Jump-to-Latest] + Contextual Scale Menu
+        // BottomEnd Quick Pro Controls inside plot: [Auto] [Ruler / Jump-to-Latest] + Contextual Scale Menu
         if (!isCapturingSnapshot) {
             val activeVpUi = viewportSnapshotState?.value ?: viewport
             Box(
@@ -3367,41 +3367,7 @@ fun MultiPaneChartCanvas(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        // 1. Circular '+' quick alert button
-                        Surface(
-                            color = palette.card.copy(alpha = 0.92f),
-                            shape = CircleShape,
-                            modifier = Modifier
-                                .size(34.dp)
-                                .clip(CircleShape)
-                                .border(1.dp, palette.border.copy(alpha = 0.85f), CircleShape)
-                                .clickable(enabled = renderCandles.isNotEmpty()) {
-                                    val closePrice = renderCandles.lastOrNull()?.close ?: return@clickable
-                                    quickAlertDraft = QuickAlertDraft(
-                                        isIndicator = false,
-                                        targetPrice = closePrice,
-                                        priceCondition = "PRICE_ABOVE",
-                                        scriptId = "",
-                                        plotTitle = "",
-                                        isOverlayIndicator = false,
-                                        indCondition = "CROSS_ABOVE",
-                                        indThreshold = null,
-                                        isRsiLike = false
-                                    )
-                                }
-                                .testTag("chart_quick_plus_button")
-                        ) {
-                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Add,
-                                    contentDescription = strings.quickPlusAlertDesc,
-                                    tint = palette.textPrimary,
-                                    modifier = Modifier.size(17.dp)
-                                )
-                            }
-                        }
-
-                        // 2. Small compact 'A' auto-scale button (tap toggles AutoFit, long-press opens price scale menu)
+                        // 1. Small compact 'A' auto-scale button (tap toggles AutoFit, long-press opens price scale menu)
                         val autoSelected = viewportAutoFitUi
                         val scaleBadgeSuffix = buildString {
                             if (activeVpUi.scaleMode == PriceScaleMode.LOG) append("·L")

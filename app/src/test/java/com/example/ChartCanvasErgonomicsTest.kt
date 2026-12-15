@@ -105,7 +105,6 @@ class ChartCanvasErgonomicsTest {
                                     activeIndicatorCount = 2,
                                     isIndicatorsDrawerOpen = false,
                                     onToggleIndicators = {},
-                                    onOpenMenu = {},
                                     canUndoDrawing = false,
                                     canRedoDrawing = false,
                                     onUndoDrawing = {},
