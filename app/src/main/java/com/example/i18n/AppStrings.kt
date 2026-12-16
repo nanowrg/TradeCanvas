@@ -574,6 +574,14 @@ sealed interface AppStrings {
     val drawPosStatSide: String
     val drawPosStatQty: String
     val drawPosStatTargets: String
+    val drawPosColorsLabel: String
+    val drawPosColorProfit: String
+    val drawPosColorLoss: String
+    val drawPosColorEntry: String
+    val drawPosColorClassicPreset: String
+    val drawPosColorThemePreset: String
+    val drawPosColorSetDefaultBtn: String
+    val drawPosColorDefaultSavedMsg: String
     val pineSnippetsLabel: String
     val pineValidateBtn: String
     val pineValidateOkMsg: String
@@ -1346,6 +1354,14 @@ object SpanishStrings : AppStrings {
     override val drawPosStatSide = "Lado / Estado"
     override val drawPosStatQty = "Cant. / $"
     override val drawPosStatTargets = "TP / SL"
+    override val drawPosColorsLabel = "Colores Long / Short (indep. del tema)"
+    override val drawPosColorProfit = "Ganancia (TP)"
+    override val drawPosColorLoss = "Pérdida (SL)"
+    override val drawPosColorEntry = "Entrada"
+    override val drawPosColorClassicPreset = "Clásico"
+    override val drawPosColorThemePreset = "Tema"
+    override val drawPosColorSetDefaultBtn = "Usar por defecto"
+    override val drawPosColorDefaultSavedMsg = "Colores Long / Short guardados por defecto"
     override val pineSnippetsLabel = "Plantillas Pine v6"
     override val pineValidateBtn = "Validar"
     override val pineValidateOkMsg = "Sintaxis Pine v6 válida (0 errores)"
@@ -2111,6 +2127,14 @@ object EnglishStrings : AppStrings {
     override val drawPosStatSide = "Side / Status"
     override val drawPosStatQty = "Qty / $"
     override val drawPosStatTargets = "TP / SL"
+    override val drawPosColorsLabel = "Long / Short colors (theme-independent)"
+    override val drawPosColorProfit = "Profit (TP)"
+    override val drawPosColorLoss = "Loss (SL)"
+    override val drawPosColorEntry = "Entry"
+    override val drawPosColorClassicPreset = "Classic"
+    override val drawPosColorThemePreset = "Theme"
+    override val drawPosColorSetDefaultBtn = "Set default"
+    override val drawPosColorDefaultSavedMsg = "Long / Short colors saved as default"
     override val pineSnippetsLabel = "Pine v6 Snippets"
     override val pineValidateBtn = "Validate"
     override val pineValidateOkMsg = "Valid Pine v6 syntax (0 errors)"

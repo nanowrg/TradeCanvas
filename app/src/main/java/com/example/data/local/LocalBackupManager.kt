@@ -90,7 +90,10 @@ object LocalBackupManager {
             "autoSaveIntervalMinutes" to prefs.autoSaveIntervalMinutes,
             "floatingRailHorizontal" to prefs.floatingRailHorizontal,
             "floatingRailOffsetX" to prefs.floatingRailOffsetX,
-            "floatingRailOffsetY" to prefs.floatingRailOffsetY
+            "floatingRailOffsetY" to prefs.floatingRailOffsetY,
+            "posProfitColorHex" to prefs.posProfitColorHex,
+            "posLossColorHex" to prefs.posLossColorHex,
+            "posEntryColorHex" to prefs.posEntryColorHex
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -291,7 +294,10 @@ object LocalBackupManager {
                     },
                     floatingRailHorizontal = pObj.optBoolean("floatingRailHorizontal", fallbackPrefs.floatingRailHorizontal),
                     floatingRailOffsetX = pObj.optInt("floatingRailOffsetX", fallbackPrefs.floatingRailOffsetX),
-                    floatingRailOffsetY = pObj.optInt("floatingRailOffsetY", fallbackPrefs.floatingRailOffsetY)
+                    floatingRailOffsetY = pObj.optInt("floatingRailOffsetY", fallbackPrefs.floatingRailOffsetY),
+                    posProfitColorHex = pObj.optLong("posProfitColorHex", fallbackPrefs.posProfitColorHex),
+                    posLossColorHex = pObj.optLong("posLossColorHex", fallbackPrefs.posLossColorHex),
+                    posEntryColorHex = pObj.optLong("posEntryColorHex", fallbackPrefs.posEntryColorHex)
                 )
             } else fallbackPrefs
 

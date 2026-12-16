@@ -899,12 +899,15 @@ private fun DrawScope.renderSingleDrawing(
             val ySl = priceToY(slPrice)
             val yTp = priceToY(tpPrice)
             val boxW = right - left
+            val profitCol = styleConfig.posProfitColorHex?.let { Color(it) } ?: bullColor
+            val lossCol = styleConfig.posLossColorHex?.let { Color(it) } ?: bearColor
+            val entryCol = styleConfig.posEntryColorHex?.let { Color(it) } ?: accentColor
 
-            drawRect(color = bullColor.copy(alpha = fillAlpha.coerceAtLeast(0.10f)), topLeft = Offset(left, min(yEntry, yTp)), size = Size(boxW, abs(yTp - yEntry)))
-            drawRect(color = bearColor.copy(alpha = fillAlpha.coerceAtLeast(0.10f)), topLeft = Offset(left, min(yEntry, ySl)), size = Size(boxW, abs(ySl - yEntry)))
-            drawLine(color = bullColor.copy(alpha = 0.85f), start = Offset(left, yTp), end = Offset(right, yTp), strokeWidth = 1.4f, pathEffect = DRAW_MID_DASH_EFFECT)
-            drawLine(color = bearColor.copy(alpha = 0.85f), start = Offset(left, ySl), end = Offset(right, ySl), strokeWidth = 1.4f, pathEffect = DRAW_MID_DASH_EFFECT)
-            drawLine(color = accentColor, start = Offset(left, yEntry), end = Offset(right, yEntry), strokeWidth = 1.8f)
+            drawRect(color = profitCol.copy(alpha = fillAlpha.coerceAtLeast(0.10f)), topLeft = Offset(left, min(yEntry, yTp)), size = Size(boxW, abs(yTp - yEntry)))
+            drawRect(color = lossCol.copy(alpha = fillAlpha.coerceAtLeast(0.10f)), topLeft = Offset(left, min(yEntry, ySl)), size = Size(boxW, abs(ySl - yEntry)))
+            drawLine(color = profitCol.copy(alpha = 0.85f), start = Offset(left, yTp), end = Offset(right, yTp), strokeWidth = 1.4f, pathEffect = DRAW_MID_DASH_EFFECT)
+            drawLine(color = lossCol.copy(alpha = 0.85f), start = Offset(left, ySl), end = Offset(right, ySl), strokeWidth = 1.4f, pathEffect = DRAW_MID_DASH_EFFECT)
+            drawLine(color = entryCol, start = Offset(left, yEntry), end = Offset(right, yEntry), strokeWidth = 1.8f)
 
             if (styleConfig.showLabels) {
                 val pillParts = ArrayList<String>(4)
@@ -933,10 +936,10 @@ private fun DrawScope.renderSingleDrawing(
                         pillParts.joinToString(" · ")
                     }
                     val pillBg = when {
-                        styleConfig.showPosSideOutcome && outcome == PositionOutcome.TP_HIT -> bullColor
-                        styleConfig.showPosSideOutcome && outcome == PositionOutcome.SL_HIT -> bearColor
-                        isLong -> bullColor
-                        else -> bearColor
+                        styleConfig.showPosSideOutcome && outcome == PositionOutcome.TP_HIT -> profitCol
+                        styleConfig.showPosSideOutcome && outcome == PositionOutcome.SL_HIT -> lossCol
+                        isLong -> profitCol
+                        else -> lossCol
                     }
                     val onPillBg = if (pillBg.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
                     val measured = measureCached(renderCache, textMeasurer, rrTxt, baseTextStyle, onPillBg, 9f, bold = true)
@@ -953,12 +956,12 @@ private fun DrawScope.renderSingleDrawing(
                     val rewardStr = if (styleConfig.showPosQty && riskMetrics.rewardUsd >= 1.0) " · +$${riskMetrics.rewardUsd.roundToInt()}" else ""
                     val riskStr = if (styleConfig.showPosQty && riskMetrics.riskUsd >= 1.0) " · -$${riskMetrics.riskUsd.roundToInt()}" else ""
                     val tpTxt = "TP ${PineTechnicalLib.formatPrice(tpPrice, minTick)} (+${"%.2f".format(Locale.US, riskMetrics.tpPct)}%)$rewardStr"
-                    val tpM = measureCached(renderCache, textMeasurer, tpTxt, baseTextStyle, bullColor, 8f, bold = false)
+                    val tpM = measureCached(renderCache, textMeasurer, tpTxt, baseTextStyle, profitCol, 8f, bold = false)
                     val tpLabelY = if (yTp < yEntry) yTp + 2f else yTp - tpM.size.height - 2f
                     drawText(tpM, topLeft = Offset(left + 4f, tpLabelY))
 
                     val slTxt = "SL ${PineTechnicalLib.formatPrice(slPrice, minTick)} (-${"%.2f".format(Locale.US, riskMetrics.slPct)}%)$riskStr"
-                    val slM = measureCached(renderCache, textMeasurer, slTxt, baseTextStyle, bearColor, 8f, bold = false)
+                    val slM = measureCached(renderCache, textMeasurer, slTxt, baseTextStyle, lossCol, 8f, bold = false)
                     val slLabelY = if (ySl > yEntry) ySl - slM.size.height - 2f else ySl + 2f
                     drawText(slM, topLeft = Offset(left + 4f, slLabelY))
                 }
@@ -1442,7 +1445,6 @@ private fun DrawScope.renderSingleDrawing(
             return
         }
 
-        drawSelectionHandle(Offset(x1, y1), handleFill, surfaceColor)
         if (tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION) {
             val isLong = tool == DrawingToolType.LONG_POSITION
             val (slPrice, tpPrice) = DrawingMath.computeLongShortTargets(isLong, price1, price2, price3, minTick)
@@ -1451,28 +1453,35 @@ private fun DrawScope.renderSingleDrawing(
             val handleX2 = if (x2 >= x1) right else left
             val yTp = priceToY(tpPrice)
             val ySl = priceToY(slPrice)
-            drawSelectionHandle(Offset(handleX2, yTp), if (isLocked) warningColor else bullColor, surfaceColor)
-            drawSelectionHandle(Offset(handleX2, ySl), if (isLocked) warningColor else bearColor, surfaceColor)
-        } else if (tool.supportsOffsetParallelChannel) {
-            val deltaPrice = DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
-            val y1b = priceToY(price1 + deltaPrice)
-            drawSelectionHandle(Offset(x2, y2), handleFill, surfaceColor)
-            drawSelectionHandle(Offset(x1, y1b), if (isLocked) warningColor else color, surfaceColor)
-        } else if (tool.isPitchforkTool || tool == DrawingToolType.DISJOINT_CHANNEL) {
-            val useFreeTime3 = timeMs3 > 0L && price3 != 0.0
-            val p3Price = if (useFreeTime3) price3 else price1 + DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
-            val x3 = freeX3 ?: x2
-            val y3 = priceToY(p3Price)
-            drawSelectionHandle(Offset(x2, y2), handleFill, surfaceColor)
-            drawSelectionHandle(Offset(x3, y3), if (isLocked) warningColor else color, surfaceColor)
-        } else if (tool.supportsFreeTimeThirdAnchor) {
-            val p3Actual = if (price3 != 0.0) price3 else (price1 + price2) * 0.5
-            val y3 = priceToY(p3Actual)
-            val p3X = freeX3 ?: ((x1 + x2) * 0.5f)
-            drawSelectionHandle(Offset(x2, y2), handleFill, surfaceColor)
-            drawSelectionHandle(Offset(p3X, y3), if (isLocked) warningColor else color, surfaceColor)
-        } else if (!tool.isSinglePoint) {
-            drawSelectionHandle(Offset(x2, y2), handleFill, surfaceColor)
+            val entryHandleFill = if (isLocked) warningColor else (styleConfig.posEntryColorHex?.let { Color(it) } ?: accentColor)
+            val tpHandleFill = if (isLocked) warningColor else (styleConfig.posProfitColorHex?.let { Color(it) } ?: bullColor)
+            val slHandleFill = if (isLocked) warningColor else (styleConfig.posLossColorHex?.let { Color(it) } ?: bearColor)
+            drawSelectionHandle(Offset(x1, y1), entryHandleFill, surfaceColor)
+            drawSelectionHandle(Offset(handleX2, yTp), tpHandleFill, surfaceColor)
+            drawSelectionHandle(Offset(handleX2, ySl), slHandleFill, surfaceColor)
+        } else {
+            drawSelectionHandle(Offset(x1, y1), handleFill, surfaceColor)
+            if (tool.supportsOffsetParallelChannel) {
+                val deltaPrice = DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
+                val y1b = priceToY(price1 + deltaPrice)
+                drawSelectionHandle(Offset(x2, y2), handleFill, surfaceColor)
+                drawSelectionHandle(Offset(x1, y1b), if (isLocked) warningColor else color, surfaceColor)
+            } else if (tool.isPitchforkTool || tool == DrawingToolType.DISJOINT_CHANNEL) {
+                val useFreeTime3 = timeMs3 > 0L && price3 != 0.0
+                val p3Price = if (useFreeTime3) price3 else price1 + DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
+                val x3 = freeX3 ?: x2
+                val y3 = priceToY(p3Price)
+                drawSelectionHandle(Offset(x2, y2), handleFill, surfaceColor)
+                drawSelectionHandle(Offset(x3, y3), if (isLocked) warningColor else color, surfaceColor)
+            } else if (tool.supportsFreeTimeThirdAnchor) {
+                val p3Actual = if (price3 != 0.0) price3 else (price1 + price2) * 0.5
+                val y3 = priceToY(p3Actual)
+                val p3X = freeX3 ?: ((x1 + x2) * 0.5f)
+                drawSelectionHandle(Offset(x2, y2), handleFill, surfaceColor)
+                drawSelectionHandle(Offset(p3X, y3), if (isLocked) warningColor else color, surfaceColor)
+            } else if (!tool.isSinglePoint) {
+                drawSelectionHandle(Offset(x2, y2), handleFill, surfaceColor)
+            }
         }
     }
 }

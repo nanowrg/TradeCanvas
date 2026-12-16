@@ -45,9 +45,12 @@ import com.example.i18n.stringsFor
 import com.example.model.Candle
 import com.example.model.Timeframe
 import com.example.service.BackgroundAlertEvaluator
+import com.example.data.local.AppPrefs
 import com.example.data.local.ChartDrawingEntity
+import com.example.data.local.LocalBackupManager
 import com.example.ui.chart.ChartGeometry
 import com.example.ui.chart.ChartViewportState
+import com.example.ui.chart.DrawingColors
 import com.example.ui.chart.DrawingMath
 import com.example.ui.chart.DrawingStyleConfig
 import com.example.ui.chart.DrawingToolType
@@ -58,6 +61,7 @@ import com.example.ui.components.ColorSwatchesWithManualPicker
 import com.example.ui.components.DrawingCoordinatesDialog
 import com.example.ui.components.DrawingPlacementBanner
 import com.example.ui.components.DrawingQuickEditBar
+import com.example.ui.components.DrawingTemplatesDialog
 import com.example.ui.components.FloatingFavoriteDrawingRail
 import com.example.ui.components.WatchlistSheet
 import com.example.ui.theme.DegenPalette
@@ -69,6 +73,7 @@ import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -904,4 +909,207 @@ class TerminalAuditImprovementsTest {
         composeRule.onNodeWithTag("rail_hide_all_toggle").assertDoesNotExist()
         composeRule.onNodeWithTag("rail_trash_btn").assertDoesNotExist()
     }
+
+    @Test
+    fun longShortPositionColorsAreThemeIndependentAcrossStyleQuickEditCoordsAndTemplates() {
+        // 1. Style JSON roundtrip + withPositionColorsFromPrefs + backup persistence
+        val styled = DrawingStyleConfig(
+            posProfitColorHex = 0xFF00E676L,
+            posLossColorHex = 0xFFFF3B69L,
+            posEntryColorHex = 0xFF2962FFL
+        )
+        val parsedStyle = DrawingStyleConfig.fromJson(styled.toJson())
+        assertEquals(0xFF00E676L, parsedStyle.posProfitColorHex)
+        assertEquals(0xFFFF3B69L, parsedStyle.posLossColorHex)
+        assertEquals(0xFF2962FFL, parsedStyle.posEntryColorHex)
+
+        val inherited = DrawingStyleConfig().withPositionColorsFromPrefs(
+            profitHex = 0xFF22D3EEL,
+            lossHex = 0xFFF59E0BL,
+            entryHex = 0xFFA855F7L
+        )
+        assertEquals(0xFF22D3EEL, inherited.posProfitColorHex)
+        assertEquals(0xFFF59E0BL, inherited.posLossColorHex)
+        assertEquals(0xFFA855F7L, inherited.posEntryColorHex)
+
+        val backupJson = LocalBackupManager.exportToJson(
+            prefs = AppPrefs(
+                themePresetId = "MONOCHROME",
+                posProfitColorHex = 0xFF00E676L,
+                posLossColorHex = 0xFFFF3B69L,
+                posEntryColorHex = 0xFF2962FFL
+            ),
+            pineScripts = emptyList(),
+            watchlist = emptyList(),
+            customProviders = emptyList(),
+            alertRules = emptyList(),
+            drawings = emptyList()
+        )
+        val restored = LocalBackupManager.parseBackupJson(backupJson, AppPrefs())
+        assertTrue(restored != null)
+        assertEquals(0xFF00E676L, restored!!.prefs.posProfitColorHex)
+        assertEquals(0xFFFF3B69L, restored.prefs.posLossColorHex)
+        assertEquals(0xFF2962FFL, restored.prefs.posEntryColorHex)
+
+        // 2. UI flow under Monochrome theme for SHORT_POSITION & LONG_POSITION
+        val base = 1_700_000_000_000L
+        val candles = (0 until 20).map { i ->
+            Candle(base + i * Timeframe.M15.ms, 100.0 + i, 102.0 + i, 98.0 + i, 101.0 + i, 10.0, true)
+        }
+        var shortEntity by mutableStateOf(
+            ChartDrawingEntity(
+                id = "short_color_1",
+                exchange = "BINANCE",
+                symbol = "BTCUSDT",
+                toolType = DrawingToolType.SHORT_POSITION.name,
+                timeMs1 = candles[4].openTimeMs,
+                price1 = 110.0,
+                timeMs2 = candles[14].openTimeMs,
+                price2 = 95.0,
+                price3 = 116.0,
+                colorHex = 0xFFF4F4F6L,
+                strokeWidth = 2f,
+                lineStyle = "SOLID",
+                labelText = "",
+                createdAtMs = 1L
+            )
+        )
+        var showCoordsDialog by mutableStateOf(false)
+        var showTemplatesDialog by mutableStateOf(false)
+        var savedDefaults by mutableStateOf<Triple<Long, Long, Long>?>(null)
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            CompositionLocalProvider(LocalStrings provides stringsFor(AppLanguage.ES)) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    DrawingQuickEditBar(
+                                        drawing = shortEntity,
+                                        minTick = 0.5,
+                                        onChangeColor = {},
+                                        onCycleLineStyle = {},
+                                        onCycleStrokeWidth = {},
+                                        onEditLabel = {},
+                                        onEditCoords = { showCoordsDialog = true },
+                                        onToggleLock = {},
+                                        onDuplicate = {},
+                                        onDelete = {},
+                                        onDismissSelection = {},
+                                        onOpenTemplates = { showTemplatesDialog = true },
+                                        onUpdateStyleConfig = { next ->
+                                            shortEntity = shortEntity.copy(styleConfigJson = next.toJson())
+                                        },
+                                        onSaveDefaultPosColors = { p, l, e ->
+                                            savedDefaults = Triple(p, l, e)
+                                        }
+                                    )
+                                    if (showCoordsDialog) {
+                                        DrawingCoordinatesDialog(
+                                            drawing = shortEntity,
+                                            minTick = 0.5,
+                                            candles = candles,
+                                            timeframeMs = Timeframe.M15.ms,
+                                            maxZOrder = 1,
+                                            onConfirmFull = { _, t1, p1, t2, p2, t3, p3, z, _, stCfg ->
+                                                shortEntity = shortEntity.copy(
+                                                    timeMs1 = t1,
+                                                    price1 = p1,
+                                                    timeMs2 = t2,
+                                                    price2 = p2,
+                                                    timeMs3 = t3,
+                                                    price3 = p3,
+                                                    zOrder = z,
+                                                    styleConfigJson = stCfg.toJson()
+                                                )
+                                                showCoordsDialog = false
+                                            },
+                                            onDismiss = { showCoordsDialog = false }
+                                        )
+                                    }
+                                    if (showTemplatesDialog) {
+                                        DrawingTemplatesDialog(
+                                            drawing = shortEntity,
+                                            onApplyStyleConfig = { next ->
+                                                shortEntity = shortEntity.copy(styleConfigJson = next.toJson())
+                                            },
+                                            onApplyTemplate = {},
+                                            onSaveTemplate = {},
+                                            onDeleteTemplate = {},
+                                            onDismiss = { showTemplatesDialog = false },
+                                            onSaveDefaultPosColors = { p, l, e ->
+                                                savedDefaults = Triple(p, l, e)
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // 1-tap Classic preset applies green/red/blue regardless of Monochrome theme
+        composeRule.onNodeWithTag("quick_edit_pos_color_preset_classic").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        var cfg = DrawingStyleConfig.fromJson(shortEntity.styleConfigJson)
+        assertEquals(DrawingColors.CLASSIC_POS_PROFIT_HEX, cfg.posProfitColorHex)
+        assertEquals(DrawingColors.CLASSIC_POS_LOSS_HEX, cfg.posLossColorHex)
+        assertEquals(DrawingColors.CLASSIC_POS_ENTRY_HEX, cfg.posEntryColorHex)
+
+        // Pick a custom swatch for Loss (SL) and manual HEX for Entry
+        composeRule.onNodeWithTag("quick_edit_pos_color_target_loss").performScrollTo().performClick()
+        composeRule.onNodeWithTag("quick_edit_pos_color_swatch_6").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        cfg = DrawingStyleConfig.fromJson(shortEntity.styleConfigJson)
+        assertEquals(DrawingColors.palette[6], cfg.posLossColorHex)
+        assertEquals(DrawingColors.CLASSIC_POS_PROFIT_HEX, cfg.posProfitColorHex)
+
+        composeRule.onNodeWithTag("quick_edit_pos_color_target_entry").performScrollTo().performClick()
+        composeRule.onNodeWithTag("quick_edit_pos_color_manual_toggle").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_edit_pos_color_manual_hex_input").performTextReplacement("#00BCD4")
+        composeRule.waitForIdle()
+        cfg = DrawingStyleConfig.fromJson(shortEntity.styleConfigJson)
+        assertEquals(0xFF00BCD4L, cfg.posEntryColorHex)
+
+        // Save as default for future Long/Short drawings
+        composeRule.onNodeWithTag("quick_edit_pos_color_save_default").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals(
+            Triple(DrawingColors.CLASSIC_POS_PROFIT_HEX, DrawingColors.palette[6], 0xFF00BCD4L),
+            savedDefaults
+        )
+
+        // Reset to theme clears overrides
+        composeRule.onNodeWithTag("quick_edit_pos_color_preset_theme").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        cfg = DrawingStyleConfig.fromJson(shortEntity.styleConfigJson)
+        assertNull(cfg.posProfitColorHex)
+        assertNull(cfg.posLossColorHex)
+        assertNull(cfg.posEntryColorHex)
+
+        // Coords dialog also edits position colors
+        composeRule.onNodeWithTag("quick_edit_coords_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("coords_scroll_container").performScrollToNode(hasTestTag("coords_pos_color_preset_classic"))
+        composeRule.onNodeWithTag("coords_pos_color_preset_classic").performScrollTo().performClick()
+        composeRule.onNodeWithTag("coords_save_btn").performClick()
+        composeRule.waitForIdle()
+        cfg = DrawingStyleConfig.fromJson(shortEntity.styleConfigJson)
+        assertEquals(DrawingColors.CLASSIC_POS_PROFIT_HEX, cfg.posProfitColorHex)
+
+        // Templates dialog also allows resetting/customizing position colors
+        composeRule.onNodeWithTag("quick_edit_templates_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("drawing_templates_list").performScrollToNode(hasTestTag("tpl_pos_color_preset_theme"))
+        composeRule.onNodeWithTag("tpl_pos_color_preset_theme").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        cfg = DrawingStyleConfig.fromJson(shortEntity.styleConfigJson)
+        assertNull(cfg.posProfitColorHex)
+    }
 }
+

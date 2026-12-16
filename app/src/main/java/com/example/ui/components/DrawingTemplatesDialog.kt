@@ -80,7 +80,8 @@ fun DrawingTemplatesDialog(
     onApplyTemplate: (DrawingTemplate) -> Unit,
     onSaveTemplate: (name: String) -> Unit,
     onDeleteTemplate: (id: String) -> Unit,
-    onDismiss: () -> Unit
+    onDismiss: () -> Unit,
+    onSaveDefaultPosColors: ((profitHex: Long, lossHex: Long, entryHex: Long) -> Unit)? = null
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -347,6 +348,41 @@ fun DrawingTemplatesDialog(
                                         modifier = Modifier.testTag("tpl_pos_stat_targets")
                                     )
                                 }
+                            }
+                        }
+
+                        item(key = "tpl_pos_colors") {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = strings.drawPosColorsLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                PositionColorsEditor(
+                                    profitColorHex = styleConfig.posProfitColorHex,
+                                    lossColorHex = styleConfig.posLossColorHex,
+                                    entryColorHex = styleConfig.posEntryColorHex,
+                                    testTagPrefix = "tpl_pos_color",
+                                    onColorsChanged = { p, l, e ->
+                                        updateStyle(
+                                            styleConfig.copy(
+                                                posProfitColorHex = p,
+                                                posLossColorHex = l,
+                                                posEntryColorHex = e
+                                            )
+                                        )
+                                    },
+                                    onSaveAsDefault = onSaveDefaultPosColors
+                                )
                             }
                         }
                     }

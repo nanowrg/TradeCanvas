@@ -332,7 +332,10 @@ data class DrawingStyleConfig(
     val showPosRatio: Boolean = true,
     val showPosSideOutcome: Boolean = true,
     val showPosQty: Boolean = true,
-    val showPosTargets: Boolean = true
+    val showPosTargets: Boolean = true,
+    val posProfitColorHex: Long? = null,
+    val posLossColorHex: Long? = null,
+    val posEntryColorHex: Long? = null
 ) {
     fun effectiveFibLevels(isExtension: Boolean = false): List<Double> {
         if (customFibLevels.isNotEmpty()) return customFibLevels
@@ -343,6 +346,13 @@ data class DrawingStyleConfig(
     val isPositionRatioOnly: Boolean
         get() = showLabels && showPosRatio && !showPosSideOutcome && !showPosQty && !showPosTargets
 
+    fun withPositionColorsFromPrefs(profitHex: Long, lossHex: Long, entryHex: Long): DrawingStyleConfig =
+        copy(
+            posProfitColorHex = posProfitColorHex ?: profitHex.takeIf { it > 0L },
+            posLossColorHex = posLossColorHex ?: lossHex.takeIf { it > 0L },
+            posEntryColorHex = posEntryColorHex ?: entryHex.takeIf { it > 0L }
+        )
+
     fun toJson(): String {
         val alphaStr = String.format(Locale.US, "%.2f", fillAlpha.coerceIn(0f, 0.85f))
         val safePreset = fibPresetId.replace("\"", "").ifBlank { "STANDARD" }
@@ -351,7 +361,10 @@ data class DrawingStyleConfig(
         val safeRisk = riskPercent.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(0.01, 100.0) ?: 1.0
         val acctStr = String.format(Locale.US, "%.2f", safeAcct)
         val riskStr = String.format(Locale.US, "%.2f", safeRisk)
-        return "{\"fillAlpha\":$alphaStr,\"extendLeft\":$extendLeft,\"extendRight\":$extendRight,\"showMidline\":$showMidline,\"showLabels\":$showLabels,\"fibPresetId\":\"$safePreset\",\"customFibLevels\":[$levelsStr],\"isHidden\":$isHidden,\"accountSize\":$acctStr,\"riskPercent\":$riskStr,\"showPosRatio\":$showPosRatio,\"showPosSideOutcome\":$showPosSideOutcome,\"showPosQty\":$showPosQty,\"showPosTargets\":$showPosTargets}"
+        val profitJson = posProfitColorHex?.takeIf { it > 0L }?.let { ",\"posProfitColorHex\":$it" }.orEmpty()
+        val lossJson = posLossColorHex?.takeIf { it > 0L }?.let { ",\"posLossColorHex\":$it" }.orEmpty()
+        val entryJson = posEntryColorHex?.takeIf { it > 0L }?.let { ",\"posEntryColorHex\":$it" }.orEmpty()
+        return "{\"fillAlpha\":$alphaStr,\"extendLeft\":$extendLeft,\"extendRight\":$extendRight,\"showMidline\":$showMidline,\"showLabels\":$showLabels,\"fibPresetId\":\"$safePreset\",\"customFibLevels\":[$levelsStr],\"isHidden\":$isHidden,\"accountSize\":$acctStr,\"riskPercent\":$riskStr,\"showPosRatio\":$showPosRatio,\"showPosSideOutcome\":$showPosSideOutcome,\"showPosQty\":$showPosQty,\"showPosTargets\":$showPosTargets$profitJson$lossJson$entryJson}"
     }
 
     companion object {
@@ -369,6 +382,9 @@ data class DrawingStyleConfig(
         private val showPosSideOutcomeRx = Regex("\"showPosSideOutcome\"\\s*:\\s*(true|false)")
         private val showPosQtyRx = Regex("\"showPosQty\"\\s*:\\s*(true|false)")
         private val showPosTargetsRx = Regex("\"showPosTargets\"\\s*:\\s*(true|false)")
+        private val posProfitColorRx = Regex("\"posProfitColorHex\"\\s*:\\s*(\\d+)")
+        private val posLossColorRx = Regex("\"posLossColorHex\"\\s*:\\s*(\\d+)")
+        private val posEntryColorRx = Regex("\"posEntryColorHex\"\\s*:\\s*(\\d+)")
 
         fun fromJson(raw: String): DrawingStyleConfig {
             if (raw.isBlank() || raw == "{}") return DrawingStyleConfig()
@@ -387,6 +403,9 @@ data class DrawingStyleConfig(
             val showPosSideOutcome = showPosSideOutcomeRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
             val showPosQty = showPosQtyRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
             val showPosTargets = showPosTargetsRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
+            val posProfitColorHex = posProfitColorRx.find(raw)?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
+            val posLossColorHex = posLossColorRx.find(raw)?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
+            val posEntryColorHex = posEntryColorRx.find(raw)?.groupValues?.getOrNull(1)?.toLongOrNull()?.takeIf { it > 0L }
             val customFibLevels = customFibRx.find(raw)?.groupValues?.getOrNull(1)
                 ?.split(',')
                 ?.mapNotNull { it.trim().toDoubleOrNull()?.takeIf { d -> d.isFinite() } }
@@ -407,7 +426,10 @@ data class DrawingStyleConfig(
                 showPosRatio = showPosRatio,
                 showPosSideOutcome = showPosSideOutcome,
                 showPosQty = showPosQty,
-                showPosTargets = showPosTargets
+                showPosTargets = showPosTargets,
+                posProfitColorHex = posProfitColorHex,
+                posLossColorHex = posLossColorHex,
+                posEntryColorHex = posEntryColorHex
             )
         }
     }
@@ -735,10 +757,17 @@ data class ChartAppearanceConfig(
     val accentColorHex: Long = 0xFFF4F4F6L,
     val textPrimaryHex: Long = 0xFFF4F4F6L,
     val textSecondaryHex: Long = 0xFFB4B6C2L,
-    val magnetMode: MagnetMode = if (crosshairMagnet) MagnetMode.STRONG else MagnetMode.OFF
+    val magnetMode: MagnetMode = if (crosshairMagnet) MagnetMode.STRONG else MagnetMode.OFF,
+    val posProfitColorHex: Long = 0L,
+    val posLossColorHex: Long = 0L,
+    val posEntryColorHex: Long = 0L
 )
 
 object DrawingColors {
+    const val CLASSIC_POS_PROFIT_HEX: Long = 0xFF00E676L
+    const val CLASSIC_POS_LOSS_HEX: Long = 0xFFFF3B69L
+    const val CLASSIC_POS_ENTRY_HEX: Long = 0xFF2962FFL
+
     val palette: List<Long> = listOf(
         0xFFF4F4F6L, // Monochrome Pearl
         0xFF7D818EL, // Monochrome Slate

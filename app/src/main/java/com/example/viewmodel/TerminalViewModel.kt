@@ -2215,6 +2215,16 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
         val nextZOrder = (existingDrawings.maxOfOrNull { it.zOrder } ?: 0) + 1
 
+        val effectiveStyleConfig = if (anchor.toolType == DrawingToolType.LONG_POSITION || anchor.toolType == DrawingToolType.SHORT_POSITION) {
+            anchor.styleConfig.withPositionColorsFromPrefs(
+                state.prefs.posProfitColorHex,
+                state.prefs.posLossColorHex,
+                state.prefs.posEntryColorHex
+            )
+        } else {
+            anchor.styleConfig
+        }
+
         val entity = ChartDrawingEntity(
             id = UUID.randomUUID().toString(),
             exchange = targetProviderId,
@@ -2233,7 +2243,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             isLocked = false,
             timeMs3 = finalT3,
             pointsJson = pointsJson,
-            styleConfigJson = anchor.styleConfig.toJson(),
+            styleConfigJson = effectiveStyleConfig.toJson(),
             paneId = anchor.paneId,
             zOrder = if (anchor.zOrder > 0) anchor.zOrder else nextZOrder,
             timeframeVisibilityJson = DrawingJsonCodec.encodeTimeframeVisibility(anchor.timeframeVisibility)
@@ -2606,6 +2616,34 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             db.drawingDao().upsert(updated)
             _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
+        }
+    }
+
+    fun setDefaultPositionColors(
+        profitHex: Long,
+        lossHex: Long,
+        entryHex: Long,
+        showToast: Boolean = true
+    ) {
+        val safeProfit = profitHex.coerceAtLeast(0L)
+        val safeLoss = lossHex.coerceAtLeast(0L)
+        val safeEntry = entryHex.coerceAtLeast(0L)
+        val msg = if (showToast) {
+            com.example.i18n.stringsFor(_uiState.value.prefs.language).drawPosColorDefaultSavedMsg
+        } else null
+        _uiState.update { cur ->
+            cur.copy(
+                prefs = cur.prefs.copy(
+                    posProfitColorHex = safeProfit,
+                    posLossColorHex = safeLoss,
+                    posEntryColorHex = safeEntry
+                ),
+                hasUnsavedSessionChanges = true,
+                toastMessage = msg ?: cur.toastMessage
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.setPositionColors(safeProfit, safeLoss, safeEntry)
         }
     }
 

@@ -1117,6 +1117,7 @@ fun SettingsSheet(
     onSetShowLegendHud: (Boolean) -> Unit,
     onSetCrosshairMagnet: (Boolean) -> Unit,
     onSetCandleColors: (Long, Long) -> Unit,
+    onSetPositionColors: (Long, Long, Long) -> Unit = { _, _, _ -> },
     onApplyThemePreset: (ThemePresetSpec) -> Unit,
     onSetDarkMode: (Boolean) -> Unit,
     onSetAccentColor: (Long) -> Unit,
@@ -1951,7 +1952,8 @@ fun SettingsSheet(
                     val showAccentSwatches = matches(strings.accentColorLabel, "accent", "acento", "color", strings.settingsSecQuickColors)
                     val showBgSwatches = matches(strings.chartBgColorLabel, "background", "fondo", "color", strings.settingsSecQuickColors)
                     val showCandleSwatches = matches(strings.candleThemeLabel, strings.bullCandleColorLabel, strings.bearCandleColorLabel, "vela", "candle", "bull", "bear", strings.settingsSecQuickColors)
-                    if (showAccentSwatches || showBgSwatches || showCandleSwatches) {
+                    val showPositionSwatches = matches(strings.drawPosColorsLabel, strings.drawPosColorProfit, strings.drawPosColorLoss, strings.drawPosColorEntry, "long", "short", "tp", "sl", "posicion", "position", strings.settingsSecQuickColors)
+                    if (showAccentSwatches || showBgSwatches || showCandleSwatches || showPositionSwatches) {
                         CollapsibleSettingsSection(
                             title = strings.settingsSecQuickColors,
                             icon = Icons.Rounded.Palette,
@@ -2033,6 +2035,29 @@ fun SettingsSheet(
                                         swatchTagPrefix = "bear_color_swatch",
                                         swatchSize = 30.dp,
                                         onColorSelected = { hex -> onSetCandleColors(prefs.bullCandleColorHex, hex) }
+                                    )
+                                }
+                            }
+                            if (showPositionSwatches) {
+                                renderedCount++
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("settings_position_colors_card")
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.card)
+                                        .padding(12.dp)
+                                ) {
+                                    Text(strings.drawPosColorsLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                    Spacer(Modifier.height(8.dp))
+                                    PositionColorsEditor(
+                                        profitColorHex = prefs.posProfitColorHex.takeIf { it > 0L },
+                                        lossColorHex = prefs.posLossColorHex.takeIf { it > 0L },
+                                        entryColorHex = prefs.posEntryColorHex.takeIf { it > 0L },
+                                        testTagPrefix = "settings_pos_color",
+                                        onColorsChanged = { p, l, e ->
+                                            onSetPositionColors(p ?: 0L, l ?: 0L, e ?: 0L)
+                                        }
                                     )
                                 }
                             }

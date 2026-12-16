@@ -2957,6 +2957,11 @@ fun MultiPaneChartCanvas(
                                 timeMs2 = t2,
                                 price2 = tp,
                                 price3 = sl,
+                                styleConfig = DrawingStyleConfig().withPositionColorsFromPrefs(
+                                    appearance.posProfitColorHex,
+                                    appearance.posLossColorHex,
+                                    appearance.posEntryColorHex
+                                ),
                                 paneId = aimPane.paneId
                             )
                         }
@@ -3238,6 +3243,11 @@ fun MultiPaneChartCanvas(
                                     timeMs2 = t2,
                                     price2 = tp,
                                     price3 = sl,
+                                    styleConfig = DrawingStyleConfig().withPositionColorsFromPrefs(
+                                        appearance.posProfitColorHex,
+                                        appearance.posLossColorHex,
+                                        appearance.posEntryColorHex
+                                    ),
                                     paneId = aimPane.paneId
                                 )
                             }
@@ -5139,8 +5149,8 @@ fun MultiPaneChartCanvas(
                 else -> strings.drawUndoP1Btn
             }
             val btnContainerColor = when (activeDrawingTool) {
-                DrawingToolType.LONG_POSITION -> palette.bull
-                DrawingToolType.SHORT_POSITION -> palette.bear
+                DrawingToolType.LONG_POSITION -> appearance.posProfitColorHex.takeIf { it > 0L }?.let { Color(it) } ?: palette.bull
+                DrawingToolType.SHORT_POSITION -> appearance.posLossColorHex.takeIf { it > 0L }?.let { Color(it) } ?: palette.bear
                 else -> palette.accent
             }
             val btnContentColor = if (btnContainerColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
@@ -5285,6 +5295,11 @@ fun MultiPaneChartCanvas(
                                             timeMs2 = t2,
                                             price2 = tp,
                                             price3 = sl,
+                                            styleConfig = DrawingStyleConfig().withPositionColorsFromPrefs(
+                                                appearance.posProfitColorHex,
+                                                appearance.posLossColorHex,
+                                                appearance.posEntryColorHex
+                                            ),
                                             paneId = aimPane.paneId
                                         )
                                     )

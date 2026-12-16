@@ -151,6 +151,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
@@ -1486,6 +1487,7 @@ fun DrawingQuickEditBar(
     onToggleTimeframeScope: () -> Unit = {},
     onOpenTemplates: () -> Unit = {},
     onUpdateStyleConfig: (DrawingStyleConfig) -> Unit = {},
+    onSaveDefaultPosColors: ((profitHex: Long, lossHex: Long, entryHex: Long) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -1588,58 +1590,79 @@ fun DrawingQuickEditBar(
                     }
                 }
             }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                modifier = Modifier.horizontalScroll(rememberScrollState())
-            ) {
-                DrawingColors.palette.forEach { hex ->
-                    val sel = drawing.colorHex == hex
-                    val col = Color(hex)
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(22.dp)
-                            .clip(CircleShape)
-                            .background(col)
-                            .border(
-                                width = if (sel) 2.dp else 1.dp,
-                                color = if (sel) palette.textPrimary else palette.border,
-                                shape = CircleShape
+            val isPositionTool = tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION
+            if (isPositionTool) {
+                PositionColorsEditor(
+                    profitColorHex = styleCfg.posProfitColorHex,
+                    lossColorHex = styleCfg.posLossColorHex,
+                    entryColorHex = styleCfg.posEntryColorHex,
+                    testTagPrefix = "quick_edit_pos_color",
+                    onColorsChanged = { p, l, e ->
+                        onUpdateStyleConfig(
+                            styleCfg.copy(
+                                posProfitColorHex = p,
+                                posLossColorHex = l,
+                                posEntryColorHex = e
                             )
-                            .clickable { onChangeColor(hex) }
-                    ) {
-                        if (sel) {
-                            Icon(
-                                Icons.Rounded.Check,
-                                contentDescription = null,
-                                tint = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
-                                modifier = Modifier.size(12.dp)
-                            )
+                        )
+                    },
+                    onSaveAsDefault = onSaveDefaultPosColors,
+                    compact = true
+                )
+            } else {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                ) {
+                    DrawingColors.palette.forEach { hex ->
+                        val sel = drawing.colorHex == hex
+                        val col = Color(hex)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(col)
+                                .border(
+                                    width = if (sel) 2.dp else 1.dp,
+                                    color = if (sel) palette.textPrimary else palette.border,
+                                    shape = CircleShape
+                                )
+                                .clickable { onChangeColor(hex) }
+                        ) {
+                            if (sel) {
+                                Icon(
+                                    Icons.Rounded.Check,
+                                    contentDescription = null,
+                                    tint = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                                    modifier = Modifier.size(12.dp)
+                                )
+                            }
                         }
                     }
+                    ManualColorWheelToggle(
+                        isExpanded = showManualColorPicker,
+                        isCustomSelected = drawing.colorHex !in DrawingColors.palette,
+                        selectedHex = drawing.colorHex,
+                        testTagPrefix = "quick_edit_color",
+                        size = 24.dp,
+                        onClick = { showManualColorPicker = !showManualColorPicker }
+                    )
                 }
-                ManualColorWheelToggle(
-                    isExpanded = showManualColorPicker,
-                    isCustomSelected = drawing.colorHex !in DrawingColors.palette,
-                    selectedHex = drawing.colorHex,
-                    testTagPrefix = "quick_edit_color",
-                    size = 24.dp,
-                    onClick = { showManualColorPicker = !showManualColorPicker }
-                )
-            }
 
-            AnimatedVisibility(
-                visible = showManualColorPicker,
-                enter = expandVertically() + fadeIn(),
-                exit = shrinkVertically() + fadeOut()
-            ) {
-                InlineColorPickerPanel(
-                    selectedHex = drawing.colorHex,
-                    testTagPrefix = "quick_edit_color",
-                    onColorSelected = onChangeColor,
-                    onClose = { showManualColorPicker = false }
-                )
+                AnimatedVisibility(
+                    visible = showManualColorPicker,
+                    enter = expandVertically() + fadeIn(),
+                    exit = shrinkVertically() + fadeOut()
+                ) {
+                    InlineColorPickerPanel(
+                        selectedHex = drawing.colorHex,
+                        testTagPrefix = "quick_edit_color",
+                        onColorSelected = onChangeColor,
+                        onClose = { showManualColorPicker = false }
+                    )
+                }
             }
 
             Row(
@@ -2544,6 +2567,40 @@ fun DrawingCoordinatesDialog(
                                         )
                                     }
                                 }
+                            }
+                        }
+                    }
+
+                    if (isLongOrShort) {
+                        item(key = "coords_pos_colors") {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = strings.drawPosColorsLabel,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                PositionColorsEditor(
+                                    profitColorHex = styleConfig.posProfitColorHex,
+                                    lossColorHex = styleConfig.posLossColorHex,
+                                    entryColorHex = styleConfig.posEntryColorHex,
+                                    testTagPrefix = "coords_pos_color",
+                                    onColorsChanged = { p, l, e ->
+                                        styleConfig = styleConfig.copy(
+                                            posProfitColorHex = p,
+                                            posLossColorHex = l,
+                                            posEntryColorHex = e
+                                        )
+                                    }
+                                )
                             }
                         }
                     }
@@ -3488,3 +3545,253 @@ fun DrawingObjectsListDialog(
         }
     }
 }
+
+enum class PositionColorTarget { PROFIT, LOSS, ENTRY }
+
+@Composable
+fun PositionColorsEditor(
+    profitColorHex: Long?,
+    lossColorHex: Long?,
+    entryColorHex: Long?,
+    testTagPrefix: String,
+    onColorsChanged: (profitHex: Long?, lossHex: Long?, entryHex: Long?) -> Unit,
+    onSaveAsDefault: ((profitHex: Long, lossHex: Long, entryHex: Long) -> Unit)? = null,
+    compact: Boolean = false
+) {
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    var activeTarget by remember { mutableStateOf(PositionColorTarget.PROFIT) }
+    var showManualPicker by remember { mutableStateOf(false) }
+
+    val themeBullHex = palette.bull.toArgb().toLong() and 0xFFFFFFFFL
+    val themeBearHex = palette.bear.toArgb().toLong() and 0xFFFFFFFFL
+    val themeAccentHex = palette.accent.toArgb().toLong() and 0xFFFFFFFFL
+
+    val resolvedProfit = profitColorHex ?: themeBullHex
+    val resolvedLoss = lossColorHex ?: themeBearHex
+    val resolvedEntry = entryColorHex ?: themeAccentHex
+
+    val activeHex = when (activeTarget) {
+        PositionColorTarget.PROFIT -> resolvedProfit
+        PositionColorTarget.LOSS -> resolvedLoss
+        PositionColorTarget.ENTRY -> resolvedEntry
+    }
+
+    fun applyTargetColor(hex: Long) {
+        when (activeTarget) {
+            PositionColorTarget.PROFIT -> onColorsChanged(hex, lossColorHex, entryColorHex)
+            PositionColorTarget.LOSS -> onColorsChanged(profitColorHex, hex, entryColorHex)
+            PositionColorTarget.ENTRY -> onColorsChanged(profitColorHex, lossColorHex, hex)
+        }
+    }
+
+    val isClassicSelected = profitColorHex == DrawingColors.CLASSIC_POS_PROFIT_HEX &&
+        lossColorHex == DrawingColors.CLASSIC_POS_LOSS_HEX &&
+        entryColorHex == DrawingColors.CLASSIC_POS_ENTRY_HEX
+    val isThemeSelected = profitColorHex == null && lossColorHex == null && entryColorHex == null
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(if (compact) 5.dp else 8.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            listOf(
+                Triple(PositionColorTarget.PROFIT, strings.drawPosColorProfit, resolvedProfit to "profit"),
+                Triple(PositionColorTarget.LOSS, strings.drawPosColorLoss, resolvedLoss to "loss"),
+                Triple(PositionColorTarget.ENTRY, strings.drawPosColorEntry, resolvedEntry to "entry")
+            ).forEach { (target, label, hexAndTag) ->
+                val (dotHex, targetTag) = hexAndTag
+                val selected = activeTarget == target
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    modifier = Modifier
+                        .testTag("${testTagPrefix}_target_$targetTag")
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(if (selected) palette.accentDim else palette.card)
+                        .border(
+                            width = if (selected) 1.5.dp else 1.dp,
+                            color = if (selected) palette.accent else palette.border,
+                            shape = RoundedCornerShape(8.dp)
+                        )
+                        .clickable { activeTarget = target }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(Color(dotHex))
+                            .border(1.dp, palette.textPrimary.copy(alpha = 0.6f), CircleShape)
+                    )
+                    Text(
+                        text = label,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (selected) palette.accent else palette.textPrimary,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
+                    )
+                }
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .testTag("${testTagPrefix}_preset_classic")
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isClassicSelected) palette.accentDim else palette.card)
+                    .border(
+                        width = if (isClassicSelected) 1.5.dp else 1.dp,
+                        color = if (isClassicSelected) palette.accent else palette.border,
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .clickable {
+                        onColorsChanged(
+                            DrawingColors.CLASSIC_POS_PROFIT_HEX,
+                            DrawingColors.CLASSIC_POS_LOSS_HEX,
+                            DrawingColors.CLASSIC_POS_ENTRY_HEX
+                        )
+                    }
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(DrawingColors.CLASSIC_POS_PROFIT_HEX))
+                )
+                Spacer(Modifier.width(2.dp))
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(Color(DrawingColors.CLASSIC_POS_LOSS_HEX))
+                )
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = strings.drawPosColorClassicPreset,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isClassicSelected) palette.accent else palette.textPrimary,
+                    fontWeight = if (isClassicSelected) FontWeight.Bold else FontWeight.Medium
+                )
+            }
+
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .testTag("${testTagPrefix}_preset_theme")
+                    .minimumInteractiveComponentSize()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(if (isThemeSelected) palette.accentDim else palette.card)
+                    .border(
+                        width = if (isThemeSelected) 1.5.dp else 1.dp,
+                        color = if (isThemeSelected) palette.accent else palette.border,
+                        shape = RoundedCornerShape(8.dp)
+                    )
+                    .clickable { onColorsChanged(null, null, null) }
+                    .padding(horizontal = 8.dp, vertical = 5.dp)
+            ) {
+                Text(
+                    text = strings.drawPosColorThemePreset,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (isThemeSelected) palette.accent else palette.textSecondary,
+                    fontWeight = if (isThemeSelected) FontWeight.Bold else FontWeight.Normal
+                )
+            }
+
+            if (onSaveAsDefault != null) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .testTag("${testTagPrefix}_save_default")
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(palette.card)
+                        .border(1.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(8.dp))
+                        .clickable {
+                            onSaveAsDefault(
+                                profitColorHex ?: 0L,
+                                lossColorHex ?: 0L,
+                                entryColorHex ?: 0L
+                            )
+                        }
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
+                ) {
+                    Text(
+                        text = strings.drawPosColorSetDefaultBtn,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+            modifier = Modifier.horizontalScroll(rememberScrollState())
+        ) {
+            DrawingColors.palette.forEachIndexed { idx, hex ->
+                val sel = activeHex == hex
+                val col = Color(hex)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .testTag("${testTagPrefix}_swatch_$idx")
+                        .minimumInteractiveComponentSize()
+                        .clickable { applyTargetColor(hex) }
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(22.dp)
+                            .clip(CircleShape)
+                            .background(col)
+                            .border(
+                                width = if (sel) 2.dp else 1.dp,
+                                color = if (sel) palette.textPrimary else palette.border,
+                                shape = CircleShape
+                            )
+                    ) {
+                        if (sel) {
+                            Icon(
+                                Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                                modifier = Modifier.size(12.dp)
+                            )
+                        }
+                    }
+                }
+            }
+            ManualColorWheelToggle(
+                isExpanded = showManualPicker,
+                isCustomSelected = activeHex !in DrawingColors.palette,
+                selectedHex = activeHex,
+                testTagPrefix = testTagPrefix,
+                size = 24.dp,
+                onClick = { showManualPicker = !showManualPicker }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = showManualPicker,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            InlineColorPickerPanel(
+                selectedHex = activeHex,
+                testTagPrefix = testTagPrefix,
+                onColorSelected = { applyTargetColor(it) },
+                onClose = { showManualPicker = false }
+            )
+        }
+    }
+}
+

@@ -411,7 +411,10 @@ private fun DegenViewApp(
             borderColorHex = palette.border.toArgbLong(),
             accentColorHex = uiState.prefs.accentColorHex,
             textPrimaryHex = palette.textPrimary.toArgbLong(),
-            textSecondaryHex = palette.textSecondary.toArgbLong()
+            textSecondaryHex = palette.textSecondary.toArgbLong(),
+            posProfitColorHex = uiState.prefs.posProfitColorHex,
+            posLossColorHex = uiState.prefs.posLossColorHex,
+            posEntryColorHex = uiState.prefs.posEntryColorHex
         )
     }
 
@@ -1205,7 +1208,8 @@ private fun DegenViewApp(
                     onApplyTemplate = { tpl -> vm.applyDrawingTemplateToSelected(tpl) },
                     onSaveTemplate = { name -> vm.saveSelectedDrawingAsTemplate(name) },
                     onDeleteTemplate = { id -> vm.deleteDrawingTemplate(id) },
-                    onDismiss = { showDrawingTemplatesDialog = false }
+                    onDismiss = { showDrawingTemplatesDialog = false },
+                    onSaveDefaultPosColors = { p, l, e -> vm.setDefaultPositionColors(p, l, e) }
                 )
             }
 
@@ -1640,6 +1644,7 @@ private fun ChartViewportSection(
                 onToggleTimeframeScope = { vm.toggleSelectedDrawingTimeframeScope() },
                 onOpenTemplates = onOpenDrawingTemplates,
                 onUpdateStyleConfig = { vm.applyStyleConfigToSelectedDrawing(it) },
+                onSaveDefaultPosColors = { p, l, e -> vm.setDefaultPositionColors(p, l, e) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(
@@ -2468,6 +2473,7 @@ private fun DrawerSheetContent(
             onSetCrosshairMagnet = { vm.setCrosshairMagnet(it) },
             onSetShowWatermark = { vm.setShowWatermark(it) },
             onSetCandleColors = { bull, bear -> vm.setCandleColors(bull, bear) },
+            onSetPositionColors = { p, l, e -> vm.setDefaultPositionColors(p, l, e, showToast = false) },
             onApplyThemePreset = { vm.applyThemePreset(it) },
             onSetDarkMode = { vm.setDarkMode(it) },
             onSetAccentColor = { vm.setAccentColor(it) },

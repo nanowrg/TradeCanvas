@@ -145,7 +145,10 @@ data class AppPrefs(
     val lastAutoSavedAtMs: Long = 0L,
     val floatingRailHorizontal: Boolean = false,
     val floatingRailOffsetX: Int = 0,
-    val floatingRailOffsetY: Int = 0
+    val floatingRailOffsetY: Int = 0,
+    val posProfitColorHex: Long = 0L,
+    val posLossColorHex: Long = 0L,
+    val posEntryColorHex: Long = 0L
 ) {
     val resolvedMagnetMode: MagnetMode
         get() = if (!crosshairMagnet) MagnetMode.OFF else MagnetMode.fromCode(magnetMode)
@@ -232,6 +235,9 @@ class PreferencesStore(private val context: Context) {
         val FLOATING_RAIL_HORIZONTAL = booleanPreferencesKey("floating_rail_horizontal")
         val FLOATING_RAIL_OFFSET_X = intPreferencesKey("floating_rail_offset_x")
         val FLOATING_RAIL_OFFSET_Y = intPreferencesKey("floating_rail_offset_y")
+        val POS_PROFIT_COLOR = longPreferencesKey("pos_profit_color")
+        val POS_LOSS_COLOR = longPreferencesKey("pos_loss_color")
+        val POS_ENTRY_COLOR = longPreferencesKey("pos_entry_color")
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -322,7 +328,10 @@ class PreferencesStore(private val context: Context) {
             lastAutoSavedAtMs = p[Keys.LAST_AUTO_SAVED_AT_MS] ?: 0L,
             floatingRailHorizontal = p[Keys.FLOATING_RAIL_HORIZONTAL] ?: false,
             floatingRailOffsetX = p[Keys.FLOATING_RAIL_OFFSET_X] ?: 0,
-            floatingRailOffsetY = p[Keys.FLOATING_RAIL_OFFSET_Y] ?: 0
+            floatingRailOffsetY = p[Keys.FLOATING_RAIL_OFFSET_Y] ?: 0,
+            posProfitColorHex = p[Keys.POS_PROFIT_COLOR] ?: 0L,
+            posLossColorHex = p[Keys.POS_LOSS_COLOR] ?: 0L,
+            posEntryColorHex = p[Keys.POS_ENTRY_COLOR] ?: 0L
         )
     }
 
@@ -540,6 +549,9 @@ class PreferencesStore(private val context: Context) {
             it[Keys.FLOATING_RAIL_HORIZONTAL] = currentPrefs.floatingRailHorizontal
             it[Keys.FLOATING_RAIL_OFFSET_X] = currentPrefs.floatingRailOffsetX
             it[Keys.FLOATING_RAIL_OFFSET_Y] = currentPrefs.floatingRailOffsetY
+            it[Keys.POS_PROFIT_COLOR] = currentPrefs.posProfitColorHex
+            it[Keys.POS_LOSS_COLOR] = currentPrefs.posLossColorHex
+            it[Keys.POS_ENTRY_COLOR] = currentPrefs.posEntryColorHex
             it[Keys.BACKGROUND_ALERTS_ENABLED] = currentPrefs.backgroundAlertsEnabled
         }
     }
@@ -562,6 +574,14 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setDrawingColor(colorHex: Long) {
         context.dataStore.edit { it[Keys.DRAWING_COLOR] = colorHex }
+    }
+
+    suspend fun setPositionColors(profitHex: Long, lossHex: Long, entryHex: Long) {
+        context.dataStore.edit {
+            it[Keys.POS_PROFIT_COLOR] = profitHex.coerceAtLeast(0L)
+            it[Keys.POS_LOSS_COLOR] = lossHex.coerceAtLeast(0L)
+            it[Keys.POS_ENTRY_COLOR] = entryHex.coerceAtLeast(0L)
+        }
     }
 
     suspend fun setFullScreenImmersive(enabled: Boolean) {
@@ -819,6 +839,9 @@ class PreferencesStore(private val context: Context) {
             it[Keys.FLOATING_RAIL_HORIZONTAL] = restored.floatingRailHorizontal
             it[Keys.FLOATING_RAIL_OFFSET_X] = restored.floatingRailOffsetX
             it[Keys.FLOATING_RAIL_OFFSET_Y] = restored.floatingRailOffsetY
+            it[Keys.POS_PROFIT_COLOR] = restored.posProfitColorHex
+            it[Keys.POS_LOSS_COLOR] = restored.posLossColorHex
+            it[Keys.POS_ENTRY_COLOR] = restored.posEntryColorHex
         }
     }
 
