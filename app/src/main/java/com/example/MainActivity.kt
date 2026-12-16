@@ -1639,6 +1639,7 @@ private fun ChartViewportSection(
                 onToggleExtendRight = { vm.toggleSelectedDrawingExtendRight() },
                 onToggleTimeframeScope = { vm.toggleSelectedDrawingTimeframeScope() },
                 onOpenTemplates = onOpenDrawingTemplates,
+                onUpdateStyleConfig = { vm.applyStyleConfigToSelectedDrawing(it) },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(

@@ -2405,14 +2405,27 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val finalT1 = if (points != null && points.isNotEmpty()) points.first().first else timeMs1
         val finalP1 = if (points != null && points.isNotEmpty()) points.first().second else price1
         val finalT2 = if (points != null && points.isNotEmpty()) points.last().first else timeMs2
-        val finalP2 = if (points != null && points.isNotEmpty()) points.last().second else price2
+        var finalP2 = if (points != null && points.isNotEmpty()) points.last().second else price2
+        var finalP3 = price3
+        val tool = DrawingToolType.fromName(existing.toolType)
+        if (tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION) {
+            val (normSl, normTp) = DrawingMath.computeLongShortTargets(
+                isLong = tool == DrawingToolType.LONG_POSITION,
+                entry = finalP1,
+                price2 = finalP2,
+                price3 = finalP3,
+                minTick = _uiState.value.activeSymbolMeta.minTick
+            )
+            finalP2 = normTp
+            finalP3 = normSl
+        }
         val updated = existing.copy(
             timeMs1 = finalT1,
             price1 = finalP1,
             timeMs2 = finalT2,
             price2 = finalP2,
             timeMs3 = timeMs3,
-            price3 = price3,
+            price3 = finalP3,
             pointsJson = nextPointsJson,
             zOrder = zOrder,
             timeframeVisibilityJson = DrawingJsonCodec.encodeTimeframeVisibility(tfVisibility),

@@ -1782,11 +1782,17 @@ class MainActivityAuditTest {
         assertEquals(DrawingToolType.PARALLEL_CHANNEL, createdDrawings.first().toolType)
         assertTrue(createdDrawings.first().price3 != 0.0)
 
-        // 4b. Floating rail collapse & expand + toggles + direct drag 1-finger trendline
-        composeRule.onNodeWithTag("rail_direct_mode_toggle").performScrollTo().performClick()
+        // 4b. Streamlined rail keeps favorites + orientation/collapse, while mode toggles live in toolbar
+        composeRule.onNodeWithTag("rail_direct_mode_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("rail_angle_snap_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("rail_open_toolbar_btn").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("draw_direct_mode_toggle").performScrollTo().performClick()
         assertTrue(directMode)
-        composeRule.onNodeWithTag("rail_angle_snap_toggle").performScrollTo().performClick()
+        composeRule.onNodeWithTag("draw_angle_snap_toggle").performScrollTo().performClick()
         assertTrue(angleSnap)
+        toolbarExpanded = false
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("rail_tool_TREND_LINE").performScrollTo().performClick()
         assertEquals(DrawingToolType.TREND_LINE, activeTool)
 
@@ -1994,9 +2000,9 @@ class MainActivityAuditTest {
         assertEquals(DrawingToolType.POLYLINE, createdDrawings[1].toolType)
         assertEquals(2, createdDrawings[1].strokePoints.size)
 
-        // 3. Floating rail: orientation toggle & quick trash
-        composeRule.onNodeWithTag("rail_trash_btn").performScrollTo().performClick()
-        assertEquals(1, trashClicks)
+        // 3. Floating rail: favorites-only (no trash/clutter buttons) & orientation toggle
+        composeRule.onNodeWithTag("rail_trash_btn").assertDoesNotExist()
+        composeRule.onNodeWithTag("rail_tool_POLYLINE").assertDoesNotExist()
         composeRule.onNodeWithTag("floating_rail_orientation_btn").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("floating_favorite_drawing_rail").assertIsDisplayed()

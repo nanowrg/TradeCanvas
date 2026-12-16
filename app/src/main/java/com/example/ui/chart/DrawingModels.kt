@@ -328,13 +328,20 @@ data class DrawingStyleConfig(
     val customFibLevels: List<Double> = emptyList(),
     val isHidden: Boolean = false,
     val accountSize: Double = 10_000.0,
-    val riskPercent: Double = 1.0
+    val riskPercent: Double = 1.0,
+    val showPosRatio: Boolean = true,
+    val showPosSideOutcome: Boolean = true,
+    val showPosQty: Boolean = true,
+    val showPosTargets: Boolean = true
 ) {
     fun effectiveFibLevels(isExtension: Boolean = false): List<Double> {
         if (customFibLevels.isNotEmpty()) return customFibLevels
         val preset = FibRatioPreset.fromId(fibPresetId)
         return if (isExtension) preset.extensionLevels else preset.retracementLevels
     }
+
+    val isPositionRatioOnly: Boolean
+        get() = showLabels && showPosRatio && !showPosSideOutcome && !showPosQty && !showPosTargets
 
     fun toJson(): String {
         val alphaStr = String.format(Locale.US, "%.2f", fillAlpha.coerceIn(0f, 0.85f))
@@ -344,7 +351,7 @@ data class DrawingStyleConfig(
         val safeRisk = riskPercent.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(0.01, 100.0) ?: 1.0
         val acctStr = String.format(Locale.US, "%.2f", safeAcct)
         val riskStr = String.format(Locale.US, "%.2f", safeRisk)
-        return "{\"fillAlpha\":$alphaStr,\"extendLeft\":$extendLeft,\"extendRight\":$extendRight,\"showMidline\":$showMidline,\"showLabels\":$showLabels,\"fibPresetId\":\"$safePreset\",\"customFibLevels\":[$levelsStr],\"isHidden\":$isHidden,\"accountSize\":$acctStr,\"riskPercent\":$riskStr}"
+        return "{\"fillAlpha\":$alphaStr,\"extendLeft\":$extendLeft,\"extendRight\":$extendRight,\"showMidline\":$showMidline,\"showLabels\":$showLabels,\"fibPresetId\":\"$safePreset\",\"customFibLevels\":[$levelsStr],\"isHidden\":$isHidden,\"accountSize\":$acctStr,\"riskPercent\":$riskStr,\"showPosRatio\":$showPosRatio,\"showPosSideOutcome\":$showPosSideOutcome,\"showPosQty\":$showPosQty,\"showPosTargets\":$showPosTargets}"
     }
 
     companion object {
@@ -358,6 +365,10 @@ data class DrawingStyleConfig(
         private val isHiddenRx = Regex("\"isHidden\"\\s*:\\s*(true|false)")
         private val accountSizeRx = Regex("\"accountSize\"\\s*:\\s*([-0-9eE.+]+)")
         private val riskPercentRx = Regex("\"riskPercent\"\\s*:\\s*([-0-9eE.+]+)")
+        private val showPosRatioRx = Regex("\"showPosRatio\"\\s*:\\s*(true|false)")
+        private val showPosSideOutcomeRx = Regex("\"showPosSideOutcome\"\\s*:\\s*(true|false)")
+        private val showPosQtyRx = Regex("\"showPosQty\"\\s*:\\s*(true|false)")
+        private val showPosTargetsRx = Regex("\"showPosTargets\"\\s*:\\s*(true|false)")
 
         fun fromJson(raw: String): DrawingStyleConfig {
             if (raw.isBlank() || raw == "{}") return DrawingStyleConfig()
@@ -372,6 +383,10 @@ data class DrawingStyleConfig(
                 ?.takeIf { it.isFinite() && it > 0.0 } ?: 10_000.0
             val riskPercent = riskPercentRx.find(raw)?.groupValues?.getOrNull(1)?.toDoubleOrNull()
                 ?.takeIf { it.isFinite() && it > 0.0 }?.coerceIn(0.01, 100.0) ?: 1.0
+            val showPosRatio = showPosRatioRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
+            val showPosSideOutcome = showPosSideOutcomeRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
+            val showPosQty = showPosQtyRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
+            val showPosTargets = showPosTargetsRx.find(raw)?.groupValues?.getOrNull(1)?.toBooleanStrictOrNull() ?: true
             val customFibLevels = customFibRx.find(raw)?.groupValues?.getOrNull(1)
                 ?.split(',')
                 ?.mapNotNull { it.trim().toDoubleOrNull()?.takeIf { d -> d.isFinite() } }
@@ -388,7 +403,11 @@ data class DrawingStyleConfig(
                 customFibLevels = customFibLevels,
                 isHidden = isHidden,
                 accountSize = accountSize,
-                riskPercent = riskPercent
+                riskPercent = riskPercent,
+                showPosRatio = showPosRatio,
+                showPosSideOutcome = showPosSideOutcome,
+                showPosQty = showPosQty,
+                showPosTargets = showPosTargets
             )
         }
     }

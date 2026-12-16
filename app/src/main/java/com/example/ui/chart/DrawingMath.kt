@@ -185,7 +185,15 @@ object DrawingMath {
     ): Pair<Double, Double> {
         val tick = max(1e-8, minTick)
         if (price3 != 0.0) {
-            return price3 to price2
+            return if (isLong) {
+                val sl = price3.coerceAtMost(entry - tick)
+                val tp = price2.coerceAtLeast(entry + tick)
+                sl to tp
+            } else {
+                val sl = price3.coerceAtLeast(entry + tick)
+                val tp = price2.coerceAtMost(max(tick, entry - tick))
+                sl to tp
+            }
         }
         return if (isLong) {
             if (price2 >= entry) {
@@ -193,20 +201,67 @@ object DrawingMath {
                 val risk = (tp - entry) / 2.0
                 (entry - risk) to tp
             } else {
-                val sl = price2
+                val sl = price2.coerceAtMost(entry - tick)
                 val risk = entry - sl
                 sl to (entry + risk * 2.0)
             }
         } else {
             if (price2 <= entry) {
-                val tp = min(entry - tick * 2.0, price2)
+                val tp = min(max(tick, entry - tick * 2.0), price2)
                 val risk = (entry - tp) / 2.0
                 (entry + risk) to tp
             } else {
-                val sl = price2
+                val sl = price2.coerceAtLeast(entry + tick)
                 val risk = sl - entry
-                sl to (entry - risk * 2.0)
+                sl to max(tick, entry - risk * 2.0)
             }
+        }
+    }
+
+    fun clampLongShortEntryMove(
+        isLong: Boolean,
+        newEntry: Double,
+        sl: Double,
+        tp: Double,
+        minTick: Double
+    ): Double {
+        val tick = max(1e-8, minTick)
+        return if (isLong) {
+            val lo = sl + tick
+            val hi = max(lo, tp - tick)
+            newEntry.coerceIn(lo, hi)
+        } else {
+            val lo = tp + tick
+            val hi = max(lo, sl - tick)
+            newEntry.coerceIn(lo, hi)
+        }
+    }
+
+    fun clampLongShortTpMove(
+        isLong: Boolean,
+        entry: Double,
+        newTp: Double,
+        minTick: Double
+    ): Double {
+        val tick = max(1e-8, minTick)
+        return if (isLong) {
+            newTp.coerceAtLeast(entry + tick)
+        } else {
+            newTp.coerceAtMost(max(tick, entry - tick))
+        }
+    }
+
+    fun clampLongShortSlMove(
+        isLong: Boolean,
+        entry: Double,
+        newSl: Double,
+        minTick: Double
+    ): Double {
+        val tick = max(1e-8, minTick)
+        return if (isLong) {
+            newSl.coerceAtMost(entry - tick)
+        } else {
+            newSl.coerceAtLeast(entry + tick)
         }
     }
 
@@ -816,19 +871,28 @@ object DrawingMath {
                 if (verts.size >= 2) {
                     var hitSeg = false
                     var prev: Offset? = null
+                    val ptsPx = ArrayList<Offset>(verts.size)
                     for ((vt, vp) in verts) {
                         val cur = Offset(geo.barToX(timeToBarFloat(candles, vt, timeframeMs)), priceToY(vp))
+                        ptsPx.add(cur)
                         if (prev != null && pointToSegmentDist(touch, prev, cur) <= tolerancePx) {
                             hitSeg = true
                             break
                         }
                         prev = cur
                     }
+                    if (!hitSeg && tool == DrawingToolType.HEAD_SHOULDERS && ptsPx.size >= 5) {
+                        val styleCfg = DrawingStyleConfig.fromJson(d.styleConfigJson)
+                        if (pointToExtendableSegmentDist(touch, ptsPx[2], ptsPx[4], styleCfg.extendLeft, styleCfg.extendRight) <= tolerancePx) {
+                            hitSeg = true
+                        }
+                    }
                     if (hitSeg) return HitResult(d.id, 0)
                     continue
                 }
             }
 
+            val styleCfg = DrawingStyleConfig.fromJson(d.styleConfigJson)
             val hit = when {
                 tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION -> {
                     val isLong = tool == DrawingToolType.LONG_POSITION
@@ -844,9 +908,9 @@ object DrawingMath {
                 tool.supportsOffsetParallelChannel -> {
                     val deltaPrice = computeChannelDeltaPrice(d.price1, d.price2, d.price3)
                     val y1b = priceToY(d.price1 + deltaPrice)
-                    val y2b = priceToY(d.price2 + deltaPrice)
-                    val hitMain = pointToSegmentDist(touch, Offset(x1, y1), Offset(x2, y2)) <= tolerancePx
-                    val hitPar = pointToSegmentDist(touch, Offset(x1, y1b), Offset(x2, y2b)) <= tolerancePx
+                    val y2b = if (tool == DrawingToolType.FLAT_TOP_BOTTOM_CHANNEL) y1b else priceToY(d.price2 + deltaPrice)
+                    val hitMain = pointToExtendableSegmentDist(touch, Offset(x1, y1), Offset(x2, y2), styleCfg.extendLeft, styleCfg.extendRight) <= tolerancePx
+                    val hitPar = pointToExtendableSegmentDist(touch, Offset(x1, y1b), Offset(x2, y2b), styleCfg.extendLeft, styleCfg.extendRight) <= tolerancePx
                     val inside = touch.x in (min(x1, x2) - 12f)..(max(x1, x2) + 12f) &&
                         touch.y in (minOf(y1, y2, y1b, y2b) - 12f)..(maxOf(y1, y2, y1b, y2b) + 12f)
                     hitMain || hitPar || inside
@@ -855,10 +919,11 @@ object DrawingMath {
                     val x3 = if (d.timeMs3 > 0L) geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs)) else x1
                     val p3Actual = if (d.price3 != 0.0) d.price3 else d.price1 + computeChannelDeltaPrice(d.price1, d.price2, 0.0)
                     val y3 = priceToY(p3Actual)
-                    val hit1 = pointToSegmentDist(touch, Offset(x1, y1), Offset(x2, y2)) <= tolerancePx
-                    val hit2 = pointToSegmentDist(touch, Offset(x3, y3), Offset(x2, y3)) <= tolerancePx
+                    val mirroredY2 = y3 - (y2 - y1)
+                    val hit1 = pointToExtendableSegmentDist(touch, Offset(x1, y1), Offset(x2, y2), styleCfg.extendLeft, styleCfg.extendRight) <= tolerancePx
+                    val hit2 = pointToExtendableSegmentDist(touch, Offset(x3, y3), Offset(x2, mirroredY2), styleCfg.extendLeft, styleCfg.extendRight) <= tolerancePx
                     val inside = touch.x in (minOf(x1, x2, x3) - 14f)..(maxOf(x1, x2, x3) + 14f) &&
-                        touch.y in (minOf(y1, y2, y3) - 14f)..(maxOf(y1, y2, y3) + 14f)
+                        touch.y in (minOf(y1, y2, y3, mirroredY2) - 14f)..(maxOf(y1, y2, y3, mirroredY2) + 14f)
                     hit1 || hit2 || inside
                 }
                 tool.isPitchforkTool -> {
@@ -868,7 +933,7 @@ object DrawingMath {
                     val y3 = priceToY(p3Actual)
                     val (origin, mid) = computePitchforkBasePoints(tool, x1, y1, x2, y2, x3, y3)
                     val hitBase = pointToSegmentDist(touch, Offset(x2, y2), Offset(x3, y3)) <= tolerancePx
-                    val hitMed = pointToSegmentDist(touch, origin, mid) <= tolerancePx
+                    val hitMed = pointToExtendableSegmentDist(touch, origin, mid, extendLeft = false, extendRight = true) <= tolerancePx
                     val inside = touch.x in (minOf(x1, x2, x3) - 14f)..(maxOf(x1, x2, x3) + 28f) &&
                         touch.y in (minOf(y1, y2, y3) - 14f)..(maxOf(y1, y2, y3) + 14f)
                     hitBase || hitMed || inside
@@ -876,7 +941,9 @@ object DrawingMath {
                 tool == DrawingToolType.HORIZONTAL_LINE ->
                     touch.y in pane.top..pane.bottom && abs(touch.y - y1) <= tolerancePx
                 tool == DrawingToolType.HORIZONTAL_RAY ->
-                    touch.y in pane.top..pane.bottom && touch.x >= x1 - tolerancePx && abs(touch.y - y1) <= tolerancePx
+                    touch.y in pane.top..pane.bottom &&
+                        (styleCfg.extendLeft || touch.x >= x1 - tolerancePx) &&
+                        abs(touch.y - y1) <= tolerancePx
                 tool == DrawingToolType.VERTICAL_LINE ->
                     touch.y in pane.top..pane.bottom && abs(touch.x - x1) <= tolerancePx
                 tool == DrawingToolType.ANCHORED_VWAP -> {
@@ -891,50 +958,60 @@ object DrawingMath {
                 }
                 tool == DrawingToolType.CROSS_LINE ->
                     touch.y in pane.top..pane.bottom && (abs(touch.x - x1) <= tolerancePx || abs(touch.y - y1) <= tolerancePx)
+                tool == DrawingToolType.PRICE_LABEL ||
+                    tool == DrawingToolType.FLAG_MARK ||
+                    tool == DrawingToolType.ARROW_UP ||
+                    tool == DrawingToolType.ARROW_DOWN ->
+                    touch.x in (x1 - 36f)..(x1 + 150f) && abs(touch.y - y1) <= 38f
                 tool == DrawingToolType.TEXT_NOTE ||
                     tool == DrawingToolType.ANCHORED_TEXT ||
-                    tool == DrawingToolType.PRICE_LABEL ||
-                    tool == DrawingToolType.ARROW_UP ||
-                    tool == DrawingToolType.ARROW_DOWN ||
-                    tool == DrawingToolType.FLAG_MARK ||
                     tool == DrawingToolType.STICKER_BULL ||
                     tool == DrawingToolType.STICKER_BEAR ||
                     tool == DrawingToolType.STICKER_ALERT ||
                     tool == DrawingToolType.STICKER_TARGET -> abs(touch.x - x1) <= 95f && abs(touch.y - y1) <= 38f
-                tool == DrawingToolType.TREND_LINE ||
-                    tool == DrawingToolType.INFO_LINE ||
+                tool == DrawingToolType.TREND_LINE ->
+                    pointToExtendableSegmentDist(touch, Offset(x1, y1), Offset(x2, y2), styleCfg.extendLeft, styleCfg.extendRight) <= tolerancePx
+                tool == DrawingToolType.INFO_LINE ||
                     tool == DrawingToolType.TREND_ANGLE ||
                     tool == DrawingToolType.ARROW_LINE ||
                     tool == DrawingToolType.FORECAST ||
                     tool == DrawingToolType.PRICE_NOTE -> pointToSegmentDist(touch, Offset(x1, y1), Offset(x2, y2)) <= tolerancePx
-                tool == DrawingToolType.RAY -> {
-                    val dx = x2 - x1
-                    val dy = y2 - y1
-                    val len = hypot(dx, dy)
-                    if (len < 1f) hypot(touch.x - x1, touch.y - y1) <= tolerancePx
-                    else {
-                        val scale = 3000f / len
-                        pointToSegmentDist(touch, Offset(x1, y1), Offset(x1 + dx * scale, y1 + dy * scale)) <= tolerancePx
+                tool == DrawingToolType.RAY ->
+                    pointToExtendableSegmentDist(touch, Offset(x1, y1), Offset(x2, y2), styleCfg.extendLeft, extendRight = true) <= tolerancePx
+                tool == DrawingToolType.EXTENDED_LINE ->
+                    pointToExtendableSegmentDist(touch, Offset(x1, y1), Offset(x2, y2), extendLeft = true, extendRight = true) <= tolerancePx
+                tool == DrawingToolType.FIB_CIRCLES -> {
+                    val radiusBase = hypot(x2 - x1, y2 - y1).coerceAtLeast(18f)
+                    val dCenter = hypot(touch.x - x1, touch.y - y1)
+                    val hitDiag = pointToSegmentDist(touch, Offset(x1, y1), Offset(x2, y2)) <= tolerancePx
+                    val hitRing = fibCircleRatios.any { r ->
+                        val rad = (radiusBase * r.toFloat()).coerceIn(6f, 2400f)
+                        abs(dCenter - rad) <= tolerancePx
                     }
+                    hitDiag || dCenter <= tolerancePx || hitRing
                 }
-                tool == DrawingToolType.EXTENDED_LINE -> {
-                    val dx = x2 - x1
-                    val dy = y2 - y1
-                    val len = hypot(dx, dy)
-                    if (len < 1f) hypot(touch.x - x1, touch.y - y1) <= tolerancePx
-                    else {
-                        val scale = 3000f / len
-                        pointToSegmentDist(
-                            touch,
-                            Offset(x1 - dx * scale, y1 - dy * scale),
-                            Offset(x1 + dx * scale, y1 + dy * scale)
-                        ) <= tolerancePx
+                tool == DrawingToolType.FIB_ARCS -> {
+                    val radiusBase = hypot(x2 - x1, y2 - y1).coerceAtLeast(24f)
+                    val dCenter = hypot(touch.x - x2, touch.y - y2)
+                    val hitDiag = pointToSegmentDist(touch, Offset(x1, y1), Offset(x2, y2)) <= tolerancePx
+                    val halfSideOk = if (y1 >= y2) touch.y <= y2 + tolerancePx else touch.y >= y2 - tolerancePx
+                    val hitArc = halfSideOk && listOf(0.382, 0.5, 0.618, 1.0).any { r ->
+                        val rad = (radiusBase * r.toFloat()).coerceIn(10f, 2400f)
+                        abs(dCenter - rad) <= tolerancePx
                     }
+                    hitDiag || hitArc
+                }
+                tool == DrawingToolType.ARC || tool == DrawingToolType.CURVE -> {
+                    val ctrl = if (tool == DrawingToolType.ARC) {
+                        Offset((x1 + x2) * 0.5f, min(y1, y2) - max(32f, abs(x2 - x1) * 0.38f))
+                    } else {
+                        Offset(x1 + (x2 - x1) * 0.35f, y2 - (y2 - y1) * 0.15f)
+                    }
+                    pointToQuadBezierDist(touch, Offset(x1, y1), ctrl, Offset(x2, y2)) <= tolerancePx
                 }
                 tool == DrawingToolType.FIB_EXTENSION -> {
                     val p3Actual = if (d.price3 != 0.0) d.price3 else (d.price1 + d.price2) * 0.5
                     val x3 = if (d.timeMs3 > 0L) geo.barToX(timeToBarFloat(candles, d.timeMs3, timeframeMs)) else (x1 + x2) * 0.5f
-                    val styleCfg = DrawingStyleConfig.fromJson(d.styleConfigJson)
                     val levels = computeFibExtensionLevels(
                         p1 = d.price1,
                         p2 = d.price2,
@@ -983,6 +1060,41 @@ object DrawingMath {
             if (hit) return HitResult(d.id, 0)
         }
         return null
+    }
+
+    private fun pointToExtendableSegmentDist(
+        p: Offset,
+        a: Offset,
+        b: Offset,
+        extendLeft: Boolean,
+        extendRight: Boolean
+    ): Float {
+        if (!extendLeft && !extendRight) return pointToSegmentDist(p, a, b)
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val len = hypot(dx, dy)
+        if (len < 1f) return hypot(p.x - a.x, p.y - a.y)
+        val scale = 3000f / len
+        val start = if (extendLeft) Offset(a.x - dx * scale, a.y - dy * scale) else a
+        val end = if (extendRight) Offset(b.x + dx * scale, b.y + dy * scale) else b
+        return pointToSegmentDist(p, start, end)
+    }
+
+    private fun pointToQuadBezierDist(p: Offset, p0: Offset, p1: Offset, p2: Offset): Float {
+        val steps = 12
+        var minDist = Float.MAX_VALUE
+        var prev = p0
+        for (i in 1..steps) {
+            val t = i.toFloat() / steps.toFloat()
+            val u = 1f - t
+            val cur = Offset(
+                u * u * p0.x + 2f * u * t * p1.x + t * t * p2.x,
+                u * u * p0.y + 2f * u * t * p1.y + t * t * p2.y
+            )
+            minDist = min(minDist, pointToSegmentDist(p, prev, cur))
+            prev = cur
+        }
+        return minDist
     }
 
     private fun pointToSegmentDist(p: Offset, a: Offset, b: Offset): Float {

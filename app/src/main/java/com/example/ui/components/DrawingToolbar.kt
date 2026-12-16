@@ -290,20 +290,20 @@ enum class ToolbarToolCategory {
 fun FloatingFavoriteDrawingRail(
     activeTool: DrawingToolType,
     favoriteToolNames: Set<String>,
-    recentToolNames: List<String>,
-    directDrawMode: Boolean,
-    magnetEnabled: Boolean,
-    angleSnapEnabled: Boolean,
-    continuousMode: Boolean,
-    lockAllDrawings: Boolean,
-    hideAllDrawings: Boolean,
+    recentToolNames: List<String> = emptyList(),
+    directDrawMode: Boolean = false,
+    magnetEnabled: Boolean = false,
+    angleSnapEnabled: Boolean = false,
+    continuousMode: Boolean = false,
+    lockAllDrawings: Boolean = false,
+    hideAllDrawings: Boolean = false,
     onSelectTool: (DrawingToolType) -> Unit,
-    onToggleDirectDrawMode: () -> Unit,
-    onToggleMagnet: () -> Unit,
-    onToggleAngleSnap: () -> Unit,
-    onToggleContinuousMode: () -> Unit,
-    onToggleLockAll: () -> Unit,
-    onToggleHideAll: () -> Unit,
+    onToggleDirectDrawMode: () -> Unit = {},
+    onToggleMagnet: () -> Unit = {},
+    onToggleAngleSnap: () -> Unit = {},
+    onToggleContinuousMode: () -> Unit = {},
+    onToggleLockAll: () -> Unit = {},
+    onToggleHideAll: () -> Unit = {},
     onOpenAllTools: () -> Unit,
     selectedDrawingId: String? = null,
     onTrashAction: () -> Unit = {},
@@ -375,23 +375,16 @@ fun FloatingFavoriteDrawingRail(
     val latestMaxY by rememberUpdatedState(effectiveMaxY)
     val latestOnOffsetCommitted by rememberUpdatedState(onOffsetCommitted)
 
-    val railTools = remember(favoriteToolNames, recentToolNames) {
+    val railTools = remember(favoriteToolNames) {
         val favs = DrawingToolType.allDrawableTools.filter { it.name in favoriteToolNames }
         val base = if (favs.isNotEmpty()) favs else listOf(
             DrawingToolType.TREND_LINE,
             DrawingToolType.HORIZONTAL_LINE,
-            DrawingToolType.PARALLEL_CHANNEL,
             DrawingToolType.FIB_RETRACEMENT,
             DrawingToolType.LONG_POSITION,
-            DrawingToolType.SHORT_POSITION,
-            DrawingToolType.RECTANGLE,
-            DrawingToolType.TEXT_NOTE
+            DrawingToolType.SHORT_POSITION
         )
-        val recents = recentToolNames
-            .mapNotNull { name -> DrawingToolType.entries.firstOrNull { it.name == name && it != DrawingToolType.NONE } }
-            .filter { it !in base }
-            .take(2)
-        listOf(DrawingToolType.NONE) + base + recents
+        listOf(DrawingToolType.NONE) + base
     }
 
     val dragModifier = Modifier.pointerInput(Unit) {
@@ -460,7 +453,7 @@ fun FloatingFavoriteDrawingRail(
                 )
             }
             .onSizeChanged { railSize = it }
-            .then(if (localHorizontal) Modifier.height(50.dp).widthIn(max = maxHorizontalWidthDp) else Modifier.width(48.dp))
+            .then(if (localHorizontal) Modifier.height(50.dp).widthIn(max = maxHorizontalWidthDp) else Modifier.width(50.dp))
             .border(1.dp, palette.border.copy(alpha = 0.70f), RoundedCornerShape(16.dp))
             .pointerInput(Unit) {
                 awaitPointerEventScope {
@@ -481,7 +474,6 @@ fun FloatingFavoriteDrawingRail(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(40.dp)
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(12.dp))
                         .then(dragModifier)
@@ -495,17 +487,24 @@ fun FloatingFavoriteDrawingRail(
                         modifier = Modifier.size(18.dp)
                     )
                 }
-                RailModeToggleButton(
-                    active = false,
-                    icon = Icons.Rounded.SwapHoriz,
-                    contentDescription = strings.drawRailRotateDesc,
-                    testTag = "floating_rail_orientation_btn",
-                    compactHorizontal = true,
-                    onClick = {
-                        localHorizontal = false
-                        onOrientationChange(false)
-                    }
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(11.dp))
+                        .clickable {
+                            localHorizontal = false
+                            onOrientationChange(false)
+                        }
+                        .testTag("floating_rail_orientation_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SwapHoriz,
+                        contentDescription = strings.drawRailRotateDesc,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
                 VerticalDivider(
                     color = palette.border.copy(alpha = 0.55f),
                     modifier = Modifier.height(26.dp).padding(horizontal = 2.dp)
@@ -522,105 +521,54 @@ fun FloatingFavoriteDrawingRail(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(40.dp)
-                            .padding(horizontal = 2.dp, vertical = 4.dp)
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(11.dp))
-                            .background(if (selected) palette.accent else Color.Transparent)
                             .clickable { onSelectTool(tool) }
                             .testTag("rail_tool_${tool.name}")
                     ) {
-                        Icon(
-                            imageVector = meta.icon,
-                            contentDescription = meta.label,
-                            tint = tint,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (selected) palette.accent else Color.Transparent)
+                        ) {
+                            Icon(
+                                imageVector = meta.icon,
+                                contentDescription = meta.label,
+                                tint = tint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
                 VerticalDivider(
                     color = palette.border.copy(alpha = 0.55f),
                     modifier = Modifier.height(26.dp).padding(horizontal = 2.dp)
                 )
-                RailModeToggleButton(
-                    active = directDrawMode,
-                    icon = if (directDrawMode) Icons.Rounded.TouchApp else Icons.Rounded.NearMe,
-                    contentDescription = if (directDrawMode) strings.drawDirectDragLabel else strings.drawAimModeLabel,
-                    testTag = "rail_direct_mode_toggle",
-                    compactHorizontal = true,
-                    onClick = onToggleDirectDrawMode
-                )
-                RailModeToggleButton(
-                    active = magnetEnabled,
-                    icon = Icons.Rounded.MyLocation,
-                    contentDescription = strings.crosshairMagnetLabel,
-                    testTag = "rail_magnet_toggle",
-                    compactHorizontal = true,
-                    onClick = onToggleMagnet
-                )
-                RailModeToggleButton(
-                    active = angleSnapEnabled,
-                    icon = Icons.Rounded.SquareFoot,
-                    contentDescription = strings.drawAngleSnapLabel,
-                    testTag = "rail_angle_snap_toggle",
-                    compactHorizontal = true,
-                    onClick = onToggleAngleSnap
-                )
-                RailModeToggleButton(
-                    active = continuousMode,
-                    icon = Icons.Rounded.Repeat,
-                    contentDescription = strings.drawContinuousMode,
-                    testTag = "rail_continuous_toggle",
-                    compactHorizontal = true,
-                    onClick = onToggleContinuousMode
-                )
-                RailModeToggleButton(
-                    active = lockAllDrawings,
-                    activeColor = palette.warning,
-                    icon = if (lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                    contentDescription = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
-                    testTag = "rail_lock_all_toggle",
-                    compactHorizontal = true,
-                    onClick = onToggleLockAll
-                )
-                RailModeToggleButton(
-                    active = hideAllDrawings,
-                    icon = if (hideAllDrawings) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                    contentDescription = if (hideAllDrawings) strings.drawShowAllDesc else strings.drawHideAllDesc,
-                    testTag = "rail_hide_all_toggle",
-                    compactHorizontal = true,
-                    onClick = onToggleHideAll
-                )
-                RailModeToggleButton(
-                    active = selectedDrawingId != null,
-                    activeColor = palette.bear,
-                    icon = Icons.Rounded.Delete,
-                    contentDescription = strings.drawRailTrashDesc,
-                    testTag = "rail_trash_btn",
-                    compactHorizontal = true,
-                    onClick = {
-                        if (selectedDrawingId != null) onDeleteSelected()
-                        else onTrashAction()
-                    }
-                )
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(40.dp)
-                        .padding(horizontal = 2.dp, vertical = 4.dp)
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(11.dp))
-                        .background(palette.card.copy(alpha = 0.75f))
-                        .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
                         .clickable { onOpenAllTools() }
                         .testTag("rail_open_toolbar_btn")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = strings.sideDrawerAll,
-                        tint = palette.accent,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(palette.card.copy(alpha = 0.75f))
+                            .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = strings.sideDrawerAll,
+                            tint = palette.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         } else {
@@ -648,16 +596,25 @@ fun FloatingFavoriteDrawingRail(
                     )
                 }
 
-                RailModeToggleButton(
-                    active = false,
-                    icon = Icons.Rounded.SwapHoriz,
-                    contentDescription = strings.drawRailRotateDesc,
-                    testTag = "floating_rail_orientation_btn",
-                    onClick = {
-                        localHorizontal = true
-                        onOrientationChange(true)
-                    }
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .minimumInteractiveComponentSize()
+                        .clip(RoundedCornerShape(11.dp))
+                        .clickable {
+                            localHorizontal = true
+                            onOrientationChange(true)
+                        }
+                        .testTag("floating_rail_orientation_btn")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SwapHoriz,
+                        contentDescription = strings.drawRailRotateDesc,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
 
                 HorizontalDivider(
                     color = palette.border.copy(alpha = 0.55f),
@@ -677,81 +634,27 @@ fun FloatingFavoriteDrawingRail(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 4.dp, vertical = 2.dp)
                             .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(11.dp))
-                            .background(if (selected) palette.accent else Color.Transparent)
                             .clickable { onSelectTool(tool) }
                             .testTag("rail_tool_${tool.name}")
                     ) {
-                        Icon(
-                            imageVector = meta.icon,
-                            contentDescription = meta.label,
-                            tint = tint,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(38.dp)
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (selected) palette.accent else Color.Transparent)
+                        ) {
+                            Icon(
+                                imageVector = meta.icon,
+                                contentDescription = meta.label,
+                                tint = tint,
+                                modifier = Modifier.size(18.dp)
+                            )
+                        }
                     }
                 }
-
-                HorizontalDivider(
-                    color = palette.border.copy(alpha = 0.55f),
-                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                )
-
-                RailModeToggleButton(
-                    active = directDrawMode,
-                    icon = if (directDrawMode) Icons.Rounded.TouchApp else Icons.Rounded.NearMe,
-                    contentDescription = if (directDrawMode) strings.drawDirectDragLabel else strings.drawAimModeLabel,
-                    testTag = "rail_direct_mode_toggle",
-                    onClick = onToggleDirectDrawMode
-                )
-                RailModeToggleButton(
-                    active = magnetEnabled,
-                    icon = Icons.Rounded.MyLocation,
-                    contentDescription = strings.crosshairMagnetLabel,
-                    testTag = "rail_magnet_toggle",
-                    onClick = onToggleMagnet
-                )
-                RailModeToggleButton(
-                    active = angleSnapEnabled,
-                    icon = Icons.Rounded.SquareFoot,
-                    contentDescription = strings.drawAngleSnapLabel,
-                    testTag = "rail_angle_snap_toggle",
-                    onClick = onToggleAngleSnap
-                )
-                RailModeToggleButton(
-                    active = continuousMode,
-                    icon = Icons.Rounded.Repeat,
-                    contentDescription = strings.drawContinuousMode,
-                    testTag = "rail_continuous_toggle",
-                    onClick = onToggleContinuousMode
-                )
-                RailModeToggleButton(
-                    active = lockAllDrawings,
-                    activeColor = palette.warning,
-                    icon = if (lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
-                    contentDescription = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
-                    testTag = "rail_lock_all_toggle",
-                    onClick = onToggleLockAll
-                )
-                RailModeToggleButton(
-                    active = hideAllDrawings,
-                    icon = if (hideAllDrawings) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                    contentDescription = if (hideAllDrawings) strings.drawShowAllDesc else strings.drawHideAllDesc,
-                    testTag = "rail_hide_all_toggle",
-                    onClick = onToggleHideAll
-                )
-                RailModeToggleButton(
-                    active = selectedDrawingId != null,
-                    activeColor = palette.bear,
-                    icon = Icons.Rounded.Delete,
-                    contentDescription = strings.drawRailTrashDesc,
-                    testTag = "rail_trash_btn",
-                    onClick = {
-                        if (selectedDrawingId != null) onDeleteSelected()
-                        else onTrashAction()
-                    }
-                )
 
                 HorizontalDivider(
                     color = palette.border.copy(alpha = 0.55f),
@@ -762,54 +665,29 @@ fun FloatingFavoriteDrawingRail(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 4.dp, vertical = 2.dp)
                         .minimumInteractiveComponentSize()
                         .clip(RoundedCornerShape(11.dp))
-                        .background(palette.card.copy(alpha = 0.75f))
-                        .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
                         .clickable { onOpenAllTools() }
                         .testTag("rail_open_toolbar_btn")
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Add,
-                        contentDescription = strings.sideDrawerAll,
-                        tint = palette.accent,
-                        modifier = Modifier.size(18.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(11.dp))
+                            .background(palette.card.copy(alpha = 0.75f))
+                            .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Add,
+                            contentDescription = strings.sideDrawerAll,
+                            tint = palette.accent,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun RailModeToggleButton(
-    active: Boolean,
-    icon: ImageVector,
-    contentDescription: String,
-    testTag: String,
-    onClick: () -> Unit,
-    activeColor: Color? = null,
-    compactHorizontal: Boolean = false
-) {
-    val palette = LocalDegenColors.current
-    val resolvedColor = activeColor ?: palette.accent
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .then(if (compactHorizontal) Modifier.size(40.dp).padding(horizontal = 2.dp, vertical = 4.dp) else Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp))
-            .minimumInteractiveComponentSize()
-            .clip(RoundedCornerShape(11.dp))
-            .background(if (active) resolvedColor.copy(alpha = 0.22f) else Color.Transparent)
-            .clickable { onClick() }
-            .testTag(testTag)
-    ) {
-        Icon(
-            imageVector = icon,
-            contentDescription = contentDescription,
-            tint = if (active) resolvedColor else palette.textSecondary,
-            modifier = Modifier.size(17.dp)
-        )
     }
 }
 
@@ -1607,6 +1485,7 @@ fun DrawingQuickEditBar(
     onToggleExtendRight: () -> Unit = {},
     onToggleTimeframeScope: () -> Unit = {},
     onOpenTemplates: () -> Unit = {},
+    onUpdateStyleConfig: (DrawingStyleConfig) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -1635,7 +1514,21 @@ fun DrawingQuickEditBar(
                     riskPercent = styleCfg.riskPercent
                 )
                 val qtyStr = DrawingMath.formatCompactQty(rm.qty)
-                "${if (isLong) "LONG" else "SHORT"} ${DrawingMath.formatRR(drawing.price1, sl, tp)} · ${strings.drawPositionQtyLabel} $qtyStr (-$${rm.riskUsd.roundToInt()} / +$${rm.rewardUsd.roundToInt()})"
+                val parts = mutableListOf<String>()
+                if (!styleCfg.showLabels) {
+                    parts.add(if (isLong) "LONG" else "SHORT")
+                } else {
+                    if (styleCfg.showPosSideOutcome && styleCfg.showPosRatio) {
+                        parts.add("${if (isLong) "LONG" else "SHORT"} ${DrawingMath.formatRR(drawing.price1, sl, tp)}")
+                    } else {
+                        if (styleCfg.showPosSideOutcome) parts.add(if (isLong) "LONG" else "SHORT")
+                        if (styleCfg.showPosRatio) parts.add("R:R ${DrawingMath.formatRR(drawing.price1, sl, tp)}")
+                    }
+                    if (styleCfg.showPosQty) {
+                        parts.add("${strings.drawPositionQtyLabel} $qtyStr (-$${rm.riskUsd.roundToInt()} / +$${rm.rewardUsd.roundToInt()})")
+                    }
+                }
+                parts.joinToString(" · ").ifBlank { if (isLong) "LONG" else "SHORT" }
             }
             DrawingToolType.PRICE_RANGE, DrawingToolType.DATE_PRICE_RANGE, DrawingToolType.FORECAST -> {
                 val diff = drawing.price2 - drawing.price1
@@ -1779,8 +1672,8 @@ fun DrawingQuickEditBar(
                     )
                 }
 
-                // Exact numeric coordinates button (for non-vertical tools when unlocked)
-                if (tool != DrawingToolType.VERTICAL_LINE && !effectivelyLocked) {
+                // Exact numeric coordinates button (for non-vertical, non-freehand tools when unlocked)
+                if (!tool.isFreehand && tool != DrawingToolType.VERTICAL_LINE && !effectivelyLocked) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier
@@ -1920,6 +1813,42 @@ fun DrawingQuickEditBar(
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         Text("${riskText}%", style = MaterialTheme.typography.labelSmall, color = palette.accent, fontWeight = FontWeight.Bold)
+                    }
+                    // 1-tap Ratio-Only toggle pill
+                    Box(
+                        modifier = Modifier
+                            .testTag("quick_edit_pos_ratio_only")
+                            .clip(RoundedCornerShape(8.dp))
+                            .background(if (styleCfg.isPositionRatioOnly) palette.accentDim else palette.card)
+                            .border(1.dp, if (styleCfg.isPositionRatioOnly) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                            .clickable {
+                                val next = if (styleCfg.isPositionRatioOnly) {
+                                    styleCfg.copy(
+                                        showLabels = true,
+                                        showPosRatio = true,
+                                        showPosSideOutcome = true,
+                                        showPosQty = true,
+                                        showPosTargets = true
+                                    )
+                                } else {
+                                    styleCfg.copy(
+                                        showLabels = true,
+                                        showPosRatio = true,
+                                        showPosSideOutcome = false,
+                                        showPosQty = false,
+                                        showPosTargets = false
+                                    )
+                                }
+                                onUpdateStyleConfig(next)
+                            }
+                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                    ) {
+                        Text(
+                            text = strings.drawPosStatRatioOnly,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = if (styleCfg.isPositionRatioOnly) palette.accent else palette.textPrimary,
+                            fontWeight = if (styleCfg.isPositionRatioOnly) FontWeight.Bold else FontWeight.Normal
+                        )
                     }
                 }
 
@@ -2328,10 +2257,7 @@ fun DrawingCoordinatesDialog(
                             fontWeight = FontWeight.Bold
                         )
                     }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.size(32.dp)
-                    ) {
+                    IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
                     }
                 }
@@ -2508,6 +2434,113 @@ fun DrawingCoordinatesDialog(
                                             modifier = Modifier
                                                 .weight(0.85f)
                                                 .testTag("coords_risk_pct_input")
+                                        )
+                                    }
+                                    Text(
+                                        text = strings.drawPosStatsLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                    Row(
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier.horizontalScroll(rememberScrollState())
+                                    ) {
+                                        FilterChip(
+                                            selected = styleConfig.isPositionRatioOnly,
+                                            onClick = {
+                                                styleConfig = styleConfig.copy(
+                                                    showLabels = true,
+                                                    showPosRatio = true,
+                                                    showPosSideOutcome = false,
+                                                    showPosQty = false,
+                                                    showPosTargets = false
+                                                )
+                                            },
+                                            label = { Text(strings.drawPosStatRatioOnly, style = MaterialTheme.typography.labelSmall) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = palette.accentDim,
+                                                selectedLabelColor = palette.accent
+                                            ),
+                                            modifier = Modifier.testTag("coords_pos_ratio_only")
+                                        )
+                                        FilterChip(
+                                            selected = styleConfig.showLabels && styleConfig.showPosRatio && styleConfig.showPosSideOutcome && styleConfig.showPosQty && styleConfig.showPosTargets,
+                                            onClick = {
+                                                styleConfig = styleConfig.copy(
+                                                    showLabels = true,
+                                                    showPosRatio = true,
+                                                    showPosSideOutcome = true,
+                                                    showPosQty = true,
+                                                    showPosTargets = true
+                                                )
+                                            },
+                                            label = { Text(strings.drawPosStatAll, style = MaterialTheme.typography.labelSmall) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = palette.accentDim,
+                                                selectedLabelColor = palette.accent
+                                            ),
+                                            modifier = Modifier.testTag("coords_pos_all")
+                                        )
+                                        FilterChip(
+                                            selected = styleConfig.showLabels && styleConfig.showPosRatio,
+                                            onClick = {
+                                                styleConfig = styleConfig.copy(
+                                                    showLabels = true,
+                                                    showPosRatio = !styleConfig.showPosRatio
+                                                )
+                                            },
+                                            label = { Text(strings.drawPosStatRatio, style = MaterialTheme.typography.labelSmall) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = palette.accentDim,
+                                                selectedLabelColor = palette.accent
+                                            ),
+                                            modifier = Modifier.testTag("coords_pos_stat_ratio")
+                                        )
+                                        FilterChip(
+                                            selected = styleConfig.showLabels && styleConfig.showPosSideOutcome,
+                                            onClick = {
+                                                styleConfig = styleConfig.copy(
+                                                    showLabels = true,
+                                                    showPosSideOutcome = !styleConfig.showPosSideOutcome
+                                                )
+                                            },
+                                            label = { Text(strings.drawPosStatSide, style = MaterialTheme.typography.labelSmall) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = palette.accentDim,
+                                                selectedLabelColor = palette.accent
+                                            ),
+                                            modifier = Modifier.testTag("coords_pos_stat_side")
+                                        )
+                                        FilterChip(
+                                            selected = styleConfig.showLabels && styleConfig.showPosQty,
+                                            onClick = {
+                                                styleConfig = styleConfig.copy(
+                                                    showLabels = true,
+                                                    showPosQty = !styleConfig.showPosQty
+                                                )
+                                            },
+                                            label = { Text(strings.drawPosStatQty, style = MaterialTheme.typography.labelSmall) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = palette.accentDim,
+                                                selectedLabelColor = palette.accent
+                                            ),
+                                            modifier = Modifier.testTag("coords_pos_stat_qty")
+                                        )
+                                        FilterChip(
+                                            selected = styleConfig.showLabels && styleConfig.showPosTargets,
+                                            onClick = {
+                                                styleConfig = styleConfig.copy(
+                                                    showLabels = true,
+                                                    showPosTargets = !styleConfig.showPosTargets
+                                                )
+                                            },
+                                            label = { Text(strings.drawPosStatTargets, style = MaterialTheme.typography.labelSmall) },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = palette.accentDim,
+                                                selectedLabelColor = palette.accent
+                                            ),
+                                            modifier = Modifier.testTag("coords_pos_stat_targets")
                                         )
                                     }
                                 }
@@ -2960,10 +2993,7 @@ fun DrawingObjectsListDialog(
                         color = palette.textPrimary,
                         fontWeight = FontWeight.Bold
                     )
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.size(32.dp)
-                    ) {
+                    IconButton(onClick = onDismiss) {
                         Icon(
                             imageVector = Icons.Rounded.Close,
                             contentDescription = "Close",

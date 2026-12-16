@@ -1216,8 +1216,32 @@ fun MultiPaneChartCanvas(
                                             )
                                         }
                                         else -> {
-                                            aimTargetPos = snappedPos
-                                            aimMagnetTag = if (didSnap) snapTag else ""
+                                            if (curDraft == null || draftStep == 1) {
+                                                draftDrawing = DrawingAnchorDragState(
+                                                    toolType = latestActiveTool,
+                                                    timeMs1 = aimTime,
+                                                    price1 = snappedPrice,
+                                                    timeMs2 = aimTime,
+                                                    price2 = snappedPrice,
+                                                    paneId = pane.paneId
+                                                )
+                                                draftStep = 2
+                                                aimTargetPos = snappedPos
+                                                aimMagnetTag = if (didSnap) snapTag else ""
+                                            } else if (draftStep == 2 && latestActiveTool.usesDirectThreePointFlow) {
+                                                draftDrawing = curDraft.copy(timeMs2 = aimTime, price2 = snappedPrice)
+                                                draftStep = 3
+                                                aimTargetPos = snappedPos
+                                                aimMagnetTag = if (didSnap) snapTag else ""
+                                            } else {
+                                                latestOnDrawingCreated(curDraft.copy(timeMs2 = aimTime, price2 = snappedPrice))
+                                                draftDrawing = null
+                                                draftStep = 1
+                                                activeAngleSnapDeg = null
+                                                activeAimPaneId = "main"
+                                                aimTargetPos = null
+                                                aimMagnetTag = ""
+                                            }
                                         }
                                     }
                                 } else {
@@ -1269,9 +1293,9 @@ fun MultiPaneChartCanvas(
                                         groups = latestSubpaneGroupInputs,
                                         srcIdx = latestChartSeries.sourceBarIndices
                                     )
-                                    val tfVisibleDrawings = latestDrawings.filter {
-                                        DrawingMath.isVisibleOnTimeframe(it.timeframeVisibilityJson, latestTimeframe)
-                                    }
+                                    val tfVisibleDrawings = latestDrawings
+                                        .filter { DrawingMath.isVisibleOnTimeframe(it.timeframeVisibilityJson, latestTimeframe) }
+                                        .sortedWith(compareBy<ChartDrawingEntity> { it.zOrder }.thenBy { it.createdAtMs })
                                     DrawingMath.hitTestDrawings(
                                         drawings = tfVisibleDrawings,
                                         touch = offset,
@@ -1788,7 +1812,36 @@ fun MultiPaneChartCanvas(
                                         anchorIdx == 1 -> {
                                             activeAngleSnapDeg = null
                                             val newT1 = DrawingMath.barFloatToTime(c, curBarFloat, latestTimeframe.ms)
-                                            origEnt.copy(timeMs1 = newT1, price1 = snappedPrice)
+                                            if (dragTool == DrawingToolType.LONG_POSITION || dragTool == DrawingToolType.SHORT_POSITION) {
+                                                val isLong = dragTool == DrawingToolType.LONG_POSITION
+                                                val (sl, tp) = DrawingMath.computeLongShortTargets(
+                                                    isLong = isLong,
+                                                    entry = origEnt.price1,
+                                                    price2 = origEnt.price2,
+                                                    price3 = origEnt.price3,
+                                                    minTick = latestMinTick
+                                                )
+                                                val clampedEntry = DrawingMath.clampLongShortEntryMove(
+                                                    isLong = isLong,
+                                                    newEntry = snappedPrice,
+                                                    sl = sl,
+                                                    tp = tp,
+                                                    minTick = latestMinTick
+                                                )
+                                                displayPrice = clampedEntry
+                                                displayAim = Offset(
+                                                    displayAim.x,
+                                                    editPane.valueToY(clampedEntry).coerceIn(editPane.top, editPane.bottom)
+                                                )
+                                                origEnt.copy(
+                                                    timeMs1 = newT1,
+                                                    price1 = clampedEntry,
+                                                    price2 = tp,
+                                                    price3 = sl
+                                                )
+                                            } else {
+                                                origEnt.copy(timeMs1 = newT1, price1 = snappedPrice)
+                                            }
                                         }
                                         anchorIdx == 2 -> {
                                             val newT2: Long
@@ -1818,15 +1871,27 @@ fun MultiPaneChartCanvas(
                                                 newT2 = DrawingMath.barFloatToTime(c, curBarFloat, latestTimeframe.ms)
                                                 newP2 = snappedPrice
                                             }
-                                            if ((dragTool == DrawingToolType.LONG_POSITION || dragTool == DrawingToolType.SHORT_POSITION) && origEnt.price3 == 0.0) {
-                                                val (legacySl, _) = DrawingMath.computeLongShortTargets(
-                                                    dragTool == DrawingToolType.LONG_POSITION,
+                                            if (dragTool == DrawingToolType.LONG_POSITION || dragTool == DrawingToolType.SHORT_POSITION) {
+                                                val isLong = dragTool == DrawingToolType.LONG_POSITION
+                                                val (resolvedSl, _) = DrawingMath.computeLongShortTargets(
+                                                    isLong,
                                                     origEnt.price1,
                                                     origEnt.price2,
-                                                    0.0,
+                                                    origEnt.price3,
                                                     latestMinTick
                                                 )
-                                                origEnt.copy(timeMs2 = newT2, price2 = newP2, price3 = legacySl)
+                                                val clampedTp = DrawingMath.clampLongShortTpMove(
+                                                    isLong = isLong,
+                                                    entry = origEnt.price1,
+                                                    newTp = newP2,
+                                                    minTick = latestMinTick
+                                                )
+                                                displayPrice = clampedTp
+                                                displayAim = Offset(
+                                                    displayAim.x,
+                                                    editPane.valueToY(clampedTp).coerceIn(editPane.top, editPane.bottom)
+                                                )
+                                                origEnt.copy(timeMs2 = newT2, price2 = clampedTp, price3 = resolvedSl)
                                             } else {
                                                 origEnt.copy(timeMs2 = newT2, price2 = newP2)
                                             }
@@ -1836,17 +1901,29 @@ fun MultiPaneChartCanvas(
                                             val newT3 = DrawingMath.barFloatToTime(c, curBarFloat, latestTimeframe.ms)
                                             when {
                                                 dragTool == DrawingToolType.LONG_POSITION || dragTool == DrawingToolType.SHORT_POSITION -> {
-                                                    val (_, legacyTp) = DrawingMath.computeLongShortTargets(
-                                                        dragTool == DrawingToolType.LONG_POSITION,
+                                                    val isLong = dragTool == DrawingToolType.LONG_POSITION
+                                                    val (_, resolvedTp) = DrawingMath.computeLongShortTargets(
+                                                        isLong,
                                                         origEnt.price1,
                                                         origEnt.price2,
                                                         origEnt.price3,
                                                         latestMinTick
                                                     )
+                                                    val clampedSl = DrawingMath.clampLongShortSlMove(
+                                                        isLong = isLong,
+                                                        entry = origEnt.price1,
+                                                        newSl = snappedPrice,
+                                                        minTick = latestMinTick
+                                                    )
+                                                    displayPrice = clampedSl
+                                                    displayAim = Offset(
+                                                        displayAim.x,
+                                                        editPane.valueToY(clampedSl).coerceIn(editPane.top, editPane.bottom)
+                                                    )
                                                     origEnt.copy(
                                                         timeMs2 = newT3,
-                                                        price2 = if (origEnt.price3 == 0.0) legacyTp else origEnt.price2,
-                                                        price3 = snappedPrice
+                                                        price2 = resolvedTp,
+                                                        price3 = clampedSl
                                                     )
                                                 }
                                                 dragTool.supportsOffsetParallelChannel -> {
@@ -1888,6 +1965,11 @@ fun MultiPaneChartCanvas(
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 }
                                 continue
+                            }
+
+                            if (pressedChanges.size >= 2) {
+                                if (!anchorDragStarted) editingTarget = null
+                                if (!alertDragStarted) alertDragTargetId = null
                             }
 
                             if (pressedChanges.size >= 2 && (isAimCrosshairDrag || isDirectNonBrushDraw || isBrushDraw || isLaserDraw)) {
@@ -1970,7 +2052,7 @@ fun MultiPaneChartCanvas(
                                     val moveDist = kotlin.math.hypot(pos.x - down.position.x, pos.y - down.position.y)
                                     if (!directDragStarted && moveDist > 8f) {
                                         directDragStarted = true
-                                        if (draftStep != 3 || draftDrawing == null) {
+                                        if (draftStep == 1 || draftDrawing == null) {
                                             val p1Pos = thumbFreeAim(down.position, layout, applyOffset = false, minY = directPane.top, maxY = directPane.bottom)
                                             val p1BarF = geo.xToBarFloat(p1Pos.x)
                                             val p1Time = DrawingMath.barFloatToTime(c, p1BarF, latestTimeframe.ms)

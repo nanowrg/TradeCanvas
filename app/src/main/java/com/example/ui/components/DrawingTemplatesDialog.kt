@@ -89,6 +89,7 @@ fun DrawingTemplatesDialog(
     val isFibTool = tool == DrawingToolType.FIB_RETRACEMENT ||
         tool == DrawingToolType.FIB_EXTENSION ||
         tool == DrawingToolType.FIB_CHANNEL
+    val isPositionTool = tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION
     val isExtension = tool == DrawingToolType.FIB_EXTENSION
 
     var styleConfig by remember(drawing.id, drawing.styleConfigJson) {
@@ -165,10 +166,7 @@ fun DrawingTemplatesDialog(
                             overflow = TextOverflow.Ellipsis
                         )
                     }
-                    IconButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.size(32.dp)
-                    ) {
+                    IconButton(onClick = onDismiss) {
                         Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
                     }
                 }
@@ -244,6 +242,112 @@ fun DrawingTemplatesDialog(
                                 ),
                                 modifier = Modifier.testTag("tpl_style_fill_alpha")
                             )
+                        }
+                    }
+
+                    if (isPositionTool) {
+                        item(key = "tpl_pos_stats") {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.border, RoundedCornerShape(10.dp))
+                                    .padding(10.dp)
+                            ) {
+                                Text(
+                                    text = strings.drawPosStatsLabel,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.horizontalScroll(rememberScrollState())
+                                ) {
+                                    FilterChip(
+                                        selected = styleConfig.isPositionRatioOnly,
+                                        onClick = {
+                                            updateStyle(
+                                                styleConfig.copy(
+                                                    showLabels = true,
+                                                    showPosRatio = true,
+                                                    showPosSideOutcome = false,
+                                                    showPosQty = false,
+                                                    showPosTargets = false
+                                                )
+                                            )
+                                        },
+                                        label = { Text(strings.drawPosStatRatioOnly, style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = palette.accentDim,
+                                            selectedLabelColor = palette.accent
+                                        ),
+                                        modifier = Modifier.testTag("tpl_pos_ratio_only")
+                                    )
+                                    FilterChip(
+                                        selected = styleConfig.showLabels && styleConfig.showPosRatio && styleConfig.showPosSideOutcome && styleConfig.showPosQty && styleConfig.showPosTargets,
+                                        onClick = {
+                                            updateStyle(
+                                                styleConfig.copy(
+                                                    showLabels = true,
+                                                    showPosRatio = true,
+                                                    showPosSideOutcome = true,
+                                                    showPosQty = true,
+                                                    showPosTargets = true
+                                                )
+                                            )
+                                        },
+                                        label = { Text(strings.drawPosStatAll, style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = palette.accentDim,
+                                            selectedLabelColor = palette.accent
+                                        ),
+                                        modifier = Modifier.testTag("tpl_pos_all")
+                                    )
+                                    FilterChip(
+                                        selected = styleConfig.showLabels && styleConfig.showPosRatio,
+                                        onClick = { updateStyle(styleConfig.copy(showLabels = true, showPosRatio = !styleConfig.showPosRatio)) },
+                                        label = { Text(strings.drawPosStatRatio, style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = palette.accentDim,
+                                            selectedLabelColor = palette.accent
+                                        ),
+                                        modifier = Modifier.testTag("tpl_pos_stat_ratio")
+                                    )
+                                    FilterChip(
+                                        selected = styleConfig.showLabels && styleConfig.showPosSideOutcome,
+                                        onClick = { updateStyle(styleConfig.copy(showLabels = true, showPosSideOutcome = !styleConfig.showPosSideOutcome)) },
+                                        label = { Text(strings.drawPosStatSide, style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = palette.accentDim,
+                                            selectedLabelColor = palette.accent
+                                        ),
+                                        modifier = Modifier.testTag("tpl_pos_stat_side")
+                                    )
+                                    FilterChip(
+                                        selected = styleConfig.showLabels && styleConfig.showPosQty,
+                                        onClick = { updateStyle(styleConfig.copy(showLabels = true, showPosQty = !styleConfig.showPosQty)) },
+                                        label = { Text(strings.drawPosStatQty, style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = palette.accentDim,
+                                            selectedLabelColor = palette.accent
+                                        ),
+                                        modifier = Modifier.testTag("tpl_pos_stat_qty")
+                                    )
+                                    FilterChip(
+                                        selected = styleConfig.showLabels && styleConfig.showPosTargets,
+                                        onClick = { updateStyle(styleConfig.copy(showLabels = true, showPosTargets = !styleConfig.showPosTargets)) },
+                                        label = { Text(strings.drawPosStatTargets, style = MaterialTheme.typography.labelSmall) },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = palette.accentDim,
+                                            selectedLabelColor = palette.accent
+                                        ),
+                                        modifier = Modifier.testTag("tpl_pos_stat_targets")
+                                    )
+                                }
+                            }
                         }
                     }
 

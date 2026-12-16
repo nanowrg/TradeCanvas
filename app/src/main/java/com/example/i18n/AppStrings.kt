@@ -567,6 +567,13 @@ sealed interface AppStrings {
     val drawOutcomeTpHit: String
     val drawOutcomeSlHit: String
     val drawOutcomeOpen: String
+    val drawPosStatsLabel: String
+    val drawPosStatRatioOnly: String
+    val drawPosStatAll: String
+    val drawPosStatRatio: String
+    val drawPosStatSide: String
+    val drawPosStatQty: String
+    val drawPosStatTargets: String
     val pineSnippetsLabel: String
     val pineValidateBtn: String
     val pineValidateOkMsg: String
@@ -1332,6 +1339,13 @@ object SpanishStrings : AppStrings {
     override val drawOutcomeTpHit = "TP ✓"
     override val drawOutcomeSlHit = "SL ✕"
     override val drawOutcomeOpen = "Abierta"
+    override val drawPosStatsLabel = "Stats de posición"
+    override val drawPosStatRatioOnly = "Solo R:R"
+    override val drawPosStatAll = "Todo"
+    override val drawPosStatRatio = "R:R"
+    override val drawPosStatSide = "Lado / Estado"
+    override val drawPosStatQty = "Cant. / $"
+    override val drawPosStatTargets = "TP / SL"
     override val pineSnippetsLabel = "Plantillas Pine v6"
     override val pineValidateBtn = "Validar"
     override val pineValidateOkMsg = "Sintaxis Pine v6 válida (0 errores)"
@@ -2090,6 +2104,13 @@ object EnglishStrings : AppStrings {
     override val drawOutcomeTpHit = "TP ✓"
     override val drawOutcomeSlHit = "SL ✕"
     override val drawOutcomeOpen = "Open"
+    override val drawPosStatsLabel = "Position stats"
+    override val drawPosStatRatioOnly = "R:R only"
+    override val drawPosStatAll = "All"
+    override val drawPosStatRatio = "R:R"
+    override val drawPosStatSide = "Side / Status"
+    override val drawPosStatQty = "Qty / $"
+    override val drawPosStatTargets = "TP / SL"
     override val pineSnippetsLabel = "Pine v6 Snippets"
     override val pineValidateBtn = "Validate"
     override val pineValidateOkMsg = "Valid Pine v6 syntax (0 errors)"

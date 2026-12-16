@@ -907,32 +907,51 @@ private fun DrawScope.renderSingleDrawing(
             drawLine(color = accentColor, start = Offset(left, yEntry), end = Offset(right, yEntry), strokeWidth = 1.8f)
 
             if (styleConfig.showLabels) {
-                val qtyStr = DrawingMath.formatCompactQty(riskMetrics.qty)
-                val outcomeTag = when (outcome) {
-                    PositionOutcome.TP_HIT -> " · TP ✓"
-                    PositionOutcome.SL_HIT -> " · SL ✕"
-                    PositionOutcome.OPEN -> ""
+                val pillParts = ArrayList<String>(4)
+                if (styleConfig.showPosSideOutcome) {
+                    pillParts.add(if (isLong) "LONG" else "SHORT")
                 }
-                val qtySuffix = if (boxW >= 115f && riskMetrics.qty > 0.0) " · Qty $qtyStr" else ""
-                val rrTxt = "${if (isLong) "LONG" else "SHORT"} ${DrawingMath.formatRR(entry, slPrice, tpPrice)}$qtySuffix$outcomeTag"
-                val pillBg = when (outcome) {
-                    PositionOutcome.TP_HIT -> bullColor
-                    PositionOutcome.SL_HIT -> bearColor
-                    PositionOutcome.OPEN -> if (isLong) bullColor else bearColor
+                if (styleConfig.showPosRatio) {
+                    val rrVal = DrawingMath.formatRR(entry, slPrice, tpPrice)
+                    pillParts.add(if (styleConfig.showPosSideOutcome) rrVal else "R:R $rrVal")
                 }
-                val onPillBg = if (pillBg.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
-                val measured = measureCached(renderCache, textMeasurer, rrTxt, baseTextStyle, onPillBg, 9f, bold = true)
-                drawRoundRect(
-                    color = pillBg,
-                    topLeft = Offset(left + 4f, yEntry - measured.size.height - 6f),
-                    size = Size(measured.size.width + 10f, measured.size.height + 4f),
-                    cornerRadius = CornerRadius(4f, 4f)
-                )
-                drawText(measured, topLeft = Offset(left + 9f, yEntry - measured.size.height - 4f))
+                if (styleConfig.showPosQty && boxW >= 115f && riskMetrics.qty > 0.0) {
+                    pillParts.add("Qty ${DrawingMath.formatCompactQty(riskMetrics.qty)}")
+                }
+                if (styleConfig.showPosSideOutcome) {
+                    when (outcome) {
+                        PositionOutcome.TP_HIT -> pillParts.add("TP ✓")
+                        PositionOutcome.SL_HIT -> pillParts.add("SL ✕")
+                        PositionOutcome.OPEN -> Unit
+                    }
+                }
+                if (pillParts.isNotEmpty()) {
+                    val rrTxt = if (styleConfig.showPosSideOutcome && styleConfig.showPosRatio && pillParts.size >= 2) {
+                        val head = "${pillParts[0]} ${pillParts[1]}"
+                        if (pillParts.size > 2) "$head · ${pillParts.drop(2).joinToString(" · ")}" else head
+                    } else {
+                        pillParts.joinToString(" · ")
+                    }
+                    val pillBg = when {
+                        styleConfig.showPosSideOutcome && outcome == PositionOutcome.TP_HIT -> bullColor
+                        styleConfig.showPosSideOutcome && outcome == PositionOutcome.SL_HIT -> bearColor
+                        isLong -> bullColor
+                        else -> bearColor
+                    }
+                    val onPillBg = if (pillBg.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+                    val measured = measureCached(renderCache, textMeasurer, rrTxt, baseTextStyle, onPillBg, 9f, bold = true)
+                    drawRoundRect(
+                        color = pillBg,
+                        topLeft = Offset(left + 4f, yEntry - measured.size.height - 6f),
+                        size = Size(measured.size.width + 10f, measured.size.height + 4f),
+                        cornerRadius = CornerRadius(4f, 4f)
+                    )
+                    drawText(measured, topLeft = Offset(left + 9f, yEntry - measured.size.height - 4f))
+                }
 
-                if (boxW >= 72f) {
-                    val rewardStr = if (riskMetrics.rewardUsd >= 1.0) " · +$${riskMetrics.rewardUsd.roundToInt()}" else ""
-                    val riskStr = if (riskMetrics.riskUsd >= 1.0) " · -$${riskMetrics.riskUsd.roundToInt()}" else ""
+                if (styleConfig.showPosTargets && boxW >= 72f) {
+                    val rewardStr = if (styleConfig.showPosQty && riskMetrics.rewardUsd >= 1.0) " · +$${riskMetrics.rewardUsd.roundToInt()}" else ""
+                    val riskStr = if (styleConfig.showPosQty && riskMetrics.riskUsd >= 1.0) " · -$${riskMetrics.riskUsd.roundToInt()}" else ""
                     val tpTxt = "TP ${PineTechnicalLib.formatPrice(tpPrice, minTick)} (+${"%.2f".format(Locale.US, riskMetrics.tpPct)}%)$rewardStr"
                     val tpM = measureCached(renderCache, textMeasurer, tpTxt, baseTextStyle, bullColor, 8f, bold = false)
                     val tpLabelY = if (yTp < yEntry) yTp + 2f else yTp - tpM.size.height - 2f

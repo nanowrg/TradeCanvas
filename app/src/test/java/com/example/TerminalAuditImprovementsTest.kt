@@ -15,10 +15,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.pinch
@@ -42,14 +45,20 @@ import com.example.i18n.stringsFor
 import com.example.model.Candle
 import com.example.model.Timeframe
 import com.example.service.BackgroundAlertEvaluator
+import com.example.data.local.ChartDrawingEntity
 import com.example.ui.chart.ChartGeometry
 import com.example.ui.chart.ChartViewportState
+import com.example.ui.chart.DrawingMath
+import com.example.ui.chart.DrawingStyleConfig
 import com.example.ui.chart.DrawingToolType
 import com.example.ui.chart.MultiPaneChartCanvas
 import com.example.ui.chart.computeLaserStrokeAlpha
 import com.example.ui.components.BottomChartWheelBar
 import com.example.ui.components.ColorSwatchesWithManualPicker
+import com.example.ui.components.DrawingCoordinatesDialog
 import com.example.ui.components.DrawingPlacementBanner
+import com.example.ui.components.DrawingQuickEditBar
+import com.example.ui.components.FloatingFavoriteDrawingRail
 import com.example.ui.components.WatchlistSheet
 import com.example.ui.theme.DegenPalette
 import com.example.ui.theme.DegenThemePresets
@@ -584,5 +593,315 @@ class TerminalAuditImprovementsTest {
         composeRule.onNodeWithTag("banner_cancel_drawing_button").performClick()
         composeRule.waitForIdle()
         assertEquals(DrawingToolType.NONE, vm.uiState.value.activeDrawingTool)
+    }
+
+    @Test
+    fun drawingMathHitTestingAndLongShortNonInversionFixes() {
+        val base = 1_700_000_000_000L
+        val candles = (0 until 60).map { i ->
+            val p = 100.0 + i * 2.0
+            Candle(base + i * Timeframe.M15.ms, p, p + 4.0, p - 4.0, p + 1.0, 50.0, true)
+        }
+        val geo = ChartGeometry.compute(
+            candles = candles,
+            viewport = ChartViewportState(barSpacingPx = 14f, rightOffsetBars = 4f),
+            plotLeft = 0f,
+            plotRight = 900f,
+            mainTop = 0f,
+            mainBottom = 700f,
+            subTop = 700f,
+            subBottom = 700f
+        )
+
+        // 1. DISJOINT_CHANNEL second sloped line hit-testing
+        val x1 = geo.barToX(10f)
+        val x2 = geo.barToX(30f)
+        val x3 = geo.barToX(15f)
+        val y1 = geo.priceToMainY(120.0)
+        val y2 = geo.priceToMainY(160.0)
+        val y3 = geo.priceToMainY(105.0)
+        val mirroredY2 = y3 - (y2 - y1)
+        val midSecondLine = Offset((x3 + x2) * 0.5f, (y3 + mirroredY2) * 0.5f)
+        val disjoint = ChartDrawingEntity(
+            id = "disjoint_1",
+            exchange = "BINANCE",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.DISJOINT_CHANNEL.name,
+            timeMs1 = candles[10].openTimeMs,
+            price1 = 120.0,
+            timeMs2 = candles[30].openTimeMs,
+            price2 = 160.0,
+            timeMs3 = candles[15].openTimeMs,
+            price3 = 105.0,
+            colorHex = 0xFFCCFF00L,
+            strokeWidth = 2f,
+            lineStyle = "SOLID",
+            labelText = "",
+            createdAtMs = 1L
+        )
+        assertEquals(
+            "disjoint_1",
+            DrawingMath.hitTestDrawings(listOf(disjoint), midSecondLine, candles, geo, Timeframe.M15.ms)?.drawingId
+        )
+
+        // 2. Extended TREND_LINE hit-testing beyond P2 when extendRight = true
+        val extendedTrend = ChartDrawingEntity(
+            id = "trend_ext",
+            exchange = "BINANCE",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.TREND_LINE.name,
+            timeMs1 = candles[10].openTimeMs,
+            price1 = 120.0,
+            timeMs2 = candles[20].openTimeMs,
+            price2 = 140.0,
+            colorHex = 0xFFCCFF00L,
+            strokeWidth = 2f,
+            lineStyle = "SOLID",
+            labelText = "",
+            createdAtMs = 2L,
+            styleConfigJson = DrawingStyleConfig(extendRight = true).toJson()
+        )
+        val extPt = Offset(geo.barToX(35f), geo.priceToMainY(170.0))
+        assertEquals(
+            "trend_ext",
+            DrawingMath.hitTestDrawings(listOf(extendedTrend), extPt, candles, geo, Timeframe.M15.ms)?.drawingId
+        )
+
+        // 3. FIB_CIRCLES ring hit-testing on left side of x1
+        val fibCircle = ChartDrawingEntity(
+            id = "fib_circle_1",
+            exchange = "BINANCE",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.FIB_CIRCLES.name,
+            timeMs1 = candles[25].openTimeMs,
+            price1 = 150.0,
+            timeMs2 = candles[30].openTimeMs,
+            price2 = 150.0,
+            colorHex = 0xFFCCFF00L,
+            strokeWidth = 2f,
+            lineStyle = "SOLID",
+            labelText = "",
+            createdAtMs = 3L
+        )
+        val rBase = kotlin.math.hypot(geo.barToX(30f) - geo.barToX(25f), 0f).coerceAtLeast(18f)
+        val leftRingPt = Offset(geo.barToX(25f) - rBase, geo.priceToMainY(150.0))
+        assertEquals(
+            "fib_circle_1",
+            DrawingMath.hitTestDrawings(listOf(fibCircle), leftRingPt, candles, geo, Timeframe.M15.ms)?.drawingId
+        )
+
+        // 4. PRICE_LABEL hit-testing on right side of pill
+        val priceLabel = ChartDrawingEntity(
+            id = "price_lbl_1",
+            exchange = "BINANCE",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.PRICE_LABEL.name,
+            timeMs1 = candles[20].openTimeMs,
+            price1 = 150.0,
+            timeMs2 = candles[20].openTimeMs,
+            price2 = 150.0,
+            colorHex = 0xFFCCFF00L,
+            strokeWidth = 2f,
+            lineStyle = "SOLID",
+            labelText = "Target",
+            createdAtMs = 4L
+        )
+        val rightPillPt = Offset(geo.barToX(20f) + 115f, geo.priceToMainY(150.0))
+        assertEquals(
+            "price_lbl_1",
+            DrawingMath.hitTestDrawings(listOf(priceLabel), rightPillPt, candles, geo, Timeframe.M15.ms)?.drawingId
+        )
+
+        // 5. Long/Short non-inversion targets & drag clamping
+        val (longSl, longTp) = DrawingMath.computeLongShortTargets(
+            isLong = true,
+            entry = 100.0,
+            price2 = 90.0, // invalid TP below entry
+            price3 = 110.0, // invalid SL above entry
+            minTick = 0.5
+        )
+        assertTrue(longSl < 100.0)
+        assertTrue(longTp > 100.0)
+        assertTrue(DrawingMath.clampLongShortTpMove(isLong = true, entry = 100.0, newTp = 80.0, minTick = 0.5) >= 100.5)
+        assertTrue(DrawingMath.clampLongShortSlMove(isLong = false, entry = 100.0, newSl = 85.0, minTick = 0.5) >= 100.5)
+        assertEquals(108.0, DrawingMath.clampLongShortEntryMove(isLong = true, newEntry = 115.0, sl = 92.0, tp = 108.5, minTick = 0.5), 1e-6)
+    }
+
+    @Test
+    fun longShortPositionStatsVisibilityTogglesAndBrushHidesCoords() {
+        val cfg = DrawingStyleConfig(
+            showPosRatio = true,
+            showPosSideOutcome = false,
+            showPosQty = false,
+            showPosTargets = false
+        )
+        assertTrue(cfg.isPositionRatioOnly)
+        val parsed = DrawingStyleConfig.fromJson(cfg.toJson())
+        assertTrue(parsed.showPosRatio)
+        assertFalse(parsed.showPosSideOutcome)
+        assertFalse(parsed.showPosQty)
+        assertFalse(parsed.showPosTargets)
+        // Legacy JSON defaults all 4 stats flags to true
+        val legacyParsed = DrawingStyleConfig.fromJson("{\"showLabels\":true}")
+        assertTrue(legacyParsed.showPosRatio && legacyParsed.showPosSideOutcome && legacyParsed.showPosQty && legacyParsed.showPosTargets)
+
+        val base = 1_700_000_000_000L
+        val candles = (0 until 30).map { i ->
+            Candle(base + i * Timeframe.M15.ms, 100.0 + i, 102.0 + i, 98.0 + i, 101.0 + i, 10.0, true)
+        }
+        var longEntity by mutableStateOf(
+            ChartDrawingEntity(
+                id = "pos_1",
+                exchange = "BINANCE",
+                symbol = "BTCUSDT",
+                toolType = DrawingToolType.LONG_POSITION.name,
+                timeMs1 = candles[5].openTimeMs,
+                price1 = 100.0,
+                timeMs2 = candles[18].openTimeMs,
+                price2 = 120.0,
+                price3 = 90.0,
+                colorHex = 0xFFCCFF00L,
+                strokeWidth = 2f,
+                lineStyle = "SOLID",
+                labelText = "",
+                createdAtMs = 1L
+            )
+        )
+        val brushEntity = longEntity.copy(
+            id = "brush_1",
+            toolType = DrawingToolType.BRUSH.name
+        )
+        var showQuickBar by mutableStateOf(true)
+        var showCoordsDialog by mutableStateOf(false)
+        var currentEntity by mutableStateOf(longEntity)
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            CompositionLocalProvider(LocalStrings provides stringsFor(AppLanguage.ES)) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    if (showQuickBar) {
+                                        DrawingQuickEditBar(
+                                            drawing = currentEntity,
+                                            minTick = 0.5,
+                                            onChangeColor = {},
+                                            onCycleLineStyle = {},
+                                            onCycleStrokeWidth = {},
+                                            onEditLabel = {},
+                                            onEditCoords = { showCoordsDialog = true },
+                                            onToggleLock = {},
+                                            onDuplicate = {},
+                                            onDelete = {},
+                                            onDismissSelection = {},
+                                            onUpdateStyleConfig = { next ->
+                                                currentEntity = currentEntity.copy(styleConfigJson = next.toJson())
+                                                longEntity = currentEntity
+                                            }
+                                        )
+                                    }
+                                    if (showCoordsDialog) {
+                                        DrawingCoordinatesDialog(
+                                            drawing = longEntity,
+                                            minTick = 0.5,
+                                            candles = candles,
+                                            timeframeMs = Timeframe.M15.ms,
+                                            maxZOrder = 1,
+                                            onConfirmFull = { _, t1, p1, t2, p2, t3, p3, z, tfVis, stCfg ->
+                                                longEntity = longEntity.copy(
+                                                    timeMs1 = t1,
+                                                    price1 = p1,
+                                                    timeMs2 = t2,
+                                                    price2 = p2,
+                                                    timeMs3 = t3,
+                                                    price3 = p3,
+                                                    zOrder = z,
+                                                    styleConfigJson = stCfg.toJson()
+                                                )
+                                                showCoordsDialog = false
+                                            },
+                                            onDismiss = { showCoordsDialog = false }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Default shows full Long summary and Coords button
+        composeRule.onNodeWithTag("quick_edit_coords_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_pos_ratio_only").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertTrue(DrawingStyleConfig.fromJson(longEntity.styleConfigJson).isPositionRatioOnly)
+        composeRule.onNodeWithText("R:R 1:2.0").assertIsDisplayed()
+
+        // Open coords dialog and re-enable TP/SL stats + save
+        composeRule.onNodeWithTag("quick_edit_coords_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("coords_scroll_container").performScrollToNode(hasTestTag("coords_pos_all"))
+        composeRule.onNodeWithTag("coords_pos_all").performScrollTo().assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("coords_save_btn").performClick()
+        composeRule.waitForIdle()
+        val restored = DrawingStyleConfig.fromJson(longEntity.styleConfigJson)
+        assertTrue(restored.showPosRatio && restored.showPosSideOutcome && restored.showPosQty && restored.showPosTargets)
+
+        // BRUSH hides coords button (meaningless 2-vertex edit on multi-point stroke)
+        composeRule.activity.runOnUiThread {
+            currentEntity = brushEntity
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_edit_coords_button").assertDoesNotExist()
+    }
+
+    @Test
+    fun floatingFavoriteRailShowsOnlyFavoritesWithoutClutterControls() {
+        var selectedTool by mutableStateOf(DrawingToolType.NONE)
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            CompositionLocalProvider(LocalStrings provides stringsFor(AppLanguage.ES)) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    FloatingFavoriteDrawingRail(
+                                        activeTool = selectedTool,
+                                        favoriteToolNames = setOf("TREND_LINE", "LONG_POSITION"),
+                                        recentToolNames = listOf("XABCD_PATTERN", "POLYLINE"),
+                                        initialCollapsed = false,
+                                        onSelectTool = { selectedTool = it },
+                                        onOpenAllTools = {}
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("rail_tool_NONE").assertIsDisplayed()
+        composeRule.onNodeWithTag("rail_tool_TREND_LINE").assertIsDisplayed().performClick()
+        assertEquals(DrawingToolType.TREND_LINE, selectedTool)
+        composeRule.onNodeWithTag("rail_tool_LONG_POSITION").assertIsDisplayed()
+        composeRule.onNodeWithTag("rail_open_toolbar_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("floating_rail_orientation_btn").assertIsDisplayed()
+
+        // Recent non-favorite tools and redundant mode toggles are absent
+        composeRule.onNodeWithTag("rail_tool_XABCD_PATTERN").assertDoesNotExist()
+        composeRule.onNodeWithTag("rail_tool_POLYLINE").assertDoesNotExist()
+        composeRule.onNodeWithTag("rail_direct_mode_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("rail_magnet_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("rail_angle_snap_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("rail_continuous_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("rail_lock_all_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("rail_hide_all_toggle").assertDoesNotExist()
+        composeRule.onNodeWithTag("rail_trash_btn").assertDoesNotExist()
     }
 }
