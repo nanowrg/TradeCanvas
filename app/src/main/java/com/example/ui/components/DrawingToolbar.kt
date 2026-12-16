@@ -1569,7 +1569,10 @@ fun DrawingPlacementBanner(
                 )
             }
             Box(
+                contentAlignment = Alignment.Center,
                 modifier = Modifier
+                    .testTag("banner_cancel_drawing_button")
+                    .minimumInteractiveComponentSize()
                     .clip(RoundedCornerShape(10.dp))
                     .background(palette.bear.copy(alpha = 0.16f))
                     .clickable { onCancel() }

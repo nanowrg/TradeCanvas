@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.MoreHoriz
 import androidx.compose.material.icons.rounded.Star
@@ -103,6 +104,8 @@ fun BottomChartWheelBar(
     onOpenBoxConfig: () -> Unit = {},
     isRulerActive: Boolean = false,
     onToggleRuler: () -> Unit = {},
+    isLaserActive: Boolean = false,
+    onToggleLaser: () -> Unit = {},
     multiChartEnabled: Boolean = false,
     onToggleMultiChart: () -> Unit = {},
     isReplayActive: Boolean = false,
@@ -409,7 +412,7 @@ fun BottomChartWheelBar(
                             ExpressiveChartBarIcon(
                                 icon = Icons.Rounded.MoreHoriz,
                                 contentDescription = strings.chartMoreToolsDesc,
-                                active = moreToolsMenuOpen || isRulerActive || multiChartEnabled || isZenMode || isReplayActive || isReplayPicking,
+                                active = moreToolsMenuOpen || isRulerActive || isLaserActive || multiChartEnabled || isZenMode || isReplayActive || isReplayPicking,
                                 cornerRadius = iconCorner,
                                 activeBgColor = activeChipBg,
                                 onClick = { moreToolsMenuOpen = true },
@@ -421,6 +424,16 @@ fun BottomChartWheelBar(
                                 onDismissRequest = { moreToolsMenuOpen = false },
                                 modifier = Modifier.background(palette.surface)
                             ) {
+                                ChartMoreMenuItem(
+                                    icon = Icons.Rounded.Gesture,
+                                    label = strings.menuLaserPointerTile,
+                                    active = isLaserActive,
+                                    testTag = "chart_laser_toggle",
+                                    onClick = {
+                                        moreToolsMenuOpen = false
+                                        onToggleLaser()
+                                    }
+                                )
                                 ChartMoreMenuItem(
                                     icon = iconPack.ruler,
                                     label = strings.menuRulerTile,

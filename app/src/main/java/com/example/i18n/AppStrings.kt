@@ -809,6 +809,13 @@ sealed interface AppStrings {
     val watchlistColSymbol: String
     val watchlistColLast: String
     val watchlistColChgPct: String
+    // Ephemeral Laser Pointer Presentation Tool
+    val menuLaserPointerTile: String
+    val laserPointerBadgeTitle: String
+    val laserPointerActiveHint: String
+    val laserPointerCloseDesc: String
+    val laserPointerClearBtn: String
+    val laserPointerColorDesc: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1073,7 +1080,7 @@ object SpanishStrings : AppStrings {
     override val toolForecast = "Proyección"
     override val toolBarsPattern = "Patrón Velas"
     override val drawStep2DragHint = "Mueve la cruz + y fija P1 → P2"
-    override val drawBrushHint = "Desliza el dedo para dibujar trazo libre"
+    override val drawBrushHint = "1 dedo dibuja · 2 dedos mueven/zoom"
     override val drawObjectsListBtn = "Lista"
     override val drawObjectsListTitle = "Dibujos en gráfico"
     override val drawObjectsEmpty = "No hay dibujos en este par."
@@ -1561,6 +1568,12 @@ object SpanishStrings : AppStrings {
     override val watchlistColSymbol = "Símbolo"
     override val watchlistColLast = "Último"
     override val watchlistColChgPct = "Var %"
+    override val menuLaserPointerTile = "Puntero Láser (10s)"
+    override val laserPointerBadgeTitle = "Puntero Láser"
+    override val laserPointerActiveHint = "1 dedo dibuja · 2 dedos mueven/zoom · 10s"
+    override val laserPointerCloseDesc = "Desactivar puntero láser"
+    override val laserPointerClearBtn = "Limpiar"
+    override val laserPointerColorDesc = "Color del láser"
 }
 
 object EnglishStrings : AppStrings {
@@ -1825,7 +1838,7 @@ object EnglishStrings : AppStrings {
     override val toolForecast = "Forecast"
     override val toolBarsPattern = "Bars Pattern"
     override val drawStep2DragHint = "Move + crosshair to set P1 → P2"
-    override val drawBrushHint = "Slide finger to draw freehand stroke"
+    override val drawBrushHint = "1 finger draws · 2 fingers pan/zoom"
     override val drawObjectsListBtn = "List"
     override val drawObjectsListTitle = "Drawings on chart"
     override val drawObjectsEmpty = "No drawings on this pair."
@@ -2313,6 +2326,12 @@ object EnglishStrings : AppStrings {
     override val watchlistColSymbol = "Symbol"
     override val watchlistColLast = "Last"
     override val watchlistColChgPct = "Chg %"
+    override val menuLaserPointerTile = "Laser Pointer (10s)"
+    override val laserPointerBadgeTitle = "Laser Pointer"
+    override val laserPointerActiveHint = "1 finger draws · 2 fingers pan/zoom · 10s"
+    override val laserPointerCloseDesc = "Turn off laser pointer"
+    override val laserPointerClearBtn = "Clear"
+    override val laserPointerColorDesc = "Laser color"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

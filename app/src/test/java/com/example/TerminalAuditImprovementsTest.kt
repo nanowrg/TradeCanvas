@@ -2,12 +2,17 @@ package com.example
 
 import androidx.activity.ComponentActivity
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -15,6 +20,10 @@ import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performTextReplacement
+import androidx.compose.ui.test.performTouchInput
+import androidx.compose.ui.test.pinch
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.AlertRuleEntity
 import com.example.data.local.CandleEntity
 import com.example.data.local.CustomProviderEntity
@@ -35,15 +44,22 @@ import com.example.model.Timeframe
 import com.example.service.BackgroundAlertEvaluator
 import com.example.ui.chart.ChartGeometry
 import com.example.ui.chart.ChartViewportState
+import com.example.ui.chart.DrawingToolType
+import com.example.ui.chart.MultiPaneChartCanvas
+import com.example.ui.chart.computeLaserStrokeAlpha
+import com.example.ui.components.BottomChartWheelBar
 import com.example.ui.components.ColorSwatchesWithManualPicker
+import com.example.ui.components.DrawingPlacementBanner
 import com.example.ui.components.WatchlistSheet
 import com.example.ui.theme.DegenPalette
 import com.example.ui.theme.DegenThemePresets
 import com.example.ui.theme.DegenViewTheme
+import com.example.viewmodel.TerminalViewModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -322,5 +338,251 @@ class TerminalAuditImprovementsTest {
         composeRule.onNodeWithText("BTC/USDT").assertIsDisplayed()
         composeRule.onNodeWithText("+2.84%").assertIsDisplayed()
         composeRule.onNodeWithText("-1.42%").assertIsDisplayed()
+    }
+
+    @Test
+    fun laserStrokeTimingHelper_fullOpacityFor7sThenFadesOver3sTo10s() {
+        val liftedAt = 100_000L
+        assertEquals(1f, computeLaserStrokeAlpha(null, liftedAt), 1e-4f)
+        assertEquals(1f, computeLaserStrokeAlpha(liftedAt, liftedAt), 1e-4f)
+        assertEquals(1f, computeLaserStrokeAlpha(liftedAt, liftedAt + 6_999L), 1e-4f)
+        assertEquals(1f, computeLaserStrokeAlpha(liftedAt, liftedAt + 7_000L), 1e-4f)
+        assertEquals(0.5f, computeLaserStrokeAlpha(liftedAt, liftedAt + 8_500L), 1e-3f)
+        assertEquals(0f, computeLaserStrokeAlpha(liftedAt, liftedAt + 10_000L), 1e-4f)
+        assertEquals(0f, computeLaserStrokeAlpha(liftedAt, liftedAt + 15_000L), 1e-4f)
+    }
+
+    @Test
+    fun laserPointerOpensFromMenuDrawsScreenFixedStaysActiveOnTwoFingerPinch() {
+        val base = 1_700_000_000_000L
+        val candles = (0 until 60).map { i ->
+            val p = 90_000.0 + i * 120.0
+            Candle(base + i * Timeframe.M15.ms, p, p + 80.0, p - 60.0, p + 30.0, 100.0, true)
+        }
+        var vpState by mutableStateOf(ChartViewportState())
+        var toggleLaserTick by mutableIntStateOf(0)
+        var isLaserActive by mutableStateOf(false)
+        var createdDrawingsCount = 0
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            CompositionLocalProvider(LocalStrings provides stringsFor(AppLanguage.ES)) {
+                                Column(modifier = Modifier.fillMaxSize()) {
+                                    Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+                                        MultiPaneChartCanvas(
+                                            candles = candles,
+                                            indicators = emptyList(),
+                                            minTick = 0.5,
+                                            timeframe = Timeframe.M15,
+                                            viewport = vpState,
+                                            onViewportChange = { vpState = it },
+                                            isReplayPickingCut = false,
+                                            onReplayBarPicked = {},
+                                            activeDrawingTool = DrawingToolType.NONE,
+                                            onDrawingCreated = { createdDrawingsCount++ },
+                                            symbolLabel = "BTC/USDT",
+                                            toggleLaserRequestTick = toggleLaserTick,
+                                            onLaserActiveChanged = { isLaserActive = it }
+                                        )
+                                    }
+                                    BottomChartWheelBar(
+                                        watchlist = emptyList(),
+                                        activeProviderId = "BINANCE",
+                                        activeSymbol = "BTCUSDT",
+                                        activeDisplayName = "BTC/USDT",
+                                        activeTimeframe = Timeframe.M15,
+                                        favoriteTimeframes = setOf("M15"),
+                                        onSelectMarket = { _, _ -> },
+                                        onOpenWatchlist = {},
+                                        onSelectTimeframe = {},
+                                        onToggleFavoriteTimeframe = {},
+                                        isDrawingModeActive = false,
+                                        onToggleDrawings = {},
+                                        activeIndicatorCount = 0,
+                                        isIndicatorsDrawerOpen = false,
+                                        onToggleIndicators = {},
+                                        canUndoDrawing = false,
+                                        canRedoDrawing = false,
+                                        onUndoDrawing = {},
+                                        onRedoDrawing = {},
+                                        hasUnsavedChanges = false,
+                                        onSaveSession = {},
+                                        isZenMode = false,
+                                        onToggleZenMode = {},
+                                        onCaptureSnapshot = {},
+                                        isLaserActive = isLaserActive,
+                                        onToggleLaser = { toggleLaserTick++ }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        composeRule.onNodeWithTag("laser_pointer_badge").assertDoesNotExist()
+        composeRule.onNodeWithTag("chart_more_tools_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chart_laser_toggle").assertIsDisplayed().performClick()
+        composeRule.waitForIdle()
+
+        assertTrue(isLaserActive)
+        composeRule.onNodeWithTag("laser_pointer_badge").assertIsDisplayed()
+
+        // 1 finger draws ephemeral screen-fixed stroke without persisting to Room/DB
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            down(Offset(width * 0.25f, centerY))
+            moveTo(Offset(width * 0.45f, centerY - 50f))
+            moveTo(Offset(width * 0.60f, centerY + 30f))
+            up()
+        }
+        composeRule.waitForIdle()
+        assertEquals(0, createdDrawingsCount)
+        assertTrue(isLaserActive)
+        composeRule.onNodeWithTag("laser_clear_strokes_button").assertIsDisplayed()
+
+        // 2 fingers pinch/zoom chart without deactivating laser pointer
+        val spacingBeforePinch = vpState.barSpacingPx
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            pinch(
+                start0 = Offset(width * 0.35f, centerY),
+                end0 = Offset(width * 0.20f, centerY),
+                start1 = Offset(width * 0.45f, centerY),
+                end1 = Offset(width * 0.65f, centerY)
+            )
+        }
+        composeRule.waitForIdle()
+        assertNotEquals(spacingBeforePinch, vpState.barSpacingPx)
+        assertTrue("Laser pointer must stay active after 2-finger pinch/zoom", isLaserActive)
+        assertEquals(0, createdDrawingsCount)
+
+        // Manual clear & manual close
+        composeRule.onNodeWithTag("laser_clear_strokes_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("laser_clear_strokes_button").assertDoesNotExist()
+        assertTrue(isLaserActive)
+
+        composeRule.onNodeWithTag("laser_close_button").performClick()
+        composeRule.waitForIdle()
+        assertFalse(isLaserActive)
+        composeRule.onNodeWithTag("laser_pointer_badge").assertDoesNotExist()
+    }
+
+    @Test
+    fun brushToolStaysActiveAfterStrokeAndAllowsTwoFingerPanZoom() {
+        val vm = ViewModelProvider(composeRule.activity)[TerminalViewModel::class.java]
+        val base = 1_700_000_000_000L
+        val candles = (0 until 60).map { i ->
+            val p = 90_000.0 + i * 120.0
+            Candle(base + i * Timeframe.M15.ms, p, p + 80.0, p - 60.0, p + 30.0, 100.0, true)
+        }
+        var vpState by mutableStateOf(ChartViewportState())
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        val uiState by vm.uiState.collectAsStateWithLifecycle()
+                        val drawings by vm.currentDrawings.collectAsStateWithLifecycle()
+                        DegenViewTheme {
+                            CompositionLocalProvider(LocalStrings provides stringsFor(AppLanguage.ES)) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    MultiPaneChartCanvas(
+                                        candles = candles,
+                                        indicators = emptyList(),
+                                        minTick = 0.5,
+                                        timeframe = Timeframe.M15,
+                                        viewport = vpState,
+                                        onViewportChange = { vpState = it },
+                                        isReplayPickingCut = false,
+                                        onReplayBarPicked = {},
+                                        drawings = drawings,
+                                        activeDrawingTool = uiState.activeDrawingTool,
+                                        onDrawingCreated = { vm.onDrawingCreated(it) },
+                                        symbolLabel = "BTC/USDT"
+                                    )
+                                    if (uiState.activeDrawingTool != DrawingToolType.NONE) {
+                                        DrawingPlacementBanner(
+                                            activeTool = uiState.activeDrawingTool,
+                                            magnetEnabled = false,
+                                            continuousMode = uiState.continuousDrawingMode,
+                                            draftStep = 1,
+                                            onToggleMagnet = {},
+                                            onToggleContinuous = { vm.toggleContinuousDrawingMode() },
+                                            onCancel = { vm.setDrawingTool(DrawingToolType.NONE) }
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+        val initialCount = vm.currentDrawings.value.size
+
+        composeRule.activity.runOnUiThread {
+            vm.setDrawingTool(DrawingToolType.BRUSH)
+        }
+        composeRule.waitForIdle()
+        assertEquals(DrawingToolType.BRUSH, vm.uiState.value.activeDrawingTool)
+
+        // Stroke 1 stays active in BRUSH mode after completion
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            down(Offset(width * 0.20f, centerY))
+            moveTo(Offset(width * 0.38f, centerY - 40f))
+            moveTo(Offset(width * 0.52f, centerY - 10f))
+            up()
+        }
+        val d1 = System.currentTimeMillis() + 5_000L
+        while (vm.currentDrawings.value.size < initialCount + 1 && System.currentTimeMillis() < d1) {
+            Thread.sleep(25L)
+            composeRule.waitForIdle()
+        }
+        assertTrue("Expected Brush stroke 1 to persist to Room DB", vm.currentDrawings.value.size >= initialCount + 1)
+        assertEquals(DrawingToolType.BRUSH, vm.uiState.value.activeDrawingTool)
+
+        // Stroke 2 without re-selecting BRUSH
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            down(Offset(width * 0.30f, centerY + 30f))
+            moveTo(Offset(width * 0.48f, centerY + 60f))
+            moveTo(Offset(width * 0.62f, centerY + 15f))
+            up()
+        }
+        val d2 = System.currentTimeMillis() + 5_000L
+        while (vm.currentDrawings.value.size < initialCount + 2 && System.currentTimeMillis() < d2) {
+            Thread.sleep(25L)
+            composeRule.waitForIdle()
+        }
+        assertTrue("Expected Brush stroke 2 to persist without re-selecting tool", vm.currentDrawings.value.size >= initialCount + 2)
+        assertEquals(DrawingToolType.BRUSH, vm.uiState.value.activeDrawingTool)
+
+        // 2-finger pinch-zoom navigates chart cleanly without saving a spurious brush stroke
+        val spacingBefore = vpState.barSpacingPx
+        val countBeforePinch = vm.currentDrawings.value.size
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            pinch(
+                start0 = Offset(width * 0.35f, centerY),
+                end0 = Offset(width * 0.20f, centerY),
+                start1 = Offset(width * 0.45f, centerY),
+                end1 = Offset(width * 0.65f, centerY)
+            )
+        }
+        Thread.sleep(50L)
+        composeRule.waitForIdle()
+        assertNotEquals(spacingBefore, vpState.barSpacingPx)
+        assertEquals(countBeforePinch, vm.currentDrawings.value.size)
+        assertEquals(DrawingToolType.BRUSH, vm.uiState.value.activeDrawingTool)
+
+        // Manual cancel deactivates BRUSH
+        composeRule.onNodeWithTag("banner_cancel_drawing_button").performClick()
+        composeRule.waitForIdle()
+        assertEquals(DrawingToolType.NONE, vm.uiState.value.activeDrawingTool)
     }
 }

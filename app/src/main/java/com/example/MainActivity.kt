@@ -278,6 +278,8 @@ private fun DegenViewApp(
     var openGoToDateRequestTick by remember { mutableIntStateOf(0) }
     var toggleRulerRequestTick by remember { mutableIntStateOf(0) }
     var isPrimaryRulerActive by remember { mutableStateOf(false) }
+    var toggleLaserRequestTick by remember { mutableIntStateOf(0) }
+    var isPrimaryLaserActive by remember { mutableStateOf(false) }
     var sideDrawerOpen by remember { mutableStateOf(false) }
     var sideDrawerTab by remember { mutableIntStateOf(0) }
     var isCapturingSnapshot by remember { mutableStateOf(false) }
@@ -679,6 +681,8 @@ private fun DegenViewApp(
                                     openGoToDateRequestTick = openGoToDateRequestTick,
                                     toggleRulerRequestTick = toggleRulerRequestTick,
                                     onRulerActiveChanged = { isPrimaryRulerActive = it },
+                                    toggleLaserRequestTick = toggleLaserRequestTick,
+                                    onLaserActiveChanged = { isPrimaryLaserActive = it },
                                     onOpenWatchlistForPane = { isSecondary ->
                                         watchlistForSecondaryPane = isSecondary
                                         marketsInitialTab = 1
@@ -830,6 +834,17 @@ private fun DegenViewApp(
                                     onToggleRuler = {
                                         activeDrawer = ActiveDrawer.NONE
                                         toggleRulerRequestTick++
+                                    },
+                                    isLaserActive = isPrimaryLaserActive,
+                                    onToggleLaser = {
+                                        activeDrawer = ActiveDrawer.NONE
+                                        if (!isPrimaryLaserActive) {
+                                            drawingToolbarExpanded = false
+                                            if (uiState.activeDrawingTool != DrawingToolType.NONE) {
+                                                vm.setDrawingTool(DrawingToolType.NONE)
+                                            }
+                                        }
+                                        toggleLaserRequestTick++
                                     },
                                     multiChartEnabled = uiState.prefs.multiChartEnabled,
                                     onToggleMultiChart = { vm.toggleMultiChart() },
@@ -1248,6 +1263,8 @@ private fun ChartViewportSection(
     openGoToDateRequestTick: Int = 0,
     toggleRulerRequestTick: Int = 0,
     onRulerActiveChanged: (Boolean) -> Unit = {},
+    toggleLaserRequestTick: Int = 0,
+    onLaserActiveChanged: (Boolean) -> Unit = {},
     onOpenWatchlistForPane: (isSecondary: Boolean) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
@@ -1466,6 +1483,8 @@ private fun ChartViewportSection(
             openGoToDateRequestTick = openGoToDateRequestTick,
             toggleRulerRequestTick = toggleRulerRequestTick,
             onRulerActiveChanged = onRulerActiveChanged,
+            toggleLaserRequestTick = toggleLaserRequestTick,
+            onLaserActiveChanged = onLaserActiveChanged,
             isZenMode = uiState.isZenMode,
             topOverlayClearanceDp = topOverlayClearanceDp,
             hasExternalBottomOverlayBar = hasExternalBottomOverlayBar,
@@ -2166,6 +2185,8 @@ private fun PrimaryChartCanvasSlot(
     openGoToDateRequestTick: Int,
     toggleRulerRequestTick: Int,
     onRulerActiveChanged: (Boolean) -> Unit = {},
+    toggleLaserRequestTick: Int = 0,
+    onLaserActiveChanged: (Boolean) -> Unit = {},
     isZenMode: Boolean = false,
     topOverlayClearanceDp: Dp = 0.dp,
     hasExternalBottomOverlayBar: Boolean = false,
@@ -2226,6 +2247,8 @@ private fun PrimaryChartCanvasSlot(
             openGoToDateRequestTick = openGoToDateRequestTick,
             toggleRulerRequestTick = toggleRulerRequestTick,
             onRulerActiveChanged = onRulerActiveChanged,
+            toggleLaserRequestTick = toggleLaserRequestTick,
+            onLaserActiveChanged = onLaserActiveChanged,
             topOverlayClearanceDp = topOverlayClearanceDp,
             hasExternalBottomOverlayBar = hasExternalBottomOverlayBar,
             externalBottomOverlayHeightDp = externalBottomOverlayHeightDp,

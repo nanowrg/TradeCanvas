@@ -54,6 +54,7 @@ import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
 import androidx.compose.material.icons.rounded.FastRewind
+import androidx.compose.material.icons.rounded.Gesture
 import androidx.compose.material.icons.rounded.KeyboardDoubleArrowRight
 import androidx.compose.material.icons.rounded.Layers
 import androidx.compose.material.icons.rounded.MyLocation
@@ -71,6 +72,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -88,6 +90,7 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -107,6 +110,8 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -153,6 +158,7 @@ import com.example.model.Candle
 import com.example.model.ChartBoxConfig
 import com.example.model.ChartType
 import com.example.model.Timeframe
+import com.example.ui.components.ColorSwatchesWithManualPicker
 import com.example.ui.theme.BearRed
 import com.example.ui.theme.BullGreen
 import com.example.ui.theme.JetBrainsMonoFamily
@@ -195,6 +201,28 @@ private fun DrawingToolType.isMainPaneOnlyTool(): Boolean =
         this == DrawingToolType.GHOST_FEED ||
         this == DrawingToolType.BARS_PATTERN ||
         this == DrawingToolType.REGRESSION_CHANNEL
+
+internal const val LASER_HOLD_MS = 7_000L
+internal const val LASER_FADE_MS = 3_000L
+internal const val LASER_TOTAL_MS = LASER_HOLD_MS + LASER_FADE_MS
+
+internal data class EphemeralLaserStroke(
+    val id: Long,
+    val points: List<Offset>,
+    val colorHex: Long,
+    val strokeWidthDp: Float = 4f,
+    val endedAtMs: Long? = null
+)
+
+internal fun computeLaserStrokeAlpha(endedAtMs: Long?, nowMs: Long): Float {
+    if (endedAtMs == null) return 1f
+    val elapsed = (nowMs - endedAtMs).coerceAtLeast(0L)
+    return when {
+        elapsed < LASER_HOLD_MS -> 1f
+        elapsed < LASER_TOTAL_MS -> (1f - (elapsed - LASER_HOLD_MS).toFloat() / LASER_FADE_MS.toFloat()).coerceIn(0f, 1f)
+        else -> 0f
+    }
+}
 
 private fun computePaneLayout(
     totalW: Float,
@@ -290,6 +318,7 @@ fun MultiPaneChartCanvas(
     showFloatingUtilityButtons: Boolean = true,
     openGoToDateRequestTick: Int = 0,
     toggleRulerRequestTick: Int = 0,
+    toggleLaserRequestTick: Int = 0,
     topOverlayClearanceDp: Dp = 0.dp,
     hasExternalBottomOverlayBar: Boolean = false,
     externalBottomOverlayHeightDp: Dp = 0.dp,
@@ -297,6 +326,7 @@ fun MultiPaneChartCanvas(
     isSwitchingTimeframe: Boolean = false,
     onTopLeftHudHeightChange: (Int) -> Unit = {},
     onRulerActiveChanged: (Boolean) -> Unit = {},
+    onLaserActiveChanged: (Boolean) -> Unit = {},
     modifier: Modifier = Modifier,
     viewportSnapshotState: State<ChartViewportState>? = null
 ) {
@@ -393,6 +423,16 @@ fun MultiPaneChartCanvas(
     var scaleMenuTappedPrice by remember { mutableStateOf<Double?>(null) }
     var topLeftHudHeightPx by remember { mutableIntStateOf(0) }
 
+    // Ephemeral screen-fixed Laser Pointer (7s solid + 3s fade-out = 10s total)
+    var isLaserActive by remember { mutableStateOf(false) }
+    val laserStrokes = remember { mutableStateListOf<EphemeralLaserStroke>() }
+    var activeLaserStroke by remember { mutableStateOf<EphemeralLaserStroke?>(null) }
+    var laserColorHex by remember { mutableLongStateOf(0xFFFF3B5CL) }
+    var showLaserColorPicker by remember { mutableStateOf(false) }
+    var nextLaserStrokeId by remember { mutableLongStateOf(1L) }
+    val laserFrameNowMs = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val reusableLaserPath = remember { Path() }
+
     fun clearRulerPoints() {
         rulerBar1 = null
         rulerPrice1 = null
@@ -410,6 +450,26 @@ fun MultiPaneChartCanvas(
     }
     LaunchedEffect(isRulerActive) {
         onRulerActiveChanged(isRulerActive)
+    }
+    LaunchedEffect(isLaserActive) {
+        onLaserActiveChanged(isLaserActive)
+    }
+    LaunchedEffect(laserStrokes.size) {
+        if (laserStrokes.isEmpty()) return@LaunchedEffect
+        while (laserStrokes.isNotEmpty()) {
+            val now = System.currentTimeMillis()
+            laserFrameNowMs.longValue = now
+            laserStrokes.removeAll { stroke ->
+                val ended = stroke.endedAtMs ?: return@removeAll false
+                now - ended >= LASER_TOTAL_MS
+            }
+            if (laserStrokes.isEmpty()) break
+            val anyFading = laserStrokes.any { stroke ->
+                val ended = stroke.endedAtMs ?: return@any false
+                now - ended >= LASER_HOLD_MS
+            }
+            delay(if (anyFading) 33L else 120L)
+        }
     }
 
     val chartSeries = remember(candles, chartType, chartBoxConfig) {
@@ -520,6 +580,8 @@ fun MultiPaneChartCanvas(
     val latestRulerPrice2 by rememberUpdatedState(rulerPrice2)
     val latestHideAllDrawings by rememberUpdatedState(hideAllDrawings)
     val latestLockAllDrawings by rememberUpdatedState(lockAllDrawings)
+    val latestIsLaserActive by rememberUpdatedState(isLaserActive)
+    val latestLaserColorHex by rememberUpdatedState(laserColorHex)
 
     fun computeSlotsFor(
         c: List<Candle>,
@@ -671,8 +733,28 @@ fun MultiPaneChartCanvas(
             isRulerActive = next
             clearRulerPoints()
             if (next) {
+                isLaserActive = false
+                activeLaserStroke = null
+                showLaserColorPicker = false
                 clearCrosshair()
                 draftDrawing = null
+            }
+        }
+    }
+
+    LaunchedEffect(toggleLaserRequestTick) {
+        if (toggleLaserRequestTick > 0) {
+            val next = !isLaserActive
+            isLaserActive = next
+            activeLaserStroke = null
+            showLaserColorPicker = false
+            if (next) {
+                isRulerActive = false
+                clearRulerPoints()
+                clearCrosshair()
+                draftDrawing = null
+                aimTargetPos = null
+                aimMagnetTag = ""
             }
         }
     }
@@ -692,6 +774,9 @@ fun MultiPaneChartCanvas(
         if (activeDrawingTool != DrawingToolType.NONE || isReplayPickingCut) {
             isRulerActive = false
             clearRulerPoints()
+            isLaserActive = false
+            activeLaserStroke = null
+            showLaserColorPicker = false
         }
         if (activeDrawingTool == DrawingToolType.NONE || activeDrawingTool.isFreehand || isReplayPickingCut || renderCandles.isEmpty() || directDrawMode) {
             aimTargetPos = null
@@ -834,7 +919,6 @@ fun MultiPaneChartCanvas(
                     detectTapGestures(
                         onDoubleTap = { offset ->
                             if (latestIsImeVisible) return@detectTapGestures
-                            flingJob?.cancel()
                             val vp = currentVp()
                             val layout = computePaneLayout(
                                 size.width.toFloat(),
@@ -847,6 +931,13 @@ fun MultiPaneChartCanvas(
                             )
                             val dividerCenterY = layout.mainBottom + subpaneDividerHeightPx * 0.5f
                             val maxPaneBottom = if (latestShowSubpane) layout.subBottom else layout.mainBottom
+                            if ((latestIsLaserActive || latestActiveTool.isFreehand) &&
+                                offset.x <= layout.plotRight &&
+                                offset.y < maxPaneBottom - 6f
+                            ) {
+                                return@detectTapGestures
+                            }
+                            flingJob?.cancel()
                             when {
                                 latestShowSubpane && abs(offset.y - dividerCenterY) <= 36f -> {
                                     val nextFrac = if (vp.subpaneHeightFraction >= 0.42f) 0.26f else 0.50f
@@ -1134,6 +1225,12 @@ fun MultiPaneChartCanvas(
                                     aimMagnetTag = if (didSnap) snapTag else ""
                                 }
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            } else if (latestIsLaserActive &&
+                                latestActiveTool == DrawingToolType.NONE &&
+                                offset.x <= layout.plotRight
+                            ) {
+                                // Laser mode handles plot touches in awaitEachGesture as ephemeral screen strokes
+                                return@detectTapGestures
                             } else if (latestActiveTool == DrawingToolType.NONE &&
                                 c.isNotEmpty() &&
                                 offset.x > layout.plotRight &&
@@ -1189,7 +1286,7 @@ fun MultiPaneChartCanvas(
                             }
                         },
                         onLongPress = { offset ->
-                            if (latestIsImeVisible) return@detectTapGestures
+                            if (latestIsImeVisible || latestIsLaserActive || latestActiveTool.isFreehand) return@detectTapGestures
                             flingJob?.cancel()
                             val c = latestCandles
                             if (c.isNotEmpty()) {
@@ -1243,6 +1340,7 @@ fun MultiPaneChartCanvas(
 
                         var accumPanX = 0f
                         var accumPanY = 0f
+                        val startedAutoFit = currentVp.autoFit
                         var unlockedVerticalPan = !currentVp.autoFit
                         var wasPinching = false
 
@@ -1268,6 +1366,15 @@ fun MultiPaneChartCanvas(
                             latestCandles.isNotEmpty() &&
                             down.position.x <= initialLayout.plotRight &&
                             down.position.y in initialLayout.mainTop..initialLayout.mainBottom
+                        val isLaserDraw = !isAxisDrag &&
+                            !isDividerDrag &&
+                            !isTimeAxisDrag &&
+                            !isAnyRulerCandidate &&
+                            !latestIsReplayPicking &&
+                            latestActiveTool == DrawingToolType.NONE &&
+                            latestIsLaserActive &&
+                            down.position.x <= initialLayout.plotRight &&
+                            down.position.y in initialLayout.mainTop..maxPaneBottomInitial
                         var rulerDragStarted = false
                         var draggingRulerEndpoint = 2
 
@@ -1345,7 +1452,7 @@ fun MultiPaneChartCanvas(
                         var origBar2 = 0f
                         var origBar3 = 0f
                         var anchorDragStarted = false
-                        if (!isDividerDrag && !isTimeAxisDrag && !isAnyRulerCandidate && !latestHideAllDrawings && !latestLockAllDrawings && latestActiveTool == DrawingToolType.NONE && latestSelectedDrawingId != null && !isAxisDrag && latestCandles.isNotEmpty()) {
+                        if (!isDividerDrag && !isTimeAxisDrag && !isAnyRulerCandidate && !isLaserDraw && !latestHideAllDrawings && !latestLockAllDrawings && latestActiveTool == DrawingToolType.NONE && latestSelectedDrawingId != null && !isAxisDrag && latestCandles.isNotEmpty()) {
                             val selectedEntity = latestDrawings.firstOrNull { it.id == latestSelectedDrawingId }
                             if (selectedEntity != null &&
                                 !selectedEntity.isLocked &&
@@ -1391,6 +1498,7 @@ fun MultiPaneChartCanvas(
                         if (!isDividerDrag &&
                             !isTimeAxisDrag &&
                             !isAnyRulerCandidate &&
+                            !isLaserDraw &&
                             editingTarget == null &&
                             latestActiveTool == DrawingToolType.NONE &&
                             !isAxisDrag &&
@@ -1458,6 +1566,8 @@ fun MultiPaneChartCanvas(
                         val activeBrushPaneId = initialDrawPane.paneId
                         var aimDragMoved = false
                         var aimCancelledByPinch = false
+                        var brushCancelledByPinch = false
+                        var laserCancelledByPinch = false
                         var directDragStarted = false
                         var directAnchor2Set = false
                         var prevAimDragTouch = down.position
@@ -1476,6 +1586,11 @@ fun MultiPaneChartCanvas(
                             drawAnchor1Price = p0
                             mutableListOf(t0 to p0)
                         } else null
+                        var laserLastTouch = Offset(
+                            down.position.x.coerceIn(initialLayout.plotLeft, initialLayout.plotRight),
+                            down.position.y.coerceIn(initialLayout.mainTop, maxPaneBottomInitial)
+                        )
+                        val laserPoints = if (isLaserDraw) mutableListOf(laserLastTouch) else null
 
                         if (isBrushDraw && brushPoints != null) {
                             down.consume()
@@ -1487,6 +1602,15 @@ fun MultiPaneChartCanvas(
                                 price2 = drawAnchor1Price,
                                 strokePoints = brushPoints.toList(),
                                 paneId = activeBrushPaneId
+                            )
+                        } else if (isLaserDraw && laserPoints != null) {
+                            down.consume()
+                            activeLaserStroke = EphemeralLaserStroke(
+                                id = nextLaserStrokeId++,
+                                points = laserPoints.toList(),
+                                colorHex = latestLaserColorHex,
+                                strokeWidthDp = 4f,
+                                endedAtMs = null
                             )
                         }
 
@@ -1766,12 +1890,37 @@ fun MultiPaneChartCanvas(
                                 continue
                             }
 
-                            if (pressedChanges.size >= 2 && (isAimCrosshairDrag || isDirectNonBrushDraw)) {
+                            if (pressedChanges.size >= 2 && (isAimCrosshairDrag || isDirectNonBrushDraw || isBrushDraw || isLaserDraw)) {
                                 aimCancelledByPinch = true
                                 loupeFocusPos = null
+                                if (isBrushDraw && !brushCancelledByPinch) {
+                                    brushCancelledByPinch = true
+                                    draftDrawing = null
+                                }
+                                if (isLaserDraw && !laserCancelledByPinch) {
+                                    laserCancelledByPinch = true
+                                    activeLaserStroke = null
+                                }
                             }
 
-                            if (pressedChanges.size == 1 && isActiveDrawingGesture && !aimCancelledByPinch && c.isNotEmpty()) {
+                            if (pressedChanges.size == 1 && isLaserDraw && !laserCancelledByPinch) {
+                                val pos = pressedChanges.first().position
+                                val maxLaserBottom = if (latestShowSubpane) layout.subBottom else layout.mainBottom
+                                val clampedPos = Offset(
+                                    pos.x.coerceIn(layout.plotLeft, layout.plotRight),
+                                    pos.y.coerceIn(layout.mainTop, maxLaserBottom)
+                                )
+                                val distPt = kotlin.math.hypot(clampedPos.x - laserLastTouch.x, clampedPos.y - laserLastTouch.y)
+                                if (distPt >= 4f && laserPoints != null) {
+                                    laserLastTouch = clampedPos
+                                    laserPoints.add(clampedPos)
+                                    activeLaserStroke = activeLaserStroke?.copy(points = laserPoints.toList())
+                                }
+                                event.changes.forEach { if (it.positionChanged()) it.consume() }
+                                continue
+                            }
+
+                            if (pressedChanges.size == 1 && isActiveDrawingGesture && !aimCancelledByPinch && !brushCancelledByPinch && c.isNotEmpty()) {
                                 val pos = pressedChanges.first().position
                                 val geo = ChartGeometry.compute(
                                     candles = c,
@@ -2261,10 +2410,12 @@ fun MultiPaneChartCanvas(
                                         barSpacingPx = newSpacing
                                     )
 
+                                    val allowTwoFingerPanY = pressedChanges.size >= 2 &&
+                                        (!startedAutoFit || abs(zoom - 1f) < 0.03f)
                                     if (!unlockedVerticalPan &&
                                         abs(accumPanY) > 16f &&
                                         abs(accumPanY) > abs(accumPanX) * 0.6f &&
-                                        pressedChanges.size == 1
+                                        (pressedChanges.size == 1 || allowTwoFingerPanY)
                                     ) {
                                         unlockedVerticalPan = true
                                     }
@@ -2273,7 +2424,7 @@ fun MultiPaneChartCanvas(
                                     val curMax = lockedVp.lockedMaxPrice
                                     currentVp = if (unlockedVerticalPan &&
                                         abs(pan.y) > 0.1f &&
-                                        pressedChanges.size == 1 &&
+                                        (pressedChanges.size == 1 || allowTwoFingerPanY) &&
                                         curMin != null &&
                                         curMax != null &&
                                         curMax > curMin
@@ -2363,12 +2514,22 @@ fun MultiPaneChartCanvas(
                             loupeFocusPos = null
                         }
 
+                        if (isLaserDraw) {
+                            val finishedLaser = activeLaserStroke
+                            if (!laserCancelledByPinch && finishedLaser != null && finishedLaser.points.isNotEmpty()) {
+                                val liftedAt = System.currentTimeMillis()
+                                laserFrameNowMs.longValue = liftedAt
+                                laserStrokes.add(finishedLaser.copy(endedAtMs = liftedAt))
+                            }
+                            activeLaserStroke = null
+                        }
+
                         if (isActiveDrawingGesture) {
                             loupeFocusPos = null
                             activeAngleSnapDeg = null
                             if (isBrushDraw) {
                                 val finished = draftDrawing
-                                if (finished != null && finished.strokePoints.size >= 2) {
+                                if (!brushCancelledByPinch && finished != null && finished.strokePoints.size >= 2) {
                                     latestOnDrawingCreated(finished)
                                 }
                                 draftDrawing = null
@@ -2404,7 +2565,7 @@ fun MultiPaneChartCanvas(
 
                         // Horizontal inertial fling on finger lift
                         val c = latestCandles
-                        if (!isDividerDrag && !isAxisDrag && !isTimeAxisDrag && !isAnyRulerCandidate && !wasPinching && !isActiveDrawingGesture && !isReplayLineDrag && !alertDragStarted && editingTarget == null && alertDragTargetId == null && latestCrosshairBar == null && c.isNotEmpty()) {
+                        if (!isDividerDrag && !isAxisDrag && !isTimeAxisDrag && !isAnyRulerCandidate && !isLaserDraw && !wasPinching && !isActiveDrawingGesture && !isReplayLineDrag && !alertDragStarted && editingTarget == null && alertDragTargetId == null && latestCrosshairBar == null && c.isNotEmpty()) {
                             val vx = velocityTracker.calculateVelocity().x
                             if (abs(vx) > 140f) {
                                 val layout = computePaneLayout(
@@ -3281,6 +3442,66 @@ fun MultiPaneChartCanvas(
                     cornerRadius = CornerRadius(4f, 4f)
                 )
                 drawText(tm, topLeft = Offset(tPillLeft + 5f, tAxisY + 2.5f))
+            }
+
+            // 7b. Screen-fixed Ephemeral Laser Pointer Strokes (7s solid + 3s linear fade)
+            if (!isCapturingSnapshot && (laserStrokes.isNotEmpty() || activeLaserStroke != null)) {
+                val laserNow = laserFrameNowMs.longValue
+                val maxLaserBottom = if (activeShowSubpane) layout.subBottom else layout.mainBottom
+                clipRect(layout.plotLeft, layout.mainTop, layout.plotRight, maxLaserBottom) {
+                    val strokesToDraw = buildList {
+                        addAll(laserStrokes)
+                        activeLaserStroke?.let { add(it) }
+                    }
+                    strokesToDraw.forEach { stroke ->
+                        val alpha = computeLaserStrokeAlpha(stroke.endedAtMs, laserNow)
+                        if (alpha <= 0.005f || stroke.points.isEmpty()) return@forEach
+                        val baseColor = Color(stroke.colorHex)
+                        val corePx = with(density) { stroke.strokeWidthDp.dp.toPx() }
+                        val haloPx = corePx * 2.7f
+                        val pts = stroke.points
+                        if (pts.size == 1) {
+                            val pt = pts.first()
+                            drawCircle(
+                                color = baseColor.copy(alpha = 0.28f * alpha),
+                                radius = haloPx * 0.75f,
+                                center = pt
+                            )
+                            drawCircle(
+                                color = baseColor.copy(alpha = 0.96f * alpha),
+                                radius = corePx * 0.8f,
+                                center = pt
+                            )
+                        } else {
+                            reusableLaserPath.reset()
+                            reusableLaserPath.moveTo(pts.first().x, pts.first().y)
+                            for (i in 1 until pts.size - 1) {
+                                val midX = (pts[i].x + pts[i + 1].x) * 0.5f
+                                val midY = (pts[i].y + pts[i + 1].y) * 0.5f
+                                reusableLaserPath.quadraticTo(pts[i].x, pts[i].y, midX, midY)
+                            }
+                            reusableLaserPath.lineTo(pts.last().x, pts.last().y)
+                            drawPath(
+                                path = reusableLaserPath,
+                                color = baseColor.copy(alpha = 0.26f * alpha),
+                                style = Stroke(
+                                    width = haloPx,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                            drawPath(
+                                path = reusableLaserPath,
+                                color = baseColor.copy(alpha = 0.96f * alpha),
+                                style = Stroke(
+                                    width = corePx,
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round
+                                )
+                            )
+                        }
+                    }
+                }
             }
 
             val activeLoupePos = loupeFocusPos
@@ -4433,7 +4654,7 @@ fun MultiPaneChartCanvas(
             )
             else -> ""
         }
-        if (!isCapturingSnapshot && (isReplayPickingCut || isRulerActive || liveHudText.isNotBlank())) {
+        if (!isCapturingSnapshot && (isReplayPickingCut || isRulerActive || isLaserActive || liveHudText.isNotBlank())) {
             val effectiveTopCenterDp = maxOf(
                 8.dp + topOverlayClearanceDp,
                 if (topLeftHudHeightPx > 0) topLeftHudClearanceDp + 12.dp else 8.dp,
@@ -4462,6 +4683,122 @@ fun MultiPaneChartCanvas(
                                 style = MaterialTheme.typography.labelMedium,
                                 color = palette.onAccent,
                                 fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+                if (isLaserActive) {
+                    val activeLaserCol = Color(laserColorHex)
+                    Surface(
+                        color = palette.surface.copy(alpha = 0.96f),
+                        shape = RoundedCornerShape(14.dp),
+                        tonalElevation = 8.dp,
+                        modifier = Modifier
+                            .border(1.2.dp, activeLaserCol.copy(alpha = 0.85f), RoundedCornerShape(14.dp))
+                            .testTag("laser_pointer_badge")
+                    ) {
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Gesture,
+                                    contentDescription = null,
+                                    tint = activeLaserCol,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = strings.laserPointerBadgeTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                                Box {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(CircleShape)
+                                            .clickable(
+                                                onClickLabel = strings.laserPointerColorDesc,
+                                                onClick = { showLaserColorPicker = true }
+                                            )
+                                            .testTag("laser_color_button")
+                                    ) {
+                                        Box(
+                                            modifier = Modifier
+                                                .size(18.dp)
+                                                .clip(CircleShape)
+                                                .background(activeLaserCol)
+                                                .border(1.5.dp, palette.textPrimary.copy(alpha = 0.8f), CircleShape)
+                                        )
+                                    }
+                                    DropdownMenu(
+                                        expanded = showLaserColorPicker,
+                                        onDismissRequest = { showLaserColorPicker = false },
+                                        modifier = Modifier
+                                            .background(palette.surface)
+                                            .padding(horizontal = 12.dp, vertical = 8.dp)
+                                            .widthIn(min = 240.dp, max = 300.dp)
+                                    ) {
+                                        ColorSwatchesWithManualPicker(
+                                            swatches = listOf(
+                                                0xFFFF3B5CL,
+                                                0xFFFFD166L,
+                                                0xFF38BDF8L,
+                                                0xFF22C55EL,
+                                                0xFFF4F4F6L
+                                            ),
+                                            selectedHex = laserColorHex,
+                                            testTagPrefix = "laser_color",
+                                            onColorSelected = { hex ->
+                                                laserColorHex = hex
+                                            }
+                                        )
+                                    }
+                                }
+                                if (laserStrokes.isNotEmpty()) {
+                                    TextButton(
+                                        onClick = {
+                                            laserStrokes.clear()
+                                            activeLaserStroke = null
+                                        },
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .testTag("laser_clear_strokes_button")
+                                    ) {
+                                        Text(
+                                            text = strings.laserPointerClearBtn,
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.textSecondary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = {
+                                        isLaserActive = false
+                                        activeLaserStroke = null
+                                        showLaserColorPicker = false
+                                    },
+                                    modifier = Modifier.testTag("laser_close_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Close,
+                                        contentDescription = strings.laserPointerCloseDesc,
+                                        tint = palette.textPrimary,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                }
+                            }
+                            Text(
+                                text = strings.laserPointerActiveHint,
+                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                color = palette.textSecondary
                             )
                         }
                     }

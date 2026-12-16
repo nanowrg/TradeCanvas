@@ -2242,9 +2242,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             db.drawingDao().upsert(entity)
             _uiState.update { cur ->
+                val keepActive = cur.continuousDrawingMode || anchor.toolType.isFreehand
                 cur.copy(
-                    activeDrawingTool = if (cur.continuousDrawingMode) anchor.toolType else DrawingToolType.NONE,
-                    selectedDrawingId = if (cur.continuousDrawingMode) null else entity.id,
+                    activeDrawingTool = if (keepActive) anchor.toolType else DrawingToolType.NONE,
+                    selectedDrawingId = if (keepActive) null else entity.id,
                     hasUnsavedSessionChanges = true
                 )
             }
