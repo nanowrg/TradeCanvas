@@ -84,9 +84,7 @@ import com.example.data.security.UrlSecurityValidator
 import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
 import com.example.model.AssetClass
-import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.LocalDegenColors
-import com.example.ui.theme.WarnOrange
 import java.util.UUID
 
 @Composable
@@ -372,8 +370,8 @@ fun BrokerConnectionsSheet(
                                 conn?.lastTestStatus == "OK" -> "OK" to palette.bull
                                 conn?.lastTestStatus == "ERROR" -> "ERR" to palette.bear
                                 hasCreds -> strings.connectedBadge to palette.accent
-                                spec.hasPublicCandlesWithoutKey -> strings.publicOnlyBadge to InfoBlue
-                                else -> strings.keyRequiredBadge to WarnOrange
+                                spec.hasPublicCandlesWithoutKey -> strings.publicOnlyBadge to palette.info
+                                else -> strings.keyRequiredBadge to palette.warning
                             }
 
                             Row(
@@ -447,8 +445,7 @@ private fun ProviderInitialsAvatar(
     brandColor: Color,
     sizeDp: Int = 34
 ) {
-    val palette = LocalDegenColors.current
-    val fgColor = if (brandColor.luminance() > 0.52f) palette.onAccent else palette.textPrimary
+    val fgColor = if (brandColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
     Box(
         contentAlignment = Alignment.Center,
         modifier = Modifier
@@ -621,7 +618,7 @@ private fun ProviderCredentialEditor(
         if (lastTestResult != null) {
             ConnectionValidationBanner(result = lastTestResult)
         } else if (existingConn != null && existingConn.lastTestMessage.isNotBlank()) {
-            val col = if (existingConn.lastTestStatus == "OK") palette.bull else WarnOrange
+            val col = if (existingConn.lastTestStatus == "OK") palette.bull else palette.warning
             Text("${existingConn.lastTestStatus}: ${existingConn.lastTestMessage}", style = MaterialTheme.typography.labelSmall, color = col)
         }
 
@@ -631,7 +628,7 @@ private fun ProviderCredentialEditor(
                 enabled = !isTesting,
                 modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("test_connection_button")
             ) {
-                Text(if (isTesting) "..." else strings.testConnectionBtn, color = InfoBlue, fontWeight = FontWeight.Bold)
+                Text(if (isTesting) "..." else strings.testConnectionBtn, color = palette.info, fontWeight = FontWeight.Bold)
             }
             if (spec.credentialFields.isNotEmpty()) {
                 Button(
@@ -652,12 +649,12 @@ private fun ProviderCredentialEditor(
                     onClick = onDeleteCreds,
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("disable_public_api_button")
                 ) {
-                    Text(strings.disablePublicApiBtn, color = WarnOrange, fontWeight = FontWeight.Bold)
+                    Text(strings.disablePublicApiBtn, color = palette.warning, fontWeight = FontWeight.Bold)
                 }
             } else if (existingConn == null || existingConn.encryptedPayload.isBlank()) {
                 Button(
                     onClick = onEnablePublic,
-                    colors = ButtonDefaults.buttonColors(containerColor = InfoBlue.copy(alpha = 0.16f), contentColor = InfoBlue),
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.info.copy(alpha = 0.16f), contentColor = palette.info),
                     modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("enable_public_api_button")
                 ) {
                     Text(strings.enablePublicApiBtn, fontWeight = FontWeight.Bold)
@@ -1092,7 +1089,7 @@ private fun CustomApiBuilderTab(
                 enabled = !isTesting,
                 modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("test_custom_api_button")
             ) {
-                Text(if (isTesting) "..." else strings.customApiTestBtn, color = InfoBlue)
+                Text(if (isTesting) "..." else strings.customApiTestBtn, color = palette.info)
             }
             Button(
                 onClick = {

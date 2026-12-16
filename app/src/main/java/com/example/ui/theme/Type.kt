@@ -298,4 +298,4 @@ fun typographyFor(fontId: String): Typography {
     )
 }
 
-val DegenTypography: Typography = typographyFor(AppFontOption.DEFAULT.id)
+val DegenTypography: Typography by lazy { typographyFor("DEFAULT") }

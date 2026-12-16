@@ -110,6 +110,9 @@ import androidx.compose.ui.zIndex
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.local.AlertEventEntity
@@ -164,6 +167,7 @@ import com.example.ui.components.ReplayControlBar
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.TerminalLogDialog
 import com.example.ui.components.TopTerminalBar
+import com.example.service.AlertBackgroundScheduler
 import com.example.ui.theme.DegenViewTheme
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.LocalIconPack
@@ -280,6 +284,29 @@ private fun DegenViewApp(
     var showChartAiAnalyst by remember { mutableStateOf(false) }
     var watchlistForSecondaryPane by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
+
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isAppInForeground by remember { mutableStateOf(true) }
+    androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            when (event) {
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> isAppInForeground = true
+                Lifecycle.Event.ON_STOP -> isAppInForeground = false
+                else -> Unit
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    val enabledAlertCount = remember(alertRules) { alertRules.count { it.enabled } }
+    LaunchedEffect(uiState.prefs.backgroundAlertsEnabled, enabledAlertCount, isAppInForeground) {
+        AlertBackgroundScheduler.syncMonitoringState(
+            context = context,
+            isAppInForeground = isAppInForeground,
+            backgroundAlertsEnabled = uiState.prefs.backgroundAlertsEnabled,
+            enabledRulesCount = enabledAlertCount
+        )
+    }
 
     LaunchedEffect(uiState.hasActiveGeminiKey) {
         if (!uiState.hasActiveGeminiKey) {
@@ -2398,7 +2425,9 @@ private fun DrawerSheetContent(
             onToggleAllRules = { vm.setAllAlertRulesEnabled(it) },
             onClearPausedRules = { vm.clearPausedAlertRules() },
             telegramConfig = uiState.telegramConfig,
-            onOpenAlertChannelsSettings = onOpenAlertChannelsSettings
+            onOpenAlertChannelsSettings = onOpenAlertChannelsSettings,
+            backgroundAlertsEnabled = uiState.prefs.backgroundAlertsEnabled,
+            onSetBackgroundAlertsEnabled = { vm.setBackgroundAlertsEnabled(it) }
         )
         ActiveDrawer.SETTINGS -> SettingsSheet(
             prefs = uiState.prefs,
@@ -2470,7 +2499,9 @@ private fun DrawerSheetContent(
             onSetAutoSaveIntervalMinutes = { vm.setAutoSaveIntervalMinutes(it) },
             onManualSaveSession = { vm.saveLocalSession() },
             activeAlertCount = alertRules.count { it.enabled },
-            onOpenAlertsManager = onOpenAlertsManager
+            onOpenAlertsManager = onOpenAlertsManager,
+            backgroundAlertsEnabled = uiState.prefs.backgroundAlertsEnabled,
+            onSetBackgroundAlertsEnabled = { vm.setBackgroundAlertsEnabled(it) }
         )
         ActiveDrawer.BROKERS_HUB -> BrokerConnectionsSheet(
             connections = apiConnections,

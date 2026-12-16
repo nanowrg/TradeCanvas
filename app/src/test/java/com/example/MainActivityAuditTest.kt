@@ -576,6 +576,7 @@ class MainActivityAuditTest {
 
         // 3. Standalone MultiPaneChartCanvas: Scale pills, Ruler, Go-to-Date & Double-tap Axis Resets
         var vpState by mutableStateOf(com.example.ui.chart.ChartViewportState())
+        var rulerTick by mutableStateOf(0)
         var drawingCreatedCount = 0
         composeRule.activity.runOnUiThread {
             composeRule.activity.setContentView(
@@ -594,7 +595,8 @@ class MainActivityAuditTest {
                                     onReplayBarPicked = {},
                                     activeDrawingTool = DrawingToolType.NONE,
                                     onDrawingCreated = { drawingCreatedCount++ },
-                                    symbolLabel = "BTC/USDT"
+                                    symbolLabel = "BTC/USDT",
+                                    toggleRulerRequestTick = rulerTick
                                 )
                             }
                         }
@@ -606,6 +608,7 @@ class MainActivityAuditTest {
 
         // Auto pill & right-axis contextual menu (Log, %, INV)
         composeRule.onNodeWithTag("scale_mode_auto").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_measure_ruler_button").assertDoesNotExist()
         composeRule.onNodeWithTag("scale_mode_log").assertDoesNotExist()
         composeRule.onNodeWithTag("scale_mode_percent").assertDoesNotExist()
 
@@ -639,7 +642,7 @@ class MainActivityAuditTest {
         assertTrue(vpState.invertPriceAxis)
 
         // Ruler: activate -> drag/tap -> badge visible without persisting drawings -> close
-        composeRule.onNodeWithTag("quick_measure_ruler_button").assertIsDisplayed().performClick()
+        composeRule.activity.runOnUiThread { rulerTick++ }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
@@ -3071,6 +3074,7 @@ class MainActivityAuditTest {
             Candle(now - (60 - i) * tf.ms, p, p + 40.0, p - 30.0, p + 15.0, 100.0, true)
         }
         var vpState by mutableStateOf(com.example.ui.chart.ChartViewportState())
+        var rulerTick by mutableStateOf(0)
         var drawingCreatedCount = 0
 
         composeRule.activity.runOnUiThread {
@@ -3090,7 +3094,8 @@ class MainActivityAuditTest {
                                     onReplayBarPicked = {},
                                     activeDrawingTool = DrawingToolType.NONE,
                                     onDrawingCreated = { drawingCreatedCount++ },
-                                    symbolLabel = "BTC/USDT"
+                                    symbolLabel = "BTC/USDT",
+                                    toggleRulerRequestTick = rulerTick
                                 )
                             }
                         }
@@ -3100,7 +3105,8 @@ class MainActivityAuditTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("quick_measure_ruler_button").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("quick_measure_ruler_button").assertDoesNotExist()
+        composeRule.activity.runOnUiThread { rulerTick++ }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
 

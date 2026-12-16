@@ -66,7 +66,6 @@ import com.example.data.repository.ChartContextSummary
 import com.example.data.repository.GeminiChatTurn
 import com.example.data.repository.GeminiRole
 import com.example.i18n.LocalStrings
-import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.LocalDegenColors
 
 @Composable
@@ -103,7 +102,7 @@ fun ChartAiAnalystSheet(
     val geminiBorderBrush = Brush.horizontalGradient(
         colors = listOf(
             palette.accent.copy(alpha = 0.72f),
-            InfoBlue.copy(alpha = 0.72f),
+            palette.info.copy(alpha = 0.72f),
             palette.accent.copy(alpha = 0.55f)
         )
     )
@@ -151,10 +150,10 @@ fun ChartAiAnalystSheet(
                             .clip(CircleShape)
                             .background(
                                 Brush.linearGradient(
-                                    listOf(palette.accent.copy(alpha = 0.25f), InfoBlue.copy(alpha = 0.25f))
+                                    listOf(palette.accent.copy(alpha = 0.25f), palette.info.copy(alpha = 0.25f))
                                 )
                             )
-                            .border(1.dp, InfoBlue.copy(alpha = 0.55f), CircleShape)
+                            .border(1.dp, palette.info.copy(alpha = 0.55f), CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
@@ -175,7 +174,7 @@ fun ChartAiAnalystSheet(
                         Text(
                             text = "${contextSummary.symbolLabel} · ${contextSummary.timeframeLabel}",
                             style = MaterialTheme.typography.labelSmall,
-                            color = InfoBlue,
+                            color = palette.info,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -263,7 +262,7 @@ fun ChartAiAnalystSheet(
                                         .heightIn(min = 34.dp)
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(palette.card.copy(alpha = 0.85f))
-                                        .border(1.dp, InfoBlue.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                        .border(1.dp, palette.info.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                                         .clickable(enabled = !isLoading) { onSendPrompt(promptLabel) }
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {

@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
@@ -67,9 +68,11 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -83,6 +86,7 @@ import com.example.data.network.SymbolCatalogService
 import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.LocalStrings
 import com.example.model.AssetClass
+import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalDegenColors
 import java.util.Locale
 
@@ -389,6 +393,48 @@ fun WatchlistSheet(
                     }
                 }
             } else {
+                // TradingView-style Watchlist Column Header
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 8.dp, vertical = 6.dp)
+                        .testTag("watchlist_columns_header")
+                ) {
+                    Text(
+                        text = strings.watchlistColSymbol,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                        color = palette.textMuted,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = strings.watchlistColLast,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = palette.textMuted,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Text(
+                            text = "/",
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = palette.textMuted.copy(alpha = 0.6f)
+                        )
+                        Text(
+                            text = strings.watchlistColChgPct,
+                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.5.sp),
+                            color = palette.textMuted,
+                            fontWeight = FontWeight.SemiBold,
+                            textAlign = TextAlign.End,
+                            modifier = Modifier.widthIn(min = 58.dp)
+                        )
+                    }
+                }
+                HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
+
                 LazyColumn(
                     modifier = Modifier
                         .weight(1f, fill = false)
@@ -405,7 +451,14 @@ fun WatchlistSheet(
                         val groupColor = selectedGroup?.let { Color(it.colorHex) } ?: palette.accent
                         val isPos = (quote?.change24hPct ?: 0.0) >= 0.0
                         val chgColor = if (isPos) palette.bull else palette.bear
+                        val chgPillTextColor = if (isPos) palette.onBull else palette.onBear
                         val sign = if (isPos) "+" else ""
+                        val monogram = remember(row.displayName, item.symbol) {
+                            val base = row.displayName.substringBefore("/").substringBefore("-").substringBefore(":").trim()
+                            val clean = base.filter { it.isLetterOrDigit() }
+                            clean.take(2).uppercase().ifBlank { item.symbol.take(2).uppercase() }
+                        }
+                        val badgeTint = if (isSelected) palette.accent else groupColor
 
                         val dismissState = rememberSwipeToDismissBoxState(
                             confirmValueChange = { value ->
@@ -444,27 +497,66 @@ fun WatchlistSheet(
                                     .fillMaxWidth()
                                     .testTag("watchlist_group_row_${item.exchange}_${item.symbol}")
                                     .clip(RoundedCornerShape(8.dp))
-                                    .background(if (isSelected) groupColor.copy(alpha = 0.14f) else palette.surface)
+                                    .background(if (isSelected) groupColor.copy(alpha = 0.12f) else palette.surface)
                                     .clickable {
                                         onSelectMarket(item.exchange, item.symbol)
                                         onDismiss()
                                     }
                                     .padding(horizontal = 6.dp, vertical = 9.dp)
                             ) {
+                                // Left active marker bar
                                 Box(
                                     modifier = Modifier
-                                        .width(3.dp)
-                                        .height(26.dp)
+                                        .width(2.5.dp)
+                                        .height(28.dp)
                                         .clip(RoundedCornerShape(2.dp))
-                                        .background(if (isSelected) groupColor else groupColor.copy(alpha = 0.35f))
+                                        .background(if (isSelected) groupColor else Color.Transparent)
                                 )
+                                Spacer(Modifier.width(5.dp))
+
+                                // 30dp circular TradingView-style ticker monogram badge
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (palette.isMonochrome) palette.cardElevated
+                                            else badgeTint.copy(alpha = 0.16f)
+                                        )
+                                        .border(
+                                            1.dp,
+                                            if (isSelected) palette.accent else palette.border.copy(alpha = 0.7f),
+                                            CircleShape
+                                        )
+                                ) {
+                                    Text(
+                                        text = monogram,
+                                        style = MaterialTheme.typography.labelSmall.copy(
+                                            fontSize = 10.sp,
+                                            fontWeight = FontWeight.ExtraBold
+                                        ),
+                                        color = if (palette.isMonochrome) {
+                                            palette.textPrimary
+                                        } else if (badgeTint.luminance() < 0.25f) {
+                                            palette.textPrimary
+                                        } else {
+                                            badgeTint
+                                        },
+                                        maxLines = 1
+                                    )
+                                }
                                 Spacer(Modifier.width(8.dp))
 
+                                // Left: Symbol + Exchange tag + Asset class sublabel
                                 Column(modifier = Modifier.weight(1f)) {
-                                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                                    ) {
                                         Text(
                                             text = row.displayName,
-                                            style = MaterialTheme.typography.titleSmall,
+                                            style = MaterialTheme.typography.titleSmall.copy(fontSize = 13.5.sp),
                                             color = palette.textPrimary,
                                             fontWeight = FontWeight.Bold,
                                             maxLines = 1,
@@ -472,54 +564,72 @@ fun WatchlistSheet(
                                         )
                                         Text(
                                             text = row.shortName,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                             color = palette.textSecondary,
                                             modifier = Modifier
                                                 .clip(RoundedCornerShape(4.dp))
                                                 .background(palette.card)
-                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                                .border(0.6.dp, palette.border.copy(alpha = 0.55f), RoundedCornerShape(4.dp))
+                                                .padding(horizontal = 4.dp, vertical = 1.dp)
                                         )
                                     }
                                     val (clsLabel, clsColor) = assetClassBadge(row.assetClass, strings, palette)
                                     Text(
                                         text = clsLabel,
                                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                        color = clsColor.copy(alpha = 0.85f),
+                                        color = clsColor.copy(alpha = 0.88f),
                                         maxLines = 1
                                     )
                                 }
 
-                                // TradingView-style price + net change + % pill
+                                // Right: TradingView tabular price + net change + solid fixed-width % pill
                                 if (quote != null) {
-                                    Column(
-                                        horizontalAlignment = Alignment.End,
-                                        modifier = Modifier.padding(end = 6.dp)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.padding(end = 4.dp)
                                     ) {
-                                        Text(
-                                            text = PineTechnicalLib.formatPrice(quote.lastPrice, row.minTick),
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = palette.textPrimary,
-                                            fontWeight = FontWeight.Bold,
-                                            maxLines = 1
-                                        )
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
+                                        Column(horizontalAlignment = Alignment.End) {
                                             Text(
-                                                text = formatNetPriceChange(quote, row.minTick),
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                color = chgColor,
+                                                text = PineTechnicalLib.formatPrice(quote.lastPrice, row.minTick),
+                                                style = MaterialTheme.typography.labelLarge.copy(
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontSize = 12.5.sp,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = palette.textPrimary,
+                                                fontWeight = FontWeight.Bold,
                                                 maxLines = 1
                                             )
                                             Text(
+                                                text = formatNetPriceChange(quote, row.minTick),
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontSize = 9.5.sp,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = chgColor,
+                                                maxLines = 1
+                                            )
+                                        }
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .widthIn(min = 66.dp)
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(chgColor)
+                                                .padding(horizontal = 7.dp, vertical = 5.dp)
+                                        ) {
+                                            Text(
                                                 text = "$sign${"%.2f".format(Locale.US, quote.change24hPct)}%",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp, fontWeight = FontWeight.Bold),
-                                                color = Color.White,
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(5.dp))
-                                                    .background(chgColor.copy(alpha = 0.85f))
-                                                    .padding(horizontal = 6.dp, vertical = 1.5.dp)
+                                                style = MaterialTheme.typography.labelSmall.copy(
+                                                    fontFamily = JetBrainsMonoFamily,
+                                                    fontSize = 10.5.sp,
+                                                    fontWeight = FontWeight.Bold,
+                                                    fontFeatureSettings = "tnum"
+                                                ),
+                                                color = chgPillTextColor,
+                                                maxLines = 1
                                             )
                                         }
                                     }
@@ -601,7 +711,10 @@ fun WatchlistSheet(
             containerColor = palette.surface,
             title = { Text(strings.newWatchlistBtn, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
                     OutlinedTextField(
                         value = newName,
                         onValueChange = { newName = it },
@@ -612,20 +725,14 @@ fun WatchlistSheet(
                             .testTag("new_watchlist_name_input")
                     )
                     Text(strings.watchlistColorLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WATCHLIST_COLOR_PALETTE.forEachIndexed { idx, hex ->
-                            val picked = newColor == hex
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .testTag("new_watchlist_color_$idx")
-                                    .clip(CircleShape)
-                                    .background(Color(hex))
-                                    .border(if (picked) 2.5.dp else 0.dp, palette.textPrimary, CircleShape)
-                                    .clickable { newColor = hex }
-                            )
-                        }
-                    }
+                    ColorSwatchesWithManualPicker(
+                        swatches = WATCHLIST_COLOR_PALETTE,
+                        selectedHex = newColor,
+                        testTagPrefix = "new_watchlist_color",
+                        swatchTagPrefix = "new_watchlist_color",
+                        swatchSize = 26.dp,
+                        onColorSelected = { newColor = it }
+                    )
                 }
             },
             confirmButton = {
@@ -657,7 +764,10 @@ fun WatchlistSheet(
             containerColor = palette.surface,
             title = { Text(strings.editWatchlistTitle, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary) },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.verticalScroll(rememberScrollState())
+                ) {
                     OutlinedTextField(
                         value = editName,
                         onValueChange = { editName = it },
@@ -668,20 +778,14 @@ fun WatchlistSheet(
                             .testTag("edit_watchlist_name_input")
                     )
                     Text(strings.watchlistColorLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        WATCHLIST_COLOR_PALETTE.forEachIndexed { idx, hex ->
-                            val picked = editColor == hex
-                            Box(
-                                modifier = Modifier
-                                    .size(26.dp)
-                                    .testTag("edit_watchlist_color_$idx")
-                                    .clip(CircleShape)
-                                    .background(Color(hex))
-                                    .border(if (picked) 2.5.dp else 0.dp, palette.textPrimary, CircleShape)
-                                    .clickable { editColor = hex }
-                            )
-                        }
-                    }
+                    ColorSwatchesWithManualPicker(
+                        swatches = WATCHLIST_COLOR_PALETTE,
+                        selectedHex = editColor,
+                        testTagPrefix = "edit_watchlist_color",
+                        swatchTagPrefix = "edit_watchlist_color",
+                        swatchSize = 26.dp,
+                        onColorSelected = { editColor = it }
+                    )
                     if (watchlistGroups.size > 1) {
                         OutlinedButton(
                             onClick = {

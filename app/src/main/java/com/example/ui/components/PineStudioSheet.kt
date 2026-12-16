@@ -129,10 +129,8 @@ import com.example.model.Timeframe
 import com.example.ui.chart.DrawingColors
 import com.example.ui.theme.BearRed
 import com.example.ui.theme.BullGreen
-import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalDegenColors
-import com.example.ui.theme.WarnOrange
 import androidx.compose.material.icons.rounded.Warning
 import org.json.JSONObject
 import java.util.Locale
@@ -825,7 +823,7 @@ private fun PineAddWizardStep2Code(
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = strings.copilotBtnDesc,
-                        tint = if (showCopilot) palette.accent else InfoBlue,
+                        tint = if (showCopilot) palette.accent else palette.info,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -1304,15 +1302,15 @@ private fun PineEditPickerScreen(
                                     Box(
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(4.dp))
-                                            .background(WarnOrange.copy(alpha = 0.2f))
-                                            .border(1.dp, WarnOrange.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
+                                            .background(palette.warning.copy(alpha = 0.2f))
+                                            .border(1.dp, palette.warning.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
                                             .padding(horizontal = 5.dp, vertical = 1.dp)
                                             .testTag("pine_draft_badge_${script.id}")
                                     ) {
                                         Text(
                                             text = strings.copilotDraftBadge,
                                             style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                            color = WarnOrange,
+                                            color = palette.warning,
                                             fontWeight = FontWeight.Bold
                                         )
                                     }
@@ -1616,7 +1614,7 @@ private fun PineFullscreenEditorScreen(
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = strings.copilotBtnDesc,
-                        tint = if (showCopilot) palette.accent else InfoBlue,
+                        tint = if (showCopilot) palette.accent else palette.info,
                         modifier = Modifier.size(19.dp)
                     )
                 }
@@ -2573,7 +2571,7 @@ private fun PineStrategyTesterPanel(
             StrategyMetricTile(
                 label = strings.pineStrategyMaxDrawdown,
                 value = "${String.format(Locale.US, "%.2f", summary.maxDrawdownPct)}%",
-                valueColor = WarnOrange,
+                valueColor = palette.warning,
                 modifier = Modifier.weight(1f)
             )
             StrategyMetricTile(
@@ -2871,35 +2869,14 @@ private fun PineInputsSheetView(
                                             modifier = Modifier.testTag("pine_plot_visible_$plotIdx")
                                         )
                                     }
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier.horizontalScroll(rememberScrollState())
-                                    ) {
-                                        DrawingColors.palette.take(8).forEachIndexed { cIdx, hex ->
-                                            val sel = curColor == hex
-                                            val col = Color(hex)
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .size(22.dp)
-                                                    .testTag("pine_plot_color_${plotIdx}_$cIdx")
-                                                    .clip(CircleShape)
-                                                    .background(col)
-                                                    .border(if (sel) 2.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
-                                                    .clickable { onUpdatePlotStyle(plotIdx, hex, null, null) }
-                                            ) {
-                                                if (sel) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        tint = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
-                                                        modifier = Modifier.size(12.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
+                                    ColorSwatchesWithManualPicker(
+                                        swatches = DrawingColors.palette,
+                                        selectedHex = curColor,
+                                        testTagPrefix = "pine_plot_color_$plotIdx",
+                                        swatchTagPrefix = "pine_plot_color_${plotIdx}",
+                                        swatchSize = 22.dp,
+                                        onColorSelected = { hex -> onUpdatePlotStyle(plotIdx, hex, null, null) }
+                                    )
                                     Row(
                                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                                         verticalAlignment = Alignment.CenterVertically
@@ -3333,8 +3310,8 @@ private fun PineValidationBlockedErrorCard(
                     onClick = onFixWithAi,
                     enabled = !isCopilotLoading,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = WarnOrange,
-                        contentColor = palette.bgVoid
+                        containerColor = palette.warning,
+                        contentColor = palette.onWarning
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -3367,14 +3344,14 @@ private fun PineValidationBlockedErrorCard(
                     Icon(
                         imageVector = Icons.Rounded.AutoAwesome,
                         contentDescription = strings.copilotOpenChatBtn,
-                        tint = InfoBlue,
+                        tint = palette.info,
                         modifier = Modifier.size(15.dp)
                     )
                     Spacer(Modifier.width(5.dp))
                     Text(
                         text = strings.copilotOpenChatBtn,
                         style = MaterialTheme.typography.labelSmall,
-                        color = InfoBlue,
+                        color = palette.info,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis

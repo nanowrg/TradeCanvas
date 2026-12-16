@@ -180,6 +180,7 @@ class ChartCanvasErgonomicsTest {
     fun rulerAllowsTapP1ThenDragP2AndDismissOnOutsideTap() {
         val candles = sampleCandles()
         var vpState by mutableStateOf(ChartViewportState())
+        var rulerTick by mutableIntStateOf(0)
 
         composeRule.activity.runOnUiThread {
             composeRule.activity.setContentView(
@@ -197,7 +198,8 @@ class ChartCanvasErgonomicsTest {
                                     isReplayPickingCut = false,
                                     onReplayBarPicked = {},
                                     activeDrawingTool = DrawingToolType.NONE,
-                                    symbolLabel = "BTC/USDT"
+                                    symbolLabel = "BTC/USDT",
+                                    toggleRulerRequestTick = rulerTick
                                 )
                             }
                         }
@@ -207,8 +209,11 @@ class ChartCanvasErgonomicsTest {
         }
         composeRule.waitForIdle()
 
-        // Activate ruler
-        composeRule.onNodeWithTag("quick_measure_ruler_button").assertIsDisplayed().performClick()
+        // Main chart utility cluster no longer duplicates the ruler button (lives in the ••• menu)
+        composeRule.onNodeWithTag("quick_measure_ruler_button").assertDoesNotExist()
+
+        // Activate ruler via external tool trigger (equivalent to ••• menu action)
+        composeRule.activity.runOnUiThread { rulerTick++ }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
         composeRule.onNodeWithTag("ruler_magnet_toggle").assertIsDisplayed().performClick()
@@ -308,6 +313,7 @@ class ChartCanvasErgonomicsTest {
         var symbol by mutableStateOf("BTC/USDT")
         var tf by mutableStateOf(Timeframe.M15)
         var vpState by mutableStateOf(ChartViewportState())
+        var rulerTick by mutableIntStateOf(0)
 
         composeRule.activity.runOnUiThread {
             composeRule.activity.setContentView(
@@ -325,7 +331,8 @@ class ChartCanvasErgonomicsTest {
                                     isReplayPickingCut = false,
                                     onReplayBarPicked = {},
                                     activeDrawingTool = DrawingToolType.NONE,
-                                    symbolLabel = symbol
+                                    symbolLabel = symbol,
+                                    toggleRulerRequestTick = rulerTick
                                 )
                             }
                         }
@@ -335,7 +342,7 @@ class ChartCanvasErgonomicsTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("quick_measure_ruler_button").assertIsDisplayed().performClick()
+        composeRule.activity.runOnUiThread { rulerTick++ }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
 
@@ -345,7 +352,7 @@ class ChartCanvasErgonomicsTest {
         composeRule.onNodeWithTag("ruler_measurement_badge").assertDoesNotExist()
 
         // Re-activate and switch timeframe -> resets active ruler
-        composeRule.onNodeWithTag("quick_measure_ruler_button").performClick()
+        composeRule.activity.runOnUiThread { rulerTick++ }
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
 
@@ -359,6 +366,7 @@ class ChartCanvasErgonomicsTest {
     fun topCenterRulerBadgeClearsTopLeftHudAndBottomControlsClearExternalOverlay() {
         val candles = sampleCandles()
         var vpState by mutableStateOf(ChartViewportState())
+        var rulerTick by mutableIntStateOf(0)
         val dummyIndicators = listOf(
             IndicatorRenderModel(
                 scriptId = "ema_20",
@@ -383,6 +391,7 @@ class ChartCanvasErgonomicsTest {
                                     onReplayBarPicked = {},
                                     activeDrawingTool = DrawingToolType.NONE,
                                     symbolLabel = "BTC/USDT",
+                                    toggleRulerRequestTick = rulerTick,
                                     hasExternalBottomOverlayBar = true,
                                     externalBottomOverlayHeightDp = 140.dp
                                 )
@@ -394,7 +403,7 @@ class ChartCanvasErgonomicsTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("quick_measure_ruler_button").performClick()
+        composeRule.activity.runOnUiThread { rulerTick++ }
         composeRule.waitForIdle()
 
         val legendBounds = composeRule.onNodeWithTag("indicator_legend_toggle").fetchSemanticsNode().boundsInRoot
@@ -405,11 +414,11 @@ class ChartCanvasErgonomicsTest {
         )
 
         val canvasBounds = composeRule.onNodeWithTag("multi_pane_chart_canvas").fetchSemanticsNode().boundsInRoot
-        val rulerBtnBounds = composeRule.onNodeWithTag("quick_measure_ruler_button").fetchSemanticsNode().boundsInRoot
+        val goToDateBounds = composeRule.onNodeWithTag("go_to_date_button").fetchSemanticsNode().boundsInRoot
         val density = composeRule.density.density
-        val liftedBottomPx = rulerBtnBounds.bottom
+        val liftedBottomPx = goToDateBounds.bottom
         assertTrue(
-            "Bottom-end quick ruler button ($liftedBottomPx) should stay lifted above 140dp external overlay (canvas bottom=${canvasBounds.bottom})",
+            "Bottom-end utility cluster ($liftedBottomPx) should stay lifted above 140dp external overlay (canvas bottom=${canvasBounds.bottom})",
             canvasBounds.bottom - liftedBottomPx >= 140f * density
         )
     }

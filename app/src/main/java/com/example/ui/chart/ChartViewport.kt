@@ -169,7 +169,7 @@ class ChartGeometry(
             else -> 6
         }
         val visibleSpan = abs(maxPrice - minPrice).coerceAtLeast(1e-12)
-        val approxStep = visibleSpan / 6.0
+        val approxStep = visibleSpan / 14.0
         val stepDecimals = if (approxStep > 0.0) {
             (-floor(log10(approxStep))).toInt().coerceIn(0, 6)
         } else 2
@@ -185,9 +185,9 @@ class ChartGeometry(
         return "%.${decimals}f".format(Locale.US, price)
     }
 
-    fun computeNicePriceTicks(minGapPx: Float = 44f): List<Double> {
+    fun computeNicePriceTicks(minGapPx: Float = 26f): List<Double> {
         if (mainHeight <= 8f || maxPrice <= minPrice) return emptyList()
-        val maxTicks = (mainHeight / minGapPx).toInt().coerceIn(3, 10)
+        val maxTicks = (mainHeight / minGapPx.coerceAtLeast(18f)).toInt().coerceIn(5, 22)
         if (scaleMode == PriceScaleMode.PERCENT && abs(percentBasePrice) > 1e-12) {
             val pMin = priceToPercent(minPrice)
             val pMax = priceToPercent(maxPrice)
@@ -201,7 +201,7 @@ class ChartGeometry(
             val ticks = ArrayList<Double>(maxTicks + 2)
             var p = firstPct
             var guard = 0
-            while (p <= lastPct + step * 1e-4 && guard < 24) {
+            while (p <= lastPct + step * 1e-4 && guard < 48) {
                 ticks.add(percentBasePrice * (1.0 + p / 100.0))
                 p += step
                 guard++
@@ -211,8 +211,8 @@ class ChartGeometry(
         if (scaleMode == PriceScaleMode.LOG && minPrice > 0.0) {
             val loExp = floor(log10(minPrice)).toInt()
             val hiExp = ceil(log10(maxPrice)).toInt()
-            val candidates = ArrayList<Double>(24)
-            val multipliers = doubleArrayOf(1.0, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 8.0)
+            val candidates = ArrayList<Double>(48)
+            val multipliers = doubleArrayOf(1.0, 1.25, 1.5, 2.0, 2.5, 3.0, 4.0, 5.0, 6.0, 7.5, 8.5)
             val spanExp = (hiExp - loExp).coerceAtMost(8)
             for (e in loExp..(loExp + spanExp)) {
                 val base = 10.0.pow(e.toDouble())
@@ -234,7 +234,7 @@ class ChartGeometry(
         val ticks = ArrayList<Double>(maxTicks + 2)
         var v = firstTick
         var guard = 0
-        while (v <= lastTick + step * 1e-4 && guard < 24) {
+        while (v <= lastTick + step * 1e-4 && guard < 48) {
             ticks.add(v)
             v += step
             guard++
@@ -248,10 +248,14 @@ class ChartGeometry(
         val pow10 = 10.0.pow(exp10)
         val frac = roughStep / pow10
         val niceFrac = when {
-            frac <= 1.2 -> 1.0
+            frac <= 1.15 -> 1.0
+            frac <= 1.65 -> 1.5
             frac <= 2.2 -> 2.0
-            frac <= 3.0 -> 2.5
-            frac <= 5.5 -> 5.0
+            frac <= 2.75 -> 2.5
+            frac <= 3.5 -> 3.0
+            frac <= 4.5 -> 4.0
+            frac <= 5.8 -> 5.0
+            frac <= 8.0 -> 7.5
             else -> 10.0
         }
         return niceFrac * pow10

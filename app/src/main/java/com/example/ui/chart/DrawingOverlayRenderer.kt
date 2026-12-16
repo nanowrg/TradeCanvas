@@ -73,7 +73,13 @@ fun DrawScope.drawUserDrawings(
     paneTop: Float = geo.mainTop,
     paneBottom: Float = geo.mainBottom,
     priceToY: (Double) -> Float = { p -> geo.priceToMainY(p) },
-    activeDrawingAlertIds: Set<String> = emptySet()
+    activeDrawingAlertIds: Set<String> = emptySet(),
+    bullColor: Color = BullGreen,
+    bearColor: Color = BearRed,
+    accentColor: Color = NeonLime,
+    surfaceColor: Color = NordSurface,
+    infoColor: Color = InfoBlue,
+    warningColor: Color = WarnOrange
 ) {
     if (candles.isEmpty()) return
 
@@ -123,7 +129,13 @@ fun DrawScope.drawUserDrawings(
             baseTextStyle = baseTextStyle,
             reusableChannelPath = reusableChannelPath,
             reusableBrushPath = reusableBrushPath,
-            renderCache = renderCache
+            renderCache = renderCache,
+            bullColor = bullColor,
+            bearColor = bearColor,
+            accentColor = accentColor,
+            surfaceColor = surfaceColor,
+            infoColor = infoColor,
+            warningColor = warningColor
         )
     }
 
@@ -156,7 +168,13 @@ fun DrawScope.drawUserDrawings(
             baseTextStyle = baseTextStyle,
             reusableChannelPath = reusableChannelPath,
             reusableBrushPath = reusableBrushPath,
-            renderCache = renderCache
+            renderCache = renderCache,
+            bullColor = bullColor,
+            bearColor = bearColor,
+            accentColor = accentColor,
+            surfaceColor = surfaceColor,
+            infoColor = infoColor,
+            warningColor = warningColor
         )
     }
 }
@@ -207,7 +225,13 @@ private fun DrawScope.renderSingleDrawing(
     baseTextStyle: TextStyle,
     reusableChannelPath: Path,
     reusableBrushPath: Path,
-    renderCache: ChartRenderCache?
+    renderCache: ChartRenderCache?,
+    bullColor: Color,
+    bearColor: Color,
+    accentColor: Color,
+    surfaceColor: Color,
+    infoColor: Color,
+    warningColor: Color
 ) {
     val b1 = DrawingMath.timeToBarFloat(candles, timeMs1, timeframeMs)
     val b2 = DrawingMath.timeToBarFloat(candles, timeMs2, timeframeMs)
@@ -225,6 +249,10 @@ private fun DrawScope.renderSingleDrawing(
         DrawingLineStyle.DOTTED -> DRAW_DOT_EFFECT
     }
     val onTagColor = if (color.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+    val onBullColor = if (bullColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+    val onBearColor = if (bearColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+    val onInfoColor = if (infoColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+    val onWarningColor = if (warningColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
     val fillAlpha = styleConfig.fillAlpha.coerceIn(0f, 0.85f)
 
     when (tool) {
@@ -654,9 +682,9 @@ private fun DrawScope.renderSingleDrawing(
                 reusableChannelPath.lineTo(ex, yEBot)
                 reusableChannelPath.lineTo(sx, ySBot)
                 reusableChannelPath.close()
-                drawPath(reusableChannelPath, color = InfoBlue.copy(alpha = (fillAlpha * 0.7f).coerceAtLeast(0.06f)))
-                drawExtendableLine(Offset(sx, ySTop), Offset(ex, yETop), styleConfig.extendLeft, styleConfig.extendRight, InfoBlue, strokeWidth, null)
-                drawExtendableLine(Offset(sx, ySBot), Offset(ex, yEBot), styleConfig.extendLeft, styleConfig.extendRight, InfoBlue, strokeWidth, null)
+                drawPath(reusableChannelPath, color = infoColor.copy(alpha = (fillAlpha * 0.7f).coerceAtLeast(0.06f)))
+                drawExtendableLine(Offset(sx, ySTop), Offset(ex, yETop), styleConfig.extendLeft, styleConfig.extendRight, infoColor, strokeWidth, null)
+                drawExtendableLine(Offset(sx, ySBot), Offset(ex, yEBot), styleConfig.extendLeft, styleConfig.extendRight, infoColor, strokeWidth, null)
                 if (styleConfig.showMidline) {
                     drawExtendableLine(Offset(sx, yS), Offset(ex, yE), styleConfig.extendLeft, styleConfig.extendRight, color, strokeWidth, DRAW_MID_DASH_EFFECT)
                 }
@@ -793,7 +821,7 @@ private fun DrawScope.renderSingleDrawing(
                     )
                 }
                 verts.forEach { (pt, tag) ->
-                    drawCircle(color = NordSurface, radius = 9f, center = pt)
+                    drawCircle(color = surfaceColor, radius = 9f, center = pt)
                     drawCircle(color = color, radius = 6f, center = pt, style = Stroke(1.6f))
                     if (styleConfig.showLabels && tag.isNotBlank()) {
                         val m = measureCached(renderCache, textMeasurer, tag, baseTextStyle, color, 8.5f, bold = true)
@@ -872,11 +900,11 @@ private fun DrawScope.renderSingleDrawing(
             val yTp = priceToY(tpPrice)
             val boxW = right - left
 
-            drawRect(color = BullGreen.copy(alpha = fillAlpha.coerceAtLeast(0.10f)), topLeft = Offset(left, min(yEntry, yTp)), size = Size(boxW, abs(yTp - yEntry)))
-            drawRect(color = BearRed.copy(alpha = fillAlpha.coerceAtLeast(0.10f)), topLeft = Offset(left, min(yEntry, ySl)), size = Size(boxW, abs(ySl - yEntry)))
-            drawLine(color = BullGreen.copy(alpha = 0.85f), start = Offset(left, yTp), end = Offset(right, yTp), strokeWidth = 1.4f, pathEffect = DRAW_MID_DASH_EFFECT)
-            drawLine(color = BearRed.copy(alpha = 0.85f), start = Offset(left, ySl), end = Offset(right, ySl), strokeWidth = 1.4f, pathEffect = DRAW_MID_DASH_EFFECT)
-            drawLine(color = NeonLime, start = Offset(left, yEntry), end = Offset(right, yEntry), strokeWidth = 1.8f)
+            drawRect(color = bullColor.copy(alpha = fillAlpha.coerceAtLeast(0.10f)), topLeft = Offset(left, min(yEntry, yTp)), size = Size(boxW, abs(yTp - yEntry)))
+            drawRect(color = bearColor.copy(alpha = fillAlpha.coerceAtLeast(0.10f)), topLeft = Offset(left, min(yEntry, ySl)), size = Size(boxW, abs(ySl - yEntry)))
+            drawLine(color = bullColor.copy(alpha = 0.85f), start = Offset(left, yTp), end = Offset(right, yTp), strokeWidth = 1.4f, pathEffect = DRAW_MID_DASH_EFFECT)
+            drawLine(color = bearColor.copy(alpha = 0.85f), start = Offset(left, ySl), end = Offset(right, ySl), strokeWidth = 1.4f, pathEffect = DRAW_MID_DASH_EFFECT)
+            drawLine(color = accentColor, start = Offset(left, yEntry), end = Offset(right, yEntry), strokeWidth = 1.8f)
 
             if (styleConfig.showLabels) {
                 val qtyStr = DrawingMath.formatCompactQty(riskMetrics.qty)
@@ -888,11 +916,12 @@ private fun DrawScope.renderSingleDrawing(
                 val qtySuffix = if (boxW >= 115f && riskMetrics.qty > 0.0) " · Qty $qtyStr" else ""
                 val rrTxt = "${if (isLong) "LONG" else "SHORT"} ${DrawingMath.formatRR(entry, slPrice, tpPrice)}$qtySuffix$outcomeTag"
                 val pillBg = when (outcome) {
-                    PositionOutcome.TP_HIT -> BullGreen
-                    PositionOutcome.SL_HIT -> BearRed
-                    PositionOutcome.OPEN -> if (isLong) BullGreen else BearRed
+                    PositionOutcome.TP_HIT -> bullColor
+                    PositionOutcome.SL_HIT -> bearColor
+                    PositionOutcome.OPEN -> if (isLong) bullColor else bearColor
                 }
-                val measured = measureCached(renderCache, textMeasurer, rrTxt, baseTextStyle, Color(0xFF0D1117), 9f, bold = true)
+                val onPillBg = if (pillBg.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+                val measured = measureCached(renderCache, textMeasurer, rrTxt, baseTextStyle, onPillBg, 9f, bold = true)
                 drawRoundRect(
                     color = pillBg,
                     topLeft = Offset(left + 4f, yEntry - measured.size.height - 6f),
@@ -905,12 +934,12 @@ private fun DrawScope.renderSingleDrawing(
                     val rewardStr = if (riskMetrics.rewardUsd >= 1.0) " · +$${riskMetrics.rewardUsd.roundToInt()}" else ""
                     val riskStr = if (riskMetrics.riskUsd >= 1.0) " · -$${riskMetrics.riskUsd.roundToInt()}" else ""
                     val tpTxt = "TP ${PineTechnicalLib.formatPrice(tpPrice, minTick)} (+${"%.2f".format(Locale.US, riskMetrics.tpPct)}%)$rewardStr"
-                    val tpM = measureCached(renderCache, textMeasurer, tpTxt, baseTextStyle, BullGreen, 8f, bold = false)
+                    val tpM = measureCached(renderCache, textMeasurer, tpTxt, baseTextStyle, bullColor, 8f, bold = false)
                     val tpLabelY = if (yTp < yEntry) yTp + 2f else yTp - tpM.size.height - 2f
                     drawText(tpM, topLeft = Offset(left + 4f, tpLabelY))
 
                     val slTxt = "SL ${PineTechnicalLib.formatPrice(slPrice, minTick)} (-${"%.2f".format(Locale.US, riskMetrics.slPct)}%)$riskStr"
-                    val slM = measureCached(renderCache, textMeasurer, slTxt, baseTextStyle, BearRed, 8f, bold = false)
+                    val slM = measureCached(renderCache, textMeasurer, slTxt, baseTextStyle, bearColor, 8f, bold = false)
                     val slLabelY = if (ySl > yEntry) ySl - slM.size.height - 2f else ySl + 2f
                     drawText(slM, topLeft = Offset(left + 4f, slLabelY))
                 }
@@ -924,13 +953,14 @@ private fun DrawScope.renderSingleDrawing(
             val h = max(4f, abs(y2 - y1))
             val diff = price2 - price1
             val pct = if (abs(price1) > 1e-12) (diff / price1) * 100.0 else 0.0
-            val fillCol = if (diff >= 0.0) BullGreen else BearRed
+            val fillCol = if (diff >= 0.0) bullColor else bearColor
+            val onFillCol = if (diff >= 0.0) onBullColor else onBearColor
             drawRect(color = fillCol.copy(alpha = fillAlpha.coerceAtLeast(0.08f)), topLeft = Offset(left, top), size = Size(w, h))
             drawRect(color = fillCol, topLeft = Offset(left, top), size = Size(w, h), style = Stroke(width = strokeWidth, pathEffect = effect))
             if (styleConfig.showLabels) {
                 val sign = if (diff >= 0.0) "+" else ""
                 val txt = "$sign${PineTechnicalLib.formatPrice(diff, minTick)} ($sign${"%.2f".format(Locale.US, pct)}%)"
-                drawTagPill(txt, Offset(left + 4f, top + 14f), alignRight = false, color = fillCol, textColor = Color(0xFF0D1117), textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
+                drawTagPill(txt, Offset(left + 4f, top + 14f), alignRight = false, color = fillCol, textColor = onFillCol, textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
             }
         }
 
@@ -940,12 +970,12 @@ private fun DrawScope.renderSingleDrawing(
             val w = right - left
             val barsDelta = abs(b2 - b1).roundToInt()
             val durStr = formatDurationCompact(abs(timeMs2 - timeMs1))
-            drawRect(color = InfoBlue.copy(alpha = fillAlpha.coerceAtLeast(0.08f)), topLeft = Offset(left, paneTop + 8f), size = Size(w, (paneBottom - paneTop - 16f).coerceAtLeast(24f)))
-            drawLine(color = InfoBlue, start = Offset(left, paneTop + 8f), end = Offset(left, paneBottom - 8f), strokeWidth = 1.4f, pathEffect = DRAW_DASH_EFFECT)
-            drawLine(color = InfoBlue, start = Offset(right, paneTop + 8f), end = Offset(right, paneBottom - 8f), strokeWidth = 1.4f, pathEffect = DRAW_DASH_EFFECT)
+            drawRect(color = infoColor.copy(alpha = fillAlpha.coerceAtLeast(0.08f)), topLeft = Offset(left, paneTop + 8f), size = Size(w, (paneBottom - paneTop - 16f).coerceAtLeast(24f)))
+            drawLine(color = infoColor, start = Offset(left, paneTop + 8f), end = Offset(left, paneBottom - 8f), strokeWidth = 1.4f, pathEffect = DRAW_DASH_EFFECT)
+            drawLine(color = infoColor, start = Offset(right, paneTop + 8f), end = Offset(right, paneBottom - 8f), strokeWidth = 1.4f, pathEffect = DRAW_DASH_EFFECT)
             if (styleConfig.showLabels) {
                 val txt = "${barsDelta} velas · $durStr"
-                drawTagPill(txt, Offset((left + right) * 0.5f - 28f, (y1 + y2) * 0.5f), alignRight = false, color = InfoBlue, textColor = Color.White, textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
+                drawTagPill(txt, Offset((left + right) * 0.5f - 28f, (y1 + y2) * 0.5f), alignRight = false, color = infoColor, textColor = onInfoColor, textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
             }
         }
 
@@ -956,7 +986,8 @@ private fun DrawScope.renderSingleDrawing(
             val h = max(20f, abs(y2 - y1))
             val diff = price2 - price1
             val pct = if (abs(price1) > 1e-12) (diff / price1) * 100.0 else 0.0
-            val fillCol = if (diff >= 0.0) BullGreen else BearRed
+            val fillCol = if (diff >= 0.0) bullColor else bearColor
+            val onFillCol = if (diff >= 0.0) onBullColor else onBearColor
             drawRect(color = fillCol.copy(alpha = fillAlpha.coerceAtLeast(0.08f)), topLeft = Offset(left, top), size = Size(w, h))
             drawRect(color = fillCol, topLeft = Offset(left, top), size = Size(w, h), style = Stroke(width = strokeWidth, pathEffect = effect))
             if (styleConfig.showLabels) {
@@ -964,21 +995,22 @@ private fun DrawScope.renderSingleDrawing(
                 val durStr = formatDurationCompact(abs(timeMs2 - timeMs1))
                 val sign = if (diff >= 0.0) "+" else ""
                 val txt = "$sign${PineTechnicalLib.formatPrice(diff, minTick)} ($sign${"%.2f".format(Locale.US, pct)}%) · ${barsDelta}b $durStr"
-                drawTagPill(txt, Offset(left + 4f, top + 14f), alignRight = false, color = fillCol, textColor = Color(0xFF0D1117), textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
+                drawTagPill(txt, Offset(left + 4f, top + 14f), alignRight = false, color = fillCol, textColor = onFillCol, textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
             }
         }
 
         DrawingToolType.FORECAST -> {
             val diff = price2 - price1
             val pct = if (abs(price1) > 1e-12) (diff / price1) * 100.0 else 0.0
-            val fcCol = if (diff >= 0.0) BullGreen else BearRed
+            val fcCol = if (diff >= 0.0) bullColor else bearColor
+            val onFcCol = if (diff >= 0.0) onBullColor else onBearColor
             drawLine(color = fcCol, start = Offset(x1, y1), end = Offset(x2, y2), strokeWidth = strokeWidth + 0.5f)
             drawArrowHead(x1, y1, x2, y2, fcCol, strokeWidth + 0.5f)
             if (styleConfig.showLabels) {
                 val barsDelta = abs(b2 - b1).roundToInt()
                 val sign = if (diff >= 0.0) "+" else ""
                 val txt = "TARGET ${PineTechnicalLib.formatPrice(price2, minTick)} ($sign${"%.2f".format(Locale.US, pct)}%) · ${barsDelta}b"
-                drawTagPill(txt, Offset(x2, y2 - 16f), alignRight = false, color = fcCol, textColor = Color(0xFF0D1117), textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
+                drawTagPill(txt, Offset(x2, y2 - 16f), alignRight = false, color = fcCol, textColor = onFcCol, textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
             }
         }
 
@@ -1047,7 +1079,7 @@ private fun DrawScope.renderSingleDrawing(
                 val cP = targetBasePrice + (src.close - baseClose)
                 val hP = targetBasePrice + (src.high - baseClose)
                 val lP = targetBasePrice + (src.low - baseClose)
-                val ghostCol = if (cP >= oP) BullGreen.copy(alpha = 0.45f) else BearRed.copy(alpha = 0.45f)
+                val ghostCol = if (cP >= oP) bullColor.copy(alpha = 0.45f) else bearColor.copy(alpha = 0.45f)
                 drawLine(color = ghostCol, start = Offset(bx, priceToY(hP)), end = Offset(bx, priceToY(lP)), strokeWidth = 1.4f)
                 val topY = min(priceToY(oP), priceToY(cP))
                 val bodyH = max(2f, abs(priceToY(oP) - priceToY(cP)))
@@ -1101,17 +1133,17 @@ private fun DrawScope.renderSingleDrawing(
                 val bw = ((bin.totalVol / maxVol) * spanW).toFloat().coerceAtLeast(2f)
                 val isPoc = pocPrice in bin.priceLow..bin.priceHigh
                 drawRect(
-                    color = if (isPoc) WarnOrange.copy(alpha = 0.68f) else color.copy(alpha = 0.36f),
+                    color = if (isPoc) warningColor.copy(alpha = 0.68f) else color.copy(alpha = 0.36f),
                     topLeft = Offset(left, min(yTop, yBot)),
                     size = Size(bw, bh)
                 )
             }
             val pocY = priceToY(pocPrice)
-            drawLine(color = WarnOrange, start = Offset(left, pocY), end = Offset(right, pocY), strokeWidth = 1.6f, pathEffect = DRAW_DASH_EFFECT)
+            drawLine(color = warningColor, start = Offset(left, pocY), end = Offset(right, pocY), strokeWidth = 1.6f, pathEffect = DRAW_DASH_EFFECT)
             drawLine(color = color.copy(alpha = 0.55f), start = Offset(left, paneTop), end = Offset(left, paneBottom), strokeWidth = 1f, pathEffect = DRAW_DOT_EFFECT)
             drawLine(color = color.copy(alpha = 0.55f), start = Offset(right, paneTop), end = Offset(right, paneBottom), strokeWidth = 1f, pathEffect = DRAW_DOT_EFFECT)
             if (styleConfig.showLabels) {
-                drawTagPill("POC ${PineTechnicalLib.formatPrice(pocPrice, minTick)}", Offset(left + 4f, pocY - 12f), alignRight = false, color = WarnOrange, textColor = Color(0xFF0D1117), textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
+                drawTagPill("POC ${PineTechnicalLib.formatPrice(pocPrice, minTick)}", Offset(left + 4f, pocY - 12f), alignRight = false, color = warningColor, textColor = onWarningColor, textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
             }
         }
 
@@ -1204,7 +1236,7 @@ private fun DrawScope.renderSingleDrawing(
                     val px = geo.barToX(DrawingMath.timeToBarFloat(candles, vt, timeframeMs))
                     val py = priceToY(vp)
                     if (idx == 0) reusableBrushPath.moveTo(px, py) else reusableBrushPath.lineTo(px, py)
-                    drawCircle(color = NordSurface, radius = 5f, center = Offset(px, py))
+                    drawCircle(color = surfaceColor, radius = 5f, center = Offset(px, py))
                     drawCircle(color = color, radius = 3.5f, center = Offset(px, py), style = Stroke(1.5f))
                 }
                 drawPath(path = reusableBrushPath, color = color, style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round, pathEffect = effect))
@@ -1256,7 +1288,7 @@ private fun DrawScope.renderSingleDrawing(
             val padX = 7f
             val padY = 4f
             drawRoundRect(
-                color = NordSurface.copy(alpha = 0.88f),
+                color = surfaceColor.copy(alpha = 0.88f),
                 topLeft = Offset(x1 - (m.size.width + padX * 2f) / 2f, y1 - (m.size.height + padY * 2f) / 2f),
                 size = Size(m.size.width + padX * 2f, m.size.height + padY * 2f),
                 cornerRadius = CornerRadius(5f, 5f)
@@ -1294,7 +1326,8 @@ private fun DrawScope.renderSingleDrawing(
         }
 
         DrawingToolType.ARROW_UP -> {
-            val col = if (color == Color(0xFFCCFF00L)) BullGreen else color
+            val col = if (color == Color(0xFFCCFF00L) || color == accentColor) bullColor else color
+            val onCol = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
             reusableChannelPath.reset()
             reusableChannelPath.moveTo(x1, y1 - 12f)
             reusableChannelPath.lineTo(x1 + 9f, y1 + 2f)
@@ -1306,12 +1339,13 @@ private fun DrawScope.renderSingleDrawing(
             reusableChannelPath.close()
             drawPath(reusableChannelPath, color = col)
             if (labelText.isNotBlank()) {
-                drawTagPill(labelText, Offset(x1 + 12f, y1), alignRight = false, color = col, textColor = Color(0xFF0D1117), textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
+                drawTagPill(labelText, Offset(x1 + 12f, y1), alignRight = false, color = col, textColor = onCol, textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
             }
         }
 
         DrawingToolType.ARROW_DOWN -> {
-            val col = if (color == Color(0xFFCCFF00L)) BearRed else color
+            val col = if (color == Color(0xFFCCFF00L) || color == accentColor) bearColor else color
+            val onCol = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
             reusableChannelPath.reset()
             reusableChannelPath.moveTo(x1, y1 + 12f)
             reusableChannelPath.lineTo(x1 + 9f, y1 - 2f)
@@ -1323,7 +1357,7 @@ private fun DrawScope.renderSingleDrawing(
             reusableChannelPath.close()
             drawPath(reusableChannelPath, color = col)
             if (labelText.isNotBlank()) {
-                drawTagPill(labelText, Offset(x1 + 12f, y1), alignRight = false, color = col, textColor = Color.White, textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
+                drawTagPill(labelText, Offset(x1 + 12f, y1), alignRight = false, color = col, textColor = onCol, textMeasurer = textMeasurer, baseTextStyle = baseTextStyle, renderCache = renderCache)
             }
         }
 
@@ -1342,17 +1376,17 @@ private fun DrawScope.renderSingleDrawing(
 
         DrawingToolType.STICKER_BULL -> {
             val txt = if (labelText.isNotBlank()) "BULL · $labelText" else "BULL"
-            drawStickerBadge("▲", txt, Offset(x1, y1), BullGreen, Color(0xFF0D1117), textMeasurer, baseTextStyle, renderCache)
+            drawStickerBadge("▲", txt, Offset(x1, y1), bullColor, onBullColor, textMeasurer, baseTextStyle, renderCache)
         }
 
         DrawingToolType.STICKER_BEAR -> {
             val txt = if (labelText.isNotBlank()) "BEAR · $labelText" else "BEAR"
-            drawStickerBadge("▼", txt, Offset(x1, y1), BearRed, Color.White, textMeasurer, baseTextStyle, renderCache)
+            drawStickerBadge("▼", txt, Offset(x1, y1), bearColor, onBearColor, textMeasurer, baseTextStyle, renderCache)
         }
 
         DrawingToolType.STICKER_ALERT -> {
             val txt = if (labelText.isNotBlank()) "! $labelText" else "ALERT"
-            drawStickerBadge("!", txt, Offset(x1, y1), WarnOrange, Color(0xFF0D1117), textMeasurer, baseTextStyle, renderCache)
+            drawStickerBadge("!", txt, Offset(x1, y1), warningColor, onWarningColor, textMeasurer, baseTextStyle, renderCache)
         }
 
         DrawingToolType.STICKER_TARGET -> {
@@ -1370,8 +1404,8 @@ private fun DrawScope.renderSingleDrawing(
             txt = "🔔",
             anchor = Offset(bx, by),
             alignRight = false,
-            color = WarnOrange,
-            textColor = Color(0xFF0D1117),
+            color = warningColor,
+            textColor = onWarningColor,
             textMeasurer = textMeasurer,
             baseTextStyle = baseTextStyle,
             renderCache = renderCache
@@ -1379,17 +1413,17 @@ private fun DrawScope.renderSingleDrawing(
     }
 
     if (isSelected && tool != DrawingToolType.NONE && !tool.isFreehand) {
-        val handleFill = if (isLocked) WarnOrange else NeonLime
+        val handleFill = if (isLocked) warningColor else accentColor
         if ((tool.isMultiVertexPattern || tool.isVariablePolyline) && strokePoints.isNotEmpty()) {
             strokePoints.forEach { (vt, vp) ->
                 val vx = geo.barToX(DrawingMath.timeToBarFloat(candles, vt, timeframeMs))
                 val vy = priceToY(vp)
-                drawSelectionHandle(Offset(vx, vy), handleFill)
+                drawSelectionHandle(Offset(vx, vy), handleFill, surfaceColor)
             }
             return
         }
 
-        drawSelectionHandle(Offset(x1, y1), handleFill)
+        drawSelectionHandle(Offset(x1, y1), handleFill, surfaceColor)
         if (tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION) {
             val isLong = tool == DrawingToolType.LONG_POSITION
             val (slPrice, tpPrice) = DrawingMath.computeLongShortTargets(isLong, price1, price2, price3, minTick)
@@ -1398,28 +1432,28 @@ private fun DrawScope.renderSingleDrawing(
             val handleX2 = if (x2 >= x1) right else left
             val yTp = priceToY(tpPrice)
             val ySl = priceToY(slPrice)
-            drawSelectionHandle(Offset(handleX2, yTp), if (isLocked) WarnOrange else BullGreen)
-            drawSelectionHandle(Offset(handleX2, ySl), if (isLocked) WarnOrange else BearRed)
+            drawSelectionHandle(Offset(handleX2, yTp), if (isLocked) warningColor else bullColor, surfaceColor)
+            drawSelectionHandle(Offset(handleX2, ySl), if (isLocked) warningColor else bearColor, surfaceColor)
         } else if (tool.supportsOffsetParallelChannel) {
             val deltaPrice = DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
             val y1b = priceToY(price1 + deltaPrice)
-            drawSelectionHandle(Offset(x2, y2), handleFill)
-            drawSelectionHandle(Offset(x1, y1b), if (isLocked) WarnOrange else color)
+            drawSelectionHandle(Offset(x2, y2), handleFill, surfaceColor)
+            drawSelectionHandle(Offset(x1, y1b), if (isLocked) warningColor else color, surfaceColor)
         } else if (tool.isPitchforkTool || tool == DrawingToolType.DISJOINT_CHANNEL) {
             val useFreeTime3 = timeMs3 > 0L && price3 != 0.0
             val p3Price = if (useFreeTime3) price3 else price1 + DrawingMath.computeChannelDeltaPrice(price1, price2, price3)
             val x3 = freeX3 ?: x2
             val y3 = priceToY(p3Price)
-            drawSelectionHandle(Offset(x2, y2), handleFill)
-            drawSelectionHandle(Offset(x3, y3), if (isLocked) WarnOrange else color)
+            drawSelectionHandle(Offset(x2, y2), handleFill, surfaceColor)
+            drawSelectionHandle(Offset(x3, y3), if (isLocked) warningColor else color, surfaceColor)
         } else if (tool.supportsFreeTimeThirdAnchor) {
             val p3Actual = if (price3 != 0.0) price3 else (price1 + price2) * 0.5
             val y3 = priceToY(p3Actual)
             val p3X = freeX3 ?: ((x1 + x2) * 0.5f)
-            drawSelectionHandle(Offset(x2, y2), handleFill)
-            drawSelectionHandle(Offset(p3X, y3), if (isLocked) WarnOrange else color)
+            drawSelectionHandle(Offset(x2, y2), handleFill, surfaceColor)
+            drawSelectionHandle(Offset(p3X, y3), if (isLocked) warningColor else color, surfaceColor)
         } else if (!tool.isSinglePoint) {
-            drawSelectionHandle(Offset(x2, y2), handleFill)
+            drawSelectionHandle(Offset(x2, y2), handleFill, surfaceColor)
         }
     }
 }
@@ -1498,9 +1532,9 @@ private fun DrawScope.drawArrowHead(x1: Float, y1: Float, x2: Float, y2: Float, 
     drawLine(color = color, start = Offset(x2, y2), end = Offset((x2 + headLen * cos(a2)).toFloat(), (y2 + headLen * sin(a2)).toFloat()), strokeWidth = strokeWidth)
 }
 
-private fun DrawScope.drawSelectionHandle(center: Offset, fill: Color) {
+private fun DrawScope.drawSelectionHandle(center: Offset, fill: Color, surfaceColor: Color = NordSurface) {
     drawCircle(color = fill.copy(alpha = 0.22f), radius = 19f, center = center)
-    drawCircle(color = NordSurface, radius = 12f, center = center)
+    drawCircle(color = surfaceColor, radius = 12f, center = center)
     drawCircle(color = fill, radius = 8f, center = center)
 }
 

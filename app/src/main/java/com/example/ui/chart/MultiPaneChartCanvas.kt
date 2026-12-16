@@ -155,10 +155,8 @@ import com.example.model.ChartType
 import com.example.model.Timeframe
 import com.example.ui.theme.BearRed
 import com.example.ui.theme.BullGreen
-import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalDegenColors
-import com.example.ui.theme.WarnOrange
 import com.example.util.CompatTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -244,7 +242,7 @@ fun MultiPaneChartCanvas(
     appearance: ChartAppearanceConfig = ChartAppearanceConfig(),
     drawings: List<ChartDrawingEntity> = emptyList(),
     activeDrawingTool: DrawingToolType = DrawingToolType.NONE,
-    drawingColorHex: Long = 0xFFCCFF00L,
+    drawingColorHex: Long = 0xFFF4F4F6L,
     drawingStrokeWidth: Float = 2.5f,
     drawingLineStyle: DrawingLineStyle = DrawingLineStyle.SOLID,
     selectedDrawingId: String? = null,
@@ -806,8 +804,8 @@ fun MultiPaneChartCanvas(
     val countdownTextStyle = remember(axisTextStyle) {
         axisTextStyle.copy(fontSize = 8.5.sp, fontWeight = FontWeight.SemiBold)
     }
-    val alertPillTextStyle = remember(labelTextStyle) {
-        labelTextStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = Color(0xFF0D1117))
+    val alertPillTextStyle = remember(labelTextStyle, palette.onWarning) {
+        labelTextStyle.copy(fontSize = 9.sp, fontWeight = FontWeight.Bold, color = palette.onWarning)
     }
 
     val mewStats = remember(visibleIndicators) {
@@ -2754,7 +2752,13 @@ fun MultiPaneChartCanvas(
                     paneTop = layout.mainTop,
                     paneBottom = layout.mainBottom,
                     priceToY = { p -> geo.priceToMainY(p) },
-                    activeDrawingAlertIds = activeDrawingAlertIds
+                    activeDrawingAlertIds = activeDrawingAlertIds,
+                    bullColor = bullColor,
+                    bearColor = bearColor,
+                    accentColor = accentColor,
+                    surfaceColor = surfaceColor,
+                    infoColor = palette.info,
+                    warningColor = palette.warning
                 )
 
                 // Interactive On-Chart Price Alert Lines (draggable up/down)
@@ -2766,7 +2770,8 @@ fun MultiPaneChartCanvas(
                     alertDashEffect = alertDashEffect,
                     textMeasurer = textMeasurer,
                     pillStyle = alertPillTextStyle,
-                    renderCache = renderCache
+                    renderCache = renderCache,
+                    warningColor = palette.warning
                 )
 
                 // Live close price line (real market close)
@@ -2912,7 +2917,7 @@ fun MultiPaneChartCanvas(
                 val pillH = m.size.height + 6f
                 clipRect(layout.plotRight + 1f, layout.mainTop, totalW, layout.mainBottom) {
                     drawRoundRect(
-                        color = WarnOrange,
+                        color = palette.warning,
                         topLeft = Offset(layout.plotRight + 2f, ay - pillH / 2f),
                         size = Size(priceAxisWidthPx - 4f, pillH),
                         cornerRadius = CornerRadius(3f, 3f)
@@ -3040,7 +3045,11 @@ fun MultiPaneChartCanvas(
                     activeDrawingAlertIds = activeDrawingAlertIds,
                     reusableChannelPath = reusableChannelPath,
                     reusableBrushPath = reusableBrushPath,
-                    labelTextStyle = labelTextStyle
+                    labelTextStyle = labelTextStyle,
+                    bullColor = bullColor,
+                    bearColor = bearColor,
+                    infoColor = palette.info,
+                    warningColor = palette.warning
                 )
             }
 
@@ -3432,7 +3441,7 @@ fun MultiPaneChartCanvas(
                             }
                         }
 
-                        // 3. Circular 3rd button: Jump-to-Latest when scrolled back, else Quick Measure Ruler
+                        // 3. Circular 3rd button: Jump-to-Latest when scrolled back (Ruler lives exclusively in the ••• tools menu)
                         if (showJumpToLatestUi) {
                             Surface(
                                 color = palette.card.copy(alpha = 0.94f),
@@ -3453,38 +3462,6 @@ fun MultiPaneChartCanvas(
                                         imageVector = Icons.Rounded.KeyboardDoubleArrowRight,
                                         contentDescription = strings.jumpToLatest,
                                         tint = palette.accent,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        } else if (activeDrawingTool == DrawingToolType.NONE) {
-                            Surface(
-                                color = if (isRulerActive) palette.accentDim else palette.card.copy(alpha = 0.92f),
-                                shape = CircleShape,
-                                modifier = Modifier
-                                    .size(34.dp)
-                                    .clip(CircleShape)
-                                    .border(
-                                        1.dp,
-                                        if (isRulerActive) palette.accent else palette.border.copy(alpha = 0.85f),
-                                        CircleShape
-                                    )
-                                    .clickable {
-                                        val next = !isRulerActive
-                                        isRulerActive = next
-                                        clearRulerPoints()
-                                        if (next) {
-                                            clearCrosshair()
-                                            draftDrawing = null
-                                        }
-                                    }
-                                    .testTag("quick_measure_ruler_button")
-                            ) {
-                                Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Straighten,
-                                        contentDescription = strings.quickMeasureBtnLabel,
-                                        tint = if (isRulerActive) palette.accent else palette.textPrimary,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -3745,13 +3722,13 @@ fun MultiPaneChartCanvas(
                                 Text(
                                     text = emaLine,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                    color = if (mewStats.isOrbIndex || mewStats.isMewSupported) InfoBlue else palette.textSecondary
+                                    color = if (mewStats.isOrbIndex || mewStats.isMewSupported) palette.info else palette.textSecondary
                                 )
                                 if (mewStats.activeStatusText.isNotBlank()) {
                                     val badgeCol = when {
                                         mewStats.activeDir > 0 -> palette.bull
                                         mewStats.activeDir < 0 -> palette.bear
-                                        else -> WarnOrange
+                                        else -> palette.warning
                                     }
                                     Text(
                                         text = mewStats.activeStatusText,
@@ -3899,13 +3876,13 @@ fun MultiPaneChartCanvas(
                                 Text(
                                     text = emaLine,
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.5.sp),
-                                    color = if (mewStats.isOrbIndex || mewStats.isMewSupported) InfoBlue else palette.textSecondary
+                                    color = if (mewStats.isOrbIndex || mewStats.isMewSupported) palette.info else palette.textSecondary
                                 )
                                 if (mewStats.activeStatusText.isNotBlank()) {
                                     val badgeCol = when {
                                         mewStats.activeDir > 0 -> palette.bull
                                         mewStats.activeDir < 0 -> palette.bear
-                                        else -> WarnOrange
+                                        else -> palette.warning
                                     }
                                     Text(
                                         text = mewStats.activeStatusText,
@@ -4124,7 +4101,7 @@ fun MultiPaneChartCanvas(
                                             Icon(
                                                 imageVector = Icons.Rounded.AddAlert,
                                                 contentDescription = strings.alertQuickIndTitle,
-                                                tint = WarnOrange,
+                                                tint = palette.warning,
                                                 modifier = Modifier.size(13.dp)
                                             )
                                         }
@@ -4282,18 +4259,18 @@ fun MultiPaneChartCanvas(
                             .clickable { openDraftFromCrosshair() }
                     ) {
                         Surface(
-                            color = WarnOrange,
+                            color = palette.warning,
                             shape = CircleShape,
                             shadowElevation = 4.dp,
                             modifier = Modifier
                                 .size(30.dp)
-                                .border(1.5.dp, Color(0xFF0D1117), CircleShape)
+                                .border(1.5.dp, palette.onWarning, CircleShape)
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 Icon(
                                     imageVector = Icons.Rounded.Add,
                                     contentDescription = strings.alertPlusDesc,
-                                    tint = Color(0xFF0D1117),
+                                    tint = palette.onWarning,
                                     modifier = Modifier.size(18.dp)
                                 )
                             }
@@ -5261,7 +5238,9 @@ private fun DrawScope.drawMainGrid(
     borderColor: Color,
     blockedAxisBands: List<AxisBand> = emptyList()
 ) {
-    val niceTicks = geo.computeNicePriceTicks(minGapPx = 44f)
+    val sampleMeasured = renderCache.measure(textMeasurer, "88888.88", axisStyle)
+    val minReadableGapPx = (sampleMeasured.size.height + 10f).coerceAtLeast(24f)
+    val niceTicks = geo.computeNicePriceTicks(minGapPx = minReadableGapPx)
     val placedLabelBands = ArrayList<AxisBand>(niceTicks.size + blockedAxisBands.size)
     placedLabelBands.addAll(blockedAxisBands)
 
@@ -5287,7 +5266,7 @@ private fun DrawScope.drawMainGrid(
                 val topY = y - measured.size.height / 2f
                 val botY = topY + measured.size.height
                 val overlaps = placedLabelBands.any { band ->
-                    botY + 3f > band.top && topY - 3f < band.bottom
+                    botY + 1.5f > band.top && topY - 1.5f < band.bottom
                 }
                 if (!overlaps && topY >= geo.mainTop && botY <= geo.mainBottom) {
                     placedLabelBands.add(AxisBand(topY, botY))
@@ -5299,7 +5278,7 @@ private fun DrawScope.drawMainGrid(
             }
         }
     } else {
-        val rows = 5
+        val rows = 14
         for (r in 0..rows) {
             val frac = r.toFloat() / rows.toFloat()
             val y = geo.mainTop + geo.mainHeight * frac
@@ -5318,7 +5297,7 @@ private fun DrawScope.drawMainGrid(
                 val topY = y - measured.size.height / 2f
                 val botY = topY + measured.size.height
                 val overlaps = placedLabelBands.any { band ->
-                    botY + 3f > band.top && topY - 3f < band.bottom
+                    botY + 1.5f > band.top && topY - 1.5f < band.bottom
                 }
                 if (!overlaps) {
                     placedLabelBands.add(AxisBand(topY, botY))
@@ -5986,7 +5965,8 @@ private fun DrawScope.drawPriceAlertLines(
     alertDashEffect: PathEffect,
     textMeasurer: TextMeasurer,
     pillStyle: TextStyle,
-    renderCache: ChartRenderCache
+    renderCache: ChartRenderCache,
+    warningColor: Color = Color(0xFFFF9800)
 ) {
     if (alerts.isEmpty()) return
     for (rule in alerts) {
@@ -5995,7 +5975,7 @@ private fun DrawScope.drawPriceAlertLines(
         val y = geo.priceToMainY(price)
         if (y < geo.mainTop - 16f || y > geo.mainBottom + 16f) continue
         drawLine(
-            color = WarnOrange.copy(alpha = if (isDragging) 1f else 0.88f),
+            color = warningColor.copy(alpha = if (isDragging) 1f else 0.88f),
             start = Offset(geo.plotLeft, y),
             end = Offset(geo.plotRight, y),
             strokeWidth = if (isDragging) 2.4f else 1.5f,
@@ -6010,7 +5990,7 @@ private fun DrawScope.drawPriceAlertLines(
         val pillLeft = (geo.plotRight - pw - 6f).coerceAtLeast(geo.plotLeft + 4f)
         val pillTop = (y - ph / 2f).coerceIn(geo.mainTop + 2f, geo.mainBottom - ph - 2f)
         drawRoundRect(
-            color = WarnOrange,
+            color = warningColor,
             topLeft = Offset(pillLeft, pillTop),
             size = Size(pw, ph),
             cornerRadius = CornerRadius(4f, 4f)
@@ -6171,7 +6151,7 @@ private fun DrawScope.drawMultiSubpanes(
     drawings: List<ChartDrawingEntity> = emptyList(),
     liveOverrideDrawing: ChartDrawingEntity? = null,
     draftDrawing: DrawingAnchorDragState? = null,
-    draftColorHex: Long = 0xFFCCFF00L,
+    draftColorHex: Long = 0xFFF4F4F6L,
     draftStrokeWidth: Float = 2.5f,
     draftLineStyle: DrawingLineStyle = DrawingLineStyle.SOLID,
     selectedDrawingId: String? = null,
@@ -6182,7 +6162,11 @@ private fun DrawScope.drawMultiSubpanes(
     activeDrawingAlertIds: Set<String> = emptySet(),
     reusableChannelPath: Path = reusableFillPath,
     reusableBrushPath: Path = reusablePlotPath,
-    labelTextStyle: TextStyle = axisStyle
+    labelTextStyle: TextStyle = axisStyle,
+    bullColor: Color = BullGreen,
+    bearColor: Color = BearRed,
+    infoColor: Color = Color(0xFF2962FF),
+    warningColor: Color = Color(0xFFFF9800)
 ) {
     val divH = (geo.subTop - geo.mainBottom).coerceAtLeast(4f)
     drawRect(
@@ -6380,7 +6364,7 @@ private fun DrawScope.drawMultiSubpanes(
                     if (thresh < slot.minVal || thresh > slot.maxVal) continue
                     val ay = slot.valueToY(thresh)
                     drawLine(
-                        color = WarnOrange.copy(alpha = 0.88f),
+                        color = warningColor.copy(alpha = 0.88f),
                         start = Offset(geo.plotLeft, ay),
                         end = Offset(geo.plotRight, ay),
                         strokeWidth = 1.4f,
@@ -6395,7 +6379,7 @@ private fun DrawScope.drawMultiSubpanes(
                     val pillLeft = (geo.plotRight - pw - 6f).coerceAtLeast(geo.plotLeft + 4f)
                     val pillTop = (ay - ph / 2f).coerceIn(slot.top + 1f, (slot.bottom - ph - 1f).coerceAtLeast(slot.top + 1f))
                     drawRoundRect(
-                        color = WarnOrange,
+                        color = warningColor,
                         topLeft = Offset(pillLeft, pillTop),
                         size = Size(pw, ph),
                         cornerRadius = CornerRadius(4f, 4f)
@@ -6427,7 +6411,13 @@ private fun DrawScope.drawMultiSubpanes(
                 paneTop = slot.top,
                 paneBottom = slot.bottom,
                 priceToY = { p -> slot.valueToY(p) },
-                activeDrawingAlertIds = activeDrawingAlertIds
+                activeDrawingAlertIds = activeDrawingAlertIds,
+                bullColor = bullColor,
+                bearColor = bearColor,
+                accentColor = accentColor,
+                surfaceColor = surfaceColor,
+                infoColor = infoColor,
+                warningColor = warningColor
             )
 
             // Compact Subpane Header Pill (Title · latest value)
@@ -6838,7 +6828,7 @@ private fun OnChartQuickAlertPopover(
         AlertDispatcher.encodeIndicatorSignal(it.scriptId, it.plotTitle) == selectedIndKey
     } ?: indChoices.first()
 
-    val onWarnTextColor = if (WarnOrange.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+    val onWarnTextColor = palette.onWarning
 
     Surface(
         color = palette.card.copy(alpha = 0.98f),
@@ -6847,7 +6837,7 @@ private fun OnChartQuickAlertPopover(
         modifier = modifier
             .widthIn(min = 260.dp, max = 330.dp)
             .testTag("on_chart_alert_config_card")
-            .border(1.dp, WarnOrange.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .border(1.dp, palette.warning.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
             .pointerInput(Unit) {
                 awaitPointerEventScope {
                     while (true) {
@@ -6874,7 +6864,7 @@ private fun OnChartQuickAlertPopover(
                     Icon(
                         imageVector = Icons.Rounded.AddAlert,
                         contentDescription = strings.alertQuickTitle,
-                        tint = WarnOrange,
+                        tint = palette.warning,
                         modifier = Modifier.size(18.dp)
                     )
                     Text(
@@ -6910,8 +6900,8 @@ private fun OnChartQuickAlertPopover(
                     onClick = { isIndicatorMode = false },
                     label = { Text(strings.alertModePrice, style = MaterialTheme.typography.labelSmall) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = WarnOrange.copy(alpha = 0.2f),
-                        selectedLabelColor = WarnOrange
+                        selectedContainerColor = palette.warning.copy(alpha = 0.2f),
+                        selectedLabelColor = palette.warning
                     ),
                     modifier = Modifier.weight(1f)
                 )
@@ -6920,8 +6910,8 @@ private fun OnChartQuickAlertPopover(
                     onClick = { isIndicatorMode = true },
                     label = { Text(strings.alertModeIndicator, style = MaterialTheme.typography.labelSmall) },
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = WarnOrange.copy(alpha = 0.2f),
-                        selectedLabelColor = WarnOrange
+                        selectedContainerColor = palette.warning.copy(alpha = 0.2f),
+                        selectedLabelColor = palette.warning
                     ),
                     modifier = Modifier.weight(1f)
                 )
@@ -6935,9 +6925,9 @@ private fun OnChartQuickAlertPopover(
                     singleLine = true,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                     colors = OutlinedTextFieldDefaults.colors(
-                        focusedBorderColor = WarnOrange,
+                        focusedBorderColor = palette.warning,
                         unfocusedBorderColor = palette.border,
-                        focusedLabelColor = WarnOrange
+                        focusedLabelColor = palette.warning
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -6974,7 +6964,7 @@ private fun OnChartQuickAlertPopover(
                     },
                     enabled = parsedPrice != null && parsedPrice > 0.0,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = WarnOrange,
+                        containerColor = palette.warning,
                         contentColor = onWarnTextColor
                     ),
                     modifier = Modifier
@@ -7058,9 +7048,9 @@ private fun OnChartQuickAlertPopover(
                         singleLine = true,
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = WarnOrange,
+                            focusedBorderColor = palette.warning,
                             unfocusedBorderColor = palette.border,
-                            focusedLabelColor = WarnOrange
+                            focusedLabelColor = palette.warning
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -7107,7 +7097,7 @@ private fun OnChartQuickAlertPopover(
                     },
                     enabled = !needsThreshold || parsedInd != null,
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = WarnOrange,
+                        containerColor = palette.warning,
                         contentColor = onWarnTextColor
                     ),
                     modifier = Modifier

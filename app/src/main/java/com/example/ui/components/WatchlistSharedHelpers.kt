@@ -6,7 +6,6 @@ import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.AppStrings
 import com.example.model.AssetClass
 import com.example.ui.theme.DegenPalette
-import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.TimeoutYellow
 import java.util.Locale
 import kotlin.math.abs
@@ -32,7 +31,9 @@ val WATCHLIST_COLOR_PALETTE: List<Long> = listOf(
     0xFF06B6D4L, // Cyan
     0xFFFF3B69L, // Bear Red
     0xFFA855F7L, // Purple
-    0xFFFF9100L  // Orange
+    0xFFFF9100L, // Orange
+    0xFFF4F4F6L, // Monochrome Platinum
+    0xFF7D818EL  // Monochrome Slate
 )
 
 fun formatCompactQuoteVolume(vol: Double?): String {
@@ -62,8 +63,8 @@ fun assetClassBadge(
     palette: DegenPalette
 ): Pair<String, Color> = when (assetClass) {
     AssetClass.CRYPTO -> strings.assetCrypto to palette.accent
-    AssetClass.GOLD -> strings.assetGold to TimeoutYellow
-    AssetClass.INDEX -> strings.assetIndex to InfoBlue
-    AssetClass.FOREX -> strings.assetForex to Color(0xFF06B6D4)
-    AssetClass.STOCK -> strings.assetStock to InfoBlue
+    AssetClass.GOLD -> strings.assetGold to (if (palette.isMonochrome) palette.textSecondary else TimeoutYellow)
+    AssetClass.INDEX -> strings.assetIndex to palette.info
+    AssetClass.FOREX -> strings.assetForex to (if (palette.isMonochrome) palette.textSecondary else Color(0xFF06B6D4))
+    AssetClass.STOCK -> strings.assetStock to palette.info
 }

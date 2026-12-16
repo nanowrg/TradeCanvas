@@ -43,6 +43,7 @@ data class ThemePresetSpec(
 
 object DegenThemePresets {
     val presets: List<ThemePresetSpec> = listOf(
+        ThemePresetSpec("MONOCHROME", "Monocromático", "Monochrome", true, 0xFFF4F4F6L, 0xFF0A0A0CL, 0xFF131317L, 0xFF1D1D24L, 0xFFF4F4F6L, 0xFF7D818EL),
         ThemePresetSpec("NORD_NEON", "Nord Neon", "Nord Neon", true, 0xFFCCFF00L, 0xFF131722L, 0xFF1E222DL, 0xFF1B202EL, 0xFF00E676L, 0xFFFF3B69L),
         ThemePresetSpec("TRADINGVIEW_PRO", "TV Clásico", "TV Classic", true, 0xFF2962FFL, 0xFF131722L, 0xFF1E222DL, 0xFF1C212EL, 0xFF089981L, 0xFFF23645L),
         ThemePresetSpec("AMOLED_LIME", "AMOLED Negro", "AMOLED Black", true, 0xFF00E676L, 0xFF05070BL, 0xFF10131BL, 0xFF161B26L, 0xFF00E676L, 0xFFFF4D6DL),
@@ -58,6 +59,8 @@ object DegenThemePresets {
     )
 
     val accentSwatches: List<Long> = listOf(
+        0xFFF4F4F6L,
+        0xFF18181BL,
         0xFFCCFF00L,
         0xFF2962FFL,
         0xFF00E676L,
@@ -69,6 +72,7 @@ object DegenThemePresets {
     )
 
     val bullCandleSwatches: List<Long> = listOf(
+        0xFFF4F4F6L,
         0xFF00E676L,
         0xFF089981L,
         0xFF26A69AL,
@@ -81,6 +85,7 @@ object DegenThemePresets {
     )
 
     val bearCandleSwatches: List<Long> = listOf(
+        0xFF7D818EL,
         0xFFFF3B69L,
         0xFFF23645L,
         0xFFEF5350L,
@@ -93,6 +98,7 @@ object DegenThemePresets {
     )
 
     val chartBgDarkSwatches: List<Long> = listOf(
+        0xFF0A0A0CL,
         0xFF131722L,
         0xFF05070BL,
         0xFF0D1117L,
@@ -111,6 +117,12 @@ object DegenThemePresets {
         0xFFFAF8F5L,
         0xFFECFDF5L
     )
+}
+
+private fun Color.hslSaturation(): Float {
+    val hsl = FloatArray(3)
+    ColorUtils.colorToHSL(toArgb(), hsl)
+    return hsl[1]
 }
 
 private fun Color.shiftHsl(
@@ -148,6 +160,7 @@ fun deriveGridHexFromBg(bgHex: Long): Long {
 
 data class DegenPalette(
     val isDark: Boolean,
+    val isMonochrome: Boolean = false,
     val bgVoid: Color,
     val surface: Color,
     val card: Color,
@@ -161,7 +174,13 @@ data class DegenPalette(
     val textMuted: Color,
     val gridLine: Color,
     val bull: Color,
-    val bear: Color
+    val bear: Color,
+    val info: Color = InfoBlue,
+    val onInfo: Color = Color.White,
+    val warning: Color = WarnOrange,
+    val onWarning: Color = Color(0xFF0D1117),
+    val onBull: Color = Color(0xFF0D1117),
+    val onBear: Color = Color.White
 ) {
     companion object {
         fun fromConfig(
@@ -178,7 +197,18 @@ data class DegenPalette(
             val lum = bg.luminance()
             val effectiveDark = if (lum > 0.52f) false else if (lum < 0.35f) true else isDarkMode
             val accent = Color(accentHex)
+            val bull = Color(bullHex)
+            val bear = Color(bearHex)
+
+            val isMonochrome =
+                bg.hslSaturation() <= 0.16f &&
+                    accent.hslSaturation() <= 0.16f &&
+                    bull.hslSaturation() <= 0.16f &&
+                    bear.hslSaturation() <= 0.16f
+
             val onAccent = if (accent.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+            val onBull = if (bull.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+            val onBear = if (bear.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
 
             // Synchronized global UI tinting derived directly from active chart background hue & luminance
             val derivedSurface = Color(deriveSurfaceHexFromBg(bgHex))
@@ -186,30 +216,32 @@ data class DegenPalette(
             val surface = if (surfaceHex == 0L) {
                 derivedSurface
             } else {
-                // Blend provided surface subtly toward derived bg tint so UI chrome always stays unified
                 lerp(providedSurface, derivedSurface, 0.45f)
             }
 
+            val maxUiSat = if (isMonochrome) 0.12f else 0.48f
             val card = if (effectiveDark) {
-                lerp(bg.shiftHsl(+0.088f, maxSat = 0.48f), surface.shiftHsl(+0.042f, maxSat = 0.48f), 0.5f)
+                lerp(bg.shiftHsl(+0.088f, maxSat = maxUiSat), surface.shiftHsl(+0.042f, maxSat = maxUiSat), 0.5f)
             } else {
-                bg.shiftHsl(-0.050f, maxSat = 0.32f)
+                bg.shiftHsl(-0.050f, maxSat = if (isMonochrome) 0.10f else 0.32f)
             }
 
             val cardElevated = if (effectiveDark) {
-                card.shiftHsl(+0.046f, maxSat = 0.44f)
+                card.shiftHsl(+0.046f, maxSat = if (isMonochrome) 0.12f else 0.44f)
             } else {
-                bg.shiftHsl(-0.095f, maxSat = 0.30f)
+                bg.shiftHsl(-0.095f, maxSat = if (isMonochrome) 0.10f else 0.30f)
             }
 
             val border = if (effectiveDark) {
-                card.shiftHsl(+0.090f, maxSat = 0.38f)
+                card.shiftHsl(+0.095f, maxSat = if (isMonochrome) 0.14f else 0.38f)
             } else {
-                bg.shiftHsl(-0.155f, maxSat = 0.28f)
+                bg.shiftHsl(-0.160f, maxSat = if (isMonochrome) 0.12f else 0.28f)
             }
 
             val baseTextPrimary = if (textPrimaryHex != 0L) {
                 Color(textPrimaryHex)
+            } else if (isMonochrome) {
+                if (effectiveDark) Color(0xFFF4F4F6L) else Color(0xFF111116L)
             } else if (effectiveDark) {
                 lerp(Color(0xFFEAF0FA), bg.shiftHsl(+0.78f, maxSat = 0.18f), 0.35f)
             } else {
@@ -218,6 +250,8 @@ data class DegenPalette(
 
             val textSecondary = if (textPrimaryHex != 0L) {
                 lerp(baseTextPrimary, bg, 0.34f)
+            } else if (isMonochrome) {
+                if (effectiveDark) Color(0xFFB4B6C2L) else Color(0xFF474954L)
             } else if (effectiveDark) {
                 lerp(baseTextPrimary, bg.shiftHsl(+0.42f, maxSat = 0.22f), 0.52f)
             } else {
@@ -226,6 +260,8 @@ data class DegenPalette(
 
             val textMuted = if (textPrimaryHex != 0L) {
                 lerp(baseTextPrimary, bg, 0.56f)
+            } else if (isMonochrome) {
+                if (effectiveDark) Color(0xFF7D818EL) else Color(0xFF747684L)
             } else if (effectiveDark) {
                 lerp(textSecondary, bg, 0.42f)
             } else {
@@ -233,23 +269,40 @@ data class DegenPalette(
             }
 
             val resolvedGrid = if (gridHex == 0L) Color(deriveGridHexFromBg(bgHex)) else Color(gridHex)
+            val infoColor = if (isMonochrome) {
+                if (effectiveDark) Color(0xFFD4D4D8L) else Color(0xFF3F3F46L)
+            } else {
+                InfoBlue
+            }
+            val warningColor = if (isMonochrome) {
+                if (effectiveDark) Color(0xFFE4E4E7L) else Color(0xFF27272AL)
+            } else {
+                WarnOrange
+            }
 
             return DegenPalette(
                 isDark = effectiveDark,
+                isMonochrome = isMonochrome,
                 bgVoid = bg,
                 surface = surface,
                 card = card,
                 cardElevated = cardElevated,
                 border = border,
                 accent = accent,
-                accentDim = accent.copy(alpha = if (effectiveDark) 0.20f else 0.16f),
+                accentDim = accent.copy(alpha = if (effectiveDark) 0.16f else 0.14f),
                 onAccent = onAccent,
                 textPrimary = baseTextPrimary,
                 textSecondary = textSecondary,
                 textMuted = textMuted,
                 gridLine = resolvedGrid,
-                bull = Color(bullHex),
-                bear = Color(bearHex)
+                bull = bull,
+                bear = bear,
+                info = infoColor,
+                onInfo = if (infoColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                warning = warningColor,
+                onWarning = if (warningColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                onBull = onBull,
+                onBear = onBear
             )
         }
     }

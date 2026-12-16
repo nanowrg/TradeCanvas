@@ -80,20 +80,21 @@ data class AppPrefs(
     val showCountdown: Boolean = true,
     val showLegendHud: Boolean = true,
     val crosshairMagnet: Boolean = true,
-    val bullCandleColorHex: Long = 0xFF00E676L,
-    val bearCandleColorHex: Long = 0xFFFF3B69L,
+    val bullCandleColorHex: Long = 0xFFF4F4F6L,
+    val bearCandleColorHex: Long = 0xFF7D818EL,
     val historyTargetBars: Int = 5000,
     val alertSoundEnabled: Boolean = true,
     val alertVibrateEnabled: Boolean = true,
-    val drawingColorHex: Long = 0xFFCCFF00L,
+    val backgroundAlertsEnabled: Boolean = true,
+    val drawingColorHex: Long = 0xFFF4F4F6L,
     // Immersive full-screen & theme customization
     val fullScreenImmersive: Boolean = true,
     val isDarkMode: Boolean = true,
-    val themePresetId: String = "NORD_NEON",
-    val accentColorHex: Long = 0xFFCCFF00L,
-    val chartBgColorHex: Long = 0xFF131722L,
-    val chartSurfaceColorHex: Long = 0xFF1E222DL,
-    val gridColorHex: Long = 0xFF1B202EL,
+    val themePresetId: String = "MONOCHROME",
+    val accentColorHex: Long = 0xFFF4F4F6L,
+    val chartBgColorHex: Long = 0xFF0A0A0CL,
+    val chartSurfaceColorHex: Long = 0xFF131317L,
+    val gridColorHex: Long = 0xFF1D1D24L,
     // Subpane height ratio (0.14..0.62)
     val subpaneHeightFraction: Float = 0.28f,
     val chartType: ChartType = ChartType.CANDLES,
@@ -181,6 +182,7 @@ class PreferencesStore(private val context: Context) {
         val HISTORY_TARGET_BARS = intPreferencesKey("history_target_bars")
         val ALERT_SOUND = booleanPreferencesKey("alert_sound")
         val ALERT_VIBRATE = booleanPreferencesKey("alert_vibrate")
+        val BACKGROUND_ALERTS_ENABLED = booleanPreferencesKey("background_alerts_enabled")
         val DRAWING_COLOR = longPreferencesKey("drawing_color")
 
         val FULL_SCREEN_IMMERSIVE = booleanPreferencesKey("full_screen_immersive")
@@ -255,19 +257,20 @@ class PreferencesStore(private val context: Context) {
             showCountdown = p[Keys.SHOW_COUNTDOWN] ?: true,
             showLegendHud = p[Keys.SHOW_LEGEND_HUD] ?: true,
             crosshairMagnet = resolvedMode.isEnabled,
-            bullCandleColorHex = p[Keys.BULL_COLOR] ?: 0xFF00E676L,
-            bearCandleColorHex = p[Keys.BEAR_COLOR] ?: 0xFFFF3B69L,
+            bullCandleColorHex = p[Keys.BULL_COLOR] ?: 0xFFF4F4F6L,
+            bearCandleColorHex = p[Keys.BEAR_COLOR] ?: 0xFF7D818EL,
             historyTargetBars = (p[Keys.HISTORY_TARGET_BARS] ?: 5000).coerceIn(1000, 25000),
             alertSoundEnabled = p[Keys.ALERT_SOUND] ?: true,
             alertVibrateEnabled = p[Keys.ALERT_VIBRATE] ?: true,
-            drawingColorHex = p[Keys.DRAWING_COLOR] ?: 0xFFCCFF00L,
+            backgroundAlertsEnabled = p[Keys.BACKGROUND_ALERTS_ENABLED] ?: true,
+            drawingColorHex = p[Keys.DRAWING_COLOR] ?: 0xFFF4F4F6L,
             fullScreenImmersive = p[Keys.FULL_SCREEN_IMMERSIVE] ?: true,
             isDarkMode = isDark,
-            themePresetId = p[Keys.THEME_PRESET_ID] ?: "NORD_NEON",
-            accentColorHex = p[Keys.ACCENT_COLOR] ?: if (isDark) 0xFFCCFF00L else 0xFF2962FFL,
-            chartBgColorHex = p[Keys.CHART_BG_COLOR] ?: if (isDark) 0xFF131722L else 0xFFF4F6FAL,
-            chartSurfaceColorHex = p[Keys.CHART_SURFACE_COLOR] ?: if (isDark) 0xFF1E222DL else 0xFFFFFFFFL,
-            gridColorHex = p[Keys.GRID_COLOR] ?: if (isDark) 0xFF1B202EL else 0xFFE2E8F0L,
+            themePresetId = p[Keys.THEME_PRESET_ID] ?: "MONOCHROME",
+            accentColorHex = p[Keys.ACCENT_COLOR] ?: if (isDark) 0xFFF4F4F6L else 0xFF18181BL,
+            chartBgColorHex = p[Keys.CHART_BG_COLOR] ?: if (isDark) 0xFF0A0A0CL else 0xFFF4F4F6L,
+            chartSurfaceColorHex = p[Keys.CHART_SURFACE_COLOR] ?: if (isDark) 0xFF131317L else 0xFFFFFFFFL,
+            gridColorHex = p[Keys.GRID_COLOR] ?: if (isDark) 0xFF1D1D24L else 0xFFE2E4ECL,
             subpaneHeightFraction = (p[Keys.SUBPANE_HEIGHT_FRACTION] ?: 0.28f).coerceIn(0.14f, 0.68f),
             chartType = ChartType.fromCode(p[Keys.CHART_TYPE] ?: ChartType.CANDLES.code),
             hiddenProviderIds = p[Keys.HIDDEN_PROVIDER_IDS] ?: emptySet(),
@@ -537,6 +540,7 @@ class PreferencesStore(private val context: Context) {
             it[Keys.FLOATING_RAIL_HORIZONTAL] = currentPrefs.floatingRailHorizontal
             it[Keys.FLOATING_RAIL_OFFSET_X] = currentPrefs.floatingRailOffsetX
             it[Keys.FLOATING_RAIL_OFFSET_Y] = currentPrefs.floatingRailOffsetY
+            it[Keys.BACKGROUND_ALERTS_ENABLED] = currentPrefs.backgroundAlertsEnabled
         }
     }
 
@@ -550,6 +554,10 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setAlertVibrateEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.ALERT_VIBRATE] = enabled }
+    }
+
+    suspend fun setBackgroundAlertsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BACKGROUND_ALERTS_ENABLED] = enabled }
     }
 
     suspend fun setDrawingColor(colorHex: Long) {
@@ -759,6 +767,7 @@ class PreferencesStore(private val context: Context) {
             it[Keys.HISTORY_TARGET_BARS] = restored.historyTargetBars.coerceIn(1000, 25000)
             it[Keys.ALERT_SOUND] = restored.alertSoundEnabled
             it[Keys.ALERT_VIBRATE] = restored.alertVibrateEnabled
+            it[Keys.BACKGROUND_ALERTS_ENABLED] = restored.backgroundAlertsEnabled
             it[Keys.DRAWING_COLOR] = restored.drawingColorHex
             it[Keys.FULL_SCREEN_IMMERSIVE] = restored.fullScreenImmersive
             it[Keys.IS_DARK_MODE] = restored.isDarkMode

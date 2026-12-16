@@ -3758,6 +3758,16 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch { prefsStore.setAlertVibrateEnabled(enabled) }
     }
 
+    fun setBackgroundAlertsEnabled(enabled: Boolean) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(backgroundAlertsEnabled = enabled),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setBackgroundAlertsEnabled(enabled) }
+    }
+
     fun setFullScreenImmersive(enabled: Boolean) {
         _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
         viewModelScope.launch {
@@ -3796,26 +3806,48 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun setDarkMode(isDark: Boolean) {
-        val currentAccent = _uiState.value.prefs.accentColorHex
-        val nextAccent = if (isDark && currentAccent == 0xFF2962FFL) {
-            0xFFCCFF00L
-        } else if (!isDark && currentAccent == 0xFFCCFF00L) {
-            0xFF2962FFL
-        } else {
-            currentAccent
+        val cur = _uiState.value.prefs
+        val currentAccent = cur.accentColorHex
+        val isMonoMode = cur.themePresetId == "MONOCHROME" ||
+            (currentAccent == 0xFFF4F4F6L || currentAccent == 0xFF18181BL)
+        val nextAccent = when {
+            isMonoMode -> if (isDark) 0xFFF4F4F6L else 0xFF18181BL
+            isDark && currentAccent == 0xFF2962FFL -> 0xFFCCFF00L
+            !isDark && currentAccent == 0xFFCCFF00L -> 0xFF2962FFL
+            else -> currentAccent
         }
-        val bgHex = if (isDark) 0xFF131722L else 0xFFF4F6FAL
-        val surfaceHex = if (isDark) 0xFF1E222DL else 0xFFFFFFFFL
-        val gridHex = if (isDark) 0xFF1B202EL else 0xFFE2E8F0L
+        val bgHex = if (isMonoMode) {
+            if (isDark) 0xFF0A0A0CL else 0xFFF4F4F6L
+        } else {
+            if (isDark) 0xFF131722L else 0xFFF4F6FAL
+        }
+        val surfaceHex = if (isMonoMode) {
+            if (isDark) 0xFF131317L else 0xFFFFFFFFL
+        } else {
+            if (isDark) 0xFF1E222DL else 0xFFFFFFFFL
+        }
+        val gridHex = if (isMonoMode) {
+            if (isDark) 0xFF1D1D24L else 0xFFE2E4ECL
+        } else {
+            if (isDark) 0xFF1B202EL else 0xFFE2E8F0L
+        }
+        val nextBull = if (isMonoMode) {
+            if (isDark) 0xFFF4F4F6L else 0xFF18181BL
+        } else cur.bullCandleColorHex
+        val nextBear = if (isMonoMode) {
+            if (isDark) 0xFF7D818EL else 0xFF8C919EL
+        } else cur.bearCandleColorHex
         _uiState.update {
             it.copy(
                 prefs = it.prefs.copy(
-                    themePresetId = "CUSTOM",
+                    themePresetId = if (isMonoMode && isDark) "MONOCHROME" else "CUSTOM",
                     isDarkMode = isDark,
                     accentColorHex = nextAccent,
                     chartBgColorHex = bgHex,
                     chartSurfaceColorHex = surfaceHex,
-                    gridColorHex = gridHex
+                    gridColorHex = gridHex,
+                    bullCandleColorHex = nextBull,
+                    bearCandleColorHex = nextBear
                 ),
                 hasUnsavedSessionChanges = true
             )
@@ -3826,7 +3858,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 accentHex = nextAccent,
                 bgHex = bgHex,
                 surfaceHex = surfaceHex,
-                gridHex = gridHex
+                gridHex = gridHex,
+                bullHex = nextBull,
+                bearHex = nextBear
             )
         }
     }

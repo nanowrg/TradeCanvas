@@ -92,11 +92,9 @@ import com.example.model.ChartType
 import com.example.model.StreamHealth
 import com.example.model.SymbolMeta
 import com.example.model.Timeframe
-import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.LocalIconPack
 import com.example.ui.theme.TimeoutYellow
-import com.example.ui.theme.WarnOrange
 import java.util.Locale
 
 @Composable
@@ -223,10 +221,10 @@ fun TopTerminalBar(
                                     .testTag("ai_chart_analyst_button")
                                     .size(34.dp)
                                     .clip(CircleShape)
-                                    .background(if (isAiAnalystOpen) palette.accentDim else InfoBlue.copy(alpha = 0.14f))
+                                    .background(if (isAiAnalystOpen) palette.accentDim else palette.info.copy(alpha = 0.14f))
                                     .border(
                                         1.dp,
-                                        if (isAiAnalystOpen) palette.accent else InfoBlue.copy(alpha = 0.55f),
+                                        if (isAiAnalystOpen) palette.accent else palette.info.copy(alpha = 0.55f),
                                         CircleShape
                                     )
                                     .clickable { onOpenAiAnalyst() }
@@ -234,7 +232,7 @@ fun TopTerminalBar(
                                 Icon(
                                     imageVector = iconPack.aiSparkle,
                                     contentDescription = strings.aiAnalystEntryDesc,
-                                    tint = if (isAiAnalystOpen) palette.accent else InfoBlue,
+                                    tint = if (isAiAnalystOpen) palette.accent else palette.info,
                                     modifier = Modifier.size(17.dp)
                                 )
                             }
@@ -653,9 +651,9 @@ private fun LivePriceCluster(
     val (dotColor, badgeText) = when {
         isReplayActive -> palette.accent to strings.replayBadge
         streamHealth == StreamHealth.LIVE_WS -> palette.bull to strings.liveWs
-        streamHealth == StreamHealth.POLLING_FALLBACK -> InfoBlue to strings.restFallback
-        streamHealth == StreamHealth.LOADING -> TimeoutYellow to strings.loadingHistory
-        streamHealth == StreamHealth.CACHED_OFFLINE -> WarnOrange to strings.cachedOffline
+        streamHealth == StreamHealth.POLLING_FALLBACK -> palette.info to strings.restFallback
+        streamHealth == StreamHealth.LOADING -> (if (palette.isMonochrome) palette.textSecondary else TimeoutYellow) to strings.loadingHistory
+        streamHealth == StreamHealth.CACHED_OFFLINE -> palette.warning to strings.cachedOffline
         else -> palette.bear to "ERR"
     }
     val canReconnect = !isReplayActive &&
@@ -1412,10 +1410,10 @@ private fun TopActionIconsStrip(
                     .testTag("ai_chart_analyst_button")
                     .heightIn(min = 30.dp)
                     .clip(RoundedCornerShape(7.dp))
-                    .background(if (isAiAnalystOpen) palette.accentDim else InfoBlue.copy(alpha = 0.14f))
+                    .background(if (isAiAnalystOpen) palette.accentDim else palette.info.copy(alpha = 0.14f))
                     .border(
                         1.dp,
-                        if (isAiAnalystOpen) palette.accent else InfoBlue.copy(alpha = 0.65f),
+                        if (isAiAnalystOpen) palette.accent else palette.info.copy(alpha = 0.65f),
                         RoundedCornerShape(7.dp)
                     )
                     .clickable { onOpenAiAnalyst() }
@@ -1424,7 +1422,7 @@ private fun TopActionIconsStrip(
                 Icon(
                     imageVector = iconPack.aiSparkle,
                     contentDescription = strings.aiAnalystEntryDesc,
-                    tint = if (isAiAnalystOpen) palette.accent else InfoBlue,
+                    tint = if (isAiAnalystOpen) palette.accent else palette.info,
                     modifier = Modifier.size(16.dp)
                 )
             }

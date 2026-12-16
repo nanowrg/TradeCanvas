@@ -800,6 +800,15 @@ sealed interface AppStrings {
     val marketsTabExplore: String
     val alertsConfigureChannelsBtn: String
     val settingsTabAlertsBackup: String
+    // Background Alert Monitoring, Manual Color Picker & TradingView Watchlist Columns
+    val backgroundAlertsLabel: String
+    val backgroundAlertsSub: String
+    val backgroundAlertsActiveBadge: String
+    val manualColorPickBtn: String
+    val manualColorPickTitle: String
+    val watchlistColSymbol: String
+    val watchlistColLast: String
+    val watchlistColChgPct: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1544,6 +1553,14 @@ object SpanishStrings : AppStrings {
     override val marketsTabExplore = "Explorar"
     override val alertsConfigureChannelsBtn = "Configurar canales"
     override val settingsTabAlertsBackup = "Alertas y Respaldo"
+    override val backgroundAlertsLabel = "Alertas activas en segundo plano"
+    override val backgroundAlertsSub = "Monitorea precios, indicadores y dibujos aunque cierres o minimices la app"
+    override val backgroundAlertsActiveBadge = "2º plano"
+    override val manualColorPickBtn = "Manual"
+    override val manualColorPickTitle = "Color manual (Rueda / HEX)"
+    override val watchlistColSymbol = "Símbolo"
+    override val watchlistColLast = "Último"
+    override val watchlistColChgPct = "Var %"
 }
 
 object EnglishStrings : AppStrings {
@@ -2288,6 +2305,14 @@ object EnglishStrings : AppStrings {
     override val marketsTabExplore = "Explore"
     override val alertsConfigureChannelsBtn = "Configure channels"
     override val settingsTabAlertsBackup = "Alerts & Backup"
+    override val backgroundAlertsLabel = "Active background alerts"
+    override val backgroundAlertsSub = "Monitors price, indicator & drawing alerts even when minimized"
+    override val backgroundAlertsActiveBadge = "Background"
+    override val manualColorPickBtn = "Custom"
+    override val manualColorPickTitle = "Manual Color (Wheel / HEX)"
+    override val watchlistColSymbol = "Symbol"
+    override val watchlistColLast = "Last"
+    override val watchlistColChgPct = "Chg %"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

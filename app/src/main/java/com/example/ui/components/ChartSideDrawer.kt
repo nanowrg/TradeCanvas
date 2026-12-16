@@ -86,7 +86,6 @@ import com.example.ui.chart.DrawingToolCategory
 import com.example.ui.chart.DrawingToolType
 import com.example.ui.chart.IndicatorTemplate
 import com.example.ui.chart.TemplateJsonCodec
-import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.LocalDegenColors
 
 @Composable
@@ -896,8 +895,8 @@ fun ChartSideDrawer(
                                                 )
                                                 IndicatorMetaBadge(
                                                     text = panelLabel,
-                                                    bgColor = InfoBlue.copy(alpha = 0.14f),
-                                                    textColor = InfoBlue
+                                                    bgColor = palette.info.copy(alpha = 0.14f),
+                                                    textColor = palette.info
                                                 )
                                                 if (script.isActive) {
                                                     IndicatorMetaBadge(
@@ -997,8 +996,8 @@ fun ChartSideDrawer(
                                             )
                                             IndicatorMetaBadge(
                                                 text = panelBadge,
-                                                bgColor = InfoBlue.copy(alpha = 0.14f),
-                                                textColor = InfoBlue,
+                                                bgColor = palette.info.copy(alpha = 0.14f),
+                                                textColor = palette.info,
                                                 tag = "ind_panel_badge_${spec.id}"
                                             )
                                             if (isActive) {

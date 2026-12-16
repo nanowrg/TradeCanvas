@@ -137,11 +137,9 @@ import com.example.ui.theme.AppFontOption
 import com.example.ui.theme.AppIconPack
 import com.example.ui.theme.DegenThemePresets
 import com.example.ui.theme.IconPackStyle
-import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.LocalIconPack
 import com.example.ui.theme.ThemePresetSpec
-import com.example.ui.theme.WarnOrange
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -175,7 +173,9 @@ fun AlertsSheet(
     onToggleAllRules: (Boolean) -> Unit = {},
     onClearPausedRules: () -> Unit = {},
     telegramConfig: TelegramConfigState = TelegramConfigState(),
-    onOpenAlertChannelsSettings: () -> Unit = {}
+    onOpenAlertChannelsSettings: () -> Unit = {},
+    backgroundAlertsEnabled: Boolean = true,
+    onSetBackgroundAlertsEnabled: (Boolean) -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -427,7 +427,7 @@ fun AlertsSheet(
                             },
                             modifier = Modifier.testTag("fill_live_alert_price_button")
                         ) {
-                            Text(strings.useLivePrice, style = MaterialTheme.typography.labelSmall, color = InfoBlue)
+                            Text(strings.useLivePrice, style = MaterialTheme.typography.labelSmall, color = palette.info)
                         }
                     }
                     Button(
@@ -587,7 +587,7 @@ fun AlertsSheet(
                                     indThresholdText = String.format(Locale.US, "%.2f", selectedIndicator.latestValue)
                                 }
                             ) {
-                                Text(strings.useLivePrice, style = MaterialTheme.typography.labelSmall, color = InfoBlue)
+                                Text(strings.useLivePrice, style = MaterialTheme.typography.labelSmall, color = palette.info)
                             }
                         }
                         Button(
@@ -627,14 +627,14 @@ fun AlertsSheet(
                                         .testTag("rsi_preset_$valStr")
                                         .clip(RoundedCornerShape(6.dp))
                                         .background(palette.card)
-                                        .border(1.dp, InfoBlue.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
+                                        .border(1.dp, palette.info.copy(alpha = 0.5f), RoundedCornerShape(6.dp))
                                         .clickable {
                                             indThresholdText = valStr
                                             indCondition = presetCond
                                         }
                                         .padding(vertical = 5.dp, horizontal = 4.dp)
                                 ) {
-                                    Text(label, style = MaterialTheme.typography.labelSmall, color = InfoBlue, fontWeight = FontWeight.Bold)
+                                    Text(label, style = MaterialTheme.typography.labelSmall, color = palette.info, fontWeight = FontWeight.Bold)
                                 }
                             }
                         }
@@ -713,6 +713,20 @@ fun AlertsSheet(
                     Text(strings.alertsConfigureChannelsBtn, style = MaterialTheme.typography.labelSmall, color = palette.accent)
                 }
             }
+
+            Spacer(Modifier.height(6.dp))
+            SettingsToggleRow(
+                title = strings.backgroundAlertsLabel,
+                subtitle = strings.backgroundAlertsSub,
+                checked = backgroundAlertsEnabled,
+                onCheckedChange = { next ->
+                    onSetBackgroundAlertsEnabled(next)
+                    if (next && !notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                        notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                    }
+                },
+                modifier = Modifier.testTag("alerts_background_monitor_toggle")
+            )
 
             Spacer(Modifier.height(6.dp))
             Row(
@@ -833,18 +847,18 @@ fun AlertsSheet(
                     }
                     val statusColor = when {
                         r.enabled -> palette.bull
-                        r.lastTriggeredAtMs != null -> WarnOrange
+                        r.lastTriggeredAtMs != null -> palette.warning
                         else -> palette.textMuted
                     }
                     val badgeBg = when {
                         isDraw -> palette.accent.copy(alpha = 0.2f)
-                        isInd -> InfoBlue.copy(alpha = 0.2f)
-                        else -> WarnOrange.copy(alpha = 0.2f)
+                        isInd -> palette.info.copy(alpha = 0.2f)
+                        else -> palette.warning.copy(alpha = 0.2f)
                     }
                     val badgeFg = when {
                         isDraw -> palette.accent
-                        isInd -> InfoBlue
-                        else -> WarnOrange
+                        isInd -> palette.info
+                        else -> palette.warning
                     }
                     val badgeText = when {
                         isDraw -> strings.alertDrawingBadge
@@ -908,7 +922,7 @@ fun AlertsSheet(
                             onClick = { onCloneRule(r) },
                             modifier = Modifier.size(34.dp).testTag("clone_alert_${r.id}")
                         ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = strings.alertCloneDesc, tint = InfoBlue, modifier = Modifier.size(16.dp))
+                            Icon(Icons.Rounded.ContentCopy, contentDescription = strings.alertCloneDesc, tint = palette.info, modifier = Modifier.size(16.dp))
                         }
                         Switch(
                             checked = r.enabled,
@@ -1164,7 +1178,9 @@ fun SettingsSheet(
     onSetAutoSaveIntervalMinutes: (Int) -> Unit = {},
     onManualSaveSession: () -> Unit = {},
     activeAlertCount: Int = 0,
-    onOpenAlertsManager: () -> Unit = {}
+    onOpenAlertsManager: () -> Unit = {},
+    backgroundAlertsEnabled: Boolean = true,
+    onSetBackgroundAlertsEnabled: (Boolean) -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -1502,7 +1518,7 @@ fun SettingsSheet(
                                 Icon(
                                     iconPack.terminalLog,
                                     contentDescription = strings.menuLogTile,
-                                    tint = if (logBadgeCount > 0) InfoBlue else palette.accent,
+                                    tint = if (logBadgeCount > 0) palette.info else palette.accent,
                                     modifier = Modifier.size(22.dp)
                                 )
                                 Text(
@@ -1522,11 +1538,11 @@ fun SettingsSheet(
                                     Text(
                                         text = "$logBadgeCount",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White,
+                                        color = palette.onInfo,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(InfoBlue)
+                                            .background(palette.info)
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
@@ -1954,33 +1970,13 @@ fun SettingsSheet(
                                 ) {
                                     Text(strings.accentColorLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
                                     Spacer(Modifier.height(8.dp))
-                                    Row(
-                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        DegenThemePresets.accentSwatches.forEach { hex ->
-                                            val sel = prefs.accentColorHex == hex
-                                            val c = Color(hex)
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .size(30.dp)
-                                                    .clip(CircleShape)
-                                                    .background(c)
-                                                    .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
-                                                    .clickable { onSetAccentColor(hex) }
-                                            ) {
-                                                if (sel) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
-                                                        modifier = Modifier.size(14.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
+                                    ColorSwatchesWithManualPicker(
+                                        swatches = DegenThemePresets.accentSwatches,
+                                        selectedHex = prefs.accentColorHex,
+                                        testTagPrefix = "settings_accent",
+                                        swatchSize = 30.dp,
+                                        onColorSelected = onSetAccentColor
+                                    )
                                 }
                             }
                             if (showBgSwatches) {
@@ -1995,34 +1991,14 @@ fun SettingsSheet(
                                     Text(strings.chartBgColorLabel, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
                                     Spacer(Modifier.height(8.dp))
                                     val bgSwatches = DegenThemePresets.chartBgDarkSwatches + DegenThemePresets.chartBgLightSwatches
-                                    Row(
-                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        bgSwatches.forEachIndexed { idx, hex ->
-                                            val sel = prefs.chartBgColorHex == hex
-                                            val c = Color(hex)
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .testTag("chart_bg_swatch_$idx")
-                                                    .size(30.dp)
-                                                    .clip(CircleShape)
-                                                    .background(c)
-                                                    .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.accent else palette.border, CircleShape)
-                                                    .clickable { onSetChartBgColor(hex) }
-                                            ) {
-                                                if (sel) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
-                                                        modifier = Modifier.size(14.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
+                                    ColorSwatchesWithManualPicker(
+                                        swatches = bgSwatches,
+                                        selectedHex = prefs.chartBgColorHex,
+                                        testTagPrefix = "settings_chart_bg",
+                                        swatchTagPrefix = "chart_bg_swatch",
+                                        swatchSize = 30.dp,
+                                        onColorSelected = onSetChartBgColor
+                                    )
                                 }
                             }
                             if (showCandleSwatches) {
@@ -2039,65 +2015,25 @@ fun SettingsSheet(
                                     Spacer(Modifier.height(8.dp))
                                     Text(strings.bullCandleColorLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                                     Spacer(Modifier.height(5.dp))
-                                    Row(
-                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        DegenThemePresets.bullCandleSwatches.forEachIndexed { idx, hex ->
-                                            val sel = prefs.bullCandleColorHex == hex
-                                            val c = Color(hex)
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .testTag("bull_color_swatch_$idx")
-                                                    .size(30.dp)
-                                                    .clip(CircleShape)
-                                                    .background(c)
-                                                    .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
-                                                    .clickable { onSetCandleColors(hex, prefs.bearCandleColorHex) }
-                                            ) {
-                                                if (sel) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
-                                                        modifier = Modifier.size(14.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
+                                    ColorSwatchesWithManualPicker(
+                                        swatches = DegenThemePresets.bullCandleSwatches,
+                                        selectedHex = prefs.bullCandleColorHex,
+                                        testTagPrefix = "settings_bull_candle",
+                                        swatchTagPrefix = "bull_color_swatch",
+                                        swatchSize = 30.dp,
+                                        onColorSelected = { hex -> onSetCandleColors(hex, prefs.bearCandleColorHex) }
+                                    )
                                     Spacer(Modifier.height(10.dp))
                                     Text(strings.bearCandleColorLabel, style = MaterialTheme.typography.labelSmall, color = palette.textSecondary)
                                     Spacer(Modifier.height(5.dp))
-                                    Row(
-                                        modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                    ) {
-                                        DegenThemePresets.bearCandleSwatches.forEachIndexed { idx, hex ->
-                                            val sel = prefs.bearCandleColorHex == hex
-                                            val c = Color(hex)
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .testTag("bear_color_swatch_$idx")
-                                                    .size(30.dp)
-                                                    .clip(CircleShape)
-                                                    .background(c)
-                                                    .border(if (sel) 2.5.dp else 1.dp, if (sel) palette.textPrimary else palette.border, CircleShape)
-                                                    .clickable { onSetCandleColors(prefs.bullCandleColorHex, hex) }
-                                            ) {
-                                                if (sel) {
-                                                    Icon(
-                                                        Icons.Default.Check,
-                                                        contentDescription = null,
-                                                        tint = if (c.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
-                                                        modifier = Modifier.size(14.dp)
-                                                    )
-                                                }
-                                            }
-                                        }
-                                    }
+                                    ColorSwatchesWithManualPicker(
+                                        swatches = DegenThemePresets.bearCandleSwatches,
+                                        selectedHex = prefs.bearCandleColorHex,
+                                        testTagPrefix = "settings_bear_candle",
+                                        swatchTagPrefix = "bear_color_swatch",
+                                        swatchSize = 30.dp,
+                                        onColorSelected = { hex -> onSetCandleColors(prefs.bullCandleColorHex, hex) }
+                                    )
                                 }
                             }
                         }
@@ -2625,7 +2561,7 @@ fun SettingsSheet(
                                 horizontalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier.weight(1f)
                             ) {
-                                Icon(iconPack.alerts, contentDescription = null, tint = WarnOrange, modifier = Modifier.size(20.dp))
+                                Icon(iconPack.alerts, contentDescription = null, tint = palette.warning, modifier = Modifier.size(20.dp))
                                 Text(
                                     text = strings.manageAlertsTitle,
                                     style = MaterialTheme.typography.titleSmall,
@@ -2643,11 +2579,11 @@ fun SettingsSheet(
                                     Text(
                                         text = "$activeAlertCount",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = palette.onAccent,
+                                        color = palette.onWarning,
                                         fontWeight = FontWeight.Bold,
                                         modifier = Modifier
                                             .clip(RoundedCornerShape(6.dp))
-                                            .background(WarnOrange)
+                                            .background(palette.warning)
                                             .padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
                                 }
@@ -2681,9 +2617,10 @@ fun SettingsSheet(
                         }
                     }
 
-                    if (matches(strings.settingsSecAlertsChannels, strings.alertSoundLabel, strings.alertVibrateLabel, strings.webhookUrlLabel, "sonido", "sound", "vibrar", "vibrate", "webhook")) {
+                    if (matches(strings.settingsSecAlertsChannels, strings.backgroundAlertsLabel, strings.alertSoundLabel, strings.alertVibrateLabel, strings.webhookUrlLabel, "background", "segundo plano", "sonido", "sound", "vibrar", "vibrate", "webhook")) {
                         renderedCount++
                         val notifSummary = buildList {
+                            if (backgroundAlertsEnabled) add(strings.backgroundAlertsActiveBadge)
                             if (alertSoundEnabled) add("Audio")
                             if (alertVibrateEnabled) add("Vib")
                             if (settingsWebhookDraft.isNotBlank()) add("Hook")
@@ -2696,6 +2633,13 @@ fun SettingsSheet(
                             sectionId = "alerts_notifications",
                             summaryBadge = notifSummary
                         ) {
+                            SettingsToggleRow(
+                                title = strings.backgroundAlertsLabel,
+                                subtitle = strings.backgroundAlertsSub,
+                                checked = backgroundAlertsEnabled,
+                                onCheckedChange = onSetBackgroundAlertsEnabled,
+                                modifier = Modifier.testTag("settings_background_alerts_toggle")
+                            )
                             SettingsToggleRow(strings.alertSoundLabel, null, alertSoundEnabled, onSetAlertSound)
                             SettingsToggleRow(strings.alertVibrateLabel, null, alertVibrateEnabled, onSetAlertVibrate)
 
@@ -2725,7 +2669,7 @@ fun SettingsSheet(
                                     } else null,
                                     singleLine = true,
                                     colors = OutlinedTextFieldDefaults.colors(
-                                        focusedBorderColor = InfoBlue,
+                                        focusedBorderColor = palette.info,
                                         unfocusedBorderColor = palette.border,
                                         focusedTextColor = palette.textPrimary,
                                         unfocusedTextColor = palette.textPrimary
@@ -3248,8 +3192,8 @@ fun TerminalLogDialog(
                             items(pineEntries) { (head, body, sev) ->
                                 val col = when {
                                     sev.contains("ERR", true) -> palette.bear
-                                    sev.contains("WARN", true) -> WarnOrange
-                                    else -> InfoBlue
+                                    sev.contains("WARN", true) -> palette.warning
+                                    else -> palette.info
                                 }
                                 Column(
                                     modifier = Modifier

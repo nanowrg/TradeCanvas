@@ -11,24 +11,24 @@ import androidx.compose.runtime.staticCompositionLocalOf
 val LocalDegenColors = staticCompositionLocalOf {
     DegenPalette.fromConfig(
         isDarkMode = true,
-        accentHex = 0xFFCCFF00L,
-        bgHex = 0xFF131722L,
-        surfaceHex = 0xFF1E222DL,
-        gridHex = 0xFF1B202EL,
-        bullHex = 0xFF00E676L,
-        bearHex = 0xFFFF3B69L
+        accentHex = 0xFFF4F4F6L,
+        bgHex = 0xFF0A0A0CL,
+        surfaceHex = 0xFF131317L,
+        gridHex = 0xFF1D1D24L,
+        bullHex = 0xFFF4F4F6L,
+        bearHex = 0xFF7D818EL
     )
 }
 
 @Composable
 fun DegenViewTheme(
     isDarkMode: Boolean = true,
-    accentHex: Long = 0xFFCCFF00L,
-    chartBgHex: Long = 0xFF131722L,
-    chartSurfaceHex: Long = 0xFF1E222DL,
-    gridHex: Long = 0xFF1B202EL,
-    bullHex: Long = 0xFF00E676L,
-    bearHex: Long = 0xFFFF3B69L,
+    accentHex: Long = 0xFFF4F4F6L,
+    chartBgHex: Long = 0xFF0A0A0CL,
+    chartSurfaceHex: Long = 0xFF131317L,
+    gridHex: Long = 0xFF1D1D24L,
+    bullHex: Long = 0xFFF4F4F6L,
+    bearHex: Long = 0xFF7D818EL,
     textPrimaryHex: Long = 0L,
     fontFamilyId: String = AppFontOption.DEFAULT.id,
     iconPackId: String = IconPackStyle.MATERIAL_EXPRESSIVE.id,
@@ -71,12 +71,12 @@ fun DegenViewTheme(
                 onPrimary = palette.onAccent,
                 primaryContainer = palette.accentDim,
                 onPrimaryContainer = palette.accent,
-                secondary = InfoBlue,
-                onSecondary = palette.textPrimary,
+                secondary = palette.info,
+                onSecondary = palette.onInfo,
                 secondaryContainer = palette.cardElevated,
                 onSecondaryContainer = palette.textPrimary,
                 tertiary = palette.bull,
-                onTertiary = palette.onAccent,
+                onTertiary = palette.onBull,
                 background = palette.bgVoid,
                 onBackground = palette.textPrimary,
                 surface = palette.surface,
@@ -86,7 +86,7 @@ fun DegenViewTheme(
                 outline = palette.border,
                 outlineVariant = palette.border,
                 error = palette.bear,
-                onError = palette.textPrimary
+                onError = palette.onBear
             )
         } else {
             lightColorScheme(
@@ -94,12 +94,12 @@ fun DegenViewTheme(
                 onPrimary = palette.onAccent,
                 primaryContainer = palette.accentDim,
                 onPrimaryContainer = palette.accent,
-                secondary = InfoBlue,
-                onSecondary = palette.surface,
+                secondary = palette.info,
+                onSecondary = palette.onInfo,
                 secondaryContainer = palette.cardElevated,
                 onSecondaryContainer = palette.textPrimary,
                 tertiary = palette.bull,
-                onTertiary = palette.onAccent,
+                onTertiary = palette.onBull,
                 background = palette.bgVoid,
                 onBackground = palette.textPrimary,
                 surface = palette.surface,
@@ -109,7 +109,7 @@ fun DegenViewTheme(
                 outline = palette.border,
                 outlineVariant = palette.border,
                 error = palette.bear,
-                onError = palette.surface
+                onError = palette.onBear
             )
         }
     }

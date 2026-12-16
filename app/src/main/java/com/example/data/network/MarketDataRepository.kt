@@ -126,6 +126,27 @@ class MarketDataRepository(
         }.getOrElse { getCachedCandles(providerId, symbol, Timeframe.H1) }
     }
 
+    suspend fun fetchLatestCandlesSnapshot(
+        providerId: String,
+        symbol: String,
+        timeframe: Timeframe = Timeframe.M5,
+        limit: Int = 120
+    ): List<Candle> = withContext(Dispatchers.IO) {
+        val cached = getCachedCandles(providerId, symbol, timeframe)
+        runCatching {
+            val page = resolveAdapter(providerId).fetchCandlesPage(symbol, timeframe, limit = limit, endTimeMs = null)
+            if (page.isNotEmpty()) {
+                val merged = TreeMap<Long, Candle>()
+                cached.forEach { merged[it.openTimeMs] = it }
+                page.forEach { merged[it.openTimeMs] = it }
+                persistIncrementalCandles(providerId, symbol, timeframe, page)
+                merged.values.toList()
+            } else {
+                cached
+            }
+        }.getOrElse { cached }
+    }
+
     fun observeMarketStream(
         providerId: String,
         symbol: String,

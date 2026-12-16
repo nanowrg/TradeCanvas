@@ -1,5 +1,10 @@
 package com.example.ui.components
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -21,8 +26,14 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -50,7 +61,9 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import com.example.data.local.AppPrefs
 import com.example.i18n.LocalStrings
@@ -573,6 +586,400 @@ fun CustomPaletteEditor(
                     fontWeight = FontWeight.Bold
                 )
             }
+        }
+    }
+}
+
+@Composable
+fun ManualColorWheelToggle(
+    isExpanded: Boolean,
+    isCustomSelected: Boolean,
+    selectedHex: Long,
+    testTagPrefix: String,
+    size: Dp = 28.dp,
+    onClick: () -> Unit
+) {
+    val palette = LocalDegenColors.current
+    val strings = LocalStrings.current
+    val hueSpectrum = remember {
+        (0..360 step 45).map { Color.hsv(it.toFloat() % 360f, 0.9f, 1f) }
+    }
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
+        modifier = Modifier
+            .testTag("${testTagPrefix}_manual_toggle")
+            .heightIn(min = size)
+            .clip(RoundedCornerShape(999.dp))
+            .background(if (isExpanded || isCustomSelected) palette.accentDim else palette.bgVoid)
+            .border(
+                width = if (isExpanded || isCustomSelected) 1.5.dp else 1.dp,
+                color = if (isExpanded || isCustomSelected) palette.accent else palette.border,
+                shape = RoundedCornerShape(999.dp)
+            )
+            .clickable { onClick() }
+            .padding(horizontal = 7.dp, vertical = 3.dp)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .size((size - 8.dp).coerceAtLeast(16.dp))
+                .clip(CircleShape)
+                .background(Brush.sweepGradient(hueSpectrum))
+                .border(1.dp, palette.border, CircleShape)
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(Color(selectedHex))
+                    .border(1.dp, Color.White.copy(alpha = 0.8f), CircleShape)
+            )
+        }
+        Text(
+            text = strings.manualColorPickBtn,
+            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+            color = if (isExpanded || isCustomSelected) palette.accent else palette.textSecondary,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+fun InlineColorPickerPanel(
+    selectedHex: Long,
+    testTagPrefix: String,
+    onColorSelected: (Long) -> Unit,
+    onClose: (() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDegenColors.current
+    val strings = LocalStrings.current
+
+    val initialHsl = remember(selectedHex) { hexToHsl(selectedHex) }
+    var hue by remember(selectedHex) { mutableFloatStateOf(initialHsl[0]) }
+    var sat by remember(selectedHex) { mutableFloatStateOf(initialHsl[1]) }
+    var light by remember(selectedHex) { mutableFloatStateOf(initialHsl[2]) }
+    var hexText by remember(selectedHex) { mutableStateOf(formatHexRgb(selectedHex)) }
+
+    fun applyHsl(newH: Float, newS: Float, newL: Float) {
+        hue = newH
+        sat = newS
+        light = newL
+        val nextHex = hslToHex(newH, newS, newL)
+        hexText = formatHexRgb(nextHex)
+        onColorSelected(nextHex)
+    }
+
+    val grayscaleQuickDots = remember {
+        listOf(0xFF0A0A0CL, 0xFF3F3F46L, 0xFF7D818EL, 0xFFD4D4D8L, 0xFFF4F4F6L)
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier
+            .fillMaxWidth()
+            .testTag("${testTagPrefix}_manual_panel")
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.surface)
+            .border(1.dp, palette.accent.copy(alpha = 0.45f), RoundedCornerShape(12.dp))
+            .padding(10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(16.dp)
+                        .clip(CircleShape)
+                        .background(Color(selectedHex))
+                        .border(1.dp, palette.textPrimary, CircleShape)
+                )
+                Text(
+                    text = strings.manualColorPickTitle,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            if (onClose != null) {
+                IconButton(
+                    onClick = onClose,
+                    modifier = Modifier.testTag("${testTagPrefix}_manual_close")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Close,
+                        contentDescription = strings.cancelLabel,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(15.dp)
+                    )
+                }
+            }
+        }
+
+        // Neutral / Monochrome quick strip
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            grayscaleQuickDots.forEachIndexed { idx, monoHex ->
+                val sel = selectedHex == monoHex
+                val col = Color(monoHex)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(22.dp)
+                        .testTag("${testTagPrefix}_mono_$idx")
+                        .clip(CircleShape)
+                        .background(col)
+                        .border(if (sel) 2.dp else 1.dp, if (sel) palette.accent else palette.border, CircleShape)
+                        .clickable { onColorSelected(monoHex) }
+                ) {
+                    if (sel) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                            modifier = Modifier.size(12.dp)
+                        )
+                    }
+                }
+            }
+            Spacer(Modifier.weight(1f))
+            Text(
+                text = hexText,
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textSecondary,
+                fontWeight = FontWeight.Bold
+            )
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            val hueColors = remember {
+                (0..360 step 30).map { Color.hsv(it.toFloat() % 360f, 1f, 1f) }
+            }
+            Canvas(
+                modifier = Modifier
+                    .size(96.dp)
+                    .testTag("${testTagPrefix}_manual_wheel")
+                    .pointerInput(selectedHex) {
+                        detectTapGestures { pos ->
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val r = minOf(cx, cy).coerceAtLeast(1f)
+                            val dx = pos.x - cx
+                            val dy = pos.y - cy
+                            val dist = hypot(dx, dy).coerceAtMost(r)
+                            val angle = ((atan2(dy, dx) * 180.0 / PI) + 360.0) % 360.0
+                            applyHsl(angle.toFloat(), (dist / r).coerceIn(0f, 1f), light)
+                        }
+                    }
+                    .pointerInput(selectedHex) {
+                        detectDragGestures { change, _ ->
+                            change.consume()
+                            val pos = change.position
+                            val cx = size.width / 2f
+                            val cy = size.height / 2f
+                            val r = minOf(cx, cy).coerceAtLeast(1f)
+                            val dx = pos.x - cx
+                            val dy = pos.y - cy
+                            val dist = hypot(dx, dy).coerceAtMost(r)
+                            val angle = ((atan2(dy, dx) * 180.0 / PI) + 360.0) % 360.0
+                            applyHsl(angle.toFloat(), (dist / r).coerceIn(0f, 1f), light)
+                        }
+                    }
+            ) {
+                val radius = size.minDimension / 2f
+                val center = Offset(size.width / 2f, size.height / 2f)
+                drawCircle(
+                    brush = Brush.sweepGradient(hueColors, center = center),
+                    radius = radius,
+                    center = center
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White, Color.Transparent),
+                        center = center,
+                        radius = radius
+                    ),
+                    radius = radius,
+                    center = center
+                )
+                drawCircle(
+                    color = palette.border,
+                    radius = radius,
+                    center = center,
+                    style = Stroke(width = 2f)
+                )
+                val rad = Math.toRadians(hue.toDouble())
+                val thumbDist = sat.coerceIn(0f, 1f) * radius
+                val tx = center.x + (cos(rad) * thumbDist).toFloat()
+                val ty = center.y + (sin(rad) * thumbDist).toFloat()
+                drawCircle(color = Color(hslToHex(hue, sat, light)), radius = 7.dp.toPx(), center = Offset(tx, ty))
+                drawCircle(color = Color.White, radius = 7.dp.toPx(), center = Offset(tx, ty), style = Stroke(width = 1.6.dp.toPx()))
+            }
+
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                Text(
+                    text = "${strings.paletteLightnessLabel}: ${(light * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary
+                )
+                Slider(
+                    value = light,
+                    onValueChange = { applyHsl(hue, sat, it) },
+                    valueRange = 0.02f..0.98f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = palette.accent,
+                        activeTrackColor = palette.accent,
+                        inactiveTrackColor = palette.border
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .testTag("${testTagPrefix}_manual_lightness")
+                )
+                Text(
+                    text = "${strings.paletteSaturationLabel}: ${(sat * 100).roundToInt()}%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary
+                )
+                Slider(
+                    value = sat,
+                    onValueChange = { applyHsl(hue, it, light) },
+                    valueRange = 0f..1f,
+                    colors = SliderDefaults.colors(
+                        thumbColor = palette.accent,
+                        activeTrackColor = palette.accent,
+                        inactiveTrackColor = palette.border
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(26.dp)
+                        .testTag("${testTagPrefix}_manual_saturation")
+                )
+                OutlinedTextField(
+                    value = hexText,
+                    onValueChange = { raw ->
+                        hexText = raw.uppercase().take(9)
+                        parseHexRgb(raw)?.let { validHex ->
+                            val hsl = hexToHsl(validHex)
+                            hue = hsl[0]
+                            sat = hsl[1]
+                            light = hsl[2]
+                            onColorSelected(validHex)
+                        }
+                    },
+                    label = { Text("HEX", style = MaterialTheme.typography.labelSmall) },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.border,
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("${testTagPrefix}_manual_hex_input")
+                )
+            }
+        }
+    }
+}
+
+@Composable
+fun ColorSwatchesWithManualPicker(
+    swatches: List<Long>,
+    selectedHex: Long,
+    testTagPrefix: String,
+    swatchTagPrefix: String? = null,
+    swatchSize: Dp = 28.dp,
+    onColorSelected: (Long) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDegenColors.current
+    var manualExpanded by remember { mutableStateOf(false) }
+    val isCustomSelected = remember(swatches, selectedHex) {
+        swatches.none { it == selectedHex }
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(8.dp),
+        modifier = modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            swatches.forEachIndexed { idx, hex ->
+                val sel = selectedHex == hex
+                val col = Color(hex)
+                val baseMod = Modifier.size(swatchSize)
+                val taggedMod = if (swatchTagPrefix != null) {
+                    baseMod.testTag("${swatchTagPrefix}_$idx")
+                } else {
+                    baseMod
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = taggedMod
+                        .clip(CircleShape)
+                        .background(col)
+                        .border(
+                            width = if (sel) 2.5.dp else 1.dp,
+                            color = if (sel) palette.textPrimary else palette.border,
+                            shape = CircleShape
+                        )
+                        .clickable { onColorSelected(hex) }
+                ) {
+                    if (sel) {
+                        Icon(
+                            imageVector = Icons.Rounded.Check,
+                            contentDescription = null,
+                            tint = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
+                            modifier = Modifier.size((swatchSize * 0.48f).coerceAtLeast(11.dp))
+                        )
+                    }
+                }
+            }
+
+            ManualColorWheelToggle(
+                isExpanded = manualExpanded,
+                isCustomSelected = isCustomSelected,
+                selectedHex = selectedHex,
+                testTagPrefix = testTagPrefix,
+                size = swatchSize,
+                onClick = { manualExpanded = !manualExpanded }
+            )
+        }
+
+        AnimatedVisibility(
+            visible = manualExpanded,
+            enter = expandVertically() + fadeIn(),
+            exit = shrinkVertically() + fadeOut()
+        ) {
+            InlineColorPickerPanel(
+                selectedHex = selectedHex,
+                testTagPrefix = testTagPrefix,
+                onColorSelected = onColorSelected,
+                onClose = { manualExpanded = false }
+            )
         }
     }
 }

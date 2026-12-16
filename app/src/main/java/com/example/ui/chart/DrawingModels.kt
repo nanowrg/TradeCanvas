@@ -707,27 +707,28 @@ data class ChartAppearanceConfig(
     val showLegendHud: Boolean = true,
     val crosshairMagnet: Boolean = true,
     val showWatermark: Boolean = true,
-    val bullColorHex: Long = 0xFF00E676L,
-    val bearColorHex: Long = 0xFFFF3B69L,
-    val bgColorHex: Long = 0xFF131722L,
-    val surfaceColorHex: Long = 0xFF1E222DL,
-    val gridColorHex: Long = 0xFF1B202EL,
-    val borderColorHex: Long = 0xFF333A4DL,
-    val accentColorHex: Long = 0xFFCCFF00L,
-    val textPrimaryHex: Long = 0xFFE8ECF4L,
-    val textSecondaryHex: Long = 0xFF9BA4B8L,
+    val bullColorHex: Long = 0xFFF4F4F6L,
+    val bearColorHex: Long = 0xFF7D818EL,
+    val bgColorHex: Long = 0xFF0A0A0CL,
+    val surfaceColorHex: Long = 0xFF131317L,
+    val gridColorHex: Long = 0xFF1D1D24L,
+    val borderColorHex: Long = 0xFF2C2C36L,
+    val accentColorHex: Long = 0xFFF4F4F6L,
+    val textPrimaryHex: Long = 0xFFF4F4F6L,
+    val textSecondaryHex: Long = 0xFFB4B6C2L,
     val magnetMode: MagnetMode = if (crosshairMagnet) MagnetMode.STRONG else MagnetMode.OFF
 )
 
 object DrawingColors {
     val palette: List<Long> = listOf(
+        0xFFF4F4F6L, // Monochrome Pearl
+        0xFF7D818EL, // Monochrome Slate
         0xFFCCFF00L, // Neon Lime
         0xFF2962FFL, // Electric Blue
         0xFF00E676L, // Bull Green
         0xFFFF3B69L, // Bear Red
         0xFFFF9800L, // Warn Orange
         0xFFFACC15L, // Gold Yellow
-        0xFFA855F7L, // Cyber Violet
-        0xFFE8ECF4L  // Crisp White
+        0xFFA855F7L  // Cyber Violet
     )
 }

@@ -1,6 +1,11 @@
 package com.example.ui.components
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -173,7 +178,6 @@ import com.example.ui.chart.DrawingToolType
 import com.example.ui.chart.FibRatioPreset
 import com.example.ui.chart.MagnetMode
 import com.example.ui.theme.LocalDegenColors
-import com.example.ui.theme.WarnOrange
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -572,7 +576,7 @@ fun FloatingFavoriteDrawingRail(
                 )
                 RailModeToggleButton(
                     active = lockAllDrawings,
-                    activeColor = WarnOrange,
+                    activeColor = palette.warning,
                     icon = if (lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                     contentDescription = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
                     testTag = "rail_lock_all_toggle",
@@ -724,7 +728,7 @@ fun FloatingFavoriteDrawingRail(
                 )
                 RailModeToggleButton(
                     active = lockAllDrawings,
-                    activeColor = WarnOrange,
+                    activeColor = palette.warning,
                     icon = if (lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                     contentDescription = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
                     testTag = "rail_lock_all_toggle",
@@ -851,6 +855,7 @@ fun ChartDrawingToolbarOverlay(
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     var selectedCategory by remember { mutableStateOf(ToolbarToolCategory.FAVORITES) }
+    var showManualColorPicker by remember { mutableStateOf(false) }
 
     Column(
         modifier = modifier,
@@ -1018,6 +1023,15 @@ fun ChartDrawingToolbarOverlay(
                             }
                         }
 
+                        ManualColorWheelToggle(
+                            isExpanded = showManualColorPicker,
+                            isCustomSelected = drawingColorHex !in DrawingColors.palette,
+                            selectedHex = drawingColorHex,
+                            testTagPrefix = "drawing_toolbar_color",
+                            size = 24.dp,
+                            onClick = { showManualColorPicker = !showManualColorPicker }
+                        )
+
                         Spacer(Modifier.width(4.dp))
 
                         Box(
@@ -1158,15 +1172,15 @@ fun ChartDrawingToolbarOverlay(
                             modifier = Modifier
                                 .testTag("draw_lock_all_toggle")
                                 .clip(RoundedCornerShape(6.dp))
-                                .background(if (lockAllDrawings) WarnOrange.copy(alpha = 0.22f) else palette.card)
-                                .border(1.dp, if (lockAllDrawings) WarnOrange else palette.border, RoundedCornerShape(6.dp))
+                                .background(if (lockAllDrawings) palette.warning.copy(alpha = 0.22f) else palette.card)
+                                .border(1.dp, if (lockAllDrawings) palette.warning else palette.border, RoundedCornerShape(6.dp))
                                 .clickable { onToggleLockAll() }
                                 .padding(horizontal = 7.dp, vertical = 4.dp)
                         ) {
                             Icon(
                                 if (lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                                 contentDescription = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
-                                tint = if (lockAllDrawings) WarnOrange else palette.textSecondary,
+                                tint = if (lockAllDrawings) palette.warning else palette.textSecondary,
                                 modifier = Modifier.size(14.dp)
                             )
                         }
@@ -1273,6 +1287,19 @@ fun ChartDrawingToolbarOverlay(
                             }
                         }
                     }
+
+                    AnimatedVisibility(
+                        visible = showManualColorPicker,
+                        enter = expandVertically() + fadeIn(),
+                        exit = shrinkVertically() + fadeOut()
+                    ) {
+                        InlineColorPickerPanel(
+                            selectedHex = drawingColorHex,
+                            testTagPrefix = "drawing_toolbar_color",
+                            onColorSelected = onSelectColor,
+                            onClose = { showManualColorPicker = false }
+                        )
+                    }
                 }
             }
         }
@@ -1366,16 +1393,16 @@ fun ChartDrawingToolbarOverlay(
             }
             if (lockAllDrawings && drawingCount > 0 && !isExpanded) {
                 Surface(
-                    color = WarnOrange.copy(alpha = 0.20f),
+                    color = palette.warning.copy(alpha = 0.20f),
                     shape = RoundedCornerShape(10.dp),
                     modifier = Modifier
                         .testTag("quick_unlock_all_pill")
                         .minimumInteractiveComponentSize()
-                        .border(1.dp, WarnOrange, RoundedCornerShape(10.dp))
+                        .border(1.dp, palette.warning, RoundedCornerShape(10.dp))
                         .clickable { onToggleLockAll() }
                 ) {
                     Box(modifier = Modifier.padding(7.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Lock, contentDescription = strings.drawUnlockAllDesc, tint = WarnOrange, modifier = Modifier.size(14.dp))
+                        Icon(Icons.Rounded.Lock, contentDescription = strings.drawUnlockAllDesc, tint = palette.warning, modifier = Modifier.size(14.dp))
                     }
                 }
             }
@@ -1588,6 +1615,7 @@ fun DrawingQuickEditBar(
     }
     val tool = DrawingToolType.fromName(drawing.toolType)
     val effectivelyLocked = drawing.isLocked || globalLocked
+    var showManualColorPicker by remember(drawing.id) { mutableStateOf(false) }
 
     val metricSummary = remember(drawing, styleCfg, tool, minTick) {
         when (tool) {
@@ -1627,7 +1655,7 @@ fun DrawingQuickEditBar(
         tonalElevation = 6.dp,
         modifier = modifier
             .testTag("drawing_quick_edit_bar")
-            .border(1.dp, if (effectivelyLocked) WarnOrange else palette.accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
+            .border(1.dp, if (effectivelyLocked) palette.warning else palette.accent.copy(alpha = 0.7f), RoundedCornerShape(14.dp))
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
@@ -1642,7 +1670,7 @@ fun DrawingQuickEditBar(
                         Text(
                             text = metricSummary,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (effectivelyLocked) WarnOrange else palette.accent,
+                            color = if (effectivelyLocked) palette.warning else palette.accent,
                             fontWeight = FontWeight.Bold,
                             modifier = Modifier.testTag("quick_edit_metric_summary")
                         )
@@ -1695,6 +1723,27 @@ fun DrawingQuickEditBar(
                         }
                     }
                 }
+                ManualColorWheelToggle(
+                    isExpanded = showManualColorPicker,
+                    isCustomSelected = drawing.colorHex !in DrawingColors.palette,
+                    selectedHex = drawing.colorHex,
+                    testTagPrefix = "quick_edit_color",
+                    size = 24.dp,
+                    onClick = { showManualColorPicker = !showManualColorPicker }
+                )
+            }
+
+            AnimatedVisibility(
+                visible = showManualColorPicker,
+                enter = expandVertically() + fadeIn(),
+                exit = shrinkVertically() + fadeOut()
+            ) {
+                InlineColorPickerPanel(
+                    selectedHex = drawing.colorHex,
+                    testTagPrefix = "quick_edit_color",
+                    onColorSelected = onChangeColor,
+                    onClose = { showManualColorPicker = false }
+                )
             }
 
             Row(
@@ -1708,22 +1757,22 @@ fun DrawingQuickEditBar(
                     modifier = Modifier
                         .testTag("quick_edit_lock_button")
                         .clip(RoundedCornerShape(8.dp))
-                        .background(if (drawing.isLocked) WarnOrange.copy(alpha = 0.22f) else palette.card)
-                        .border(1.dp, if (drawing.isLocked) WarnOrange else palette.border, RoundedCornerShape(8.dp))
+                        .background(if (drawing.isLocked) palette.warning.copy(alpha = 0.22f) else palette.card)
+                        .border(1.dp, if (drawing.isLocked) palette.warning else palette.border, RoundedCornerShape(8.dp))
                         .clickable { onToggleLock() }
                         .padding(horizontal = 8.dp, vertical = 5.dp)
                 ) {
                     Icon(
                         if (drawing.isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                         contentDescription = if (drawing.isLocked) strings.drawUnlock else strings.drawLock,
-                        tint = if (drawing.isLocked) WarnOrange else palette.textSecondary,
+                        tint = if (drawing.isLocked) palette.warning else palette.textSecondary,
                         modifier = Modifier.size(13.dp)
                     )
                     Spacer(Modifier.width(3.dp))
                     Text(
                         text = if (drawing.isLocked) strings.drawUnlock else strings.drawLock,
                         style = MaterialTheme.typography.labelSmall,
-                        color = if (drawing.isLocked) WarnOrange else palette.textPrimary
+                        color = if (drawing.isLocked) palette.warning else palette.textPrimary
                     )
                 }
 
@@ -1777,14 +1826,14 @@ fun DrawingQuickEditBar(
                         modifier = Modifier
                             .testTag("quick_edit_alert_button")
                             .clip(RoundedCornerShape(8.dp))
-                            .background(WarnOrange.copy(alpha = 0.16f))
-                            .border(1.dp, WarnOrange.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
+                            .background(palette.warning.copy(alpha = 0.16f))
+                            .border(1.dp, palette.warning.copy(alpha = 0.7f), RoundedCornerShape(8.dp))
                             .clickable { onCreateAlertAtDrawing(drawing.price1) }
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
-                        Icon(Icons.Rounded.AddAlert, contentDescription = strings.drawAddAlertHere, tint = WarnOrange, modifier = Modifier.size(13.dp))
+                        Icon(Icons.Rounded.AddAlert, contentDescription = strings.drawAddAlertHere, tint = palette.warning, modifier = Modifier.size(13.dp))
                         Spacer(Modifier.width(3.dp))
-                        Text(strings.drawAddAlertHere, style = MaterialTheme.typography.labelSmall, color = WarnOrange, fontWeight = FontWeight.Bold)
+                        Text(strings.drawAddAlertHere, style = MaterialTheme.typography.labelSmall, color = palette.warning, fontWeight = FontWeight.Bold)
                     }
                 }
 
@@ -2982,22 +3031,22 @@ fun DrawingObjectsListDialog(
                         modifier = Modifier
                             .testTag("objects_tree_lock_all")
                             .clip(RoundedCornerShape(8.dp))
-                            .background(if (lockAllDrawings) WarnOrange.copy(alpha = 0.2f) else palette.card)
-                            .border(1.dp, if (lockAllDrawings) WarnOrange else palette.border, RoundedCornerShape(8.dp))
+                            .background(if (lockAllDrawings) palette.warning.copy(alpha = 0.2f) else palette.card)
+                            .border(1.dp, if (lockAllDrawings) palette.warning else palette.border, RoundedCornerShape(8.dp))
                             .clickable { onToggleLockAll() }
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         Icon(
                             imageVector = if (lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                             contentDescription = null,
-                            tint = if (lockAllDrawings) WarnOrange else palette.textSecondary,
+                            tint = if (lockAllDrawings) palette.warning else palette.textSecondary,
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(Modifier.width(4.dp))
                         Text(
                             text = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
                             style = MaterialTheme.typography.labelSmall,
-                            color = if (lockAllDrawings) WarnOrange else palette.textPrimary
+                            color = if (lockAllDrawings) palette.warning else palette.textPrimary
                         )
                     }
                     Row(
@@ -3371,7 +3420,7 @@ fun DrawingObjectsListDialog(
                                         Icon(
                                             imageVector = if (item.isLocked || lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
                                             contentDescription = if (item.isLocked || lockAllDrawings) strings.drawUnlock else strings.drawLock,
-                                            tint = if (item.isLocked || lockAllDrawings) WarnOrange else palette.textMuted,
+                                            tint = if (item.isLocked || lockAllDrawings) palette.warning else palette.textMuted,
                                             modifier = Modifier.size(14.dp)
                                         )
                                     }

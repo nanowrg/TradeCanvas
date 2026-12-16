@@ -72,10 +72,8 @@ import com.example.data.repository.GeminiChatTurn
 import com.example.data.repository.GeminiRole
 import com.example.data.repository.PineCopilotEngine
 import com.example.i18n.LocalStrings
-import com.example.ui.theme.InfoBlue
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalDegenColors
-import com.example.ui.theme.WarnOrange
 
 data class PineCopilotUiState(
     val hasActiveGeminiKey: Boolean = false,
@@ -154,7 +152,7 @@ fun PineCopilotPanel(
     val geminiBorderBrush = Brush.horizontalGradient(
         colors = listOf(
             palette.accent.copy(alpha = 0.72f),
-            InfoBlue.copy(alpha = 0.72f),
+            palette.info.copy(alpha = 0.72f),
             palette.accent.copy(alpha = 0.55f)
         )
     )
@@ -200,10 +198,10 @@ fun PineCopilotPanel(
                             .clip(CircleShape)
                             .background(
                                 Brush.linearGradient(
-                                    listOf(palette.accent.copy(alpha = 0.25f), InfoBlue.copy(alpha = 0.25f))
+                                    listOf(palette.accent.copy(alpha = 0.25f), palette.info.copy(alpha = 0.25f))
                                 )
                             )
-                            .border(1.dp, InfoBlue.copy(alpha = 0.55f), CircleShape)
+                            .border(1.dp, palette.info.copy(alpha = 0.55f), CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.Rounded.AutoAwesome,
@@ -224,7 +222,7 @@ fun PineCopilotPanel(
                         Text(
                             text = scriptTitle.ifBlank { "Pine v6" },
                             style = MaterialTheme.typography.labelSmall,
-                            color = InfoBlue,
+                            color = palette.info,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
                         )
@@ -316,7 +314,7 @@ fun PineCopilotPanel(
                                         .heightIn(min = 34.dp)
                                         .clip(RoundedCornerShape(16.dp))
                                         .background(palette.card)
-                                        .border(1.dp, InfoBlue.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
+                                        .border(1.dp, palette.info.copy(alpha = 0.45f), RoundedCornerShape(16.dp))
                                         .clickable(enabled = !isLoading) { onSendPrompt(promptLabel) }
                                         .padding(horizontal = 10.dp, vertical = 6.dp)
                                 ) {
@@ -539,8 +537,8 @@ fun PineCopilotPanel(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(10.dp))
-                        .background(WarnOrange.copy(alpha = 0.14f))
-                        .border(1.dp, WarnOrange.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                        .background(palette.warning.copy(alpha = 0.14f))
+                        .border(1.dp, palette.warning.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
                         .padding(8.dp)
                         .testTag("copilot_error_banner"),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
@@ -552,7 +550,7 @@ fun PineCopilotPanel(
                         Icon(
                             imageVector = Icons.Rounded.Warning,
                             contentDescription = null,
-                            tint = WarnOrange,
+                            tint = palette.warning,
                             modifier = Modifier.size(15.dp)
                         )
                         Text(
