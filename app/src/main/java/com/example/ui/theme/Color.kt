@@ -28,6 +28,12 @@ val TextPrimary = Color(0xFFE8ECF4)
 val TextSecondary = Color(0xFF9BA4B8)
 val TextMuted = Color(0xFF6B7488)
 
+enum class ThemePresetCategory {
+    LINUX_DEV,
+    TRADING,
+    MINIMAL
+}
+
 data class ThemePresetSpec(
     val id: String,
     val labelEs: String,
@@ -38,24 +44,42 @@ data class ThemePresetSpec(
     val surfaceHex: Long,
     val gridHex: Long,
     val bullHex: Long = 0xFF00E676L,
-    val bearHex: Long = 0xFFFF3B69L
+    val bearHex: Long = 0xFFFF3B69L,
+    val category: ThemePresetCategory = ThemePresetCategory.TRADING
 )
 
 object DegenThemePresets {
     val presets: List<ThemePresetSpec> = listOf(
-        ThemePresetSpec("MONOCHROME", "Monocromático", "Monochrome", true, 0xFFF4F4F6L, 0xFF0A0A0CL, 0xFF131317L, 0xFF1D1D24L, 0xFFF4F4F6L, 0xFF7D818EL),
-        ThemePresetSpec("NORD_NEON", "Nord Neon", "Nord Neon", true, 0xFFCCFF00L, 0xFF131722L, 0xFF1E222DL, 0xFF1B202EL, 0xFF00E676L, 0xFFFF3B69L),
-        ThemePresetSpec("TRADINGVIEW_PRO", "TV Clásico", "TV Classic", true, 0xFF2962FFL, 0xFF131722L, 0xFF1E222DL, 0xFF1C212EL, 0xFF089981L, 0xFFF23645L),
-        ThemePresetSpec("AMOLED_LIME", "AMOLED Negro", "AMOLED Black", true, 0xFF00E676L, 0xFF05070BL, 0xFF10131BL, 0xFF161B26L, 0xFF00E676L, 0xFFFF4D6DL),
-        ThemePresetSpec("OCEAN_SLATE", "Océano Pro", "Ocean Slate", true, 0xFF38BDF8L, 0xFF0F172AL, 0xFF1E293BL, 0xFF1E293BL, 0xFF22D3EEL, 0xFFFB7185L),
-        ThemePresetSpec("CYBER_VIOLET", "Cyber Violet", "Cyber Violet", true, 0xFFA855F7L, 0xFF141122L, 0xFF1F1B33L, 0xFF262040L, 0xFF34D399L, 0xFFF43F5EL),
-        ThemePresetSpec("MIDNIGHT_GOLD", "Oro Nocturno", "Midnight Gold", true, 0xFFFACC15L, 0xFF0B0E14L, 0xFF151A24L, 0xFF1E2533L, 0xFF10B981L, 0xFFEF4444L),
-        ThemePresetSpec("MATRIX_TERMINAL", "Terminal Matrix", "Matrix Term", true, 0xFF22C55EL, 0xFF060C08L, 0xFF0E1712L, 0xFF16241BL, 0xFF4ADE80L, 0xFFF97316L),
-        ThemePresetSpec("AMBER_DESK", "Mesa Ámbar", "Amber Desk", true, 0xFFFF9800L, 0xFF16120EL, 0xFF211B16L, 0xFF2B231CL, 0xFF26A69AL, 0xFFEF5350L),
-        ThemePresetSpec("EMERALD_DARK", "Esmeralda", "Emerald Dark", true, 0xFF10B981L, 0xFF071312L, 0xFF0F211FL, 0xFF172F2CL, 0xFF34D399L, 0xFFFB7185L),
-        ThemePresetSpec("CRIMSON_DARK", "Carmesí Desk", "Crimson Desk", true, 0xFFFF3B69L, 0xFF150D12L, 0xFF21161DL, 0xFF2B1C26L, 0xFF2DD4BFL, 0xFFFF3B69L),
-        ThemePresetSpec("DAYLIGHT", "Claro Pro", "Daylight Pro", false, 0xFF2962FFL, 0xFFF4F6FAL, 0xFFFFFFFFL, 0xFFE2E8F0L, 0xFF089981L, 0xFFF23645L),
-        ThemePresetSpec("PAPER_LIGHT", "Papel Suave", "Soft Paper", false, 0xFF059669L, 0xFFF8FAFCL, 0xFFFFFFFFL, 0xFFE5E7EBL, 0xFF10B981L, 0xFFE11D48L)
+        // Primary Monochrome & Linux/Dev Classics
+        ThemePresetSpec("MONOCHROME", "Monocromático", "Monochrome", true, 0xFFF4F4F6L, 0xFF0A0A0CL, 0xFF131317L, 0xFF1D1D24L, 0xFFF4F4F6L, 0xFF7D818EL, ThemePresetCategory.MINIMAL),
+        ThemePresetSpec("DRACULA", "Dracula", "Dracula", true, 0xFFBD93F9L, 0xFF282A36L, 0xFF44475AL, 0xFF343746L, 0xFF50FA7BL, 0xFFFF5555L, ThemePresetCategory.LINUX_DEV),
+        ThemePresetSpec("CATPPUCCIN_MOCHA", "Catppuccin Mocha", "Catppuccin Mocha", true, 0xFFCBA6F7L, 0xFF1E1E2EL, 0xFF313244L, 0xFF2A2B3CL, 0xFFA6E3A1L, 0xFFF38BA8L, ThemePresetCategory.LINUX_DEV),
+        ThemePresetSpec("TOKYO_NIGHT", "Tokyo Night", "Tokyo Night", true, 0xFF7AA2F7L, 0xFF1A1B26L, 0xFF24283BL, 0xFF292E42L, 0xFF9ECE6AL, 0xFFF7768EL, ThemePresetCategory.LINUX_DEV),
+        ThemePresetSpec("GRUVBOX_DARK", "Gruvbox Dark", "Gruvbox Dark", true, 0xFFFABD2FL, 0xFF282828L, 0xFF3C3836L, 0xFF32302FL, 0xFFB8BB26L, 0xFFFB4934L, ThemePresetCategory.LINUX_DEV),
+        ThemePresetSpec("ONE_DARK_PRO", "One Dark Pro", "One Dark Pro", true, 0xFF61AFEFL, 0xFF282C34L, 0xFF323842L, 0xFF2F343FL, 0xFF98C379L, 0xFFE06C75L, ThemePresetCategory.LINUX_DEV),
+        ThemePresetSpec("NORD_POLAR", "Nord Polar", "Nord Polar", true, 0xFF88C0D0L, 0xFF2E3440L, 0xFF3B4252L, 0xFF363D4CL, 0xFFA3BE8CL, 0xFFBF616AL, ThemePresetCategory.LINUX_DEV),
+        ThemePresetSpec("ROSE_PINE", "Rosé Pine", "Rosé Pine", true, 0xFFEBBCBAL, 0xFF191724L, 0xFF26233AL, 0xFF211E32L, 0xFF9CCFD8L, 0xFFEB6F92L, ThemePresetCategory.LINUX_DEV),
+        ThemePresetSpec("SOLARIZED_DARK", "Solarized Dark", "Solarized Dark", true, 0xFF268BD2L, 0xFF002B36L, 0xFF073642L, 0xFF0B3F4CL, 0xFF859900L, 0xFFDC322FL, ThemePresetCategory.LINUX_DEV),
+        ThemePresetSpec("SOLARIZED_LIGHT", "Solarized Light", "Solarized Light", false, 0xFF268BD2L, 0xFFFDF6E3L, 0xFFEEE8D5L, 0xFFE3DCBAL, 0xFF859900L, 0xFFDC322FL, ThemePresetCategory.LINUX_DEV),
+        ThemePresetSpec("KANAGAWA", "Kanagawa", "Kanagawa", true, 0xFF7E9CD8L, 0xFF1F1F28L, 0xFF2A2A37L, 0xFF262634L, 0xFF98BB6CL, 0xFFE46876L, ThemePresetCategory.LINUX_DEV),
+        // Minimal, E-Ink, OLED & Terminal Variants
+        ThemePresetSpec("MONOCHROME_LIGHT", "Mono Claro (E-Ink)", "Mono Light (E-Ink)", false, 0xFF18181BL, 0xFFF4F4F6L, 0xFFFFFFFFL, 0xFFE2E2E8L, 0xFF18181BL, 0xFF71717AL, ThemePresetCategory.MINIMAL),
+        ThemePresetSpec("SEPIA_INK", "Sepia Papel", "Sepia Ink", false, 0xFF8B5E34L, 0xFFF4ECD8L, 0xFFFBF6EAL, 0xFFE3D7BCL, 0xFF2F6F4EL, 0xFFB23A48L, ThemePresetCategory.MINIMAL),
+        ThemePresetSpec("HIGH_CONTRAST_OLED", "Contraste OLED", "OLED Contrast", true, 0xFFFFFFFFL, 0xFF000000L, 0xFF101012L, 0xFF242429L, 0xFF00FF88L, 0xFFFF3355L, ThemePresetCategory.MINIMAL),
+        ThemePresetSpec("BLOOMBERG_TERM", "Terminal Bloomberg", "Bloomberg Term", true, 0xFFFF9F00L, 0xFF000000L, 0xFF121214L, 0xFF1D1D22L, 0xFF00D09CL, 0xFFFF4B4BL, ThemePresetCategory.TRADING),
+        // Core Trading & Existing Presets
+        ThemePresetSpec("NORD_NEON", "Nord Neon", "Nord Neon", true, 0xFFCCFF00L, 0xFF131722L, 0xFF1E222DL, 0xFF1B202EL, 0xFF00E676L, 0xFFFF3B69L, ThemePresetCategory.TRADING),
+        ThemePresetSpec("TRADINGVIEW_PRO", "TV Clásico", "TV Classic", true, 0xFF2962FFL, 0xFF131722L, 0xFF1E222DL, 0xFF1C212EL, 0xFF089981L, 0xFFF23645L, ThemePresetCategory.TRADING),
+        ThemePresetSpec("AMOLED_LIME", "AMOLED Negro", "AMOLED Black", true, 0xFF00E676L, 0xFF05070BL, 0xFF10131BL, 0xFF161B26L, 0xFF00E676L, 0xFFFF4D6DL, ThemePresetCategory.MINIMAL),
+        ThemePresetSpec("OCEAN_SLATE", "Océano Pro", "Ocean Slate", true, 0xFF38BDF8L, 0xFF0F172AL, 0xFF1E293BL, 0xFF1E293BL, 0xFF22D3EEL, 0xFFFB7185L, ThemePresetCategory.TRADING),
+        ThemePresetSpec("CYBER_VIOLET", "Cyber Violet", "Cyber Violet", true, 0xFFA855F7L, 0xFF141122L, 0xFF1F1B33L, 0xFF262040L, 0xFF34D399L, 0xFFF43F5EL, ThemePresetCategory.TRADING),
+        ThemePresetSpec("MIDNIGHT_GOLD", "Oro Nocturno", "Midnight Gold", true, 0xFFFACC15L, 0xFF0B0E14L, 0xFF151A24L, 0xFF1E2533L, 0xFF10B981L, 0xFFEF4444L, ThemePresetCategory.TRADING),
+        ThemePresetSpec("MATRIX_TERMINAL", "Terminal Matrix", "Matrix Term", true, 0xFF22C55EL, 0xFF060C08L, 0xFF0E1712L, 0xFF16241BL, 0xFF4ADE80L, 0xFFF97316L, ThemePresetCategory.LINUX_DEV),
+        ThemePresetSpec("AMBER_DESK", "Mesa Ámbar", "Amber Desk", true, 0xFFFF9800L, 0xFF16120EL, 0xFF211B16L, 0xFF2B231CL, 0xFF26A69AL, 0xFFEF5350L, ThemePresetCategory.TRADING),
+        ThemePresetSpec("EMERALD_DARK", "Esmeralda", "Emerald Dark", true, 0xFF10B981L, 0xFF071312L, 0xFF0F211FL, 0xFF172F2CL, 0xFF34D399L, 0xFFFB7185L, ThemePresetCategory.TRADING),
+        ThemePresetSpec("CRIMSON_DARK", "Carmesí Desk", "Crimson Desk", true, 0xFFFF3B69L, 0xFF150D12L, 0xFF21161DL, 0xFF2B1C26L, 0xFF2DD4BFL, 0xFFFF3B69L, ThemePresetCategory.TRADING),
+        ThemePresetSpec("DAYLIGHT", "Claro Pro", "Daylight Pro", false, 0xFF2962FFL, 0xFFF4F6FAL, 0xFFFFFFFFL, 0xFFE2E8F0L, 0xFF089981L, 0xFFF23645L, ThemePresetCategory.MINIMAL),
+        ThemePresetSpec("PAPER_LIGHT", "Papel Suave", "Soft Paper", false, 0xFF059669L, 0xFFF8FAFCL, 0xFFFFFFFFL, 0xFFE5E7EBL, 0xFF10B981L, 0xFFE11D48L, ThemePresetCategory.MINIMAL)
     )
 
     val accentSwatches: List<Long> = listOf(

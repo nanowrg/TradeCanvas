@@ -63,10 +63,12 @@ import com.example.ui.components.DrawingPlacementBanner
 import com.example.ui.components.DrawingQuickEditBar
 import com.example.ui.components.DrawingTemplatesDialog
 import com.example.ui.components.FloatingFavoriteDrawingRail
+import com.example.ui.components.SettingsSheet
 import com.example.ui.components.WatchlistSheet
 import com.example.ui.theme.DegenPalette
 import com.example.ui.theme.DegenThemePresets
 import com.example.ui.theme.DegenViewTheme
+import com.example.ui.theme.ThemePresetCategory
 import com.example.viewmodel.TerminalViewModel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -1110,6 +1112,141 @@ class TerminalAuditImprovementsTest {
         composeRule.waitForIdle()
         cfg = DrawingStyleConfig.fromJson(shortEntity.styleConfigJson)
         assertNull(cfg.posProfitColorHex)
+    }
+
+    @Test
+    fun allProposedThemePresetsRegisteredWithDistinctContrastAndCategories() {
+        val presets = DegenThemePresets.presets
+        assertEquals("MONOCHROME", presets.first().id)
+        val ids = presets.map { it.id }
+        assertEquals("Preset IDs must all be unique", ids.size, ids.toSet().size)
+
+        val expectedNewIds = listOf(
+            "DRACULA",
+            "CATPPUCCIN_MOCHA",
+            "TOKYO_NIGHT",
+            "GRUVBOX_DARK",
+            "ONE_DARK_PRO",
+            "NORD_POLAR",
+            "ROSE_PINE",
+            "SOLARIZED_DARK",
+            "SOLARIZED_LIGHT",
+            "KANAGAWA",
+            "MONOCHROME_LIGHT",
+            "SEPIA_INK",
+            "HIGH_CONTRAST_OLED",
+            "BLOOMBERG_TERM"
+        )
+        expectedNewIds.forEach { expectedId ->
+            assertTrue("Missing preset $expectedId", ids.contains(expectedId))
+        }
+
+        val dracula = presets.first { it.id == "DRACULA" }
+        assertEquals(ThemePresetCategory.LINUX_DEV, dracula.category)
+        assertTrue(dracula.isDark)
+
+        val monoLight = presets.first { it.id == "MONOCHROME_LIGHT" }
+        assertEquals(ThemePresetCategory.MINIMAL, monoLight.category)
+        assertFalse(monoLight.isDark)
+
+        presets.forEach { spec ->
+            assertNotEquals("${spec.id} bg and accent must differ", spec.bgHex, spec.accentHex)
+            assertNotEquals("${spec.id} bull and bear must differ", spec.bullHex, spec.bearHex)
+            val resolved = DegenPalette.fromConfig(
+                isDarkMode = spec.isDark,
+                accentHex = spec.accentHex,
+                bgHex = spec.bgHex,
+                surfaceHex = spec.surfaceHex,
+                gridHex = spec.gridHex,
+                bullHex = spec.bullHex,
+                bearHex = spec.bearHex
+            )
+            assertEquals("${spec.id} isDark mismatch", spec.isDark, resolved.isDark)
+            if (spec.id == "MONOCHROME_LIGHT" || spec.id == "MONOCHROME") {
+                assertTrue("${spec.id} should be monochrome", resolved.isMonochrome)
+            }
+        }
+    }
+
+    @Test
+    fun visualThemePaletteBrowserFiltersAndAppliesDracula() {
+        var prefs by mutableStateOf(AppPrefs(themePresetId = "MONOCHROME"))
+
+        composeRule.setContent {
+            CompositionLocalProvider(LocalStrings provides stringsFor(AppLanguage.ES)) {
+                DegenViewTheme(
+                    isDarkMode = prefs.isDarkMode,
+                    accentHex = prefs.accentColorHex,
+                    chartBgHex = prefs.chartBgColorHex,
+                    chartSurfaceHex = prefs.chartSurfaceColorHex,
+                    gridHex = prefs.gridColorHex,
+                    bullHex = prefs.bullCandleColorHex,
+                    bearHex = prefs.bearCandleColorHex
+                ) {
+                    SettingsSheet(
+                        prefs = prefs,
+                        customProviders = emptyList(),
+                        cachedCandleCount = 0,
+                        configuredConnectionCount = 0,
+                        onSetLanguage = {},
+                        onSetFullScreenImmersive = {},
+                        onSetPreferPolling = {},
+                        onSetShowGrid = {},
+                        onSetShowVolume = {},
+                        onSetShowCountdown = {},
+                        onSetShowLegendHud = {},
+                        onSetCrosshairMagnet = {},
+                        onSetCandleColors = { _, _ -> },
+                        onApplyThemePreset = { preset ->
+                            prefs = prefs.copy(
+                                themePresetId = preset.id,
+                                isDarkMode = preset.isDark,
+                                accentColorHex = preset.accentHex,
+                                chartBgColorHex = preset.bgHex,
+                                chartSurfaceColorHex = preset.surfaceHex,
+                                gridColorHex = preset.gridHex,
+                                bullCandleColorHex = preset.bullHex,
+                                bearCandleColorHex = preset.bearHex
+                            )
+                        },
+                        onSetDarkMode = {},
+                        onSetAccentColor = {},
+                        onSetChartBgColor = {},
+                        onSetProviderHidden = { _, _ -> },
+                        onSetHistoryTargetBars = {},
+                        onOpenBrokersHub = {},
+                        onClearCandleCache = {},
+                        onClearAllDrawings = {},
+                        onDismiss = {},
+                        initialTab = 2
+                    )
+                }
+            }
+        }
+        composeRule.waitForIdle()
+
+        // Open Themes & Palettes accordion
+        composeRule.onNodeWithTag("settings_section_appearance_themes_header").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        // Active live visual preview banner is displayed
+        composeRule.onNodeWithTag("active_palette_preview_card").performScrollTo().assertIsDisplayed()
+
+        // Filter to Light themes -> SEPIA_INK and MONOCHROME_LIGHT appear, DRACULA filtered out
+        composeRule.onNodeWithTag("theme_filter_LIGHT").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("theme_preset_MONOCHROME_LIGHT").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("theme_preset_SEPIA_INK").performScrollTo().assertIsDisplayed()
+
+        // Filter to Linux / Dev -> DRACULA appears and applies on click
+        composeRule.onNodeWithTag("theme_filter_LINUX_DEV").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("theme_preset_DRACULA").performScrollTo().performClick()
+        composeRule.waitForIdle()
+
+        assertEquals("DRACULA", prefs.themePresetId)
+        assertEquals(0xFF282A36L, prefs.chartBgColorHex)
+        assertEquals(0xFFBD93F9L, prefs.accentColorHex)
     }
 }
 

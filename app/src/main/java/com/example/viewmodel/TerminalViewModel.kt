@@ -3861,6 +3861,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val cur = _uiState.value.prefs
         val currentAccent = cur.accentColorHex
         val isMonoMode = cur.themePresetId == "MONOCHROME" ||
+            cur.themePresetId == "MONOCHROME_LIGHT" ||
             (currentAccent == 0xFFF4F4F6L || currentAccent == 0xFF18181BL)
         val nextAccent = when {
             isMonoMode -> if (isDark) 0xFFF4F4F6L else 0xFF18181BL
@@ -3879,7 +3880,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             if (isDark) 0xFF1E222DL else 0xFFFFFFFFL
         }
         val gridHex = if (isMonoMode) {
-            if (isDark) 0xFF1D1D24L else 0xFFE2E4ECL
+            if (isDark) 0xFF1D1D24L else 0xFFE2E2E8L
         } else {
             if (isDark) 0xFF1B202EL else 0xFFE2E8F0L
         }
@@ -3887,12 +3888,14 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             if (isDark) 0xFFF4F4F6L else 0xFF18181BL
         } else cur.bullCandleColorHex
         val nextBear = if (isMonoMode) {
-            if (isDark) 0xFF7D818EL else 0xFF8C919EL
+            if (isDark) 0xFF7D818EL else 0xFF71717AL
         } else cur.bearCandleColorHex
         _uiState.update {
             it.copy(
                 prefs = it.prefs.copy(
-                    themePresetId = if (isMonoMode && isDark) "MONOCHROME" else "CUSTOM",
+                    themePresetId = if (isMonoMode) {
+                        if (isDark) "MONOCHROME" else "MONOCHROME_LIGHT"
+                    } else "CUSTOM",
                     isDarkMode = isDark,
                     accentColorHex = nextAccent,
                     chartBgColorHex = bgHex,

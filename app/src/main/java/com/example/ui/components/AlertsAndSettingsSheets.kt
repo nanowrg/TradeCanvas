@@ -117,6 +117,7 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
+import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -127,6 +128,10 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Style
+import androidx.compose.ui.geometry.CornerRadius
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.style.TextOverflow
 import com.example.engine.pine.IndicatorRenderModel
 import com.example.engine.pine.PineTechnicalLib
@@ -135,10 +140,12 @@ import com.example.i18n.LocalStrings
 import com.example.model.SymbolMeta
 import com.example.ui.theme.AppFontOption
 import com.example.ui.theme.AppIconPack
+import com.example.ui.theme.DegenPalette
 import com.example.ui.theme.DegenThemePresets
 import com.example.ui.theme.IconPackStyle
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.LocalIconPack
+import com.example.ui.theme.ThemePresetCategory
 import com.example.ui.theme.ThemePresetSpec
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -1835,7 +1842,18 @@ fun SettingsSheet(
                 // ── TAB 2: Style, Colors, Icons & Typography ──────────────────
                 if (showTab(2)) {
                     val showDarkMode = matches(strings.themeModeLabel, strings.darkModeBtn, strings.lightModeBtn, "dark", "light", "oscuro", "claro", strings.settingsSecThemes)
-                    val showThemePresets = matches(strings.themePresetsLabel, "preset", "tema", "theme", "nord", "tradingview", "amoled", "gold", strings.settingsSecThemes)
+                    val presetQueryMatch = isSearching && DegenThemePresets.presets.any {
+                        it.labelEs.contains(q, ignoreCase = true) ||
+                            it.labelEn.contains(q, ignoreCase = true) ||
+                            it.id.contains(q, ignoreCase = true)
+                    }
+                    val showThemePresets = presetQueryMatch || matches(
+                        strings.themePresetsLabel,
+                        "preset", "tema", "theme", "paleta", "palette",
+                        "linux", "dracula", "catppuccin", "tokyo", "gruvbox",
+                        "solarized", "kanagawa", "nord", "tradingview",
+                        "amoled", "gold", "mono", "sepia", "oled", "bloomberg"
+                    )
 
                     // Direct 1-tap Light/Dark mode bar at top of Style (primary home since header toggle was removed)
                     if (showDarkMode) {
@@ -1900,48 +1918,113 @@ fun SettingsSheet(
                     if (showThemePresets) {
                         val activePreset = DegenThemePresets.presets.firstOrNull { it.id == prefs.themePresetId }
                         val presetTitle = activePreset?.let { if (strings.language == AppLanguage.ES) it.labelEs else it.labelEn }
-                            ?: if (prefs.themePresetId == "CUSTOM") "Custom" else prefs.themePresetId
+                            ?: if (prefs.themePresetId == "CUSTOM") strings.themeCustomLabel else prefs.themePresetId
+                        var paletteFilter by remember { mutableStateOf(ThemePaletteFilter.ALL) }
+                        val filteredPresets = remember(paletteFilter, q, isSearching) {
+                            val byCat = when (paletteFilter) {
+                                ThemePaletteFilter.ALL -> DegenThemePresets.presets
+                                ThemePaletteFilter.DARK -> DegenThemePresets.presets.filter { it.isDark }
+                                ThemePaletteFilter.LIGHT -> DegenThemePresets.presets.filter { !it.isDark }
+                                ThemePaletteFilter.LINUX_DEV -> DegenThemePresets.presets.filter { it.category == ThemePresetCategory.LINUX_DEV }
+                                ThemePaletteFilter.MINIMAL -> DegenThemePresets.presets.filter { it.category == ThemePresetCategory.MINIMAL }
+                            }
+                            if (isSearching && presetQueryMatch) {
+                                byCat.filter {
+                                    it.labelEs.contains(q, ignoreCase = true) ||
+                                        it.labelEn.contains(q, ignoreCase = true) ||
+                                        it.id.contains(q, ignoreCase = true)
+                                }.ifEmpty { byCat }
+                            } else {
+                                byCat
+                            }
+                        }
+
                         CollapsibleSettingsSection(
                             title = strings.themePresetsLabel,
                             icon = iconPack.palette,
                             expanded = isSearching || themesExpanded,
                             onToggle = { themesExpanded = !themesExpanded },
                             sectionId = "appearance_themes",
-                            summaryBadge = presetTitle
+                            summaryBadge = "$presetTitle · ${DegenThemePresets.presets.size}"
                         ) {
                             renderedCount++
                             Column(
+                                verticalArrangement = Arrangement.spacedBy(10.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(10.dp))
+                                    .clip(RoundedCornerShape(12.dp))
                                     .background(palette.card)
                                     .padding(12.dp)
                             ) {
+                                // Live active theme visualization banner
+                                ActivePaletteVisualPreview(
+                                    activeTitle = presetTitle,
+                                    prefs = prefs,
+                                    palette = palette
+                                )
+
+                                // Category filter chips (48.dp touch target)
                                 Row(
-                                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .horizontalScroll(rememberScrollState()),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
-                                    DegenThemePresets.presets.forEach { preset ->
-                                        val sel = prefs.themePresetId == preset.id
-                                        val title = if (strings.language == AppLanguage.ES) preset.labelEs else preset.labelEn
-                                        Column(
-                                            horizontalAlignment = Alignment.CenterHorizontally,
+                                    val filterOptions = listOf(
+                                        ThemePaletteFilter.ALL to "${strings.themeFilterAll} (${DegenThemePresets.presets.size})",
+                                        ThemePaletteFilter.LINUX_DEV to "${strings.themeFilterLinuxDev} (${DegenThemePresets.presets.count { it.category == ThemePresetCategory.LINUX_DEV }})",
+                                        ThemePaletteFilter.MINIMAL to "${strings.themeFilterMinimal} (${DegenThemePresets.presets.count { it.category == ThemePresetCategory.MINIMAL }})",
+                                        ThemePaletteFilter.DARK to "${strings.themeFilterDark} (${DegenThemePresets.presets.count { it.isDark }})",
+                                        ThemePaletteFilter.LIGHT to "${strings.themeFilterLight} (${DegenThemePresets.presets.count { !it.isDark }})"
+                                    )
+                                    filterOptions.forEach { (opt, label) ->
+                                        val selected = paletteFilter == opt
+                                        FilterChip(
+                                            selected = selected,
+                                            onClick = { paletteFilter = opt },
+                                            label = {
+                                                Text(
+                                                    text = label,
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                    maxLines = 1
+                                                )
+                                            },
+                                            colors = FilterChipDefaults.filterChipColors(
+                                                selectedContainerColor = palette.accentDim,
+                                                selectedLabelColor = palette.accent,
+                                                containerColor = palette.bgVoid,
+                                                labelColor = palette.textSecondary
+                                            ),
                                             modifier = Modifier
-                                                .testTag("theme_preset_${preset.id}")
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(if (sel) palette.accentDim else palette.bgVoid)
-                                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                                .clickable { onApplyThemePreset(preset) }
-                                                .padding(horizontal = 10.dp, vertical = 8.dp)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("theme_filter_${opt.name}")
+                                        )
+                                    }
+                                }
+
+                                // 2-column visual chart + UI preview grid
+                                Column(
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    filteredPresets.chunked(2).forEach { pair ->
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                                         ) {
-                                            Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bgHex)).border(1.dp, palette.border, CircleShape))
-                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bullHex)))
-                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.bearHex)))
-                                                Box(Modifier.size(11.dp).clip(CircleShape).background(Color(preset.accentHex)))
+                                            pair.forEach { preset ->
+                                                ThemePresetVisualCard(
+                                                    preset = preset,
+                                                    selected = prefs.themePresetId == preset.id,
+                                                    palette = palette,
+                                                    onClick = { onApplyThemePreset(preset) },
+                                                    modifier = Modifier.weight(1f)
+                                                )
                                             }
-                                            Spacer(Modifier.height(4.dp))
-                                            Text(title, style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textSecondary)
+                                            if (pair.size == 1) {
+                                                Spacer(Modifier.weight(1f))
+                                            }
                                         }
                                     }
                                 }
@@ -3299,5 +3382,344 @@ fun TerminalLogDialog(
             }
         }
     )
+}
+
+private enum class ThemePaletteFilter {
+    ALL,
+    LINUX_DEV,
+    MINIMAL,
+    DARK,
+    LIGHT
+}
+
+@Composable
+private fun ActivePaletteVisualPreview(
+    activeTitle: String,
+    prefs: AppPrefs,
+    palette: DegenPalette
+) {
+    val strings = LocalStrings.current
+    val modeLabel = if (palette.isDark) strings.darkModeBtn else strings.lightModeBtn
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("active_palette_preview_card")
+            .clip(RoundedCornerShape(12.dp))
+            .background(palette.bgVoid)
+            .border(1.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.surface)
+                .padding(horizontal = 10.dp, vertical = 7.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "${strings.themeActivePreviewLabel}: $activeTitle",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = "BTC/USDT · 15m · $modeLabel",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                    maxLines = 1
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(palette.accent)
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = "+2.48%",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.onAccent,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+        MiniChartPreviewCanvas(
+            bgColor = palette.bgVoid,
+            surfaceColor = palette.surface,
+            gridColor = palette.gridLine,
+            bullColor = palette.bull,
+            bearColor = palette.bear,
+            accentColor = palette.accent,
+            showTopUiStrip = false,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(68.dp)
+        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(palette.surface.copy(alpha = 0.85f))
+                .padding(horizontal = 10.dp, vertical = 6.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            listOf(
+                strings.paletteRoleBg to Color(prefs.chartBgColorHex),
+                "UI" to palette.surface,
+                strings.paletteRoleGrid to palette.gridLine,
+                strings.paletteRoleBull to palette.bull,
+                strings.paletteRoleBear to palette.bear,
+                strings.paletteRoleAccent to palette.accent
+            ).forEach { (roleLabel, col) ->
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(3.dp)
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(10.dp)
+                            .clip(CircleShape)
+                            .background(col)
+                            .border(1.dp, palette.border, CircleShape)
+                    )
+                    Text(
+                        text = roleLabel,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textSecondary,
+                        maxLines = 1
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun ThemePresetVisualCard(
+    preset: ThemePresetSpec,
+    selected: Boolean,
+    palette: DegenPalette,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val title = if (strings.language == AppLanguage.ES) preset.labelEs else preset.labelEn
+    val categoryTag = when (preset.category) {
+        ThemePresetCategory.LINUX_DEV -> "Linux/Dev"
+        ThemePresetCategory.MINIMAL -> "Minimal"
+        ThemePresetCategory.TRADING -> "Trading"
+    }
+    val modeShort = if (preset.isDark) {
+        if (strings.language == AppLanguage.ES) "Osc" else "Dark"
+    } else {
+        if (strings.language == AppLanguage.ES) "Cla" else "Light"
+    }
+    val cardPalette = remember(preset.id) {
+        DegenPalette.fromConfig(
+            isDarkMode = preset.isDark,
+            accentHex = preset.accentHex,
+            bgHex = preset.bgHex,
+            surfaceHex = preset.surfaceHex,
+            gridHex = preset.gridHex,
+            bullHex = preset.bullHex,
+            bearHex = preset.bearHex
+        )
+    }
+
+    Column(
+        modifier = modifier
+            .heightIn(min = 128.dp)
+            .testTag("theme_preset_${preset.id}")
+            .clip(RoundedCornerShape(12.dp))
+            .background(if (selected) palette.accentDim else palette.bgVoid)
+            .border(
+                width = if (selected) 2.dp else 1.dp,
+                color = if (selected) palette.accent else palette.border,
+                shape = RoundedCornerShape(12.dp)
+            )
+            .clickable(onClick = onClick)
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(74.dp)
+        ) {
+            MiniChartPreviewCanvas(
+                bgColor = cardPalette.bgVoid,
+                surfaceColor = cardPalette.surface,
+                gridColor = cardPalette.gridLine,
+                bullColor = cardPalette.bull,
+                bearColor = cardPalette.bear,
+                accentColor = cardPalette.accent,
+                showTopUiStrip = true,
+                modifier = Modifier.fillMaxSize()
+            )
+            if (selected) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .padding(5.dp)
+                        .size(18.dp)
+                        .clip(CircleShape)
+                        .background(palette.accent)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Check,
+                        contentDescription = null,
+                        tint = palette.onAccent,
+                        modifier = Modifier.size(12.dp)
+                    )
+                }
+            }
+        }
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 7.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.labelMedium,
+                color = if (selected) palette.accent else palette.textPrimary,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "$categoryTag · $modeShort",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textMuted,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(preset.bgHex)).border(0.75.dp, palette.border, CircleShape))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(preset.bullHex)))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(preset.bearHex)))
+                    Box(Modifier.size(8.dp).clip(CircleShape).background(Color(preset.accentHex)))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun MiniChartPreviewCanvas(
+    bgColor: Color,
+    surfaceColor: Color,
+    gridColor: Color,
+    bullColor: Color,
+    bearColor: Color,
+    accentColor: Color,
+    showTopUiStrip: Boolean,
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        drawRect(color = bgColor, topLeft = Offset.Zero, size = size)
+
+        val chartTop = if (showTopUiStrip) h * 0.24f else 0f
+        val chartH = (h - chartTop).coerceAtLeast(1f)
+
+        if (showTopUiStrip) {
+            drawRect(
+                color = surfaceColor,
+                topLeft = Offset.Zero,
+                size = Size(w, chartTop)
+            )
+            drawRoundRect(
+                color = accentColor,
+                topLeft = Offset(8f, chartTop * 0.30f),
+                size = Size((w * 0.16f).coerceAtLeast(14f), (chartTop * 0.40f).coerceAtLeast(4f)),
+                cornerRadius = CornerRadius(4f, 4f)
+            )
+            drawRoundRect(
+                color = gridColor.copy(alpha = 0.9f),
+                topLeft = Offset(14f + (w * 0.16f).coerceAtLeast(14f), chartTop * 0.35f),
+                size = Size((w * 0.26f).coerceAtLeast(18f), (chartTop * 0.30f).coerceAtLeast(3f)),
+                cornerRadius = CornerRadius(3f, 3f)
+            )
+        }
+
+        // Grid lines
+        for (i in 1..2) {
+            val y = chartTop + chartH * (i / 3f)
+            drawLine(gridColor, Offset(0f, y), Offset(w, y), strokeWidth = 1f)
+        }
+        for (i in 1..3) {
+            val x = w * (i / 4f)
+            drawLine(gridColor, Offset(x, chartTop), Offset(x, h), strokeWidth = 1f)
+        }
+
+        // Dashed price target / accent line + right pill
+        val priceLineY = chartTop + chartH * 0.36f
+        drawLine(
+            color = accentColor.copy(alpha = 0.72f),
+            start = Offset(0f, priceLineY),
+            end = Offset(w, priceLineY),
+            strokeWidth = 1.4f,
+            pathEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 4f), 0f)
+        )
+
+        // Realistic miniature candles + volume bars
+        val sampleBars = listOf(
+            Triple(0.68f, 0.54f, true),
+            Triple(0.55f, 0.62f, false),
+            Triple(0.61f, 0.44f, true),
+            Triple(0.45f, 0.35f, true),
+            Triple(0.38f, 0.49f, false),
+            Triple(0.48f, 0.28f, true),
+            Triple(0.30f, 0.19f, true)
+        )
+        val plotW = w * 0.86f
+        val step = plotW / (sampleBars.size + 1)
+        val bodyW = (step * 0.54f).coerceIn(4f, 11f)
+        sampleBars.forEachIndexed { idx, (openF, closeF, isBull) ->
+            val cx = step * (idx + 1)
+            val col = if (isBull) bullColor else bearColor
+            val topY = chartTop + minOf(openF, closeF) * chartH
+            val botY = chartTop + maxOf(openF, closeF) * chartH
+            // Volume bar
+            val volH = chartH * (0.10f + ((idx * 7) % 5) * 0.025f)
+            drawRect(
+                color = col.copy(alpha = 0.25f),
+                topLeft = Offset(cx - bodyW * 0.5f, h - volH),
+                size = Size(bodyW, volH)
+            )
+            // Wick
+            drawLine(
+                color = col,
+                start = Offset(cx, (topY - chartH * 0.10f).coerceAtLeast(chartTop + 2f)),
+                end = Offset(cx, (botY + chartH * 0.09f).coerceAtMost(h - 2f)),
+                strokeWidth = 1.6f
+            )
+            // Candle body
+            drawRect(
+                color = col,
+                topLeft = Offset(cx - bodyW * 0.5f, topY),
+                size = Size(bodyW, (botY - topY).coerceAtLeast(3f))
+            )
+        }
+
+        // Accent price tag pill on right edge
+        drawRoundRect(
+            color = accentColor,
+            topLeft = Offset(w - 18f, (priceLineY - 5f).coerceAtLeast(chartTop + 1f)),
+            size = Size(16f, 10f),
+            cornerRadius = CornerRadius(3f, 3f)
+        )
+    }
 }
 

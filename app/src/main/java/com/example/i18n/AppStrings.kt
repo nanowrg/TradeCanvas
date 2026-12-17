@@ -782,6 +782,14 @@ sealed interface AppStrings {
     val paletteSaturationLabel: String
     val paletteAutoTextBtn: String
     val paletteApplyBtn: String
+    val themeActivePreviewLabel: String
+    val themeFilterAll: String
+    val themeFilterDark: String
+    val themeFilterLight: String
+    val themeFilterLinuxDev: String
+    val themeFilterMinimal: String
+    val themeFilterTrading: String
+    val themeCustomLabel: String
     val iconPackTitle: String
     val iconPackSub: String
     val fontSelectorTitle: String
@@ -1560,6 +1568,14 @@ object SpanishStrings : AppStrings {
     override val paletteSaturationLabel = "Saturación"
     override val paletteAutoTextBtn = "Texto Auto"
     override val paletteApplyBtn = "Aplicar Paleta"
+    override val themeActivePreviewLabel = "Vista previa activa"
+    override val themeFilterAll = "Todas"
+    override val themeFilterDark = "Oscuros"
+    override val themeFilterLight = "Claros"
+    override val themeFilterLinuxDev = "Linux / Dev"
+    override val themeFilterMinimal = "Minimal"
+    override val themeFilterTrading = "Trading"
+    override val themeCustomLabel = "Personalizada"
     override val iconPackTitle = "Paquete de Íconos"
     override val iconPackSub = "Cambia la iconografía de toda la app en tiempo real"
     override val fontSelectorTitle = "Tipografía (Google Fonts)"
@@ -2333,6 +2349,14 @@ object EnglishStrings : AppStrings {
     override val paletteSaturationLabel = "Saturation"
     override val paletteAutoTextBtn = "Auto Text"
     override val paletteApplyBtn = "Apply Palette"
+    override val themeActivePreviewLabel = "Active preview"
+    override val themeFilterAll = "All"
+    override val themeFilterDark = "Dark"
+    override val themeFilterLight = "Light"
+    override val themeFilterLinuxDev = "Linux & Dev"
+    override val themeFilterMinimal = "Minimal"
+    override val themeFilterTrading = "Trading"
+    override val themeCustomLabel = "Custom"
     override val iconPackTitle = "Icon Pack"
     override val iconPackSub = "Switch app-wide iconography in real time"
     override val fontSelectorTitle = "Typography (Google Fonts)"
