@@ -859,6 +859,13 @@ sealed interface AppStrings {
     val cloudSyncErrPermission: String
     val cloudSyncErrNetwork: String
     val cloudSyncErrGeneric: String
+    // Compact TradingView-style Drawing Quick-Edit Bar
+    val drawMoreOptionsDesc: String
+    val drawColorAndStyleTitle: String
+    val drawNudgeGroupLabel: String
+    val drawLineStyleLabel: String
+    val drawStrokeWidthLabel: String
+    val drawDeselectDesc: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1659,6 +1666,12 @@ object SpanishStrings : AppStrings {
     override val cloudSyncErrPermission = "Sin permiso en la nube; vuelve a iniciar sesión con Google"
     override val cloudSyncErrNetwork = "Sin conexión al servidor en la nube; tus cambios locales siguen guardados"
     override val cloudSyncErrGeneric = "Error de sincronización"
+    override val drawMoreOptionsDesc = "Más opciones"
+    override val drawColorAndStyleTitle = "Color y estilo"
+    override val drawNudgeGroupLabel = "Ajuste fino"
+    override val drawLineStyleLabel = "Línea"
+    override val drawStrokeWidthLabel = "Grosor"
+    override val drawDeselectDesc = "Deseleccionar"
 }
 
 object EnglishStrings : AppStrings {
@@ -2459,6 +2472,12 @@ object EnglishStrings : AppStrings {
     override val cloudSyncErrPermission = "Cloud permission denied; please sign in again with Google"
     override val cloudSyncErrNetwork = "Cloud network unavailable; local changes are preserved"
     override val cloudSyncErrGeneric = "Sync error"
+    override val drawMoreOptionsDesc = "More options"
+    override val drawColorAndStyleTitle = "Color & Style"
+    override val drawNudgeGroupLabel = "Nudge"
+    override val drawLineStyleLabel = "Line"
+    override val drawStrokeWidthLabel = "Width"
+    override val drawDeselectDesc = "Deselect"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

@@ -2550,15 +2550,21 @@ class MainActivityAuditTest {
         assertEquals("cat_rsi", settingsOpenedId)
         assertFalse(showObjectTree)
 
-        // Verify QuickEditBar hide + dynamic line alert on TREND_LINE
+        // Verify QuickEditBar compact bar hides overflow actions until 3-dots menu is tapped
+        composeRule.onNodeWithTag("quick_edit_more_menu").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_edit_more_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_edit_hide_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("quick_edit_trend_alert_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(quickHiddenToggled)
         assertTrue(drawingAlertCreated)
 
-        // Switch selection to LONG_POSITION and verify TP / SL quick alert pills
+        // Switch selection to LONG_POSITION (menu resets closed) and verify TP / SL quick alert pills inside 3-dots menu
         selectedDrawing = longPosDrawing
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_edit_more_menu").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_edit_more_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_edit_tp_alert_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("quick_edit_sl_alert_button").performScrollTo().performClick()
@@ -2671,16 +2677,20 @@ class MainActivityAuditTest {
         assertEquals(25_000.0, savedAccountSize, 0.01)
         assertEquals(2.0, savedRiskPercent, 0.01)
 
-        // 2. Verify QuickEditBar Risk % + Qty metric summary + TF Scope pill on LONG_POSITION
+        // 2. Verify QuickEditBar Risk % + Qty metric summary + TF Scope pill via 3-dots menu on LONG_POSITION
         composeRule.onNodeWithTag("quick_edit_metric_summary").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_more_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_edit_risk_pct_button").performScrollTo().performClick()
         composeRule.onNodeWithTag("quick_edit_tf_scope_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(riskCycled)
         assertTrue(tfScopeToggled)
 
-        // 3. Switch to TREND_LINE and verify 1-tap Extend -> toggle
+        // 3. Switch to TREND_LINE and verify 1-tap Extend -> toggle inside 3-dots menu
         selectedDrawing = trendDrawing
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_edit_more_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_edit_extend_right_button").performScrollTo().performClick()
         composeRule.waitForIdle()

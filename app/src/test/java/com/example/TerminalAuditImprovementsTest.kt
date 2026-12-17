@@ -840,8 +840,13 @@ class TerminalAuditImprovementsTest {
         }
         composeRule.waitForIdle()
 
-        // Default shows full Long summary and Coords button
+        // Default shows compact row with Coords button and hides secondary popovers
+        composeRule.onNodeWithTag("quick_edit_compact_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_color_panel").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_edit_more_menu").assertDoesNotExist()
         composeRule.onNodeWithTag("quick_edit_coords_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_more_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_edit_pos_ratio_only").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(DrawingStyleConfig.fromJson(longEntity.styleConfigJson).isPositionRatioOnly)
@@ -1054,7 +1059,11 @@ class TerminalAuditImprovementsTest {
         }
         composeRule.waitForIdle()
 
-        // 1-tap Classic preset applies green/red/blue regardless of Monochrome theme
+        // Open Color & Style popover -> 1-tap Classic preset applies green/red/blue regardless of Monochrome theme
+        composeRule.onNodeWithTag("quick_edit_color_panel").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_edit_color_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_edit_color_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_edit_pos_color_preset_classic").performScrollTo().performClick()
         composeRule.waitForIdle()
         var cfg = DrawingStyleConfig.fromJson(shortEntity.styleConfigJson)
@@ -1247,6 +1256,109 @@ class TerminalAuditImprovementsTest {
         assertEquals("DRACULA", prefs.themePresetId)
         assertEquals(0xFF282A36L, prefs.chartBgColorHex)
         assertEquals(0xFFBD93F9L, prefs.accentColorHex)
+    }
+
+    @Test
+    fun compactQuickEditBarHidesSecondaryMenusUntilMoreOrColorTappedForAllDrawings() {
+        val trend = ChartDrawingEntity(
+            id = "compact_trend_1",
+            exchange = "BINANCE",
+            symbol = "BTCUSDT",
+            toolType = DrawingToolType.TREND_LINE.name,
+            timeMs1 = 1_700_000_000_000L,
+            price1 = 60_000.0,
+            timeMs2 = 1_700_003_600_000L,
+            price2 = 61_500.0,
+            colorHex = 0xFF00E676L,
+            strokeWidth = 2f,
+            lineStyle = "SOLID",
+            labelText = "",
+            paneId = "main",
+            createdAtMs = 1L
+        )
+        val fib = trend.copy(
+            id = "compact_fib_1",
+            toolType = DrawingToolType.FIB_RETRACEMENT.name
+        )
+        var current by mutableStateOf(trend)
+        var styleCycled = 0
+        var strokeCycled = 0
+        var duplicated = false
+        var nudgedDelta: Pair<Int, Int>? = null
+        var primaryHeightPx = 0
+
+        composeRule.activity.runOnUiThread {
+            composeRule.activity.setContentView(
+                androidx.compose.ui.platform.ComposeView(composeRule.activity).apply {
+                    setContent {
+                        DegenViewTheme {
+                            CompositionLocalProvider(LocalStrings provides stringsFor(AppLanguage.ES)) {
+                                Box(modifier = Modifier.fillMaxSize()) {
+                                    DrawingQuickEditBar(
+                                        drawing = current,
+                                        minTick = 0.5,
+                                        onChangeColor = { current = current.copy(colorHex = it) },
+                                        onCycleLineStyle = { styleCycled++ },
+                                        onCycleStrokeWidth = { strokeCycled++ },
+                                        onEditLabel = {},
+                                        onEditCoords = {},
+                                        onToggleLock = {},
+                                        onDuplicate = { duplicated = true },
+                                        onDelete = {},
+                                        onDismissSelection = {},
+                                        onNudge = { dB, dT -> nudgedDelta = dB to dT },
+                                        onPrimaryBarHeightChanged = { primaryHeightPx = it }
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+        }
+        composeRule.waitForIdle()
+
+        // Slim compact single row is shown; popovers start closed
+        composeRule.onNodeWithTag("quick_edit_compact_row").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_color_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_more_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_color_panel").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_edit_more_menu").assertDoesNotExist()
+        assertTrue("Primary compact bar height should be reported", primaryHeightPx > 0)
+        val compactOnlyHeight = primaryHeightPx
+
+        // Tapping Color opens Color & Style popover without inflating primary bar height
+        composeRule.onNodeWithTag("quick_edit_color_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_edit_color_panel").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_more_menu").assertDoesNotExist()
+        assertEquals(compactOnlyHeight, primaryHeightPx)
+        composeRule.onNodeWithTag("quick_edit_style_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("quick_edit_stroke_button").performScrollTo().performClick()
+        assertEquals(1, styleCycled)
+        assertEquals(1, strokeCycled)
+
+        // Tapping 3-dots opens More menu and closes Color popover
+        composeRule.onNodeWithTag("quick_edit_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_edit_more_menu").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_color_panel").assertDoesNotExist()
+        assertEquals(compactOnlyHeight, primaryHeightPx)
+
+        composeRule.onNodeWithTag("quick_edit_duplicate_button").performScrollTo().performClick()
+        composeRule.onNodeWithTag("nudge_1_0").performScrollTo().performClick()
+        assertTrue(duplicated)
+        assertEquals(1 to 0, nudgedDelta)
+
+        // Switching to another drawing type (FIB_RETRACEMENT) closes popovers cleanly
+        composeRule.activity.runOnUiThread { current = fib }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_edit_more_menu").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_edit_color_panel").assertDoesNotExist()
+        composeRule.onNodeWithTag("quick_edit_more_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_edit_more_menu").assertIsDisplayed()
+        composeRule.onNodeWithTag("quick_edit_hide_button").performScrollTo().assertIsDisplayed()
     }
 }
 

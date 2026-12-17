@@ -1649,6 +1649,7 @@ private fun ChartViewportSection(
                 onOpenTemplates = onOpenDrawingTemplates,
                 onUpdateStyleConfig = { vm.applyStyleConfigToSelectedDrawing(it) },
                 onSaveDefaultPosColors = { p, l, e -> vm.setDefaultPositionColors(p, l, e) },
+                onPrimaryBarHeightChanged = { quickEditBarHeightPx = it },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(
@@ -1656,7 +1657,6 @@ private fun ChartViewportSection(
                         end = 72.dp,
                         bottom = quickEditBottomDp
                     )
-                    .onSizeChanged { quickEditBarHeightPx = it.height }
             )
         }
 
