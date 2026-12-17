@@ -175,6 +175,23 @@ jobs:
               }
           }
           EOF
+      - name: Ensure Firebase google-services.json
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+          GOOGLE_SERVICES_JSON_BASE64: ${{ secrets.GOOGLE_SERVICES_JSON_BASE64 }}
+        run: |
+          set -euo pipefail
+          if [ ! -f app/google-services.json ]; then
+            if [ -n "${GOOGLE_SERVICES_JSON:-}" ]; then
+              printf '%s\n' "$GOOGLE_SERVICES_JSON" > app/google-services.json
+            elif [ -n "${GOOGLE_SERVICES_JSON_BASE64:-}" ]; then
+              echo "$GOOGLE_SERVICES_JSON_BASE64" | base64 -d > app/google-services.json
+            else
+              echo "ERROR: Missing app/google-services.json (required to generate default_web_client_id)." >&2
+              echo "Add GitHub secret GOOGLE_SERVICES_JSON (recommended) or commit app/google-services.json." >&2
+              exit 1
+            fi
+          fi
       - name: Build release APK
         run: gradle assembleRelease --init-script /tmp/fix-signing.init.gradle.kts --no-daemon
       - name: Verify and stage release APK
