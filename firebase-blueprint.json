@@ -1,0 +1,160 @@
+{
+  "firestore": {
+    "databaseId": "ai-studio-android-degenvie-8539d1c6-6420-4f1e-9e3f-e8236f48881b",
+    "collections": {
+      "users": {
+        "path": "users/{userId}",
+        "description": "Authenticated user root document for cross-device terminal sync metadata.",
+        "fields": {
+          "userId": "string",
+          "email": "string",
+          "displayName": "string",
+          "lastSyncAtMs": "integer",
+          "createdAt": "timestamp",
+          "updatedAt": "timestamp"
+        }
+      },
+      "sync_docs": {
+        "path": "users/{userId}/sync_docs/{docId}",
+        "description": "Synced user preferences and terminal appearance/layout settings (preferences doc).",
+        "fields": {
+          "userId": "string",
+          "language": "string",
+          "themePresetId": "string",
+          "isDarkMode": "boolean",
+          "updatedAtMs": "integer",
+          "updatedAt": "timestamp"
+        }
+      },
+      "watchlist_items": {
+        "path": "users/{userId}/watchlist_items/{itemId}",
+        "description": "Synced user watchlist symbols and favorites.",
+        "fields": {
+          "userId": "string",
+          "exchange": "string",
+          "symbol": "string",
+          "displayName": "string",
+          "description": "string",
+          "assetClass": "string",
+          "timezone": "string",
+          "minTick": "number",
+          "isFavorite": "boolean",
+          "sortOrder": "integer",
+          "deleted": "boolean",
+          "updatedAtMs": "integer",
+          "updatedAt": "timestamp"
+        }
+      },
+      "watchlist_groups": {
+        "path": "users/{userId}/watchlist_groups/{groupId}",
+        "description": "Synced custom watchlist groups with ordered symbol references.",
+        "fields": {
+          "userId": "string",
+          "name": "string",
+          "colorHex": "integer",
+          "sortOrder": "integer",
+          "items": "array<map>",
+          "deleted": "boolean",
+          "createdAtMs": "integer",
+          "updatedAtMs": "integer",
+          "updatedAt": "timestamp"
+        }
+      },
+      "drawings": {
+        "path": "users/{userId}/drawings/{drawingId}",
+        "description": "Synced chart technical drawings and position setups per market.",
+        "fields": {
+          "userId": "string",
+          "exchange": "string",
+          "symbol": "string",
+          "toolType": "string",
+          "timeMs1": "integer",
+          "price1": "number",
+          "timeMs2": "integer",
+          "price2": "number",
+          "timeMs3": "integer",
+          "price3": "number",
+          "colorHex": "integer",
+          "strokeWidth": "number",
+          "lineStyle": "string",
+          "labelText": "string",
+          "isLocked": "boolean",
+          "paneId": "string",
+          "zOrder": "integer",
+          "points": "array<map>",
+          "styleConfig": "map",
+          "timeframeVisibility": "array<string>",
+          "deleted": "boolean",
+          "createdAtMs": "integer",
+          "updatedAtMs": "integer",
+          "updatedAt": "timestamp"
+        }
+      },
+      "pine_scripts": {
+        "path": "users/{userId}/pine_scripts/{scriptId}",
+        "description": "Synced custom Pine scripts and indicator override parameters.",
+        "fields": {
+          "userId": "string",
+          "title": "string",
+          "sourceCode": "string",
+          "isBuiltIn": "boolean",
+          "isActive": "boolean",
+          "inputOverrides": "map",
+          "deleted": "boolean",
+          "updatedAtMs": "integer",
+          "updatedAt": "timestamp"
+        }
+      },
+      "alert_rules": {
+        "path": "users/{userId}/alert_rules/{ruleId}",
+        "description": "Synced price and indicator alert rules.",
+        "fields": {
+          "userId": "string",
+          "exchange": "string",
+          "symbol": "string",
+          "conditionType": "string",
+          "thresholdPrice": "number?",
+          "signalName": "string?",
+          "enabled": "boolean",
+          "deleted": "boolean",
+          "createdAtMs": "integer",
+          "updatedAtMs": "integer",
+          "updatedAt": "timestamp"
+        }
+      },
+      "custom_providers": {
+        "path": "users/{userId}/custom_providers/{providerId}",
+        "description": "Synced custom REST market feed definitions (no private API keys stored).",
+        "fields": {
+          "userId": "string",
+          "name": "string",
+          "shortName": "string",
+          "defaultAssetClass": "string",
+          "baseUrl": "string",
+          "candlesPath": "string",
+          "authMode": "string",
+          "authParamName": "string",
+          "tf1m": "string",
+          "tf5m": "string",
+          "tf15m": "string",
+          "tf1h": "string",
+          "tf4h": "string",
+          "tf1d": "string",
+          "dataArrayPath": "string",
+          "timestampField": "string",
+          "openField": "string",
+          "highField": "string",
+          "lowField": "string",
+          "closeField": "string",
+          "volumeField": "string",
+          "timestampUnit": "string",
+          "wsUrl": "string",
+          "deleted": "boolean",
+          "createdAtMs": "integer",
+          "updatedAtMs": "integer",
+          "updatedAt": "timestamp"
+        }
+      }
+    }
+  }
+}

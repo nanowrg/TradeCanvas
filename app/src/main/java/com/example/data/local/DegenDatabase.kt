@@ -142,6 +142,9 @@ abstract class DegenDatabase : RoomDatabase() {
 
         suspend fun seedDefaults(db: DegenDatabase, context: Context? = null) {
             db.watchlistDao().deleteByExchanges(listOf("BITGET_SPOT", "BINANCE_FUTURES"))
+            db.watchlistDao().deleteSymbol("SIMPLEFX", "SPX500")
+            db.watchlistDao().deleteSymbol("SIMPLEFX", "NDX100")
+            db.watchlistDao().deleteSymbol("SIMPLEFX", "GER40")
             val defaultWatchlist = listOf(
                 // Bitget Futures (USDT-M only)
                 WatchlistEntity(ExchangeId.BITGET_FUTURES.id, "BTCUSDT", "BTC/USDT", "Bitcoin USDT Perpetual", AssetClass.CRYPTO.name, "UTC", 0.1, true, 1),
@@ -190,9 +193,11 @@ abstract class DegenDatabase : RoomDatabase() {
                 WatchlistEntity("SIMPLEFX", "BTCUSD", "BTCUSD", "SimpleFX Bitcoin / USD", AssetClass.CRYPTO.name, "UTC", 0.1, false, 66),
                 WatchlistEntity("SIMPLEFX", "ETHUSD", "ETHUSD", "SimpleFX Ethereum / USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 67),
                 WatchlistEntity("SIMPLEFX", "XAUUSD", "XAUUSD", "SimpleFX Gold Spot", AssetClass.GOLD.name, "UTC", 0.01, false, 68),
-                WatchlistEntity("SIMPLEFX", "SPX500", "SPX500", "SimpleFX S&P 500 Index", AssetClass.INDEX.name, "America/New_York", 0.25, false, 69),
-                WatchlistEntity("SIMPLEFX", "NDX100", "NDX100", "SimpleFX Nasdaq 100 Index", AssetClass.INDEX.name, "America/New_York", 0.25, false, 70),
-                WatchlistEntity("SIMPLEFX", "GER40", "DAX40", "SimpleFX Germany DAX 40", AssetClass.INDEX.name, "Europe/Berlin", 0.5, false, 71),
+                WatchlistEntity("SIMPLEFX", "US500", "US500", "SimpleFX S&P 500 Index", AssetClass.INDEX.name, "America/New_York", 0.25, false, 69),
+                WatchlistEntity("SIMPLEFX", "US100", "US100", "SimpleFX Nasdaq 100 Index", AssetClass.INDEX.name, "America/New_York", 0.25, false, 70),
+                WatchlistEntity("SIMPLEFX", "DE40", "DE40", "SimpleFX Germany DAX 40", AssetClass.INDEX.name, "Europe/Berlin", 0.5, false, 71),
+                WatchlistEntity("SIMPLEFX", "US30", "US30", "SimpleFX Dow Jones 30 Index", AssetClass.INDEX.name, "America/New_York", 1.0, false, 71),
+                WatchlistEntity("SIMPLEFX", "EURUSD", "EUR/USD", "SimpleFX Euro / US Dollar", AssetClass.FOREX.name, "UTC", 0.00001, false, 71),
                 // Kraken, KuCoin, MEXC, Gate.io, BingX (Free Public Crypto APIs + Optional Private Keys)
                 WatchlistEntity("KRAKEN", "XBTUSD", "BTC/USD", "Kraken Bitcoin / USD", AssetClass.CRYPTO.name, "UTC", 0.1, false, 72),
                 WatchlistEntity("KRAKEN", "ETHUSD", "ETH/USD", "Kraken Ethereum / USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 73),

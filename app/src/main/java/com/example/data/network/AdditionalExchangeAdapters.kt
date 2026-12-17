@@ -31,6 +31,17 @@ class SimpleFxAdapter(
     override val exchangeId: ExchangeId = ExchangeId.INDICES
     override val providerId: String = "SIMPLEFX"
 
+    private val resolvedSymbols = java.util.concurrent.ConcurrentHashMap<String, String>()
+
+    @Volatile
+    private var cachedToken: String? = null
+
+    @Volatile
+    private var cachedTokenCredsKey: String = ""
+
+    @Volatile
+    private var cachedTokenAtMs: Long = 0L
+
     private fun cPeriodSeconds(tf: Timeframe): Long = when (tf) {
         Timeframe.M1 -> 60L
         Timeframe.M5 -> 300L
@@ -40,12 +51,17 @@ class SimpleFxAdapter(
         Timeframe.D1 -> 86400L
     }
 
-    private fun fetchBearerTokenOrNull(): String? {
+    private fun fetchBearerTokenOrNull(forceRefresh: Boolean = false): String? {
         val creds = credsProvider()
         val clientId = creds["clientId"].orEmpty().trim()
         val clientSecret = creds["clientSecret"].orEmpty().trim()
         if (clientId.isBlank() || clientSecret.isBlank()) return null
-        return runCatching {
+        val key = "$clientId|$clientSecret"
+        val now = System.currentTimeMillis()
+        if (!forceRefresh && cachedToken != null && cachedTokenCredsKey == key && (now - cachedTokenAtMs) < TOKEN_TTL_MS) {
+            return cachedToken
+        }
+        val token = runCatching {
             val bodyJson = JSONObject()
                 .put("clientId", clientId)
                 .put("clientSecret", clientSecret)
@@ -58,10 +74,60 @@ class SimpleFxAdapter(
             NetworkClient.httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) return@use null
                 val root = JSONObject(resp.body?.string().orEmpty())
-                root.optJSONObject("data")?.optString("token")
+                root.optJSONObject("data")?.optString("token")?.takeIf { it.isNotBlank() }
                     ?: root.optString("token").takeIf { it.isNotBlank() }
             }
         }.getOrNull()
+        if (token != null) {
+            cachedToken = token
+            cachedTokenCredsKey = key
+            cachedTokenAtMs = now
+        }
+        return token
+    }
+
+    private class InvalidSymbolHttpException(val code: Int, message: String) : IllegalStateException(message)
+
+    private fun fetchCandlesWindow(
+        canonicalSymbol: String,
+        timeframe: Timeframe,
+        periodSec: Long,
+        timeFromSec: Long,
+        timeToSec: Long
+    ): List<Candle> {
+        val encodedSym = URLEncoder.encode(canonicalSymbol, "UTF-8")
+        val url = "https://candles-core.simplefx.com/api/v3/candles" +
+            "?symbol=$encodedSym&cPeriod=$periodSec&timeFrom=$timeFromSec&timeTo=$timeToSec"
+
+        fun executeOnce(token: String?): Pair<Int, String> {
+            val reqBuilder = Request.Builder()
+                .url(url)
+                .header("Accept", "application/json")
+                .get()
+            if (!token.isNullOrBlank()) {
+                reqBuilder.header("Authorization", "Bearer $token")
+            }
+            return NetworkClient.httpClient.newCall(reqBuilder.build()).execute().use { resp ->
+                resp.code to resp.body?.string().orEmpty()
+            }
+        }
+
+        val initialToken = fetchBearerTokenOrNull()
+        var (code, rawText) = executeOnce(initialToken)
+        if ((code == 401 || code == 403) && initialToken != null) {
+            // Public SimpleFX candles work without Bearer auth; fall back if saved credentials expired or are demo-only.
+            cachedToken = null
+            val retry = executeOnce(null)
+            code = retry.first
+            rawText = retry.second
+        }
+        if (code == 400 || code == 404 || code == 422) {
+            throw InvalidSymbolHttpException(code, "SimpleFX HTTP $code ($canonicalSymbol)")
+        }
+        if (code !in 200..299) {
+            throw IllegalStateException("SimpleFX HTTP $code")
+        }
+        return parseCandlesResponseJson(rawText, timeframe)
     }
 
     override suspend fun fetchCandlesPage(
@@ -70,72 +136,48 @@ class SimpleFxAdapter(
         limit: Int,
         endTimeMs: Long?
     ): List<Candle> = withContext(Dispatchers.IO) {
-        val cleanSymbol = symbol.uppercase().trim()
+        val cleanInput = symbol.uppercase().trim()
+        val cached = resolvedSymbols[cleanInput]
+        val candidates = if (cached != null) listOf(cached) else candidateSymbols(cleanInput)
         val periodSec = cPeriodSeconds(timeframe)
-        val timeToSec = (endTimeMs ?: System.currentTimeMillis()) / 1000L
-        val barsWanted = limit.coerceIn(20, 2000).toLong()
-        val timeFromSec = timeToSec - (periodSec * barsWanted)
-        val encodedSym = URLEncoder.encode(cleanSymbol, "UTF-8")
-        val url = "https://candles-core.simplefx.com/api/v3/candles" +
-            "?symbol=$encodedSym&cPeriod=$periodSec&timeFrom=$timeFromSec&timeTo=$timeToSec"
+        val effectiveEndSec = (endTimeMs ?: System.currentTimeMillis()) / 1000L
+        val totalBars = limit.coerceIn(20, 2000)
 
-        val reqBuilder = Request.Builder()
-            .url(url)
-            .header("Accept", "application/json")
-            .get()
-        fetchBearerTokenOrNull()?.let { token ->
-            reqBuilder.header("Authorization", "Bearer $token")
-        }
-
-        NetworkClient.httpClient.newCall(reqBuilder.build()).execute().use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("SimpleFX HTTP ${resp.code}")
-            val rawText = resp.body?.string().orEmpty().trim()
-            if (rawText.isBlank()) return@withContext emptyList()
-            val arr = if (rawText.startsWith("[")) {
-                JSONArray(rawText)
-            } else {
-                val root = JSONObject(rawText)
-                root.optJSONArray("data") ?: root.optJSONArray("candles") ?: return@withContext emptyList()
-            }
-            val nowMs = System.currentTimeMillis()
-            val out = ArrayList<Candle>(arr.length())
-            for (i in 0 until arr.length()) {
-                val obj = arr.optJSONObject(i)
-                if (obj != null) {
-                    val rawTs = obj.optLong("time", obj.optLong("t", 0L))
-                    if (rawTs <= 0L) continue
-                    val tsMs = if (rawTs in 1L..9_999_999_999L) rawTs * 1000L else rawTs
-                    val o = obj.optDouble("open", obj.optDouble("o", Double.NaN))
-                    val h = obj.optDouble("high", obj.optDouble("h", Double.NaN))
-                    val l = obj.optDouble("low", obj.optDouble("l", Double.NaN))
-                    val c = obj.optDouble("close", obj.optDouble("c", Double.NaN))
-                    val v = obj.optDouble("volume", obj.optDouble("v", 0.0)).let { if (it.isNaN()) 0.0 else it }
-                    if (!o.isNaN() && !h.isNaN() && !l.isNaN() && !c.isNaN()) {
-                        out.add(Candle(tsMs, o, h, l, c, v, isConfirmed = tsMs + timeframe.ms <= nowMs))
+        var lastError: Throwable? = null
+        for (cand in candidates) {
+            try {
+                val merged = java.util.TreeMap<Long, Candle>()
+                var remaining = totalBars
+                var sliceEndSec = effectiveEndSec
+                var sliceIdx = 0
+                while (remaining > 0 && sliceIdx < 4) {
+                    val sliceBars = remaining.coerceAtMost(MAX_BARS_PER_REQUEST)
+                    val sliceFromSec = (sliceEndSec - (periodSec * sliceBars)).coerceAtLeast(0L)
+                    val slice = fetchCandlesWindow(cand, timeframe, periodSec, sliceFromSec, sliceEndSec)
+                    for (bar in slice) {
+                        merged[bar.openTimeMs] = bar
                     }
-                } else {
-                    val row = arr.optJSONArray(i) ?: continue
-                    if (row.length() < 5) continue
-                    val rawTs = row.optLong(0, 0L)
-                    if (rawTs <= 0L) continue
-                    val tsMs = if (rawTs in 1L..9_999_999_999L) rawTs * 1000L else rawTs
-                    val o = row.optDouble(1, Double.NaN)
-                    val h = row.optDouble(2, Double.NaN)
-                    val l = row.optDouble(3, Double.NaN)
-                    val c = row.optDouble(4, Double.NaN)
-                    val v = if (row.length() > 5) row.optDouble(5, 0.0) else 0.0
-                    if (!o.isNaN() && !h.isNaN() && !l.isNaN() && !c.isNaN()) {
-                        out.add(Candle(tsMs, o, h, l, c, v, isConfirmed = tsMs + timeframe.ms <= nowMs))
-                    }
+                    remaining -= sliceBars
+                    if (remaining <= 0) break
+                    val oldestSec = slice.firstOrNull()?.openTimeMs?.div(1000L)
+                    val nextEndSec = if (oldestSec != null && oldestSec > 0L) oldestSec - 1L else sliceFromSec - 1L
+                    if (nextEndSec <= 0L || nextEndSec >= sliceEndSec) break
+                    sliceEndSec = nextEndSec
+                    sliceIdx++
                 }
+                resolvedSymbols[cleanInput] = cand
+                return@withContext merged.values.toList()
+            } catch (e: InvalidSymbolHttpException) {
+                lastError = e
             }
-            out.sortBy { it.openTimeMs }
-            out
         }
+        if (lastError != null) throw lastError
+        emptyList()
     }
 
     override fun streamLiveCandle(symbol: String, timeframe: Timeframe): Flow<Candle> = callbackFlow {
-        val cleanSymbol = symbol.uppercase().trim()
+        val cleanInput = symbol.uppercase().trim()
+        val canonicalSymbol = resolvedSymbols[cleanInput] ?: candidateSymbols(cleanInput).first()
         val req = Request.Builder().url("wss://web-quotes-core.simplefx.com/websocket/quotes").build()
         var currentBucketStart = -1L
         var barOpen = Double.NaN
@@ -147,7 +189,7 @@ class SimpleFxAdapter(
                 val sub = JSONObject()
                     .put("p", "/subscribe/addList")
                     .put("i", 1)
-                    .put("d", JSONArray().put(cleanSymbol))
+                    .put("d", JSONArray().put(canonicalSymbol))
                 webSocket.send(sub.toString())
             }
 
@@ -160,11 +202,14 @@ class SimpleFxAdapter(
                         for (i in 0 until arr.length()) {
                             val item = arr.optJSONObject(i) ?: continue
                             val s = item.optString("s")
-                            if (!s.equals(cleanSymbol, ignoreCase = true)) continue
-                            val bid = item.optDouble("b", item.optDouble("a", Double.NaN))
-                            if (bid.isNaN()) continue
-                            val rawT = item.optLong("t", System.currentTimeMillis() / 1000L)
-                            val tsMs = if (rawT in 1L..9_999_999_999L) rawT * 1000L else rawT
+                            if (!s.equals(canonicalSymbol, ignoreCase = true) && !s.equals(cleanInput, ignoreCase = true)) {
+                                continue
+                            }
+                            val bid = optFiniteDouble(item, "b", "a")
+                                ?: optFiniteDouble(item, "bid", "ask")
+                                ?: optFiniteDouble(item, "p", "c")
+                                ?: continue
+                            val tsMs = optEpochMs(item, "t", "time") ?: System.currentTimeMillis()
                             val bucket = (tsMs / timeframe.ms) * timeframe.ms
                             if (bucket != currentBucketStart) {
                                 currentBucketStart = bucket
@@ -200,6 +245,192 @@ class SimpleFxAdapter(
             }
         })
         awaitClose { ws.close(1000, "closed") }
+    }
+
+    companion object {
+        private const val MAX_BARS_PER_REQUEST = 500
+        private const val TOKEN_TTL_MS = 10 * 60 * 1000L
+
+        private val SYMBOL_ALIASES: Map<String, String> = mapOf(
+            "SPX500" to "US500",
+            "SPX" to "US500",
+            "SP500" to "US500",
+            "^GSPC" to "US500",
+            "US500USD" to "US500",
+            "NDX100" to "US100",
+            "NAS100" to "US100",
+            "NDX" to "US100",
+            "^NDX" to "US100",
+            "US100USD" to "US100",
+            "GER40" to "DE40",
+            "DAX40" to "DE40",
+            "DAX" to "DE40",
+            "GER30" to "DE40",
+            "^GDAXI" to "DE40",
+            "^DJI" to "US30",
+            "DJI" to "US30",
+            "WS30" to "US30",
+            "DOW30" to "US30",
+            "FTSE100" to "UK100",
+            "^FTSE" to "UK100",
+            "RUT" to "US2000",
+            "^RUT" to "US2000",
+            "RUSSELL2000" to "US2000",
+            "XAU/USD" to "XAUUSD",
+            "GC=F" to "XAUUSD",
+            "GOLD" to "XAUUSD",
+            "XAUUSD=X" to "XAUUSD",
+            "XAG/USD" to "XAGUSD",
+            "SILVER" to "XAGUSD",
+            "BTC/USD" to "BTCUSD",
+            "BTC-USD" to "BTCUSD",
+            "BTCUSDT" to "BTCUSD",
+            "ETH/USD" to "ETHUSD",
+            "ETH-USD" to "ETHUSD",
+            "ETHUSDT" to "ETHUSD",
+            "SOL/USD" to "SOLUSD",
+            "SOL-USD" to "SOLUSD",
+            "SOLUSDT" to "SOLUSD",
+            "EUR/USD" to "EURUSD",
+            "EURUSD=X" to "EURUSD",
+            "GBP/USD" to "GBPUSD",
+            "GBPUSD=X" to "GBPUSD",
+            "USD/JPY" to "USDJPY",
+            "USDJPY=X" to "USDJPY",
+            "AUD/USD" to "AUDUSD",
+            "AUDUSD=X" to "AUDUSD",
+            "USD/CAD" to "USDCAD",
+            "USDCAD=X" to "USDCAD",
+            "USD/CHF" to "USDCHF",
+            "USDCHF=X" to "USDCHF"
+        )
+
+        fun resolveCanonicalSymbol(rawSymbol: String): String =
+            candidateSymbols(rawSymbol).firstOrNull().orEmpty()
+
+        fun candidateSymbols(rawSymbol: String): List<String> {
+            val clean = rawSymbol.uppercase().trim()
+            if (clean.isBlank()) return emptyList()
+            val out = LinkedHashSet<String>(4)
+            SYMBOL_ALIASES[clean]?.let { out.add(it) }
+            val compact = clean.replace("/", "").replace("-", "").removeSuffix("=X")
+            SYMBOL_ALIASES[compact]?.let { out.add(it) }
+            if (compact.isNotBlank()) out.add(compact)
+            out.add(clean)
+            if (compact.endsWith("USDT") && compact.length > 4) {
+                out.add(compact.removeSuffix("T"))
+            }
+            return out.toList()
+        }
+
+        private fun optFiniteDouble(obj: JSONObject, key1: String, key2: String? = null): Double? {
+            val keys = if (key2 != null) listOf(key1, key2) else listOf(key1)
+            for (k in keys) {
+                if (!obj.has(k) || obj.isNull(k)) continue
+                val strVal = obj.optString(k, "").trim()
+                if (strVal.isNotEmpty()) {
+                    val parsed = strVal.toDoubleOrNull()
+                    if (parsed != null && parsed.isFinite()) return parsed
+                }
+                val numVal = obj.optDouble(k, Double.NaN)
+                if (numVal.isFinite()) return numVal
+            }
+            return null
+        }
+
+        private fun optEpochMs(obj: JSONObject, key1: String, key2: String? = null, key3: String? = null): Long? {
+            val keys = listOfNotNull(key1, key2, key3)
+            for (k in keys) {
+                if (!obj.has(k) || obj.isNull(k)) continue
+                val rawLong = obj.optLong(k, -1L)
+                if (rawLong > 0L) {
+                    return if (rawLong in 1L..9_999_999_999L) rawLong * 1000L else rawLong
+                }
+                val rawStr = obj.optString(k, "").trim()
+                if (rawStr.isNotEmpty()) {
+                    parseIsoOrEpochMs(rawStr)?.let { return it }
+                }
+            }
+            return null
+        }
+
+        private fun extractCandlesArray(rawText: String): JSONArray? {
+            val trimmed = rawText.trim()
+            if (trimmed.isBlank()) return null
+            if (trimmed.startsWith("[")) return JSONArray(trimmed)
+            if (!trimmed.startsWith("{")) return null
+            val root = JSONObject(trimmed)
+            root.optJSONArray("data")?.let { return it }
+            root.optJSONArray("candles")?.let { return it }
+            root.optJSONArray("result")?.let { return it }
+            root.optJSONArray("bars")?.let { return it }
+            root.optJSONObject("data")?.let { dataObj ->
+                dataObj.optJSONArray("candles")?.let { return it }
+                dataObj.optJSONArray("bars")?.let { return it }
+                dataObj.optJSONArray("items")?.let { return it }
+            }
+            root.optJSONObject("result")?.let { resObj ->
+                resObj.optJSONArray("candles")?.let { return it }
+                resObj.optJSONArray("data")?.let { return it }
+            }
+            return null
+        }
+
+        fun parseCandlesResponseJson(
+            rawText: String,
+            timeframe: Timeframe,
+            nowMs: Long = System.currentTimeMillis()
+        ): List<Candle> {
+            val arr = extractCandlesArray(rawText) ?: return emptyList()
+            val merged = java.util.TreeMap<Long, Candle>()
+            for (i in 0 until arr.length()) {
+                val obj = arr.optJSONObject(i)
+                if (obj != null) {
+                    val tsMs = optEpochMs(obj, "time", "t", "timestamp") ?: continue
+                    val o = optFiniteDouble(obj, "open", "o") ?: continue
+                    val h = optFiniteDouble(obj, "high", "h") ?: continue
+                    val l = optFiniteDouble(obj, "low", "l") ?: continue
+                    val c = optFiniteDouble(obj, "close", "c") ?: continue
+                    val v = optFiniteDouble(obj, "volume", "v") ?: 0.0
+                    merged[tsMs] = Candle(
+                        openTimeMs = tsMs,
+                        open = o,
+                        high = h,
+                        low = l,
+                        close = c,
+                        volume = v,
+                        isConfirmed = tsMs + timeframe.ms <= nowMs
+                    )
+                } else {
+                    val row = arr.optJSONArray(i) ?: continue
+                    if (row.length() < 5) continue
+                    val tsMs = parseIsoOrEpochMs(row.optString(0, ""))
+                        ?: row.optLong(0, 0L).takeIf { it > 0L }?.let {
+                            if (it in 1L..9_999_999_999L) it * 1000L else it
+                        }
+                        ?: continue
+                    val o = row.optString(1).toDoubleOrNull() ?: row.optDouble(1, Double.NaN)
+                    val h = row.optString(2).toDoubleOrNull() ?: row.optDouble(2, Double.NaN)
+                    val l = row.optString(3).toDoubleOrNull() ?: row.optDouble(3, Double.NaN)
+                    val c = row.optString(4).toDoubleOrNull() ?: row.optDouble(4, Double.NaN)
+                    val v = if (row.length() > 5) {
+                        row.optString(5).toDoubleOrNull() ?: row.optDouble(5, 0.0).let { if (it.isFinite()) it else 0.0 }
+                    } else 0.0
+                    if (o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite()) {
+                        merged[tsMs] = Candle(
+                            openTimeMs = tsMs,
+                            open = o,
+                            high = h,
+                            low = l,
+                            close = c,
+                            volume = v,
+                            isConfirmed = tsMs + timeframe.ms <= nowMs
+                        )
+                    }
+                }
+            }
+            return merged.values.toList()
+        }
     }
 }
 

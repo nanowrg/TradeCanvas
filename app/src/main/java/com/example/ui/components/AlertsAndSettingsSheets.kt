@@ -121,6 +121,10 @@ import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.sizeIn
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.material.icons.rounded.AccountCircle
+import androidx.compose.material.icons.rounded.CloudDone
+import androidx.compose.material.icons.rounded.CloudOff
+import androidx.compose.material.icons.rounded.CloudSync
 import androidx.compose.material.icons.rounded.FontDownload
 import androidx.compose.material.icons.rounded.Info
 import androidx.compose.material.icons.rounded.Palette
@@ -128,11 +132,14 @@ import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Style
+import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.text.style.TextOverflow
+import com.example.data.cloud.CloudSyncUiState
 import com.example.engine.pine.IndicatorRenderModel
 import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.AppLanguage
@@ -1188,7 +1195,12 @@ fun SettingsSheet(
     activeAlertCount: Int = 0,
     onOpenAlertsManager: () -> Unit = {},
     backgroundAlertsEnabled: Boolean = true,
-    onSetBackgroundAlertsEnabled: (Boolean) -> Unit = {}
+    onSetBackgroundAlertsEnabled: (Boolean) -> Unit = {},
+    cloudSync: CloudSyncUiState = CloudSyncUiState(),
+    onCloudSignIn: () -> Unit = {},
+    onCloudSyncNow: () -> Unit = {},
+    onCloudSignOut: () -> Unit = {},
+    onSetCloudAutoSync: (Boolean) -> Unit = {}
 ) {
     BackHandler { onDismiss() }
     val strings = LocalStrings.current
@@ -1224,6 +1236,7 @@ fun SettingsSheet(
     var alertsTelegramExpanded by remember { mutableStateOf(false) }
     var alertsNotificationsExpanded by remember { mutableStateOf(false) }
 
+    var cloudSyncExpanded by remember { mutableStateOf(true) }
     var autosaveExpanded by remember { mutableStateOf(false) }
     var backupJsonExpanded by remember { mutableStateOf(false) }
 
@@ -1555,6 +1568,92 @@ fun SettingsSheet(
                                     )
                                 }
                                 Icon(iconPack.nextArrow, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                            }
+                        }
+                    }
+
+                    val showCloudShortcut = matches(
+                        strings.cloudSyncTitle, strings.cloudSyncSub,
+                        "cloud", "nube", "google", "sync", "sincroniz", "cuenta", "account"
+                    )
+                    if (showCloudShortcut) {
+                        renderedCount++
+                        val isConnected = cloudSync.user != null
+                        val statusBadge = when {
+                            cloudSync.isSyncing -> strings.cloudSyncStatusSyncing
+                            isConnected -> strings.cloudSyncStatusConnected
+                            else -> strings.cloudSyncStatusOffline
+                        }
+                        val statusSubtitle = when {
+                            isConnected -> cloudSync.user?.email?.ifBlank { cloudSync.user?.displayName.orEmpty() }
+                                ?.ifBlank { strings.cloudSyncStatusConnected }.orEmpty()
+                            else -> strings.cloudSyncSignInBtn
+                        }
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 58.dp)
+                                .testTag("cloud_sync_shortcut_card")
+                                .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+                                .background(palette.surface)
+                                .border(
+                                    1.dp,
+                                    if (isConnected) palette.bull.copy(alpha = 0.55f) else palette.border,
+                                    RoundedCornerShape(iconPack.style.cornerRadius)
+                                )
+                                .clickable {
+                                    searchQuery = ""
+                                    cloudSyncExpanded = true
+                                    selectedTab = 4
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = if (isConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudSync,
+                                    contentDescription = strings.cloudSyncTitle,
+                                    tint = if (isConnected) palette.bull else palette.accent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = strings.cloudSyncTitle,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = statusSubtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = statusBadge,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = if (isConnected) palette.bull else palette.textSecondary,
+                                    fontWeight = FontWeight.Bold,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isConnected) palette.bull.copy(alpha = 0.14f) else palette.card)
+                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                )
+                                Icon(iconPack.nextArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
@@ -2797,6 +2896,35 @@ fun SettingsSheet(
                     SettingsGroupCaption(
                         if (strings.language == AppLanguage.ES) "RESPALDO Y SESIÓN" else "BACKUP & SESSION"
                     )
+                    val showCloudSync = matches(
+                        strings.cloudSyncTitle, strings.cloudSyncSub, strings.cloudSyncSignInBtn,
+                        "cloud", "nube", "google", "sync", "sincroniz", "cuenta", "account", "respaldo"
+                    )
+                    if (showCloudSync) {
+                        renderedCount++
+                        val cloudBadge = when {
+                            cloudSync.isSyncing -> strings.cloudSyncStatusSyncing
+                            cloudSync.user != null -> strings.cloudSyncStatusConnected
+                            else -> strings.cloudSyncStatusOffline
+                        }
+                        CollapsibleSettingsSection(
+                            title = strings.cloudSyncTitle,
+                            icon = if (cloudSync.user != null) Icons.Rounded.CloudDone else Icons.Rounded.CloudSync,
+                            expanded = isSearching || cloudSyncExpanded,
+                            onToggle = { cloudSyncExpanded = !cloudSyncExpanded },
+                            sectionId = "backup_cloud_sync",
+                            summaryBadge = cloudBadge
+                        ) {
+                            CloudSyncSettingsCard(
+                                cloudSync = cloudSync,
+                                saveTimeFmt = saveTimeFmt,
+                                onCloudSignIn = onCloudSignIn,
+                                onCloudSyncNow = onCloudSyncNow,
+                                onCloudSignOut = onCloudSignOut,
+                                onSetCloudAutoSync = onSetCloudAutoSync
+                            )
+                        }
+                    }
                     val showAutosave = matches(strings.autosaveTitle, strings.autosaveSub, "autosave", "autoguardado", "guardado", "intervalo", "respaldo")
                     if (showAutosave) {
                         renderedCount++
@@ -3722,4 +3850,260 @@ private fun MiniChartPreviewCanvas(
         )
     }
 }
+
+@Composable
+private fun CloudSyncSettingsCard(
+    cloudSync: CloudSyncUiState,
+    saveTimeFmt: SimpleDateFormat,
+    onCloudSignIn: () -> Unit,
+    onCloudSyncNow: () -> Unit,
+    onCloudSignOut: () -> Unit,
+    onSetCloudAutoSync: (Boolean) -> Unit
+) {
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    val user = cloudSync.user
+    val isConnected = user != null
+
+    val statusText = when {
+        cloudSync.isSyncing -> strings.cloudSyncStatusSyncing
+        isConnected -> strings.cloudSyncStatusConnected
+        else -> strings.cloudSyncStatusOffline
+    }
+    val statusColor = when {
+        cloudSync.isSyncing -> palette.info
+        isConnected -> palette.bull
+        else -> palette.textSecondary
+    }
+
+    Column(
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("cloud_sync_card")
+            .clip(RoundedCornerShape(10.dp))
+            .background(palette.card)
+            .border(
+                1.dp,
+                if (isConnected) palette.bull.copy(alpha = 0.45f) else palette.border,
+                RoundedCornerShape(10.dp)
+            )
+            .padding(12.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.weight(1f)
+            ) {
+                Icon(
+                    imageVector = if (isConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                    contentDescription = null,
+                    tint = statusColor,
+                    modifier = Modifier.size(20.dp)
+                )
+                Text(
+                    text = strings.cloudSyncTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Box(
+                modifier = Modifier
+                    .testTag("cloud_sync_status_badge")
+                    .clip(RoundedCornerShape(6.dp))
+                    .background(statusColor.copy(alpha = 0.14f))
+                    .border(1.dp, statusColor.copy(alpha = 0.45f), RoundedCornerShape(6.dp))
+                    .padding(horizontal = 8.dp, vertical = 3.dp)
+            ) {
+                Text(
+                    text = statusText,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = statusColor,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        Text(
+            text = strings.cloudSyncSub,
+            style = MaterialTheme.typography.bodySmall,
+            color = palette.textSecondary
+        )
+
+        if (user != null) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(palette.bgVoid)
+                    .border(1.dp, palette.border.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
+                    .padding(horizontal = 10.dp, vertical = 8.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AccountCircle,
+                    contentDescription = null,
+                    tint = palette.accent,
+                    modifier = Modifier.size(24.dp)
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    if (user.displayName.isNotBlank()) {
+                        Text(
+                            text = user.displayName,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = palette.textPrimary,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    if (user.email.isNotBlank()) {
+                        Text(
+                            text = user.email,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textSecondary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+            }
+
+            SettingsToggleRow(
+                title = strings.cloudSyncAutoLabel,
+                subtitle = strings.cloudSyncAutoSub,
+                checked = cloudSync.autoSyncEnabled,
+                onCheckedChange = onSetCloudAutoSync,
+                modifier = Modifier
+                    .heightIn(min = 48.dp)
+                    .testTag("cloud_sync_auto_toggle")
+            )
+
+            val lastSyncText = if (cloudSync.lastSyncedAtMs > 0L) {
+                saveTimeFmt.format(Date(cloudSync.lastSyncedAtMs))
+            } else {
+                strings.autosaveNeverLabel
+            }
+            Text(
+                text = "${strings.cloudSyncLastSyncLabel}: $lastSyncText",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textSecondary
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onCloudSyncNow,
+                    enabled = !cloudSync.isSyncing,
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = palette.accent,
+                        contentColor = palette.onAccent
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .heightIn(min = 48.dp)
+                        .testTag("cloud_sync_now_btn")
+                ) {
+                    if (cloudSync.isSyncing) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(16.dp),
+                            strokeWidth = 2.dp,
+                            color = palette.onAccent
+                        )
+                    } else {
+                        Icon(
+                            imageVector = Icons.Rounded.Sync,
+                            contentDescription = strings.cloudSyncNowBtn,
+                            modifier = Modifier.size(16.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = strings.cloudSyncNowBtn,
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                OutlinedButton(
+                    onClick = onCloudSignOut,
+                    enabled = !cloudSync.isSyncing && !cloudSync.isSigningIn,
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("cloud_sync_signout_btn")
+                ) {
+                    Text(
+                        text = strings.cloudSyncSignOutBtn,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = palette.bear,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+            }
+        } else {
+            Button(
+                onClick = onCloudSignIn,
+                enabled = !cloudSync.isSigningIn,
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = palette.accent,
+                    contentColor = palette.onAccent
+                ),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .heightIn(min = 48.dp)
+                    .testTag("cloud_sync_google_signin_btn")
+            ) {
+                if (cloudSync.isSigningIn) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(16.dp),
+                        strokeWidth = 2.dp,
+                        color = palette.onAccent
+                    )
+                } else {
+                    Icon(
+                        imageVector = Icons.Rounded.AccountCircle,
+                        contentDescription = strings.cloudSyncSignInBtn,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(Modifier.width(8.dp))
+                Text(
+                    text = strings.cloudSyncSignInBtn,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+
+        if (!cloudSync.errorMessage.isNullOrBlank()) {
+            Text(
+                text = cloudSync.errorMessage,
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.bear,
+                modifier = Modifier.testTag("cloud_sync_error_text")
+            )
+        }
+
+        Text(
+            text = strings.cloudSyncPrivacyNote,
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textMuted
+        )
+    }
+}
+
 

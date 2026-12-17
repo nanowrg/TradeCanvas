@@ -120,7 +120,8 @@ class MarketDataRepository(
         runCatching {
             val cached = getCachedCandles(providerId, symbol, Timeframe.H1)
             if (cached.size >= 400) return@runCatching cached
-            val page = resolveAdapter(providerId).fetchCandlesPage(symbol, Timeframe.H1, limit = 600, endTimeMs = null)
+            val h1Limit = if (providerId == "SIMPLEFX") 500 else 600
+            val page = resolveAdapter(providerId).fetchCandlesPage(symbol, Timeframe.H1, limit = h1Limit, endTimeMs = null)
             if (page.isNotEmpty()) persistCandles(providerId, symbol, Timeframe.H1, page)
             page.ifEmpty { cached }
         }.getOrElse { getCachedCandles(providerId, symbol, Timeframe.H1) }
@@ -175,7 +176,8 @@ class MarketDataRepository(
         val pageSize = when (providerId) {
             ExchangeId.INDICES.id, "TWELVE_DATA", "FINNHUB", "ALPHA_VANTAGE" -> targetCount.coerceAtMost(5000)
             ExchangeId.BINANCE_SPOT.id, ExchangeId.BYBIT_LINEAR.id, ExchangeId.ALPACA.id, "MEXC", "GATE_IO", "BINGX", "KUCOIN" -> 1000
-            "SIMPLEFX", "OANDA_V20" -> 1500
+            "OANDA_V20" -> 1500
+            "SIMPLEFX" -> 500
             "KRAKEN" -> 720
             ExchangeId.OKX_SWAP.id, ExchangeId.COINBASE.id -> 300
             else -> 200
@@ -184,9 +186,12 @@ class MarketDataRepository(
         val freshMerged = TreeMap<Long, Candle>()
         try {
             val firstPage = adapter.fetchCandlesPage(symbol, timeframe, limit = pageSize, endTimeMs = null)
-            for (c in firstPage) {
-                freshMerged[c.openTimeMs] = c
-                candlesMap[c.openTimeMs] = c
+            if (firstPage.isNotEmpty()) {
+                for (c in firstPage) {
+                    freshMerged[c.openTimeMs] = c
+                    candlesMap[c.openTimeMs] = c
+                }
+                persistCandles(providerId, symbol, timeframe, firstPage)
             }
             val snapshot = candlesMap.values.toList()
             if (needsH1 && timeframe == Timeframe.H1) {
@@ -253,11 +258,21 @@ class MarketDataRepository(
         }
 
         // Step B: Deep backward backfill starting below the oldest cached/loaded candle
+        // (or stepping back past weekend/after-hours closures when firstPage returned empty)
         if (supportsBackwardPagination && candlesMap.size < targetCount) {
             var endCursor = candlesMap.firstKeyOrNull()?.minus(1L)
+                ?: if (hasMarketWeekends) {
+                    System.currentTimeMillis() - (pageSize.toLong() * timeframe.ms) - 1L
+                } else {
+                    null
+                }
             var pages = 0
             val maxPages = ((targetCount - candlesMap.size) / pageSize.coerceAtLeast(100)) + 16
-            val maxConsecutiveEmpty = if (hasMarketWeekends) 5 else 2
+            val maxConsecutiveEmpty = when {
+                hasMarketWeekends && timeframe.ms <= Timeframe.M5.ms -> 12
+                hasMarketWeekends -> 8
+                else -> 2
+            }
             var consecutiveEmpty = 0
 
             while (currentCoroutineContext().isActive &&
@@ -267,6 +282,7 @@ class MarketDataRepository(
                 endCursor != null &&
                 endCursor > 0L
             ) {
+                val hadBarsBeforePage = candlesMap.isNotEmpty()
                 val page = try {
                     adapter.fetchCandlesPage(symbol, timeframe, pageSize, endCursor)
                 } catch (ce: CancellationException) {
@@ -307,17 +323,27 @@ class MarketDataRepository(
                 }
                 pages++
 
-                if (added > 0 && pages % 2 == 0) {
+                if (added > 0 && (!hadBarsBeforePage || pages % 2 == 0)) {
                     persistCandles(providerId, symbol, timeframe, page)
-                    emit(MarketStreamUpdate(candlesMap.values.toList(), h1Bars, StreamHealth.LOADING))
+                    val snapshot = candlesMap.values.toList()
+                    if (needsH1 && timeframe == Timeframe.H1) {
+                        h1Bars = snapshot
+                    }
+                    emit(MarketStreamUpdate(snapshot, h1Bars, StreamHealth.LOADING))
                 }
                 delay(45L)
             }
         }
 
         if (candlesMap.isNotEmpty()) {
-            persistCandles(providerId, symbol, timeframe, candlesMap.values.toList())
-            emit(MarketStreamUpdate(candlesMap.values.toList(), h1Bars, StreamHealth.POLLING_FALLBACK))
+            val snapshot = candlesMap.values.toList()
+            persistCandles(providerId, symbol, timeframe, snapshot)
+            if (needsH1 && timeframe == Timeframe.H1) {
+                h1Bars = snapshot
+            }
+            emit(MarketStreamUpdate(snapshot, h1Bars, StreamHealth.POLLING_FALLBACK))
+        } else {
+            emit(MarketStreamUpdate(emptyList(), h1Bars, StreamHealth.POLLING_FALLBACK))
         }
 
         val wsSupported = providerId in setOf(
@@ -460,7 +486,8 @@ class MarketDataRepository(
         if (!supportsBackward) return@withContext emptyList()
         val adapter = resolveAdapter(providerId)
         val pageSize = when (providerId) {
-            ExchangeId.BINANCE_SPOT.id, ExchangeId.BYBIT_LINEAR.id, ExchangeId.ALPACA.id, "MEXC", "GATE_IO", "BINGX", "KUCOIN", "SIMPLEFX", "OANDA_V20" -> 1000
+            ExchangeId.BINANCE_SPOT.id, ExchangeId.BYBIT_LINEAR.id, ExchangeId.ALPACA.id, "MEXC", "GATE_IO", "BINGX", "KUCOIN", "OANDA_V20" -> 1000
+            "SIMPLEFX" -> 500
             ExchangeId.OKX_SWAP.id, ExchangeId.COINBASE.id -> 300
             else -> 200
         }
@@ -468,14 +495,16 @@ class MarketDataRepository(
         val collected = TreeMap<Long, Candle>()
         var cursor = oldestLoadedMs - 1L
         var emptySteps = 0
-        for (attempt in 0 until 3) {
+        val maxAttempts = if (hasWeekends) 8 else 3
+        val maxEmpty = if (hasWeekends) 6 else 1
+        for (attempt in 0 until maxAttempts) {
             if (cursor <= 0L) break
             val page = runCatching {
                 adapter.fetchCandlesPage(symbol, timeframe, pageSize, cursor)
             }.getOrDefault(emptyList())
             if (page.isEmpty()) {
                 emptySteps++
-                if (hasWeekends && emptySteps < 3) {
+                if (hasWeekends && emptySteps < maxEmpty) {
                     cursor -= pageSize.toLong() * timeframe.ms
                     continue
                 }

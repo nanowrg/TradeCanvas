@@ -287,6 +287,10 @@ private fun DegenViewApp(
     var watchlistForSecondaryPane by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
+    LaunchedEffect(Unit) {
+        vm.trySilentCloudSignIn(context)
+    }
+
     val lifecycleOwner = LocalLifecycleOwner.current
     var isAppInForeground by remember { mutableStateOf(true) }
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
@@ -2331,6 +2335,7 @@ private fun DrawerSheetContent(
     watchlistForSecondaryPane: Boolean = false,
     onSelectWatchlistTargetPane: (isSecondary: Boolean) -> Unit = {}
 ) {
+    val context = LocalContext.current
     when (activeDrawer) {
         ActiveDrawer.MARKETS -> {
             val targetSecondary = watchlistForSecondaryPane && uiState.prefs.multiChartEnabled
@@ -2531,7 +2536,12 @@ private fun DrawerSheetContent(
             activeAlertCount = alertRules.count { it.enabled },
             onOpenAlertsManager = onOpenAlertsManager,
             backgroundAlertsEnabled = uiState.prefs.backgroundAlertsEnabled,
-            onSetBackgroundAlertsEnabled = { vm.setBackgroundAlertsEnabled(it) }
+            onSetBackgroundAlertsEnabled = { vm.setBackgroundAlertsEnabled(it) },
+            cloudSync = uiState.cloudSync,
+            onCloudSignIn = { vm.signInCloudWithGoogle(context) },
+            onCloudSyncNow = { vm.syncCloudNow() },
+            onCloudSignOut = { vm.signOutCloud(context) },
+            onSetCloudAutoSync = { vm.setCloudAutoSyncEnabled(it) }
         )
         ActiveDrawer.BROKERS_HUB -> BrokerConnectionsSheet(
             connections = apiConnections,

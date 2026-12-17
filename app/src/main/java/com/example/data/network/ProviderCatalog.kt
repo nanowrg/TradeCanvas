@@ -89,7 +89,7 @@ object ProviderCatalog {
                 CredentialFieldSpec("clientId", "Client ID / Key ID", "Client ID / Key ID", "SimpleFX clientId", isSecret = false),
                 CredentialFieldSpec("clientSecret", "Client Secret", "Client Secret", "SimpleFX clientSecret", isSecret = true)
             ),
-            sampleSymbols = listOf("BTCUSD", "XAUUSD", "SPX500", "NDX100", "GER40")
+            sampleSymbols = listOf("BTCUSD", "ETHUSD", "XAUUSD", "US500", "US100", "DE40", "US30", "EURUSD")
         ),
         ProviderSpec(
             providerId = "OANDA_V20",

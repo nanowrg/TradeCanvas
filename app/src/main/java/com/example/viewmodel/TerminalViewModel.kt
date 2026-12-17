@@ -1,8 +1,11 @@
 package com.example.viewmodel
 
 import android.app.Application
+import android.content.Context
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.example.data.cloud.CloudSyncUiState
+import com.example.data.cloud.TerminalCloudCoordinator
 import com.example.data.local.AlertEventEntity
 import com.example.data.local.AlertRuleEntity
 import com.example.data.local.ApiConnectionEntity
@@ -215,7 +218,9 @@ data class TerminalUiState(
     // Telegram Alerts Integration
     val telegramConfig: TelegramConfigState = TelegramConfigState(),
     val isTestingTelegram: Boolean = false,
-    val telegramTestResult: TelegramTestResult? = null
+    val telegramTestResult: TelegramTestResult? = null,
+    // Cross-device Cloud Sync (Google Sign-In + Firestore)
+    val cloudSync: CloudSyncUiState = CloudSyncUiState()
 )
 
 private sealed interface DrawingUndoAction {
@@ -244,6 +249,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private val telegramConfigStore = TelegramConfigStore(application)
     internal var geminiRepository: GeminiRepository = GeminiRepository()
     private val pineCopilotDraftStore = PineCopilotDraftStore(application)
+    private val cloudCoordinator = TerminalCloudCoordinator(application, db, prefsStore)
 
     private val _uiState = MutableStateFlow(
         TerminalUiState(
@@ -385,6 +391,17 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             telegramConfigStore.state.collectLatest { tg ->
                 _uiState.update { it.copy(telegramConfig = tg) }
+            }
+        }
+
+        cloudCoordinator.start(
+            scope = viewModelScope,
+            languageProvider = { _uiState.value.prefs.language },
+            onToast = { showToast(it) }
+        )
+        viewModelScope.launch {
+            cloudCoordinator.state.collectLatest { cs ->
+                _uiState.update { it.copy(cloudSync = cs) }
             }
         }
 
@@ -1471,6 +1488,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             db.watchlistDao().deleteSymbol(item.exchange, item.symbol)
             db.watchlistGroupDao().deleteSymbolFromAllGroups(item.exchange, item.symbol)
+            cloudCoordinator.onWatchlistItemDeleted(item)
             val state = _uiState.value
             if (state.prefs.activeProviderId == item.exchange &&
                 state.activeSymbolMeta.symbol.equals(item.symbol, ignoreCase = true)
@@ -1529,8 +1547,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             val groups = db.watchlistGroupDao().getGroups()
             if (groups.size <= 1) return@launch
+            val deletedGroup = groups.firstOrNull { it.id == groupId }
+            val deletedItems = if (deletedGroup != null) db.watchlistGroupDao().getItemsForGroup(groupId) else emptyList()
             db.watchlistGroupDao().deleteGroupItems(groupId)
             db.watchlistGroupDao().deleteGroup(groupId)
+            if (deletedGroup != null) {
+                cloudCoordinator.onWatchlistGroupDeleted(deletedGroup, deletedItems)
+            }
             val remaining = groups.filter { it.id != groupId }
             if (_uiState.value.prefs.activeWatchlistGroupId == groupId && remaining.isNotEmpty()) {
                 selectWatchlistGroup(remaining.first().id)
@@ -1847,6 +1870,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             when (action) {
                 is DrawingUndoAction.Created -> {
                     db.drawingDao().deleteById(action.entity.id)
+                    cloudCoordinator.onDrawingsDeleted(listOf(action.entity))
                     if (nextSel == action.entity.id) nextSel = null
                 }
                 is DrawingUndoAction.Deleted -> {
@@ -1877,6 +1901,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 }
                 is DrawingUndoAction.Deleted -> {
                     db.drawingDao().deleteById(action.entity.id)
+                    cloudCoordinator.onDrawingsDeleted(listOf(action.entity))
                     if (nextSel == action.entity.id) nextSel = null
                 }
                 is DrawingUndoAction.Updated -> {
@@ -1885,6 +1910,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 }
                 is DrawingUndoAction.BatchCleared -> {
                     action.items.forEach { db.drawingDao().deleteById(it.id) }
+                    cloudCoordinator.onDrawingsDeleted(action.items)
                     nextSel = null
                 }
             }
@@ -2355,6 +2381,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         pushUndo(DrawingUndoAction.Deleted(existing))
         viewModelScope.launch(Dispatchers.IO) {
             db.drawingDao().deleteById(id)
+            cloudCoordinator.onDrawingsDeleted(listOf(existing))
             _uiState.update {
                 val base = if (it.selectedDrawingId == id) it.copy(selectedDrawingId = null) else it
                 base.copy(hasUnsavedSessionChanges = true)
@@ -2578,6 +2605,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch(Dispatchers.IO) {
             db.drawingDao().deleteById(id)
+            existing?.let { cloudCoordinator.onDrawingsDeleted(listOf(it)) }
             _uiState.update { it.copy(selectedDrawingId = null, hasUnsavedSessionChanges = true) }
         }
     }
@@ -2590,6 +2618,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
         viewModelScope.launch(Dispatchers.IO) {
             db.drawingDao().clearForMarket(state.prefs.activeProviderId, state.activeSymbolMeta.symbol)
+            if (items.isNotEmpty()) cloudCoordinator.onDrawingsDeleted(items)
             _uiState.update { it.copy(selectedDrawingId = null, hasUnsavedSessionChanges = true) }
         }
     }
@@ -2600,7 +2629,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             pushUndo(DrawingUndoAction.BatchCleared(items))
         }
         viewModelScope.launch(Dispatchers.IO) {
+            val allDrawings = db.drawingDao().getAll()
             db.drawingDao().clearAll()
+            if (allDrawings.isNotEmpty()) cloudCoordinator.onDrawingsDeleted(allDrawings)
             _uiState.update { it.copy(selectedDrawingId = null, toastMessage = "Dibujos eliminados", hasUnsavedSessionChanges = true) }
         }
     }
@@ -2918,8 +2949,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteCustomProvider(providerId: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            val existing = db.customProviderDao().getById(providerId)
             db.customProviderDao().deleteById(providerId)
             db.apiConnectionDao().deleteById(providerId)
+            existing?.let { cloudCoordinator.onCustomProviderDeleted(it) }
             _uiState.update { it.copy(toastMessage = "Proveedor eliminado") }
         }
     }
@@ -3080,8 +3113,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun deleteCustomScript(id: String) {
         viewModelScope.launch(Dispatchers.IO) {
+            val existing = db.pineScriptDao().getAll().firstOrNull { it.id == id && !it.isBuiltIn }
             db.pineScriptDao().deleteCustomScript(id)
             pineCopilotDraftStore.delete(id)
+            existing?.let { cloudCoordinator.onPineScriptDeleted(it) }
             _uiState.update { it.copy(selectedStudioScriptId = MewEvoSource.MEW_EVO_ID) }
         }
     }
@@ -3508,6 +3543,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val formatted = com.example.engine.pine.PineTechnicalLib.formatPrice(newPrice, state.activeSymbolMeta.minTick)
         val prefix = if (state.prefs.language == AppLanguage.ES) "Alerta movida a" else "Alert moved to"
         viewModelScope.launch(Dispatchers.IO) {
+            cloudCoordinator.onAlertRuleDeleted(existing)
             db.alertDao().upsertRule(
                 existing.copy(
                     thresholdPrice = newPrice,
@@ -3548,6 +3584,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         if (isPrice && (newThreshold == null || newThreshold <= 0.0)) return
         if (!isPrice && !AlertDispatcher.isPriceCrossIndicatorCondition(conditionType) && !AlertDispatcher.isDrawingCondition(conditionType) && newThreshold == null) return
         viewModelScope.launch(Dispatchers.IO) {
+            cloudCoordinator.onAlertRuleDeleted(rule)
             db.alertDao().upsertRule(
                 rule.copy(
                     conditionType = conditionType,
@@ -3560,8 +3597,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun deleteAlertRule(id: Long) {
-        viewModelScope.launch {
+        viewModelScope.launch(Dispatchers.IO) {
+            val existing = db.alertDao().getAllRules().firstOrNull { it.id == id }
             alertDispatcher.deleteRule(id)
+            existing?.let { cloudCoordinator.onAlertRuleDeleted(it) }
             _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
         }
     }
@@ -3579,7 +3618,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun clearPausedAlertRules() {
         viewModelScope.launch(Dispatchers.IO) {
             val paused = db.alertDao().getAllRules().filter { !it.enabled }
-            paused.forEach { db.alertDao().deleteRule(it.id) }
+            paused.forEach {
+                db.alertDao().deleteRule(it.id)
+                cloudCoordinator.onAlertRuleDeleted(it)
+            }
             if (paused.isNotEmpty()) {
                 _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
             }
@@ -4163,6 +4205,40 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun showToast(message: String) {
         _uiState.update { it.copy(toastMessage = message) }
+    }
+
+    fun trySilentCloudSignIn(activityContext: Context) {
+        cloudCoordinator.trySilentSignInOnce(viewModelScope, activityContext)
+    }
+
+    fun signInCloudWithGoogle(activityContext: Context) {
+        cloudCoordinator.signInWithGoogle(
+            scope = viewModelScope,
+            activityContext = activityContext,
+            languageProvider = { _uiState.value.prefs.language },
+            onToast = { showToast(it) }
+        )
+    }
+
+    fun syncCloudNow() {
+        cloudCoordinator.syncNow(
+            scope = viewModelScope,
+            languageProvider = { _uiState.value.prefs.language },
+            onToast = { showToast(it) }
+        )
+    }
+
+    fun signOutCloud(activityContext: Context) {
+        cloudCoordinator.signOut(
+            scope = viewModelScope,
+            activityContext = activityContext,
+            languageProvider = { _uiState.value.prefs.language },
+            onToast = { showToast(it) }
+        )
+    }
+
+    fun setCloudAutoSyncEnabled(enabled: Boolean) {
+        cloudCoordinator.setAutoSyncEnabled(viewModelScope, enabled)
     }
 
     fun clearCandleCache() {

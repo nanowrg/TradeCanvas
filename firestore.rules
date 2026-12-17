@@ -1,0 +1,411 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid != null && request.auth.uid.size() > 0;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9._-]+$');
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && isValidId(userId) && request.auth.uid == userId;
+    }
+
+    function isNum(v) {
+      return v is int || v is float;
+    }
+
+    function isBoundedStr(v, minLen, maxLen) {
+      return v is string && v.size() >= minLen && v.size() <= maxLen;
+    }
+
+    function isServerTs(ts) {
+      return ts is timestamp && ts <= request.time;
+    }
+
+    function isValidUserRootCreate(data, userId) {
+      return data.keys().hasAll(['userId', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'email', 'displayName', 'lastSyncAtMs', 'createdAt', 'updatedAt'])
+        && data.userId == userId
+        && isBoundedStr(data.email, 0, 200)
+        && isBoundedStr(data.displayName, 0, 120)
+        && (!('lastSyncAtMs' in data) || (data.lastSyncAtMs is int && data.lastSyncAtMs >= 0))
+        && isServerTs(data.createdAt)
+        && isServerTs(data.updatedAt);
+    }
+
+    function isValidUserRootUpdate(data, oldData, userId) {
+      return data.keys().hasAll(['userId', 'email', 'displayName', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['userId', 'email', 'displayName', 'lastSyncAtMs', 'createdAt', 'updatedAt'])
+        && data.userId == oldData.userId
+        && data.userId == userId
+        && data.createdAt == oldData.createdAt
+        && isBoundedStr(data.email, 0, 200)
+        && isBoundedStr(data.displayName, 0, 120)
+        && (!('lastSyncAtMs' in data) || (data.lastSyncAtMs is int && data.lastSyncAtMs >= 0))
+        && isServerTs(data.updatedAt);
+    }
+
+    function isValidPreferencesDoc(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'language', 'preferRestPolling', 'webhookUrl',
+          'showGrid', 'showVolume', 'showCountdown', 'showLegendHud', 'crosshairMagnet',
+          'bullCandleColorHex', 'bearCandleColorHex', 'historyTargetBars',
+          'alertSoundEnabled', 'alertVibrateEnabled', 'backgroundAlertsEnabled',
+          'drawingColorHex', 'fullScreenImmersive', 'isDarkMode', 'themePresetId',
+          'accentColorHex', 'chartBgColorHex', 'chartSurfaceColorHex', 'gridColorHex',
+          'subpaneHeightFraction', 'chartType', 'hiddenProviderIds',
+          'favoriteDrawingTools', 'favoriteIndicatorIds', 'hiddenIndicatorIds',
+          'subpaneOrder', 'favoriteTimeframes', 'showWatermark', 'priceScaleMode',
+          'invertPriceAxis', 'hideAllDrawings', 'lockAllDrawings', 'directDrawMode',
+          'drawingStrokeWidth', 'drawingAngleSnap', 'showFloatingDrawingRail',
+          'recentDrawingTools', 'magnetMode', 'customDrawingTemplates',
+          'customIndicatorTemplates', 'chartBoxSizingMode', 'chartBoxAtrLength',
+          'chartBoxFixedSize', 'chartBoxReversalAmount', 'chartLineBreakCount',
+          'multiChartEnabled', 'syncDrawingsBySymbol', 'secondaryProviderId',
+          'secondarySymbol', 'secondaryTimeframe', 'activeWatchlistGroupId',
+          'textColorHex', 'fontFamilyId', 'iconPackId', 'autoSaveIntervalMinutes',
+          'floatingRailHorizontal', 'floatingRailOffsetX', 'floatingRailOffsetY',
+          'posProfitColorHex', 'posLossColorHex', 'posEntryColorHex',
+          'updatedAtMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'language', 'preferRestPolling', 'webhookUrl',
+          'showGrid', 'showVolume', 'showCountdown', 'showLegendHud', 'crosshairMagnet',
+          'bullCandleColorHex', 'bearCandleColorHex', 'historyTargetBars',
+          'alertSoundEnabled', 'alertVibrateEnabled', 'backgroundAlertsEnabled',
+          'drawingColorHex', 'fullScreenImmersive', 'isDarkMode', 'themePresetId',
+          'accentColorHex', 'chartBgColorHex', 'chartSurfaceColorHex', 'gridColorHex',
+          'subpaneHeightFraction', 'chartType', 'hiddenProviderIds',
+          'favoriteDrawingTools', 'favoriteIndicatorIds', 'hiddenIndicatorIds',
+          'subpaneOrder', 'favoriteTimeframes', 'showWatermark', 'priceScaleMode',
+          'invertPriceAxis', 'hideAllDrawings', 'lockAllDrawings', 'directDrawMode',
+          'drawingStrokeWidth', 'drawingAngleSnap', 'showFloatingDrawingRail',
+          'recentDrawingTools', 'magnetMode', 'customDrawingTemplates',
+          'customIndicatorTemplates', 'chartBoxSizingMode', 'chartBoxAtrLength',
+          'chartBoxFixedSize', 'chartBoxReversalAmount', 'chartLineBreakCount',
+          'multiChartEnabled', 'syncDrawingsBySymbol', 'secondaryProviderId',
+          'secondarySymbol', 'secondaryTimeframe', 'activeWatchlistGroupId',
+          'textColorHex', 'fontFamilyId', 'iconPackId', 'autoSaveIntervalMinutes',
+          'floatingRailHorizontal', 'floatingRailOffsetX', 'floatingRailOffsetY',
+          'posProfitColorHex', 'posLossColorHex', 'posEntryColorHex',
+          'updatedAtMs', 'updatedAt'
+        ])
+        && data.userId == userId
+        && isBoundedStr(data.language, 1, 12)
+        && data.preferRestPolling is bool
+        && isBoundedStr(data.webhookUrl, 0, 512)
+        && (data.webhookUrl == '' || data.webhookUrl.matches('^https://.*'))
+        && data.showGrid is bool
+        && data.showVolume is bool
+        && data.showCountdown is bool
+        && data.showLegendHud is bool
+        && data.crosshairMagnet is bool
+        && data.bullCandleColorHex is int
+        && data.bearCandleColorHex is int
+        && data.historyTargetBars is int && data.historyTargetBars >= 100 && data.historyTargetBars <= 50000
+        && data.alertSoundEnabled is bool
+        && data.alertVibrateEnabled is bool
+        && data.backgroundAlertsEnabled is bool
+        && data.drawingColorHex is int
+        && data.fullScreenImmersive is bool
+        && data.isDarkMode is bool
+        && isBoundedStr(data.themePresetId, 1, 80)
+        && data.accentColorHex is int
+        && data.chartBgColorHex is int
+        && data.chartSurfaceColorHex is int
+        && data.gridColorHex is int
+        && isNum(data.subpaneHeightFraction)
+        && isBoundedStr(data.chartType, 1, 40)
+        && data.hiddenProviderIds is list && data.hiddenProviderIds.size() <= 200
+        && data.favoriteDrawingTools is list && data.favoriteDrawingTools.size() <= 100
+        && data.favoriteIndicatorIds is list && data.favoriteIndicatorIds.size() <= 200
+        && data.hiddenIndicatorIds is list && data.hiddenIndicatorIds.size() <= 200
+        && data.subpaneOrder is list && data.subpaneOrder.size() <= 100
+        && data.favoriteTimeframes is list && data.favoriteTimeframes.size() <= 20
+        && data.showWatermark is bool
+        && isBoundedStr(data.priceScaleMode, 1, 32)
+        && data.invertPriceAxis is bool
+        && data.hideAllDrawings is bool
+        && data.lockAllDrawings is bool
+        && data.directDrawMode is bool
+        && isNum(data.drawingStrokeWidth)
+        && data.drawingAngleSnap is bool
+        && data.showFloatingDrawingRail is bool
+        && data.recentDrawingTools is list && data.recentDrawingTools.size() <= 20
+        && isBoundedStr(data.magnetMode, 1, 32)
+        && data.customDrawingTemplates is list && data.customDrawingTemplates.size() <= 100
+        && data.customIndicatorTemplates is list && data.customIndicatorTemplates.size() <= 100
+        && isBoundedStr(data.chartBoxSizingMode, 1, 32)
+        && data.chartBoxAtrLength is int
+        && isNum(data.chartBoxFixedSize)
+        && data.chartBoxReversalAmount is int
+        && data.chartLineBreakCount is int
+        && data.multiChartEnabled is bool
+        && data.syncDrawingsBySymbol is bool
+        && isBoundedStr(data.secondaryProviderId, 1, 64)
+        && isBoundedStr(data.secondarySymbol, 1, 64)
+        && isBoundedStr(data.secondaryTimeframe, 1, 16)
+        && isBoundedStr(data.activeWatchlistGroupId, 0, 128)
+        && data.textColorHex is int
+        && isBoundedStr(data.fontFamilyId, 1, 64)
+        && isBoundedStr(data.iconPackId, 1, 64)
+        && data.autoSaveIntervalMinutes is int
+        && data.floatingRailHorizontal is bool
+        && data.floatingRailOffsetX is int
+        && data.floatingRailOffsetY is int
+        && data.posProfitColorHex is int
+        && data.posLossColorHex is int
+        && data.posEntryColorHex is int
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && isServerTs(data.updatedAt);
+    }
+
+    function isValidWatchlistItem(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'exchange', 'symbol', 'displayName', 'description',
+          'assetClass', 'timezone', 'minTick', 'isFavorite', 'sortOrder',
+          'deleted', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'exchange', 'symbol', 'displayName', 'description',
+          'assetClass', 'timezone', 'minTick', 'isFavorite', 'sortOrder',
+          'deleted', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.userId == userId
+        && isBoundedStr(data.exchange, 1, 64)
+        && isBoundedStr(data.symbol, 1, 64)
+        && isBoundedStr(data.displayName, 0, 100)
+        && isBoundedStr(data.description, 0, 240)
+        && isBoundedStr(data.assetClass, 1, 32)
+        && isBoundedStr(data.timezone, 1, 64)
+        && isNum(data.minTick) && data.minTick > 0
+        && data.isFavorite is bool
+        && data.sortOrder is int
+        && data.deleted is bool
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && isServerTs(data.updatedAt);
+    }
+
+    function isValidWatchlistGroup(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'name', 'colorHex', 'sortOrder', 'items',
+          'deleted', 'createdAtMs', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'name', 'colorHex', 'sortOrder', 'items',
+          'deleted', 'createdAtMs', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.userId == userId
+        && isBoundedStr(data.name, 1, 80)
+        && data.colorHex is int
+        && data.sortOrder is int
+        && data.items is list && data.items.size() <= 250
+        && data.deleted is bool
+        && data.createdAtMs is int && data.createdAtMs >= 0
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && isServerTs(data.updatedAt);
+    }
+
+    function isValidDrawingDoc(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'exchange', 'symbol', 'toolType',
+          'timeMs1', 'price1', 'timeMs2', 'price2', 'timeMs3', 'price3',
+          'colorHex', 'strokeWidth', 'lineStyle', 'labelText', 'isLocked',
+          'paneId', 'zOrder', 'points', 'styleConfig', 'timeframeVisibility',
+          'deleted', 'createdAtMs', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'exchange', 'symbol', 'toolType',
+          'timeMs1', 'price1', 'timeMs2', 'price2', 'timeMs3', 'price3',
+          'colorHex', 'strokeWidth', 'lineStyle', 'labelText', 'isLocked',
+          'paneId', 'zOrder', 'points', 'styleConfig', 'timeframeVisibility',
+          'deleted', 'createdAtMs', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.userId == userId
+        && isBoundedStr(data.exchange, 1, 64)
+        && isBoundedStr(data.symbol, 1, 64)
+        && isBoundedStr(data.toolType, 1, 48)
+        && data.timeMs1 is int
+        && isNum(data.price1)
+        && data.timeMs2 is int
+        && isNum(data.price2)
+        && data.timeMs3 is int
+        && isNum(data.price3)
+        && data.colorHex is int
+        && isNum(data.strokeWidth)
+        && isBoundedStr(data.lineStyle, 1, 32)
+        && isBoundedStr(data.labelText, 0, 1000)
+        && data.isLocked is bool
+        && isBoundedStr(data.paneId, 1, 64)
+        && data.zOrder is int
+        && data.points is list && data.points.size() <= 500
+        && data.styleConfig is map
+        && data.timeframeVisibility is list && data.timeframeVisibility.size() <= 20
+        && data.deleted is bool
+        && data.createdAtMs is int && data.createdAtMs >= 0
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && isServerTs(data.updatedAt);
+    }
+
+    function isValidPineScriptDoc(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'title', 'sourceCode', 'isBuiltIn', 'isActive',
+          'inputOverrides', 'deleted', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'title', 'sourceCode', 'isBuiltIn', 'isActive',
+          'inputOverrides', 'deleted', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.userId == userId
+        && isBoundedStr(data.title, 1, 120)
+        && isBoundedStr(data.sourceCode, 0, 120000)
+        && data.isBuiltIn is bool
+        && data.isActive is bool
+        && data.inputOverrides is map
+        && data.deleted is bool
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && isServerTs(data.updatedAt);
+    }
+
+    function isValidAlertRuleDoc(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'exchange', 'symbol', 'conditionType',
+          'enabled', 'deleted', 'createdAtMs', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'exchange', 'symbol', 'conditionType',
+          'thresholdPrice', 'signalName', 'enabled', 'deleted',
+          'createdAtMs', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.userId == userId
+        && isBoundedStr(data.exchange, 1, 64)
+        && isBoundedStr(data.symbol, 1, 64)
+        && isBoundedStr(data.conditionType, 1, 48)
+        && (!('thresholdPrice' in data) || isNum(data.thresholdPrice))
+        && (!('signalName' in data) || isBoundedStr(data.signalName, 0, 200))
+        && data.enabled is bool
+        && data.deleted is bool
+        && data.createdAtMs is int && data.createdAtMs >= 0
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && isServerTs(data.updatedAt);
+    }
+
+    function isValidCustomProviderDoc(data, userId) {
+      return data.keys().hasAll([
+          'userId', 'name', 'shortName', 'defaultAssetClass', 'baseUrl', 'candlesPath',
+          'authMode', 'authParamName', 'tf1m', 'tf5m', 'tf15m', 'tf1h', 'tf4h', 'tf1d',
+          'dataArrayPath', 'timestampField', 'openField', 'highField', 'lowField',
+          'closeField', 'volumeField', 'timestampUnit', 'wsUrl', 'deleted',
+          'createdAtMs', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId', 'name', 'shortName', 'defaultAssetClass', 'baseUrl', 'candlesPath',
+          'authMode', 'authParamName', 'tf1m', 'tf5m', 'tf15m', 'tf1h', 'tf4h', 'tf1d',
+          'dataArrayPath', 'timestampField', 'openField', 'highField', 'lowField',
+          'closeField', 'volumeField', 'timestampUnit', 'wsUrl', 'deleted',
+          'createdAtMs', 'updatedAtMs', 'updatedAt'
+        ])
+        && data.userId == userId
+        && isBoundedStr(data.name, 1, 100)
+        && isBoundedStr(data.shortName, 1, 24)
+        && isBoundedStr(data.defaultAssetClass, 1, 32)
+        && isBoundedStr(data.baseUrl, 8, 512)
+        && data.baseUrl.matches('^https://.*')
+        && isBoundedStr(data.candlesPath, 0, 256)
+        && isBoundedStr(data.authMode, 1, 32)
+        && isBoundedStr(data.authParamName, 0, 64)
+        && isBoundedStr(data.tf1m, 0, 24)
+        && isBoundedStr(data.tf5m, 0, 24)
+        && isBoundedStr(data.tf15m, 0, 24)
+        && isBoundedStr(data.tf1h, 0, 24)
+        && isBoundedStr(data.tf4h, 0, 24)
+        && isBoundedStr(data.tf1d, 0, 24)
+        && isBoundedStr(data.dataArrayPath, 0, 128)
+        && isBoundedStr(data.timestampField, 0, 64)
+        && isBoundedStr(data.openField, 0, 64)
+        && isBoundedStr(data.highField, 0, 64)
+        && isBoundedStr(data.lowField, 0, 64)
+        && isBoundedStr(data.closeField, 0, 64)
+        && isBoundedStr(data.volumeField, 0, 64)
+        && isBoundedStr(data.timestampUnit, 1, 16)
+        && isBoundedStr(data.wsUrl, 0, 512)
+        && (data.wsUrl == '' || data.wsUrl.matches('^(https|wss)://.*'))
+        && data.deleted is bool
+        && data.createdAtMs is int && data.createdAtMs >= 0
+        && data.updatedAtMs is int && data.updatedAtMs >= 0
+        && isServerTs(data.updatedAt);
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId) && isValidUserRootCreate(request.resource.data, userId);
+      allow update: if isOwner(userId) && isValidUserRootUpdate(request.resource.data, resource.data, userId);
+      allow delete: if isOwner(userId);
+
+      match /sync_docs/{docId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && docId == 'preferences'
+          && isValidPreferencesDoc(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /watchlist_items/{itemId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(itemId)
+          && isValidWatchlistItem(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /watchlist_groups/{groupId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(groupId)
+          && isValidWatchlistGroup(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /drawings/{drawingId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(drawingId)
+          && isValidDrawingDoc(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /pine_scripts/{scriptId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(scriptId)
+          && isValidPineScriptDoc(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /alert_rules/{ruleId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(ruleId)
+          && isValidAlertRuleDoc(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+
+      match /custom_providers/{providerId} {
+        allow get, list: if isOwner(userId);
+        allow create, update: if isOwner(userId)
+          && isValidId(providerId)
+          && isValidCustomProviderDoc(request.resource.data, userId);
+        allow delete: if isOwner(userId);
+      }
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

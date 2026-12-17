@@ -839,6 +839,26 @@ sealed interface AppStrings {
     val laserPointerCloseDesc: String
     val laserPointerClearBtn: String
     val laserPointerColorDesc: String
+    // Cross-Device Cloud Sync (Google Sign-In + Firestore)
+    val cloudSyncTitle: String
+    val cloudSyncSub: String
+    val cloudSyncPrivacyNote: String
+    val cloudSyncSignInBtn: String
+    val cloudSyncSignOutBtn: String
+    val cloudSyncNowBtn: String
+    val cloudSyncAutoLabel: String
+    val cloudSyncAutoSub: String
+    val cloudSyncStatusConnected: String
+    val cloudSyncStatusSyncing: String
+    val cloudSyncStatusOffline: String
+    val cloudSyncLastSyncLabel: String
+    val cloudSyncSignedInMsg: String
+    val cloudSyncSignedOutMsg: String
+    val cloudSyncSuccessMsg: String
+    val cloudSyncNoGoogleAccountErr: String
+    val cloudSyncErrPermission: String
+    val cloudSyncErrNetwork: String
+    val cloudSyncErrGeneric: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1620,6 +1640,25 @@ object SpanishStrings : AppStrings {
     override val laserPointerCloseDesc = "Desactivar puntero láser"
     override val laserPointerClearBtn = "Limpiar"
     override val laserPointerColorDesc = "Color del láser"
+    override val cloudSyncTitle = "Sincronización en la Nube"
+    override val cloudSyncSub = "Sincroniza watchlists, dibujos, scripts Pine, alertas, paletas y ajustes entre tus celulares con tu cuenta Google"
+    override val cloudSyncPrivacyNote = "Privacidad: tus API Keys de brokers, Gemini y tokens de Telegram permanecen solo en el llavero local de cada dispositivo"
+    override val cloudSyncSignInBtn = "Conectar con Google"
+    override val cloudSyncSignOutBtn = "Cerrar sesión"
+    override val cloudSyncNowBtn = "Sincronizar ahora"
+    override val cloudSyncAutoLabel = "Sincronización automática en tiempo real"
+    override val cloudSyncAutoSub = "Sube y recibe cambios al instante entre dispositivos conectados"
+    override val cloudSyncStatusConnected = "Conectado"
+    override val cloudSyncStatusSyncing = "Sincronizando…"
+    override val cloudSyncStatusOffline = "Solo local"
+    override val cloudSyncLastSyncLabel = "Última sincronización"
+    override val cloudSyncSignedInMsg = "Sesión Google conectada"
+    override val cloudSyncSignedOutMsg = "Sesión desconectada (modo local)"
+    override val cloudSyncSuccessMsg = "Datos sincronizados en la nube"
+    override val cloudSyncNoGoogleAccountErr = "No se encontró ninguna cuenta Google configurada en este dispositivo"
+    override val cloudSyncErrPermission = "Sin permiso en la nube; vuelve a iniciar sesión con Google"
+    override val cloudSyncErrNetwork = "Sin conexión al servidor en la nube; tus cambios locales siguen guardados"
+    override val cloudSyncErrGeneric = "Error de sincronización"
 }
 
 object EnglishStrings : AppStrings {
@@ -2401,6 +2440,25 @@ object EnglishStrings : AppStrings {
     override val laserPointerCloseDesc = "Turn off laser pointer"
     override val laserPointerClearBtn = "Clear"
     override val laserPointerColorDesc = "Laser color"
+    override val cloudSyncTitle = "Cloud Sync"
+    override val cloudSyncSub = "Sync watchlists, drawings, Pine scripts, alerts, palettes & settings across phones with your Google account"
+    override val cloudSyncPrivacyNote = "Privacy: Broker API keys, Gemini keys, and Telegram tokens stay strictly in each device's local keystore"
+    override val cloudSyncSignInBtn = "Sign in with Google"
+    override val cloudSyncSignOutBtn = "Sign out"
+    override val cloudSyncNowBtn = "Sync now"
+    override val cloudSyncAutoLabel = "Real-time auto-sync"
+    override val cloudSyncAutoSub = "Automatically push and receive updates across connected devices"
+    override val cloudSyncStatusConnected = "Connected"
+    override val cloudSyncStatusSyncing = "Syncing…"
+    override val cloudSyncStatusOffline = "Local only"
+    override val cloudSyncLastSyncLabel = "Last synced"
+    override val cloudSyncSignedInMsg = "Google account connected"
+    override val cloudSyncSignedOutMsg = "Signed out (local mode)"
+    override val cloudSyncSuccessMsg = "Cloud data synced"
+    override val cloudSyncNoGoogleAccountErr = "No Google account found on this device"
+    override val cloudSyncErrPermission = "Cloud permission denied; please sign in again with Google"
+    override val cloudSyncErrNetwork = "Cloud network unavailable; local changes are preserved"
+    override val cloudSyncErrGeneric = "Sync error"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

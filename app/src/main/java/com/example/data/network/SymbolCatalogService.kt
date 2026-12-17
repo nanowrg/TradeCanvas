@@ -276,6 +276,7 @@ class SymbolCatalogService(
                 ExchangeId.COINBASE.id -> fetchCoinbaseCatalog()
                 ExchangeId.ALPACA.id -> fetchAlpacaCatalog()
                 ExchangeId.INDICES.id -> fallbackCatalogFor(ExchangeId.INDICES.id)
+                "SIMPLEFX" -> fetchSimpleFxCatalog()
                 else -> emptyList()
             }
             val fallback = fallbackCatalogFor(providerId)
@@ -385,6 +386,20 @@ class SymbolCatalogService(
         }
     }
 
+    private fun fetchSimpleFxCatalog(): List<RemoteSymbolEntry> {
+        val req = Request.Builder()
+            .url("https://rest.simplefx.com/utils/instruments.json")
+            .header("Accept", "application/json")
+            .get()
+            .build()
+        return runCatching {
+            NetworkClient.httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return emptyList()
+                parseSimpleFxCatalogJson(resp.body?.string().orEmpty())
+            }
+        }.getOrDefault(emptyList())
+    }
+
     companion object {
         private const val CACHE_TTL_MS = 10 * 60 * 1000L
         private const val TICKER_TTL_MS = 20_000L
@@ -406,7 +421,8 @@ class SymbolCatalogService(
             ExchangeId.BYBIT_LINEAR.id,
             ExchangeId.COINBASE.id,
             ExchangeId.ALPACA.id,
-            ExchangeId.INDICES.id
+            ExchangeId.INDICES.id,
+            "SIMPLEFX"
         )
 
         private val COIN_FULL_NAMES: Map<String, String> = mapOf(
@@ -454,6 +470,11 @@ class SymbolCatalogService(
             "^DJI" to "US30 DJI DOW JONES WS30",
             "^RUT" to "US2000 RUT RUSSELL2000",
             "^GDAXI" to "DAX DAX40 GER40 DE40",
+            "US500" to "SPX SPX500 SP500 S&P500 ^GSPC",
+            "US100" to "NDX NDX100 NAS100 NASDAQ100 ^NDX",
+            "DE40" to "DAX DAX40 GER40 GERMANY40 ^GDAXI",
+            "UK100" to "FTSE FTSE100 ^FTSE",
+            "US30" to "DJI DOW JONES WS30 ^DJI",
             "PAXG" to "PAX GOLD ORO XAU",
             "EURUSD=X" to "EURUSD EUR USD EURO FOREX FX",
             "GBPUSD=X" to "GBPUSD GBP USD CABLE POUND FOREX FX",
@@ -613,6 +634,21 @@ class SymbolCatalogService(
                 RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "AUDUSD=X", "AUD/USD", "AUD", "USD", "Australian Dollar / US Dollar Forex (Yahoo Free)", AssetClass.FOREX, 0.0001),
                 RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "USDCAD=X", "USD/CAD", "USD", "CAD", "US Dollar / Canadian Dollar Forex (Yahoo Free)", AssetClass.FOREX, 0.0001),
                 RemoteSymbolEntry(ExchangeId.INDICES.id, "Yahoo", "USDCHF=X", "USD/CHF", "USD", "CHF", "US Dollar / Swiss Franc Forex (Yahoo Free)", AssetClass.FOREX, 0.0001)
+            )
+            "SIMPLEFX" -> listOf(
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "BTCUSD", "BTC/USD", "BTC", "USD", "SimpleFX Bitcoin / USD", AssetClass.CRYPTO, 0.1),
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "ETHUSD", "ETH/USD", "ETH", "USD", "SimpleFX Ethereum / USD", AssetClass.CRYPTO, 0.01),
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "SOLUSD", "SOL/USD", "SOL", "USD", "SimpleFX Solana / USD", AssetClass.CRYPTO, 0.01),
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "XAUUSD", "XAU/USD", "XAU", "USD", "SimpleFX Gold Spot Oro", AssetClass.GOLD, 0.01),
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "XAGUSD", "XAG/USD", "XAG", "USD", "SimpleFX Silver Spot Plata", AssetClass.GOLD, 0.001),
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "US500", "US500", "US500", "USD", "SimpleFX S&P 500 Index SPX500", AssetClass.INDEX, 0.25),
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "US100", "US100", "US100", "USD", "SimpleFX Nasdaq 100 Index NDX100", AssetClass.INDEX, 0.25),
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "US30", "US30", "US30", "USD", "SimpleFX Dow Jones 30 Index", AssetClass.INDEX, 1.0),
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "DE40", "DE40", "DE40", "EUR", "SimpleFX Germany DAX 40 GER40", AssetClass.INDEX, 0.5),
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "UK100", "UK100", "UK100", "GBP", "SimpleFX UK FTSE 100 Index", AssetClass.INDEX, 0.5),
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "EURUSD", "EUR/USD", "EUR", "USD", "SimpleFX Euro / US Dollar Forex", AssetClass.FOREX, 0.00001),
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "GBPUSD", "GBP/USD", "GBP", "USD", "SimpleFX British Pound / US Dollar Forex", AssetClass.FOREX, 0.00001),
+                RemoteSymbolEntry("SIMPLEFX", "SimpleFX", "USDJPY", "USD/JPY", "USD", "JPY", "SimpleFX US Dollar / Japanese Yen Forex", AssetClass.FOREX, 0.001)
             )
             else -> emptyList()
         }
@@ -810,6 +846,86 @@ class SymbolCatalogService(
                         minTick = 0.01
                     )
                 )
+            }
+            return out.sortedBy { it.symbol }
+        }
+
+        fun parseSimpleFxCatalogJson(raw: String): List<RemoteSymbolEntry> {
+            val trimmed = raw.trim()
+            if (trimmed.isBlank()) return emptyList()
+
+            fun inferSimpleFxAssetClass(sym: String, groupText: String): AssetClass {
+                val s = sym.uppercase()
+                val g = groupText.uppercase()
+                return when {
+                    s.startsWith("XAU") || s.startsWith("XAG") || g.contains("GOLD") || g.contains("METAL") || g.contains("COMMODIT") -> AssetClass.GOLD
+                    g.contains("CRYPTO") || s.startsWith("BTC") || s.startsWith("ETH") || s.startsWith("SOL") || s.startsWith("XRP") -> AssetClass.CRYPTO
+                    g.contains("IND") || s.startsWith("US500") || s.startsWith("US100") || s.startsWith("US30") || s.startsWith("DE40") || s.startsWith("UK100") -> AssetClass.INDEX
+                    g.contains("FOREX") || g.contains("CURRENC") || g.contains("FX") -> AssetClass.FOREX
+                    g.contains("EQUIT") || g.contains("STOCK") -> AssetClass.STOCK
+                    s.length == 6 && (s.endsWith("USD") || s.endsWith("JPY") || s.endsWith("EUR") || s.endsWith("GBP")) -> AssetClass.FOREX
+                    else -> AssetClass.INDEX
+                }
+            }
+
+            fun parseEntry(symKey: String, obj: JSONObject): RemoteSymbolEntry? {
+                if (obj.has("enabled") && !obj.optBoolean("enabled", true)) return null
+                val sym = obj.optString("symbol", obj.optString("name", symKey)).uppercase().trim()
+                if (sym.isBlank()) return null
+                val group = obj.optString("group", obj.optString("type", obj.optString("category", "")))
+                val descRaw = obj.optString("description", "").trim()
+                val quote = obj.optString("quoteCurrency", obj.optString("quote", ""))
+                    .uppercase()
+                    .trim()
+                    .ifBlank { if (sym.endsWith("USD")) "USD" else if (sym.endsWith("EUR")) "EUR" else "USD" }
+                val base = obj.optString("baseCurrency", obj.optString("base", ""))
+                    .uppercase()
+                    .trim()
+                    .ifBlank { if (sym.length > 3 && sym.endsWith(quote)) sym.removeSuffix(quote) else sym }
+                val tick = obj.optDouble("step", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+                    ?: obj.optDouble("pipSize", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+                    ?: obj.optInt("digits", -1).takeIf { it in 0..8 }?.let { tickFromDecimals(it) }
+                    ?: 0.01
+                val assetClass = inferSimpleFxAssetClass(sym, group)
+                val displayName = if (assetClass == AssetClass.INDEX || base == sym) sym else "$base/$quote"
+                val desc = descRaw.ifBlank { "SimpleFX $sym" }
+                return RemoteSymbolEntry(
+                    providerId = "SIMPLEFX",
+                    providerShortName = "SimpleFX",
+                    symbol = sym,
+                    displayName = displayName,
+                    baseAsset = base,
+                    quoteAsset = quote,
+                    description = desc,
+                    assetClass = assetClass,
+                    minTick = tick
+                )
+            }
+
+            val out = ArrayList<RemoteSymbolEntry>()
+            if (trimmed.startsWith("[")) {
+                val arr = JSONArray(trimmed)
+                for (i in 0 until arr.length()) {
+                    val obj = arr.optJSONObject(i) ?: continue
+                    parseEntry("", obj)?.let { out.add(it) }
+                }
+            } else if (trimmed.startsWith("{")) {
+                val root = JSONObject(trimmed)
+                val dataArr = root.optJSONArray("data")
+                if (dataArr != null) {
+                    for (i in 0 until dataArr.length()) {
+                        val obj = dataArr.optJSONObject(i) ?: continue
+                        parseEntry("", obj)?.let { out.add(it) }
+                    }
+                } else {
+                    val targetObj = root.optJSONObject("data") ?: root
+                    val keys = targetObj.keys()
+                    while (keys.hasNext()) {
+                        val k = keys.next()
+                        val obj = targetObj.optJSONObject(k) ?: continue
+                        parseEntry(k, obj)?.let { out.add(it) }
+                    }
+                }
             }
             return out.sortedBy { it.symbol }
         }

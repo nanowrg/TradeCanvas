@@ -166,6 +166,13 @@ data class AppPrefs(
         )
 }
 
+data class CloudSyncLocalState(
+    val prefsUpdatedAtMs: Long = 0L,
+    val autoSyncEnabled: Boolean = true,
+    val lastSyncedAtMs: Long = 0L,
+    val explicitSignOut: Boolean = false
+)
+
 class PreferencesStore(private val context: Context) {
 
     private object Keys {
@@ -238,6 +245,29 @@ class PreferencesStore(private val context: Context) {
         val POS_PROFIT_COLOR = longPreferencesKey("pos_profit_color")
         val POS_LOSS_COLOR = longPreferencesKey("pos_loss_color")
         val POS_ENTRY_COLOR = longPreferencesKey("pos_entry_color")
+        // Local-only cloud sync bookkeeping (never included in Firestore preferences doc)
+        val CLOUD_PREFS_UPDATED_AT_MS = longPreferencesKey("cloud_prefs_updated_at_ms")
+        val CLOUD_AUTO_SYNC_ENABLED = booleanPreferencesKey("cloud_auto_sync_enabled")
+        val CLOUD_LAST_SYNCED_AT_MS = longPreferencesKey("cloud_last_synced_at_ms")
+        val CLOUD_EXPLICIT_SIGN_OUT = booleanPreferencesKey("cloud_explicit_sign_out")
+    }
+
+    val cloudSyncLocalFlow: Flow<CloudSyncLocalState> = context.dataStore.data.map { p ->
+        CloudSyncLocalState(
+            prefsUpdatedAtMs = p[Keys.CLOUD_PREFS_UPDATED_AT_MS] ?: 0L,
+            autoSyncEnabled = p[Keys.CLOUD_AUTO_SYNC_ENABLED] ?: true,
+            lastSyncedAtMs = p[Keys.CLOUD_LAST_SYNCED_AT_MS] ?: 0L,
+            explicitSignOut = p[Keys.CLOUD_EXPLICIT_SIGN_OUT] ?: false
+        )
+    }
+
+    private suspend inline fun editSynced(
+        crossinline block: (androidx.datastore.preferences.core.MutablePreferences) -> Unit
+    ) {
+        context.dataStore.edit { prefs ->
+            block(prefs)
+            prefs[Keys.CLOUD_PREFS_UPDATED_AT_MS] = System.currentTimeMillis()
+        }
     }
 
     val prefsFlow: Flow<AppPrefs> = context.dataStore.data.map { p ->
@@ -336,7 +366,7 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setLanguage(language: AppLanguage) {
-        context.dataStore.edit { it[Keys.LANGUAGE] = language.code }
+        editSynced { it[Keys.LANGUAGE] = language.code }
     }
 
     suspend fun setActiveMarket(providerId: String, symbol: String) {
@@ -351,31 +381,31 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setPreferRestPolling(prefer: Boolean) {
-        context.dataStore.edit { it[Keys.PREFER_REST_POLLING] = prefer }
+        editSynced { it[Keys.PREFER_REST_POLLING] = prefer }
     }
 
     suspend fun setWebhookUrl(url: String) {
-        context.dataStore.edit { it[Keys.WEBHOOK_URL] = url.trim() }
+        editSynced { it[Keys.WEBHOOK_URL] = url.trim() }
     }
 
     suspend fun setShowGrid(show: Boolean) {
-        context.dataStore.edit { it[Keys.SHOW_GRID] = show }
+        editSynced { it[Keys.SHOW_GRID] = show }
     }
 
     suspend fun setShowVolume(show: Boolean) {
-        context.dataStore.edit { it[Keys.SHOW_VOLUME] = show }
+        editSynced { it[Keys.SHOW_VOLUME] = show }
     }
 
     suspend fun setShowCountdown(show: Boolean) {
-        context.dataStore.edit { it[Keys.SHOW_COUNTDOWN] = show }
+        editSynced { it[Keys.SHOW_COUNTDOWN] = show }
     }
 
     suspend fun setShowLegendHud(show: Boolean) {
-        context.dataStore.edit { it[Keys.SHOW_LEGEND_HUD] = show }
+        editSynced { it[Keys.SHOW_LEGEND_HUD] = show }
     }
 
     suspend fun setCrosshairMagnet(magnet: Boolean) {
-        context.dataStore.edit {
+        editSynced {
             it[Keys.CROSSHAIR_MAGNET] = magnet
             if (!magnet) {
                 it[Keys.MAGNET_MODE] = MagnetMode.OFF.code
@@ -386,62 +416,62 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setMagnetMode(mode: MagnetMode) {
-        context.dataStore.edit {
+        editSynced {
             it[Keys.MAGNET_MODE] = mode.code
             it[Keys.CROSSHAIR_MAGNET] = mode.isEnabled
         }
     }
 
     suspend fun setCustomDrawingTemplatesJson(json: String) {
-        context.dataStore.edit { it[Keys.CUSTOM_DRAWING_TEMPLATES] = json.ifBlank { "[]" } }
+        editSynced { it[Keys.CUSTOM_DRAWING_TEMPLATES] = json.ifBlank { "[]" } }
     }
 
     suspend fun setCustomIndicatorTemplatesJson(json: String) {
-        context.dataStore.edit { it[Keys.CUSTOM_INDICATOR_TEMPLATES] = json.ifBlank { "[]" } }
+        editSynced { it[Keys.CUSTOM_INDICATOR_TEMPLATES] = json.ifBlank { "[]" } }
     }
 
     suspend fun setShowWatermark(show: Boolean) {
-        context.dataStore.edit { it[Keys.SHOW_WATERMARK] = show }
+        editSynced { it[Keys.SHOW_WATERMARK] = show }
     }
 
     suspend fun setPriceScaleMode(mode: String) {
-        context.dataStore.edit { it[Keys.PRICE_SCALE_MODE] = mode }
+        editSynced { it[Keys.PRICE_SCALE_MODE] = mode }
     }
 
     suspend fun setInvertPriceAxis(inverted: Boolean) {
-        context.dataStore.edit { it[Keys.INVERT_PRICE_AXIS] = inverted }
+        editSynced { it[Keys.INVERT_PRICE_AXIS] = inverted }
     }
 
     suspend fun setHideAllDrawings(hidden: Boolean) {
-        context.dataStore.edit { it[Keys.HIDE_ALL_DRAWINGS] = hidden }
+        editSynced { it[Keys.HIDE_ALL_DRAWINGS] = hidden }
     }
 
     suspend fun setLockAllDrawings(locked: Boolean) {
-        context.dataStore.edit { it[Keys.LOCK_ALL_DRAWINGS] = locked }
+        editSynced { it[Keys.LOCK_ALL_DRAWINGS] = locked }
     }
 
     suspend fun setDirectDrawMode(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.DIRECT_DRAW_MODE] = enabled }
+        editSynced { it[Keys.DIRECT_DRAW_MODE] = enabled }
     }
 
     suspend fun setDrawingStrokeWidth(width: Float) {
-        context.dataStore.edit { it[Keys.DRAWING_STROKE_WIDTH] = width.coerceIn(1f, 8f) }
+        editSynced { it[Keys.DRAWING_STROKE_WIDTH] = width.coerceIn(1f, 8f) }
     }
 
     suspend fun setDrawingAngleSnap(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.DRAWING_ANGLE_SNAP] = enabled }
+        editSynced { it[Keys.DRAWING_ANGLE_SNAP] = enabled }
     }
 
     suspend fun setShowFloatingDrawingRail(show: Boolean) {
-        context.dataStore.edit { it[Keys.SHOW_FLOATING_DRAWING_RAIL] = show }
+        editSynced { it[Keys.SHOW_FLOATING_DRAWING_RAIL] = show }
     }
 
     suspend fun setFloatingRailHorizontal(horizontal: Boolean) {
-        context.dataStore.edit { it[Keys.FLOATING_RAIL_HORIZONTAL] = horizontal }
+        editSynced { it[Keys.FLOATING_RAIL_HORIZONTAL] = horizontal }
     }
 
     suspend fun setFloatingRailOffset(offsetX: Int, offsetY: Int) {
-        context.dataStore.edit {
+        editSynced {
             it[Keys.FLOATING_RAIL_OFFSET_X] = offsetX
             it[Keys.FLOATING_RAIL_OFFSET_Y] = offsetY
         }
@@ -450,7 +480,7 @@ class PreferencesStore(private val context: Context) {
     suspend fun recordRecentDrawingTool(toolName: String) {
         val clean = toolName.trim()
         if (clean.isEmpty() || clean == "NONE") return
-        context.dataStore.edit { prefs ->
+        editSynced { prefs ->
             val current = prefs[Keys.RECENT_DRAWING_TOOLS]
                 ?.split("|")
                 ?.map { it.trim() }
@@ -462,26 +492,26 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setCandleColors(bullHex: Long, bearHex: Long) {
-        context.dataStore.edit {
+        editSynced {
             it[Keys.BULL_COLOR] = bullHex
             it[Keys.BEAR_COLOR] = bearHex
         }
     }
 
     suspend fun setBullCandleColor(bullHex: Long) {
-        context.dataStore.edit { it[Keys.BULL_COLOR] = bullHex }
+        editSynced { it[Keys.BULL_COLOR] = bullHex }
     }
 
     suspend fun setBearCandleColor(bearHex: Long) {
-        context.dataStore.edit { it[Keys.BEAR_COLOR] = bearHex }
+        editSynced { it[Keys.BEAR_COLOR] = bearHex }
     }
 
     suspend fun setHiddenIndicatorIds(ids: Set<String>) {
-        context.dataStore.edit { it[Keys.HIDDEN_INDICATOR_IDS] = ids }
+        editSynced { it[Keys.HIDDEN_INDICATOR_IDS] = ids }
     }
 
     suspend fun setSubpaneOrder(order: List<String>) {
-        context.dataStore.edit { it[Keys.SUBPANE_ORDER] = order.joinToString("|") }
+        editSynced { it[Keys.SUBPANE_ORDER] = order.joinToString("|") }
     }
 
     suspend fun saveSessionState(
@@ -557,27 +587,27 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setHistoryTargetBars(bars: Int) {
-        context.dataStore.edit { it[Keys.HISTORY_TARGET_BARS] = bars.coerceIn(1000, 25000) }
+        editSynced { it[Keys.HISTORY_TARGET_BARS] = bars.coerceIn(1000, 25000) }
     }
 
     suspend fun setAlertSoundEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.ALERT_SOUND] = enabled }
+        editSynced { it[Keys.ALERT_SOUND] = enabled }
     }
 
     suspend fun setAlertVibrateEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.ALERT_VIBRATE] = enabled }
+        editSynced { it[Keys.ALERT_VIBRATE] = enabled }
     }
 
     suspend fun setBackgroundAlertsEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.BACKGROUND_ALERTS_ENABLED] = enabled }
+        editSynced { it[Keys.BACKGROUND_ALERTS_ENABLED] = enabled }
     }
 
     suspend fun setDrawingColor(colorHex: Long) {
-        context.dataStore.edit { it[Keys.DRAWING_COLOR] = colorHex }
+        editSynced { it[Keys.DRAWING_COLOR] = colorHex }
     }
 
     suspend fun setPositionColors(profitHex: Long, lossHex: Long, entryHex: Long) {
-        context.dataStore.edit {
+        editSynced {
             it[Keys.POS_PROFIT_COLOR] = profitHex.coerceAtLeast(0L)
             it[Keys.POS_LOSS_COLOR] = lossHex.coerceAtLeast(0L)
             it[Keys.POS_ENTRY_COLOR] = entryHex.coerceAtLeast(0L)
@@ -585,7 +615,7 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setFullScreenImmersive(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.FULL_SCREEN_IMMERSIVE] = enabled }
+        editSynced { it[Keys.FULL_SCREEN_IMMERSIVE] = enabled }
     }
 
     suspend fun applyThemePreset(
@@ -598,7 +628,7 @@ class PreferencesStore(private val context: Context) {
         bullHex: Long? = null,
         bearHex: Long? = null
     ) {
-        context.dataStore.edit {
+        editSynced {
             it[Keys.THEME_PRESET_ID] = presetId
             it[Keys.IS_DARK_MODE] = isDarkMode
             it[Keys.ACCENT_COLOR] = accentHex
@@ -621,7 +651,7 @@ class PreferencesStore(private val context: Context) {
         bearHex: Long? = null,
         textHex: Long? = null
     ) {
-        context.dataStore.edit {
+        editSynced {
             it[Keys.THEME_PRESET_ID] = "CUSTOM"
             if (isDarkMode != null) it[Keys.IS_DARK_MODE] = isDarkMode
             if (accentHex != null) it[Keys.ACCENT_COLOR] = accentHex
@@ -635,16 +665,16 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setFontFamilyId(fontId: String) {
-        context.dataStore.edit { it[Keys.FONT_FAMILY_ID] = fontId }
+        editSynced { it[Keys.FONT_FAMILY_ID] = fontId }
     }
 
     suspend fun setIconPackId(packId: String) {
-        context.dataStore.edit { it[Keys.ICON_PACK_ID] = packId }
+        editSynced { it[Keys.ICON_PACK_ID] = packId }
     }
 
     suspend fun setAutoSaveIntervalMinutes(minutes: Int) {
         val safe = if (minutes in listOf(0, 1, 5, 15, 30)) minutes else 15
-        context.dataStore.edit { it[Keys.AUTO_SAVE_INTERVAL_MINUTES] = safe }
+        editSynced { it[Keys.AUTO_SAVE_INTERVAL_MINUTES] = safe }
     }
 
     suspend fun setLastAutoSavedAtMs(timestampMs: Long) {
@@ -661,7 +691,7 @@ class PreferencesStore(private val context: Context) {
         bullHex: Long,
         bearHex: Long
     ) {
-        context.dataStore.edit {
+        editSynced {
             it[Keys.THEME_PRESET_ID] = presetId
             it[Keys.IS_DARK_MODE] = isDarkMode
             it[Keys.ACCENT_COLOR] = accentHex
@@ -682,15 +712,15 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setSubpaneHeightFraction(fraction: Float) {
-        context.dataStore.edit { it[Keys.SUBPANE_HEIGHT_FRACTION] = fraction.coerceIn(0.14f, 0.68f) }
+        editSynced { it[Keys.SUBPANE_HEIGHT_FRACTION] = fraction.coerceIn(0.14f, 0.68f) }
     }
 
     suspend fun setChartType(chartType: ChartType) {
-        context.dataStore.edit { it[Keys.CHART_TYPE] = chartType.code }
+        editSynced { it[Keys.CHART_TYPE] = chartType.code }
     }
 
     suspend fun setChartBoxConfig(config: ChartBoxConfig) {
-        context.dataStore.edit {
+        editSynced {
             it[Keys.CHART_BOX_SIZING_MODE] = config.sizingMode.code
             it[Keys.CHART_BOX_ATR_LENGTH] = config.atrLength.coerceIn(2, 200)
             it[Keys.CHART_BOX_FIXED_SIZE] = config.fixedBoxSize.coerceAtLeast(0.0)
@@ -700,22 +730,22 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setMultiChartEnabled(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.MULTI_CHART_ENABLED] = enabled }
+        editSynced { it[Keys.MULTI_CHART_ENABLED] = enabled }
     }
 
     suspend fun setSyncDrawingsBySymbol(enabled: Boolean) {
-        context.dataStore.edit { it[Keys.SYNC_DRAWINGS_BY_SYMBOL] = enabled }
+        editSynced { it[Keys.SYNC_DRAWINGS_BY_SYMBOL] = enabled }
     }
 
     suspend fun setSecondaryMarket(providerId: String, symbol: String) {
-        context.dataStore.edit {
+        editSynced {
             it[Keys.SECONDARY_PROVIDER_ID] = providerId
             it[Keys.SECONDARY_SYMBOL] = symbol
         }
     }
 
     suspend fun setSecondaryTimeframe(tf: Timeframe) {
-        context.dataStore.edit { it[Keys.SECONDARY_TIMEFRAME] = tf.code }
+        editSynced { it[Keys.SECONDARY_TIMEFRAME] = tf.code }
     }
 
     suspend fun swapPrimaryAndSecondaryMarkets(
@@ -726,7 +756,7 @@ class PreferencesStore(private val context: Context) {
         newSecondarySymbol: String,
         newSecondaryTimeframe: Timeframe
     ) {
-        context.dataStore.edit {
+        editSynced {
             it[Keys.EXCHANGE] = newPrimaryProvider
             it[Keys.SYMBOL] = newPrimarySymbol
             it[Keys.TIMEFRAME] = newPrimaryTimeframe.code
@@ -737,7 +767,7 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setProviderHidden(providerId: String, hidden: Boolean) {
-        context.dataStore.edit { prefs ->
+        editSynced { prefs ->
             val current = prefs[Keys.HIDDEN_PROVIDER_IDS]?.toMutableSet() ?: mutableSetOf()
             if (hidden) current.add(providerId) else current.remove(providerId)
             prefs[Keys.HIDDEN_PROVIDER_IDS] = current
@@ -745,7 +775,7 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun toggleFavoriteDrawingTool(toolName: String) {
-        context.dataStore.edit { prefs ->
+        editSynced { prefs ->
             val current = (prefs[Keys.FAVORITE_DRAWING_TOOLS] ?: DEFAULT_FAVORITE_DRAWING_TOOLS).toMutableSet()
             if (!current.add(toolName) && current.size > 1) {
                 current.remove(toolName)
@@ -755,7 +785,7 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun toggleFavoriteIndicator(indicatorId: String) {
-        context.dataStore.edit { prefs ->
+        editSynced { prefs ->
             val current = (prefs[Keys.FAVORITE_INDICATOR_IDS] ?: DEFAULT_FAVORITE_INDICATORS).toMutableSet()
             if (!current.add(indicatorId)) current.remove(indicatorId)
             prefs[Keys.FAVORITE_INDICATOR_IDS] = current
@@ -763,7 +793,7 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun toggleFavoriteTimeframe(tfCode: String) {
-        context.dataStore.edit { prefs ->
+        editSynced { prefs ->
             val current = (prefs[Keys.FAVORITE_TIMEFRAMES] ?: DEFAULT_FAVORITE_TIMEFRAMES).toMutableSet()
             if (!current.add(tfCode) && current.size > 1) {
                 current.remove(tfCode)
@@ -773,7 +803,7 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun restoreFromBackup(restored: AppPrefs) {
-        context.dataStore.edit {
+        editSynced {
             it[Keys.LANGUAGE] = restored.language.code
             it[Keys.PREFER_REST_POLLING] = restored.preferRestPolling
             it[Keys.WEBHOOK_URL] = restored.webhookUrl.trim()
@@ -845,7 +875,97 @@ class PreferencesStore(private val context: Context) {
         }
     }
 
+    suspend fun restoreFromCloud(restored: AppPrefs, cloudUpdatedAtMs: Long) {
+        context.dataStore.edit {
+            it[Keys.LANGUAGE] = restored.language.code
+            it[Keys.PREFER_REST_POLLING] = restored.preferRestPolling
+            it[Keys.WEBHOOK_URL] = restored.webhookUrl.trim()
+            it[Keys.SHOW_GRID] = restored.showGrid
+            it[Keys.SHOW_VOLUME] = restored.showVolume
+            it[Keys.SHOW_COUNTDOWN] = restored.showCountdown
+            it[Keys.SHOW_LEGEND_HUD] = restored.showLegendHud
+            it[Keys.CROSSHAIR_MAGNET] = restored.crosshairMagnet
+            it[Keys.BULL_COLOR] = restored.bullCandleColorHex
+            it[Keys.BEAR_COLOR] = restored.bearCandleColorHex
+            it[Keys.HISTORY_TARGET_BARS] = restored.historyTargetBars.coerceIn(1000, 25000)
+            it[Keys.ALERT_SOUND] = restored.alertSoundEnabled
+            it[Keys.ALERT_VIBRATE] = restored.alertVibrateEnabled
+            it[Keys.BACKGROUND_ALERTS_ENABLED] = restored.backgroundAlertsEnabled
+            it[Keys.DRAWING_COLOR] = restored.drawingColorHex
+            it[Keys.FULL_SCREEN_IMMERSIVE] = restored.fullScreenImmersive
+            it[Keys.IS_DARK_MODE] = restored.isDarkMode
+            it[Keys.THEME_PRESET_ID] = restored.themePresetId
+            it[Keys.ACCENT_COLOR] = restored.accentColorHex
+            it[Keys.CHART_BG_COLOR] = restored.chartBgColorHex
+            it[Keys.CHART_SURFACE_COLOR] = restored.chartSurfaceColorHex
+            it[Keys.GRID_COLOR] = restored.gridColorHex
+            it[Keys.SUBPANE_HEIGHT_FRACTION] = restored.subpaneHeightFraction.coerceIn(0.14f, 0.68f)
+            it[Keys.CHART_TYPE] = restored.chartType.code
+            it[Keys.HIDDEN_PROVIDER_IDS] = restored.hiddenProviderIds
+            if (restored.favoriteDrawingTools.isNotEmpty()) {
+                it[Keys.FAVORITE_DRAWING_TOOLS] = restored.favoriteDrawingTools
+            }
+            it[Keys.FAVORITE_INDICATOR_IDS] = restored.favoriteIndicatorIds
+            it[Keys.HIDDEN_INDICATOR_IDS] = restored.hiddenIndicatorIds
+            it[Keys.SUBPANE_ORDER] = restored.subpaneOrder.joinToString("|")
+            if (restored.favoriteTimeframes.isNotEmpty()) {
+                it[Keys.FAVORITE_TIMEFRAMES] = restored.favoriteTimeframes
+            }
+            it[Keys.SHOW_WATERMARK] = restored.showWatermark
+            it[Keys.PRICE_SCALE_MODE] = restored.priceScaleMode
+            it[Keys.INVERT_PRICE_AXIS] = restored.invertPriceAxis
+            it[Keys.HIDE_ALL_DRAWINGS] = restored.hideAllDrawings
+            it[Keys.LOCK_ALL_DRAWINGS] = restored.lockAllDrawings
+            it[Keys.DIRECT_DRAW_MODE] = restored.directDrawMode
+            it[Keys.DRAWING_STROKE_WIDTH] = restored.drawingStrokeWidth.coerceIn(1f, 8f)
+            it[Keys.DRAWING_ANGLE_SNAP] = restored.drawingAngleSnap
+            it[Keys.SHOW_FLOATING_DRAWING_RAIL] = restored.showFloatingDrawingRail
+            it[Keys.RECENT_DRAWING_TOOLS] = restored.recentDrawingTools.take(6).joinToString("|")
+            it[Keys.MAGNET_MODE] = restored.resolvedMagnetMode.code
+            it[Keys.CUSTOM_DRAWING_TEMPLATES] = restored.customDrawingTemplatesJson
+            it[Keys.CUSTOM_INDICATOR_TEMPLATES] = restored.customIndicatorTemplatesJson
+            it[Keys.CHART_BOX_SIZING_MODE] = restored.chartBoxSizingMode
+            it[Keys.CHART_BOX_ATR_LENGTH] = restored.chartBoxAtrLength.coerceIn(2, 200)
+            it[Keys.CHART_BOX_FIXED_SIZE] = restored.chartBoxFixedSize.coerceAtLeast(0.0)
+            it[Keys.CHART_BOX_REVERSAL_AMOUNT] = restored.chartBoxReversalAmount.coerceIn(1, 10)
+            it[Keys.CHART_LINE_BREAK_COUNT] = restored.chartLineBreakCount.coerceIn(1, 10)
+            it[Keys.MULTI_CHART_ENABLED] = restored.multiChartEnabled
+            it[Keys.SYNC_DRAWINGS_BY_SYMBOL] = restored.syncDrawingsBySymbol
+            it[Keys.SECONDARY_PROVIDER_ID] = restored.secondaryProviderId
+            it[Keys.SECONDARY_SYMBOL] = restored.secondarySymbol
+            it[Keys.SECONDARY_TIMEFRAME] = restored.secondaryTimeframe.code
+            it[Keys.ACTIVE_WATCHLIST_GROUP_ID] = restored.activeWatchlistGroupId
+            it[Keys.TEXT_COLOR] = restored.textColorHex
+            it[Keys.FONT_FAMILY_ID] = restored.fontFamilyId
+            it[Keys.ICON_PACK_ID] = restored.iconPackId
+            it[Keys.AUTO_SAVE_INTERVAL_MINUTES] = restored.autoSaveIntervalMinutes
+            it[Keys.FLOATING_RAIL_HORIZONTAL] = restored.floatingRailHorizontal
+            it[Keys.FLOATING_RAIL_OFFSET_X] = restored.floatingRailOffsetX
+            it[Keys.FLOATING_RAIL_OFFSET_Y] = restored.floatingRailOffsetY
+            it[Keys.POS_PROFIT_COLOR] = restored.posProfitColorHex
+            it[Keys.POS_LOSS_COLOR] = restored.posLossColorHex
+            it[Keys.POS_ENTRY_COLOR] = restored.posEntryColorHex
+            it[Keys.CLOUD_PREFS_UPDATED_AT_MS] = cloudUpdatedAtMs.coerceAtLeast(0L)
+        }
+    }
+
+    suspend fun setCloudAutoSyncEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.CLOUD_AUTO_SYNC_ENABLED] = enabled }
+    }
+
+    suspend fun setCloudLastSyncedAtMs(timestampMs: Long) {
+        context.dataStore.edit { it[Keys.CLOUD_LAST_SYNCED_AT_MS] = timestampMs.coerceAtLeast(0L) }
+    }
+
+    suspend fun setCloudExplicitSignOut(signedOut: Boolean) {
+        context.dataStore.edit { it[Keys.CLOUD_EXPLICIT_SIGN_OUT] = signedOut }
+    }
+
+    suspend fun bumpCloudPrefsUpdatedAtMs(timestampMs: Long = System.currentTimeMillis()) {
+        context.dataStore.edit { it[Keys.CLOUD_PREFS_UPDATED_AT_MS] = timestampMs }
+    }
+
     suspend fun setActiveWatchlistGroupId(groupId: String) {
-        context.dataStore.edit { it[Keys.ACTIVE_WATCHLIST_GROUP_ID] = groupId }
+        editSynced { it[Keys.ACTIVE_WATCHLIST_GROUP_ID] = groupId }
     }
 }

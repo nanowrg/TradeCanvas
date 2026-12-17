@@ -119,6 +119,9 @@ interface DrawingDao {
     @Query("SELECT * FROM chart_drawings ORDER BY zOrder ASC, createdAtMs ASC")
     suspend fun getAll(): List<ChartDrawingEntity>
 
+    @Query("SELECT * FROM chart_drawings ORDER BY zOrder ASC, createdAtMs ASC")
+    fun observeAll(): Flow<List<ChartDrawingEntity>>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(drawing: ChartDrawingEntity)
 
