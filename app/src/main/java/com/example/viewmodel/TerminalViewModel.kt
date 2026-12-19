@@ -61,6 +61,10 @@ import com.example.model.ExchangeId
 import com.example.model.StreamHealth
 import com.example.model.SymbolMeta
 import com.example.model.Timeframe
+import com.example.model.TimeframeSpec
+import com.example.model.allKnownTimeframeSpecs
+import com.example.model.parseCustomTimeframe
+import com.example.model.resolveTimeframeSpec
 import com.example.ui.chart.BuiltInTemplates
 import com.example.ui.chart.ChartGeometry
 import com.example.ui.chart.ChartViewportState
@@ -117,7 +121,8 @@ data class ReplayState(
 private data class StreamKey(
     val providerId: String,
     val symbol: String,
-    val timeframe: Timeframe,
+    val timeframeCode: String,
+    val timeframeMs: Long,
     val preferPolling: Boolean,
     val historyTargetBars: Int
 )
@@ -150,6 +155,8 @@ data class TerminalUiState(
     val streamError: String? = null,
     val isSwitchingTimeframe: Boolean = false,
     val renderedTimeframe: Timeframe = Timeframe.M15,
+    val renderedTimeframeCode: String = Timeframe.M15.code,
+    val renderedTimeframeMs: Long = Timeframe.M15.ms,
     val indicatorModels: List<IndicatorRenderModel> = emptyList(),
     val replay: ReplayState = ReplayState(),
     val selectedStudioScriptId: String = MewEvoSource.MEW_EVO_ID,
@@ -200,7 +207,9 @@ data class TerminalUiState(
     val secondaryH1Candles: List<Candle> = emptyList(),
     val secondaryStreamHealth: StreamHealth = StreamHealth.LOADING,
     val secondaryIndicatorModels: List<IndicatorRenderModel> = emptyList(),
-    // AI Assistant (Gemini) - Module 1
+    // AI Assistant (Gemini) - Module 1 (Strict Screen-Only Context)
+    val visibleScreenBarRange: IntRange? = null,
+    val visibleScreenPriceRange: Pair<Double, Double>? = null,
     val hasActiveGeminiKey: Boolean = false,
     val geminiKeyMask: String = "",
     val aiAnalystMessages: List<GeminiChatTurn> = emptyList(),
@@ -453,10 +462,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             prefsStore.prefsFlow
                 .map {
+                    val spec = it.effectiveTimeframeSpec
                     StreamKey(
                         providerId = it.activeProviderId,
                         symbol = it.activeSymbol,
-                        timeframe = it.activeTimeframe,
+                        timeframeCode = spec.code,
+                        timeframeMs = spec.ms,
                         preferPolling = it.preferRestPolling,
                         historyTargetBars = it.historyTargetBars
                     )
@@ -467,7 +478,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     if (pendingPrefsWrites.get() > 0 &&
                         (key.providerId != curPrefs.activeProviderId ||
                             !key.symbol.equals(curPrefs.activeSymbol, ignoreCase = true) ||
-                            key.timeframe != curPrefs.activeTimeframe)
+                            key.timeframeCode != curPrefs.effectiveTimeframeSpec.code)
                     ) {
                         return@collectLatest
                     }
@@ -476,10 +487,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     if (pendingPrefsWrites.get() > 0 &&
                         (key.providerId != latestPrefs.activeProviderId ||
                             !key.symbol.equals(latestPrefs.activeSymbol, ignoreCase = true) ||
-                            key.timeframe != latestPrefs.activeTimeframe)
+                            key.timeframeCode != latestPrefs.effectiveTimeframeSpec.code)
                     ) {
                         return@collectLatest
                     }
+                    val approxTf = Timeframe.findByCodeOrNull(key.timeframeCode)
+                        ?: MarketDataRepository.resolveBaseTimeframeFor((key.timeframeMs / 60_000L).toInt().coerceAtLeast(1))
                     replayPlayJob?.cancel()
                     val nextMarketKey = key.providerId to key.symbol.uppercase()
                     val curStateSnapshot = _uiState.value
@@ -519,7 +532,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                                 streamHealth = StreamHealth.LOADING,
                                 streamError = null,
                                 isSwitchingTimeframe = false,
-                                renderedTimeframe = key.timeframe,
+                                renderedTimeframe = approxTf,
+                                renderedTimeframeCode = key.timeframeCode,
+                                renderedTimeframeMs = key.timeframeMs,
                                 isLoadingOlderHistory = false,
                                 replay = ReplayState(),
                                 selectedDrawingId = null
@@ -530,7 +545,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     startMarketStream(
                         providerId = key.providerId,
                         meta = meta,
-                        timeframe = key.timeframe,
+                        timeframeCode = key.timeframeCode,
+                        timeframeMs = key.timeframeMs,
                         preferPolling = key.preferPolling,
                         targetCount = key.historyTargetBars,
                         isTimeframeTransition = isTimeframeOnlySwitch
@@ -757,11 +773,14 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private fun startMarketStream(
         providerId: String,
         meta: SymbolMeta,
-        timeframe: Timeframe,
+        timeframeCode: String,
+        timeframeMs: Long,
         preferPolling: Boolean,
         targetCount: Int,
         isTimeframeTransition: Boolean = false
     ) {
+        val approxTf = Timeframe.findByCodeOrNull(timeframeCode)
+            ?: MarketDataRepository.resolveBaseTimeframeFor((timeframeMs / 60_000L).toInt().coerceAtLeast(1))
         streamJob?.cancel()
         prefetchJob?.cancel()
         streamJob = viewModelScope.launch {
@@ -771,7 +790,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 providerId = providerId,
                 symbol = meta.symbol,
                 assetClass = meta.assetClass,
-                timeframe = timeframe,
+                timeframeCode = timeframeCode,
+                timeframeMs = timeframeMs,
                 preferRestPolling = preferPolling,
                 targetCount = targetCount
             ).collectLatest { update ->
@@ -795,7 +815,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         candles = freshCandles,
                         h1 = update.h1Candles,
                         meta = meta,
-                        tf = timeframe
+                        tf = approxTf
                     )
                     val curVpSnap = _viewportState.value
                     _viewportState.value = ChartViewportState(
@@ -810,7 +830,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                             providerId,
                             meta.symbol,
                             freshCandles,
-                            timeframe,
+                            timeframeMs,
                             state.watchlistTickers[activeKey]
                         )
                         val updatedTickers = if (derivedQuote != null) {
@@ -826,7 +846,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                             streamHealth = update.health,
                             streamError = update.errorMessage,
                             isSwitchingTimeframe = false,
-                            renderedTimeframe = timeframe,
+                            renderedTimeframe = approxTf,
+                            renderedTimeframeCode = timeframeCode,
+                            renderedTimeframeMs = timeframeMs,
                             watchlistTickers = updatedTickers
                         )
                     }
@@ -894,7 +916,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 _uiState.update { state ->
                     val activeKey = SymbolCatalogService.tickerKey(providerId, meta.symbol)
                     val derivedQuote = if (visible.isNotEmpty() && !replay.isActive) {
-                        buildCandleFallbackQuote(providerId, meta.symbol, visible, timeframe, state.watchlistTickers[activeKey])
+                        buildCandleFallbackQuote(providerId, meta.symbol, visible, timeframeMs, state.watchlistTickers[activeKey])
                     } else {
                         null
                     }
@@ -910,7 +932,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         streamHealth = update.health,
                         streamError = update.errorMessage,
                         isSwitchingTimeframe = false,
-                        renderedTimeframe = timeframe,
+                        renderedTimeframe = approxTf,
+                        renderedTimeframeCode = timeframeCode,
+                        renderedTimeframeMs = timeframeMs,
                         watchlistTickers = updatedTickers,
                         replay = if (replay.isActive) replay.copy(totalBars = mergedCandles.size) else replay
                     )
@@ -920,6 +944,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     val latestBar = mergedCandles.last()
                     val prefs = _uiState.value.prefs
                     val (tgToken, tgChatId) = activeTelegramCreds()
+                    val tfLabel = prefs.effectiveTimeframeSpec.label
                     val alertEvent = alertDispatcher.evaluatePriceTick(
                         providerId = providerId,
                         providerShortName = meta.providerShortName,
@@ -929,7 +954,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         webhookUrl = prefs.webhookUrl,
                         soundEnabled = prefs.alertSoundEnabled,
                         vibrateEnabled = prefs.alertVibrateEnabled,
-                        timeframeLabel = prefs.activeTimeframe.label,
+                        timeframeLabel = tfLabel,
                         telegramBotToken = tgToken,
                         telegramChatId = tgChatId
                     )
@@ -946,7 +971,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                             webhookUrl = prefs.webhookUrl,
                             soundEnabled = prefs.alertSoundEnabled,
                             vibrateEnabled = prefs.alertVibrateEnabled,
-                            timeframeLabel = prefs.activeTimeframe.label,
+                            timeframeLabel = tfLabel,
                             telegramBotToken = tgToken,
                             telegramChatId = tgChatId
                         )
@@ -963,7 +988,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
         prefetchJob = viewModelScope.launch {
             delay(1800L)
-            marketRepo.prefetchCompanionTimeframes(providerId, meta.symbol, timeframe)
+            marketRepo.prefetchCompanionTimeframes(providerId, meta.symbol, timeframeCode)
         }
     }
 
@@ -1030,15 +1055,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         if (state.isLoadingOlderHistory || state.replay.isActive || state.fullCandles.isEmpty()) return
         val providerId = state.prefs.activeProviderId
         val symbol = state.activeSymbolMeta.symbol
-        val tf = state.prefs.activeTimeframe
-        val key = "${providerId}_${symbol}_${tf.code}"
+        val spec = state.prefs.effectiveTimeframeSpec
+        val key = "${providerId}_${symbol}_${spec.code}"
         if (key in exhaustedHistoryKeys) return
 
         viewModelScope.launch(Dispatchers.IO) {
             _uiState.update { it.copy(isLoadingOlderHistory = true) }
             val oldestMs = state.fullCandles.first().openTimeMs
             val older = runCatching {
-                marketRepo.loadOlderHistoryPage(providerId, symbol, tf, oldestMs)
+                marketRepo.loadOlderHistoryPage(providerId, symbol, spec.code, spec.ms, oldestMs)
             }.getOrDefault(emptyList())
 
             if (older.isEmpty()) {
@@ -1050,7 +1075,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { cur ->
                 if (cur.prefs.activeProviderId != providerId ||
                     cur.activeSymbolMeta.symbol != symbol ||
-                    cur.prefs.activeTimeframe != tf ||
+                    cur.prefs.effectiveTimeframeSpec.code != spec.code ||
                     cur.replay.isActive
                 ) {
                     cur.copy(isLoadingOlderHistory = false)
@@ -1133,7 +1158,6 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
         _uiState.update { it.copy(indicatorModels = models) }
 
-        val triggers = models.flatMap { it.alertTriggers }
         if (!state.replay.isActive) {
             val prefs = state.prefs
             val (tgToken, tgChatId) = activeTelegramCreds()
@@ -1150,23 +1174,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 telegramBotToken = tgToken,
                 telegramChatId = tgChatId
             )
-            val scriptEv = if (triggers.isNotEmpty()) {
-                alertDispatcher.evaluateScriptTriggers(
-                    providerId = meta.providerId,
-                    providerShortName = meta.providerShortName,
-                    symbol = meta.symbol,
-                    triggers = triggers,
-                    webhookUrl = prefs.webhookUrl,
-                    soundEnabled = prefs.alertSoundEnabled,
-                    vibrateEnabled = prefs.alertVibrateEnabled,
-                    timeframeLabel = tf.label,
-                    telegramBotToken = tgToken,
-                    telegramChatId = tgChatId
-                )
-            } else null
-            val bannerEv = indEv ?: scriptEv
-            if (bannerEv != null) {
-                _uiState.update { it.copy(latestAlertBanner = bannerEv) }
+            if (indEv != null) {
+                _uiState.update { it.copy(latestAlertBanner = indEv) }
             }
         }
     }
@@ -1250,22 +1259,89 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     fun selectTimeframe(tf: Timeframe) {
+        selectTimeframeCode(tf.code)
+    }
+
+    fun selectTimeframeCode(rawCode: String) {
+        val spec = resolveTimeframeSpec(rawCode)
+        val approxTf = Timeframe.findByCodeOrNull(spec.code)
+            ?: MarketDataRepository.resolveBaseTimeframeFor((spec.ms / 60_000L).toInt().coerceAtLeast(1))
         _uiState.update { state ->
             state.copy(
-                prefs = state.prefs.copy(activeTimeframe = tf),
+                prefs = state.prefs.copy(
+                    activeTimeframe = approxTf,
+                    activeCustomTimeframeCode = if (spec.isCustom) spec.code else null
+                ),
                 hasUnsavedSessionChanges = true
             )
         }
         launchPrefsWrite {
-            prefsStore.setTimeframe(tf)
+            prefsStore.setTimeframeCode(spec.code)
+        }
+    }
+
+    fun addCustomTimeframe(rawInput: String): Boolean {
+        val parsed = parseCustomTimeframe(rawInput) ?: return false
+        _uiState.update { state ->
+            val updatedCustom = if (parsed.isCustom) {
+                (state.prefs.customTimeframes + parsed.code).distinct()
+            } else {
+                state.prefs.customTimeframes
+            }
+            val approxTf = Timeframe.findByCodeOrNull(parsed.code)
+                ?: MarketDataRepository.resolveBaseTimeframeFor((parsed.ms / 60_000L).toInt().coerceAtLeast(1))
+            val updatedFavs = state.prefs.favoriteTimeframes + parsed.code
+            state.copy(
+                prefs = state.prefs.copy(
+                    customTimeframes = updatedCustom,
+                    activeTimeframe = approxTf,
+                    activeCustomTimeframeCode = if (parsed.isCustom) parsed.code else null,
+                    favoriteTimeframes = updatedFavs
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            if (parsed.isCustom) {
+                prefsStore.addCustomTimeframe(parsed.code)
+            }
+            prefsStore.setTimeframeCode(parsed.code)
+            if (parsed.code !in _uiState.value.prefs.favoriteTimeframes) {
+                prefsStore.toggleFavoriteTimeframe(parsed.code)
+            }
+        }
+        return true
+    }
+
+    fun removeCustomTimeframe(code: String) {
+        val clean = code.trim()
+        if (clean.isEmpty()) return
+        _uiState.update { state ->
+            val updatedCustom = state.prefs.customTimeframes.filterNot { it.equals(clean, ignoreCase = true) }
+            val wasActiveCustom = state.prefs.activeCustomTimeframeCode?.equals(clean, ignoreCase = true) == true
+            state.copy(
+                prefs = state.prefs.copy(
+                    customTimeframes = updatedCustom,
+                    activeCustomTimeframeCode = if (wasActiveCustom) null else state.prefs.activeCustomTimeframeCode,
+                    favoriteTimeframes = (state.prefs.favoriteTimeframes - clean).ifEmpty { setOf(Timeframe.M15.code) }
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.removeCustomTimeframe(clean)
         }
     }
 
     fun toggleFavoriteTimeframe(tf: Timeframe) {
+        toggleFavoriteTimeframeCode(tf.code)
+    }
+
+    fun toggleFavoriteTimeframeCode(code: String) {
         _uiState.update { state ->
             val current = state.prefs.favoriteTimeframes.toMutableSet()
-            if (!current.add(tf.code) && current.size > 1) {
-                current.remove(tf.code)
+            if (!current.add(code) && current.size > 1) {
+                current.remove(code)
             }
             state.copy(
                 prefs = state.prefs.copy(favoriteTimeframes = current),
@@ -1273,7 +1349,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             )
         }
         launchPrefsWrite {
-            prefsStore.toggleFavoriteTimeframe(tf.code)
+            prefsStore.toggleFavoriteTimeframe(code)
         }
     }
 
@@ -1568,10 +1644,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         displayNameOverride: String? = null,
         descriptionOverride: String? = null,
         assetClassOverride: AssetClass? = null,
-        minTickOverride: Double? = null
+        minTickOverride: Double? = null,
+        sectionName: String = ""
     ) {
         val sym = rawSymbol.trim().uppercase()
         if (sym.isEmpty()) return
+        val cleanSection = sectionName.trim()
         viewModelScope.launch(Dispatchers.IO) {
             val existingEntity = db.watchlistDao().getAll().firstOrNull {
                 it.exchange == providerId && it.symbol.equals(sym, ignoreCase = true)
@@ -1594,7 +1672,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     )
                 )
             }
-            db.watchlistGroupDao().appendGroupItemIfAbsent(groupId, providerId, sym)
+            db.watchlistGroupDao().appendGroupItemIfAbsent(groupId, providerId, sym, sectionName = cleanSection)
             val groupName = db.watchlistGroupDao().getGroups().firstOrNull { it.id == groupId }?.name.orEmpty()
             val label = displayNameOverride ?: sym
             _uiState.update {
@@ -1607,6 +1685,56 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 )
             }
         }
+    }
+
+    fun updateWatchlistItemSection(groupId: String, exchange: String, symbol: String, sectionName: String) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.watchlistGroupDao().updateItemSection(groupId, exchange, symbol, sectionName.trim())
+        }
+    }
+
+    fun renameWatchlistSection(groupId: String, oldSection: String, newSection: String) {
+        val cleanNew = newSection.trim()
+        if (cleanNew.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            db.watchlistGroupDao().renameSectionInGroup(groupId, oldSection, cleanNew)
+        }
+    }
+
+    fun updateWatchlistItemFlag(groupId: String, exchange: String, symbol: String, flagColorHex: Long) {
+        viewModelScope.launch(Dispatchers.IO) {
+            db.watchlistGroupDao().updateItemFlag(groupId, exchange, symbol, flagColorHex)
+        }
+    }
+
+    fun setWatchlistShowDescriptions(show: Boolean) {
+        _uiState.update { it.copy(prefs = it.prefs.copy(watchlistShowDescriptions = show)) }
+        launchPrefsWrite { prefsStore.setWatchlistShowDescriptions(show) }
+    }
+
+    fun setWatchlistShowLogos(show: Boolean) {
+        _uiState.update { it.copy(prefs = it.prefs.copy(watchlistShowLogos = show)) }
+        launchPrefsWrite { prefsStore.setWatchlistShowLogos(show) }
+    }
+
+    fun setWatchlistShowFlags(show: Boolean) {
+        _uiState.update { it.copy(prefs = it.prefs.copy(watchlistShowFlags = show)) }
+        launchPrefsWrite { prefsStore.setWatchlistShowFlags(show) }
+    }
+
+    fun setWatchlistCompactChange(compact: Boolean) {
+        _uiState.update { it.copy(prefs = it.prefs.copy(watchlistCompactChange = compact)) }
+        launchPrefsWrite { prefsStore.setWatchlistCompactChange(compact) }
+    }
+
+    fun toggleWatchlistSectionCollapsed(groupId: String, sectionName: String) {
+        val key = "$groupId::$sectionName"
+        _uiState.update { state ->
+            val next = state.prefs.watchlistCollapsedSections.toMutableSet()
+            if (!next.add(key)) next.remove(key)
+            state.copy(prefs = state.prefs.copy(watchlistCollapsedSections = next))
+        }
+        launchPrefsWrite { prefsStore.toggleWatchlistSectionCollapsed(key) }
     }
 
     fun removeSymbolFromWatchlistGroup(groupId: String, exchange: String, symbol: String) {
@@ -1635,11 +1763,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun retryMarketStream() {
         val state = _uiState.value
         val prefs = state.prefs
+        val spec = prefs.effectiveTimeframeSpec
         _uiState.update { it.copy(streamHealth = StreamHealth.LOADING, streamError = null) }
         startMarketStream(
             providerId = prefs.activeProviderId,
             meta = state.activeSymbolMeta,
-            timeframe = prefs.activeTimeframe,
+            timeframeCode = spec.code,
+            timeframeMs = spec.ms,
             preferPolling = prefs.preferRestPolling,
             targetCount = prefs.historyTargetBars
         )
@@ -1764,17 +1894,17 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         providerId: String,
         symbol: String,
         candles: List<Candle>,
-        timeframe: Timeframe,
+        timeframeMs: Long,
         existingQuote: MarketTickerQuote?
     ): MarketTickerQuote? {
         val latest = candles.lastOrNull() ?: return existingQuote
         val cutoffMs = latest.openTimeMs - 24L * 3600_000L
-        val window24h = if (timeframe.ms >= 24L * 3600_000L) {
+        val window24h = if (timeframeMs >= 24L * 3600_000L) {
             candles.takeLast(2)
         } else {
             candles.filter { it.openTimeMs >= cutoffMs }.ifEmpty { candles.takeLast(2) }
         }
-        val refPrice = if (timeframe.ms >= 24L * 3600_000L) {
+        val refPrice = if (timeframeMs >= 24L * 3600_000L) {
             candles.getOrNull(candles.size - 2)?.close ?: latest.open
         } else {
             candles.lastOrNull { it.openTimeMs <= cutoffMs }?.close ?: window24h.first().open
@@ -2829,7 +2959,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             _uiState.update { it.copy(toastMessage = "Credenciales guardadas con cifrado local") }
             val prefs = _uiState.value.prefs
             if (prefs.activeProviderId == providerId) {
-                startMarketStream(providerId, _uiState.value.activeSymbolMeta, prefs.activeTimeframe, prefs.preferRestPolling, prefs.historyTargetBars)
+                val tfSpec = prefs.effectiveTimeframeSpec
+                startMarketStream(providerId, _uiState.value.activeSymbolMeta, tfSpec.code, tfSpec.ms, prefs.preferRestPolling, prefs.historyTargetBars)
             }
         }
     }
@@ -4246,7 +4377,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             exhaustedHistoryKeys.clear()
             marketRepo.clearCache()
             val prefs = _uiState.value.prefs
-            startMarketStream(prefs.activeProviderId, _uiState.value.activeSymbolMeta, prefs.activeTimeframe, prefs.preferRestPolling, prefs.historyTargetBars)
+            val tfSpec = prefs.effectiveTimeframeSpec
+            startMarketStream(prefs.activeProviderId, _uiState.value.activeSymbolMeta, tfSpec.code, tfSpec.ms, prefs.preferRestPolling, prefs.historyTargetBars)
             refreshCachedCandleCount()
         }
     }
@@ -4482,6 +4614,18 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun updateVisibleScreenViewport(barRange: IntRange, minPrice: Double, maxPrice: Double) {
+        val current = _uiState.value
+        val nextPrice = minPrice to maxPrice
+        if (current.visibleScreenBarRange == barRange && current.visibleScreenPriceRange == nextPrice) return
+        _uiState.update {
+            it.copy(
+                visibleScreenBarRange = barRange,
+                visibleScreenPriceRange = nextPrice
+            )
+        }
+    }
+
     fun sendChartAnalystPrompt(rawPrompt: String) {
         val cleanPrompt = rawPrompt.trim()
         val state = _uiState.value
@@ -4549,23 +4693,22 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
 
-            val tickerKey = SymbolCatalogService.tickerKey(
-                state.activeSymbolMeta.providerId,
-                state.activeSymbolMeta.symbol
-            )
             val systemPrompt = ChartContextSerializer.buildAnalystSystemPrompt(
                 language = state.prefs.language,
                 symbolMeta = state.activeSymbolMeta,
                 timeframe = state.prefs.activeTimeframe,
                 chartType = state.prefs.chartType,
                 candles = state.visibleCandles,
-                tickerQuote = state.watchlistTickers[tickerKey],
+                tickerQuote = null,
                 indicatorModels = state.indicatorModels,
                 hiddenIndicatorIds = state.hiddenIndicatorIds,
                 drawings = currentDrawings.value,
                 hideAllDrawings = state.prefs.hideAllDrawings,
                 pineScripts = pineScripts.value,
-                isReplayActive = state.replay.isActive
+                isReplayActive = state.replay.isActive,
+                visibleBarRange = state.visibleScreenBarRange,
+                visiblePriceRange = state.visibleScreenPriceRange,
+                strictScreenOnly = true
             )
 
             when (val result = geminiRepository.generateContent(

@@ -225,11 +225,16 @@ class CloudSyncAndSimpleFxTest {
         )
 
         val prefsMap = FirestoreSyncModels.prefsToMap(uid, prefs, 1_760_000_123_000L)
-        assertEquals(67, prefsMap.size)
+        assertEquals(72, prefsMap.size)
         assertEquals("", prefsMap["webhookUrl"])
         assertEquals("DRACULA", prefsMap["themePresetId"])
         assertEquals(1, (prefsMap["customDrawingTemplates"] as List<*>).size)
         assertEquals(1, (prefsMap["customIndicatorTemplates"] as List<*>).size)
+        assertTrue(prefsMap.containsKey("customTimeframes"))
+        assertTrue(prefsMap["watchlistShowDescriptions"] is Boolean)
+        assertTrue(prefsMap["watchlistShowLogos"] is Boolean)
+        assertTrue(prefsMap["watchlistShowFlags"] is Boolean)
+        assertTrue(prefsMap["watchlistCompactChange"] is Boolean)
 
         val drawing = ChartDrawingEntity(
             id = "d_1",

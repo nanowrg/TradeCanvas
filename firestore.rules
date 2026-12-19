@@ -70,6 +70,8 @@ service cloud.firestore {
           'textColorHex', 'fontFamilyId', 'iconPackId', 'autoSaveIntervalMinutes',
           'floatingRailHorizontal', 'floatingRailOffsetX', 'floatingRailOffsetY',
           'posProfitColorHex', 'posLossColorHex', 'posEntryColorHex',
+          'customTimeframes', 'watchlistShowDescriptions', 'watchlistShowLogos',
+          'watchlistShowFlags', 'watchlistCompactChange',
           'updatedAtMs', 'updatedAt'
         ])
         && data.keys().hasOnly([
@@ -92,6 +94,8 @@ service cloud.firestore {
           'textColorHex', 'fontFamilyId', 'iconPackId', 'autoSaveIntervalMinutes',
           'floatingRailHorizontal', 'floatingRailOffsetX', 'floatingRailOffsetY',
           'posProfitColorHex', 'posLossColorHex', 'posEntryColorHex',
+          'customTimeframes', 'watchlistShowDescriptions', 'watchlistShowLogos',
+          'watchlistShowFlags', 'watchlistCompactChange',
           'updatedAtMs', 'updatedAt'
         ])
         && data.userId == userId
@@ -160,6 +164,11 @@ service cloud.firestore {
         && data.posProfitColorHex is int
         && data.posLossColorHex is int
         && data.posEntryColorHex is int
+        && data.customTimeframes is list && data.customTimeframes.size() <= 30
+        && data.watchlistShowDescriptions is bool
+        && data.watchlistShowLogos is bool
+        && data.watchlistShowFlags is bool
+        && data.watchlistCompactChange is bool
         && data.updatedAtMs is int && data.updatedAtMs >= 0
         && isServerTs(data.updatedAt);
     }

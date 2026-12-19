@@ -30,31 +30,49 @@ class BitgetAdapter : ExchangeAdapter {
         return if (isHistoryEndpoint) {
             when (tf) {
                 Timeframe.M1 -> "1min"
+                Timeframe.M3 -> "3min"
                 Timeframe.M5 -> "5min"
                 Timeframe.M15 -> "15min"
+                Timeframe.M30 -> "30min"
                 Timeframe.H1 -> "1h"
                 Timeframe.H4 -> "4h"
+                Timeframe.H6 -> "6h"
+                Timeframe.H12 -> "12h"
                 Timeframe.D1 -> "1day"
+                Timeframe.W1 -> "1week"
+                else -> "1min"
             }
         } else {
             when (tf) {
                 Timeframe.M1 -> "1m"
+                Timeframe.M3 -> "3m"
                 Timeframe.M5 -> "5m"
                 Timeframe.M15 -> "15m"
+                Timeframe.M30 -> "30m"
                 Timeframe.H1 -> "1H"
                 Timeframe.H4 -> "4H"
+                Timeframe.H6 -> "6H"
+                Timeframe.H12 -> "12H"
                 Timeframe.D1 -> "1D"
+                Timeframe.W1 -> "1W"
+                else -> "1m"
             }
         }
     }
 
     private fun wsChannel(tf: Timeframe): String = when (tf) {
         Timeframe.M1 -> "candle1m"
+        Timeframe.M3 -> "candle3m"
         Timeframe.M5 -> "candle5m"
         Timeframe.M15 -> "candle15m"
+        Timeframe.M30 -> "candle30m"
         Timeframe.H1 -> "candle1H"
         Timeframe.H4 -> "candle4H"
+        Timeframe.H6 -> "candle6H"
+        Timeframe.H12 -> "candle12H"
         Timeframe.D1 -> "candle1D"
+        Timeframe.W1 -> "candle1W"
+        else -> "candle1m"
     }
 
     override suspend fun fetchCandlesPage(

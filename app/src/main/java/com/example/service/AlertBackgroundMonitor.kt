@@ -1,5 +1,6 @@
 package com.example.service
 
+import android.app.AlarmManager
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
@@ -8,12 +9,15 @@ import android.app.job.JobInfo
 import android.app.job.JobParameters
 import android.app.job.JobScheduler
 import android.app.job.JobService
+import android.content.BroadcastReceiver
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.IBinder
+import android.os.PowerManager
+import android.os.SystemClock
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.example.MainActivity
@@ -23,7 +27,6 @@ import com.example.data.local.DegenDatabase
 import com.example.data.local.PreferencesStore
 import com.example.data.network.MarketDataRepository
 import com.example.data.network.ProviderCatalog
-import com.example.data.network.SymbolCatalogService
 import com.example.data.repository.AlertDispatcher
 import com.example.data.security.TelegramConfigStore
 import com.example.engine.pine.IndicatorRenderModel
@@ -42,6 +45,46 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import org.json.JSONObject
+
+class AlertMonitorStateStore(context: Context) {
+    private val prefs = context.applicationContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+
+    fun loadPrevPrices(): MutableMap<String, Double> {
+        val raw = prefs.getString(KEY_PREV_PRICES, null).orEmpty()
+        val result = mutableMapOf<String, Double>()
+        if (raw.isBlank()) return result
+        runCatching {
+            val obj = JSONObject(raw)
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val key = keys.next()
+                val value = obj.optDouble(key, Double.NaN)
+                if (value.isFinite() && value > 0.0) {
+                    result[key] = value
+                }
+            }
+        }
+        return result
+    }
+
+    fun savePrevPrices(prices: Map<String, Double>) {
+        runCatching {
+            val obj = JSONObject()
+            for ((k, v) in prices) {
+                if (v.isFinite() && v > 0.0) {
+                    obj.put(k, v)
+                }
+            }
+            prefs.edit().putString(KEY_PREV_PRICES, obj.toString()).apply()
+        }
+    }
+
+    companion object {
+        private const val PREFS_NAME = "degenview_alert_monitor_state"
+        private const val KEY_PREV_PRICES = "prev_prices_json"
+    }
+}
 
 class BackgroundAlertEvaluator(
     private val context: Context,
@@ -205,12 +248,43 @@ class BackgroundAlertEvaluator(
             PlotStyleOverrides.applyToModel(raw, script.inputOverridesJson)
         }
     }
+
+    companion object {
+        internal suspend fun executePassAndPersistState(context: Context): Int {
+            val db = DegenDatabase.getInstance(context)
+            val prefsStore = PreferencesStore(context)
+            val prefs = prefsStore.prefsFlow.first()
+            if (!prefs.backgroundAlertsEnabled) return -1
+            val enabledRules = db.alertDao().getEnabledRules()
+            if (enabledRules.isEmpty()) return -1
+
+            val stateStore = AlertMonitorStateStore(context)
+            val prevPrices = stateStore.loadPrevPrices()
+            val marketRepo = MarketDataRepository(
+                candleDao = db.candleDao(),
+                apiConnectionDao = db.apiConnectionDao(),
+                customProviderDao = db.customProviderDao()
+            )
+            val alertDispatcher = AlertDispatcher(context, db.alertDao())
+            val telegramStore = TelegramConfigStore(context)
+            val evaluator = BackgroundAlertEvaluator(
+                context = context,
+                db = db,
+                marketRepo = marketRepo,
+                alertDispatcher = alertDispatcher,
+                prefsStore = prefsStore,
+                telegramStore = telegramStore
+            )
+            val fired = evaluator.runCheckPass(prevPrices)
+            stateStore.savePrevPrices(prevPrices)
+            return fired
+        }
+    }
 }
 
 class AlertMonitorForegroundService : Service() {
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var monitorJob: Job? = null
-    private val prevPrices = mutableMapOf<String, Double>()
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -231,6 +305,8 @@ class AlertMonitorForegroundService : Service() {
             monitorJob = serviceScope.launch {
                 val db = DegenDatabase.getInstance(applicationContext)
                 val prefsStore = PreferencesStore(applicationContext)
+                val stateStore = AlertMonitorStateStore(applicationContext)
+                val prevPrices = stateStore.loadPrevPrices()
                 val marketRepo = MarketDataRepository(
                     candleDao = db.candleDao(),
                     apiConnectionDao = db.apiConnectionDao(),
@@ -265,7 +341,12 @@ class AlertMonitorForegroundService : Service() {
                             )
                         )
                     }
-                    runCatching { evaluator.runCheckPass(prevPrices) }
+                    runCatching {
+                        withPartialWakeLock(applicationContext, "TradeCanvas:AlertPoll") {
+                            evaluator.runCheckPass(prevPrices)
+                            stateStore.savePrevPrices(prevPrices)
+                        }
+                    }
                     delay(POLL_INTERVAL_MS)
                 }
                 stopForegroundCompat()
@@ -273,6 +354,21 @@ class AlertMonitorForegroundService : Service() {
             }
         }
         return START_STICKY
+    }
+
+    override fun onTimeout(startId: Int, fgsType: Int) {
+        // Android 15+ dataSync FGS time limit: seamlessly hand off to Job + Alarm fallback.
+        AlertBackgroundScheduler.scheduleAlarmFallback(applicationContext, 20_000L)
+        AlertBackgroundScheduler.ensureJobScheduled(applicationContext)
+        stopForegroundCompat()
+        stopSelf()
+    }
+
+    override fun onTaskRemoved(rootIntent: Intent?) {
+        // Keep background monitoring alive even if the user swipes TradeCanvas from Recents.
+        AlertBackgroundScheduler.scheduleAlarmFallback(applicationContext, 15_000L)
+        AlertBackgroundScheduler.ensureJobScheduled(applicationContext)
+        super.onTaskRemoved(rootIntent)
     }
 
     override fun onDestroy() {
@@ -315,9 +411,9 @@ class AlertMonitorForegroundService : Service() {
         )
         val title = if (isSpanish) "Monitoreo de alertas activo" else "Background alert monitor active"
         val text = if (isSpanish) {
-            "Vigilando $enabledCount alerta${if (enabledCount == 1) "" else "s"} en tiempo real"
+            "Vigilando $enabledCount alerta${if (enabledCount == 1) "" else "s"} manuales en 2º plano"
         } else {
-            "Watching $enabledCount active alert${if (enabledCount == 1) "" else "s"} in background"
+            "Watching $enabledCount active manual alert${if (enabledCount == 1) "" else "s"}"
         }
         return NotificationCompat.Builder(this, MONITOR_CHANNEL_ID)
             .setSmallIcon(R.mipmap.ic_launcher)
@@ -339,29 +435,18 @@ class AlertMonitorForegroundService : Service() {
 
 class AlertMonitorJobService : JobService() {
     private val jobScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
-    private val prevPrices = mutableMapOf<String, Double>()
 
     override fun onStartJob(params: JobParameters?): Boolean {
         jobScope.launch {
-            runCatching {
-                val db = DegenDatabase.getInstance(applicationContext)
-                val prefsStore = PreferencesStore(applicationContext)
-                val marketRepo = MarketDataRepository(
-                    candleDao = db.candleDao(),
-                    apiConnectionDao = db.apiConnectionDao(),
-                    customProviderDao = db.customProviderDao()
-                )
-                val alertDispatcher = AlertDispatcher(applicationContext, db.alertDao())
-                val telegramStore = TelegramConfigStore(applicationContext)
-                val evaluator = BackgroundAlertEvaluator(
-                    context = applicationContext,
-                    db = db,
-                    marketRepo = marketRepo,
-                    alertDispatcher = alertDispatcher,
-                    prefsStore = prefsStore,
-                    telegramStore = telegramStore
-                )
-                evaluator.runCheckPass(prevPrices)
+            val result = runCatching {
+                withPartialWakeLock(applicationContext, "TradeCanvas:AlertJob") {
+                    BackgroundAlertEvaluator.executePassAndPersistState(applicationContext)
+                }
+            }.getOrDefault(-1)
+            if (result >= 0) {
+                AlertBackgroundScheduler.scheduleAlarmFallback(applicationContext, 60_000L)
+            } else {
+                AlertBackgroundScheduler.cancelAll(applicationContext)
             }
             jobFinished(params, false)
         }
@@ -374,8 +459,79 @@ class AlertMonitorJobService : JobService() {
     }
 }
 
+class AlertAlarmReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val res = runCatching {
+                    withPartialWakeLock(appContext, "TradeCanvas:AlertAlarm") {
+                        BackgroundAlertEvaluator.executePassAndPersistState(appContext)
+                    }
+                }.getOrDefault(-1)
+                if (res >= 0) {
+                    AlertBackgroundScheduler.scheduleAlarmFallback(appContext, 60_000L)
+                    AlertBackgroundScheduler.ensureJobScheduled(appContext)
+                } else {
+                    AlertBackgroundScheduler.cancelAll(appContext)
+                }
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+}
+
+class AlertBootReceiver : BroadcastReceiver() {
+    override fun onReceive(context: Context, intent: Intent?) {
+        val action = intent?.action ?: return
+        if (action != Intent.ACTION_BOOT_COMPLETED &&
+            action != Intent.ACTION_MY_PACKAGE_REPLACED &&
+            action != "android.intent.action.QUICKBOOT_POWERON"
+        ) {
+            return
+        }
+        val pendingResult = goAsync()
+        val appContext = context.applicationContext
+        CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
+            try {
+                val db = DegenDatabase.getInstance(appContext)
+                val prefs = PreferencesStore(appContext).prefsFlow.first()
+                val enabled = db.alertDao().getEnabledRules()
+                AlertBackgroundScheduler.syncMonitoringState(
+                    context = appContext,
+                    isAppInForeground = false,
+                    backgroundAlertsEnabled = prefs.backgroundAlertsEnabled,
+                    enabledRulesCount = enabled.size
+                )
+            } finally {
+                pendingResult.finish()
+            }
+        }
+    }
+}
+
+private inline fun <T> withPartialWakeLock(context: Context, tag: String, block: () -> T): T {
+    val pm = runCatching { context.getSystemService(Context.POWER_SERVICE) as? PowerManager }.getOrNull()
+    val wl = runCatching {
+        pm?.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, tag)?.apply {
+            setReferenceCounted(false)
+            acquire(20_000L)
+        }
+    }.getOrNull()
+    return try {
+        block()
+    } finally {
+        runCatching {
+            if (wl?.isHeld == true) wl.release()
+        }
+    }
+}
+
 object AlertBackgroundScheduler {
     private const val JOB_ID = 7041
+    private const val ALARM_REQUEST_CODE = 7042
 
     fun syncMonitoringState(
         context: Context,
@@ -384,27 +540,75 @@ object AlertBackgroundScheduler {
         enabledRulesCount: Int
     ) {
         val shouldMonitor = backgroundAlertsEnabled && enabledRulesCount > 0
-        val jobScheduler = context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
         if (shouldMonitor) {
-            val component = ComponentName(context, AlertMonitorJobService::class.java)
-            val alreadyScheduled = jobScheduler?.allPendingJobs?.any { it.id == JOB_ID } == true
-            if (!alreadyScheduled) {
-                val info = JobInfo.Builder(JOB_ID, component)
-                    .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
-                    .setPeriodic(15 * 60_000L)
-                    .setPersisted(false)
-                    .build()
-                runCatching { jobScheduler?.schedule(info) }
+            ensureJobScheduled(context)
+            scheduleAlarmFallback(context, 45_000L)
+            // Start ForegroundService strictly while in foreground (API 31+ requirement),
+            // and KEEP it running after background transition — never stopService on ON_STOP.
+            if (isAppInForeground) {
+                val serviceIntent = Intent(context, AlertMonitorForegroundService::class.java)
+                runCatching { ContextCompat.startForegroundService(context, serviceIntent) }
             }
         } else {
-            runCatching { jobScheduler?.cancel(JOB_ID) }
+            cancelAll(context)
         }
+    }
+
+    fun ensureJobScheduled(context: Context) {
+        val jobScheduler = runCatching {
+            context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
+        }.getOrNull() ?: return
+        val component = ComponentName(context, AlertMonitorJobService::class.java)
+        val alreadyScheduled = runCatching {
+            jobScheduler.allPendingJobs.any { it.id == JOB_ID }
+        }.getOrDefault(false)
+        if (!alreadyScheduled) {
+            val info = JobInfo.Builder(JOB_ID, component)
+                .setRequiredNetworkType(JobInfo.NETWORK_TYPE_ANY)
+                .setPeriodic(15 * 60_000L)
+                .setPersisted(true)
+                .build()
+            runCatching { jobScheduler.schedule(info) }
+        }
+    }
+
+    fun scheduleAlarmFallback(context: Context, delayMs: Long = 60_000L) {
+        val alarmManager = runCatching {
+            context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        }.getOrNull() ?: return
+        val pi = alarmPendingIntent(context)
+        val triggerAt = SystemClock.elapsedRealtime() + delayMs.coerceAtLeast(15_000L)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+            } else {
+                alarmManager.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerAt, pi)
+            }
+        }
+    }
+
+    fun cancelAll(context: Context) {
+        val jobScheduler = runCatching {
+            context.getSystemService(Context.JOB_SCHEDULER_SERVICE) as? JobScheduler
+        }.getOrNull()
+        runCatching { jobScheduler?.cancel(JOB_ID) }
+
+        val alarmManager = runCatching {
+            context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager
+        }.getOrNull()
+        runCatching { alarmManager?.cancel(alarmPendingIntent(context)) }
 
         val serviceIntent = Intent(context, AlertMonitorForegroundService::class.java)
-        if (!isAppInForeground && shouldMonitor) {
-            runCatching { ContextCompat.startForegroundService(context, serviceIntent) }
-        } else {
-            runCatching { context.stopService(serviceIntent) }
-        }
+        runCatching { context.stopService(serviceIntent) }
+    }
+
+    private fun alarmPendingIntent(context: Context): PendingIntent {
+        val intent = Intent(context.applicationContext, AlertAlarmReceiver::class.java)
+        return PendingIntent.getBroadcast(
+            context.applicationContext,
+            ALARM_REQUEST_CODE,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
     }
 }

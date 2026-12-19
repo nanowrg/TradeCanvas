@@ -33,6 +33,7 @@ class DynamicRestExchangeAdapter(
         Timeframe.H1 -> spec.tf1h.ifBlank { "1h" }
         Timeframe.H4 -> spec.tf4h.ifBlank { "4h" }
         Timeframe.D1 -> spec.tf1d.ifBlank { "1d" }
+        else -> spec.tf1m.ifBlank { "1m" }
     }
 
     override suspend fun fetchCandlesPage(

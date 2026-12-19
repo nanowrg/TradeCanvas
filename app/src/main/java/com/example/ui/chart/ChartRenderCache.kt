@@ -118,10 +118,18 @@ class ChartRenderCache(
         sdf1d: SimpleDateFormat,
         sdfHours: SimpleDateFormat,
         sdfIntraday: SimpleDateFormat
+    ): String = formatTimestamp(openTimeMs, timeframe.ms, sdf1d, sdfHours, sdfIntraday)
+
+    fun formatTimestamp(
+        openTimeMs: Long,
+        timeframeMs: Long,
+        sdf1d: SimpleDateFormat,
+        sdfHours: SimpleDateFormat,
+        sdfIntraday: SimpleDateFormat
     ): String {
-        val (map, fmt) = when (timeframe) {
-            Timeframe.D1 -> dateCache1d to sdf1d
-            Timeframe.H1, Timeframe.H4 -> dateCacheHours to sdfHours
+        val (map, fmt) = when {
+            timeframeMs >= Timeframe.D1.ms -> dateCache1d to sdf1d
+            timeframeMs >= Timeframe.H1.ms -> dateCacheHours to sdfHours
             else -> dateCacheIntraday to sdfIntraday
         }
         map[openTimeMs]?.let { return it }

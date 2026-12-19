@@ -185,6 +185,7 @@ import com.example.ui.chart.DrawingToolType
 import com.example.ui.chart.FibRatioPreset
 import com.example.ui.chart.MagnetMode
 import com.example.ui.theme.LocalDegenColors
+import com.example.ui.theme.LocalIconPack
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -331,6 +332,7 @@ fun FloatingFavoriteDrawingRail(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
     val toolMetaMap = rememberDrawingToolMetaMap(strings)
     var collapsed by remember { mutableStateOf(initialCollapsed) }
     var localHorizontal by remember(isHorizontal) { mutableStateOf(isHorizontal) }
@@ -438,7 +440,7 @@ fun FloatingFavoriteDrawingRail(
                     modifier = Modifier.size(16.dp)
                 )
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    imageVector = iconPack.nextArrow,
                     contentDescription = null,
                     tint = palette.textSecondary,
                     modifier = Modifier.size(14.dp)
@@ -506,7 +508,7 @@ fun FloatingFavoriteDrawingRail(
                         .testTag("floating_rail_orientation_btn")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.SwapHoriz,
+                        imageVector = iconPack.swap,
                         contentDescription = strings.drawRailRotateDesc,
                         tint = palette.textSecondary,
                         modifier = Modifier.size(17.dp)
@@ -570,7 +572,7 @@ fun FloatingFavoriteDrawingRail(
                             .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = iconPack.add,
                             contentDescription = strings.sideDrawerAll,
                             tint = palette.accent,
                             modifier = Modifier.size(18.dp)
@@ -616,7 +618,7 @@ fun FloatingFavoriteDrawingRail(
                         .testTag("floating_rail_orientation_btn")
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.SwapHoriz,
+                        imageVector = iconPack.swap,
                         contentDescription = strings.drawRailRotateDesc,
                         tint = palette.textSecondary,
                         modifier = Modifier.size(17.dp)
@@ -686,7 +688,7 @@ fun FloatingFavoriteDrawingRail(
                             .border(1.dp, palette.accent.copy(alpha = 0.55f), RoundedCornerShape(11.dp))
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Add,
+                            imageVector = iconPack.add,
                             contentDescription = strings.sideDrawerAll,
                             tint = palette.accent,
                             modifier = Modifier.size(18.dp)
@@ -739,6 +741,7 @@ fun ChartDrawingToolbarOverlay(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
     var selectedCategory by remember { mutableStateOf(ToolbarToolCategory.FAVORITES) }
     var showManualColorPicker by remember { mutableStateOf(false) }
 
@@ -869,7 +872,7 @@ fun ChartDrawingToolbarOverlay(
                                 }
                                 .padding(horizontal = 8.dp, vertical = 6.dp)
                         ) {
-                            Icon(Icons.Rounded.Add, contentDescription = strings.sideDrawerAll, tint = palette.accent, modifier = Modifier.size(16.dp))
+                            Icon(iconPack.add, contentDescription = strings.sideDrawerAll, tint = palette.accent, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.height(2.dp))
                             Text(strings.sideDrawerAll, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = palette.accent)
                         }
@@ -899,7 +902,7 @@ fun ChartDrawingToolbarOverlay(
                             ) {
                                 if (isSel) {
                                     Icon(
-                                        Icons.Rounded.Check,
+                                        iconPack.check,
                                         contentDescription = null,
                                         tint = if (swatchColor.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
                                         modifier = Modifier.size(12.dp)
@@ -1063,7 +1066,7 @@ fun ChartDrawingToolbarOverlay(
                                 .padding(horizontal = 7.dp, vertical = 4.dp)
                         ) {
                             Icon(
-                                if (lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                if (lockAllDrawings) iconPack.lock else iconPack.unlock,
                                 contentDescription = if (lockAllDrawings) strings.drawUnlockAllDesc else strings.drawLockAllDesc,
                                 tint = if (lockAllDrawings) palette.warning else palette.textSecondary,
                                 modifier = Modifier.size(14.dp)
@@ -1082,7 +1085,7 @@ fun ChartDrawingToolbarOverlay(
                                 .padding(horizontal = 7.dp, vertical = 4.dp)
                         ) {
                             Icon(
-                                if (hideAllDrawings) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                if (hideAllDrawings) iconPack.hidden else iconPack.visible,
                                 contentDescription = if (hideAllDrawings) strings.drawShowAllDesc else strings.drawHideAllDesc,
                                 tint = if (hideAllDrawings) palette.accent else palette.textSecondary,
                                 modifier = Modifier.size(14.dp)
@@ -1100,7 +1103,7 @@ fun ChartDrawingToolbarOverlay(
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                         ) {
                             Icon(
-                                Icons.AutoMirrored.Rounded.Undo,
+                                iconPack.undo,
                                 contentDescription = strings.drawUndo,
                                 tint = if (canUndo) palette.textPrimary else palette.textSecondary.copy(alpha = 0.35f),
                                 modifier = Modifier.size(14.dp)
@@ -1116,7 +1119,7 @@ fun ChartDrawingToolbarOverlay(
                                 .padding(horizontal = 6.dp, vertical = 4.dp)
                         ) {
                             Icon(
-                                Icons.AutoMirrored.Rounded.Redo,
+                                iconPack.redo,
                                 contentDescription = strings.drawRedo,
                                 tint = if (canRedo) palette.textPrimary else palette.textSecondary.copy(alpha = 0.35f),
                                 modifier = Modifier.size(14.dp)
@@ -1134,7 +1137,7 @@ fun ChartDrawingToolbarOverlay(
                                     .clickable { onDeleteSelected() }
                                     .padding(horizontal = 7.dp, vertical = 4.dp)
                             ) {
-                                Icon(Icons.Rounded.Delete, contentDescription = strings.drawDeleteSelected, tint = palette.bear, modifier = Modifier.size(13.dp))
+                                Icon(iconPack.delete, contentDescription = strings.drawDeleteSelected, tint = palette.bear, modifier = Modifier.size(13.dp))
                                 Spacer(Modifier.width(3.dp))
                                 Text(strings.drawDeleteSelected, style = MaterialTheme.typography.labelSmall, color = palette.bear)
                             }
@@ -1219,7 +1222,7 @@ fun ChartDrawingToolbarOverlay(
                             strings.drawToolsTitle
                         }
                         Icon(
-                            imageVector = if (isExpanded) Icons.Rounded.Close else Icons.Rounded.Edit,
+                            imageVector = if (isExpanded) iconPack.close else iconPack.drawTool,
                             contentDescription = strings.drawToolsTitle,
                             tint = if (activeBg) palette.onAccent else palette.accent,
                             modifier = Modifier.size(15.dp)
@@ -1270,7 +1273,7 @@ fun ChartDrawingToolbarOverlay(
                         modifier = Modifier.padding(horizontal = 7.dp, vertical = 6.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Rounded.VisibilityOff, contentDescription = strings.drawShowAllDesc, tint = palette.accent, modifier = Modifier.size(14.dp))
+                        Icon(iconPack.hidden, contentDescription = strings.drawShowAllDesc, tint = palette.accent, modifier = Modifier.size(14.dp))
                         Spacer(Modifier.width(3.dp))
                         Text(strings.drawHiddenBadge, style = MaterialTheme.typography.labelSmall, color = palette.accent, fontWeight = FontWeight.Bold)
                     }
@@ -1287,7 +1290,7 @@ fun ChartDrawingToolbarOverlay(
                         .clickable { onToggleLockAll() }
                 ) {
                     Box(modifier = Modifier.padding(7.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.Rounded.Lock, contentDescription = strings.drawUnlockAllDesc, tint = palette.warning, modifier = Modifier.size(14.dp))
+                        Icon(iconPack.lock, contentDescription = strings.drawUnlockAllDesc, tint = palette.warning, modifier = Modifier.size(14.dp))
                     }
                 }
             }
@@ -1302,7 +1305,7 @@ fun ChartDrawingToolbarOverlay(
                         .clickable { onUndo() }
                 ) {
                     Box(modifier = Modifier.padding(7.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Rounded.Undo, contentDescription = strings.drawUndo, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
+                        Icon(iconPack.undo, contentDescription = strings.drawUndo, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
                     }
                 }
             }
@@ -1317,7 +1320,7 @@ fun ChartDrawingToolbarOverlay(
                         .clickable { onRedo() }
                 ) {
                     Box(modifier = Modifier.padding(7.dp), contentAlignment = Alignment.Center) {
-                        Icon(Icons.AutoMirrored.Rounded.Redo, contentDescription = strings.drawRedo, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
+                        Icon(iconPack.redo, contentDescription = strings.drawRedo, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
                     }
                 }
             }
@@ -1463,7 +1466,7 @@ fun DrawingPlacementBanner(
                     .clickable { onCancel() }
                     .padding(horizontal = 6.dp, vertical = 3.dp)
             ) {
-                Icon(Icons.Rounded.Close, contentDescription = "Cancel drawing", tint = palette.bear, modifier = Modifier.size(14.dp))
+                Icon(LocalIconPack.current.close, contentDescription = "Cancel drawing", tint = palette.bear, modifier = Modifier.size(14.dp))
             }
         }
     }
@@ -1500,6 +1503,7 @@ fun DrawingQuickEditBar(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
     val style = DrawingLineStyle.fromName(drawing.lineStyle)
     val styleCfg = remember(drawing.styleConfigJson) { DrawingStyleConfig.fromJson(drawing.styleConfigJson) }
     val tfScopeTags = remember(drawing.timeframeVisibilityJson) {
@@ -1652,7 +1656,7 @@ fun DrawingQuickEditBar(
                             onClick = { showColorPanel = false },
                             modifier = Modifier.testTag("quick_edit_color_panel_close")
                         ) {
-                            Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                            Icon(iconPack.close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                         }
                     }
 
@@ -1699,7 +1703,7 @@ fun DrawingQuickEditBar(
                                 ) {
                                     if (sel) {
                                         Icon(
-                                            Icons.Rounded.Check,
+                                            iconPack.check,
                                             contentDescription = null,
                                             tint = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
                                             modifier = Modifier.size(13.dp)
@@ -1844,7 +1848,7 @@ fun DrawingQuickEditBar(
                                 onClick = { showMoreMenu = false },
                                 modifier = Modifier.testTag("quick_edit_more_menu_close")
                             ) {
-                                Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                                Icon(iconPack.close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                             }
                         }
                     }
@@ -1855,7 +1859,7 @@ fun DrawingQuickEditBar(
                     ) {
                         // Hide / Show drawing
                         QuickMenuActionChip(
-                            icon = if (styleCfg.isHidden) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            icon = if (styleCfg.isHidden) iconPack.hidden else iconPack.visible,
                             label = if (styleCfg.isHidden) strings.drawShowDrawing else strings.drawHideDrawing,
                             isActive = styleCfg.isHidden,
                             activeColor = palette.accent,
@@ -1865,7 +1869,7 @@ fun DrawingQuickEditBar(
 
                         // Duplicate
                         QuickMenuActionChip(
-                            icon = Icons.Rounded.ContentCopy,
+                            icon = iconPack.copy,
                             label = strings.drawDuplicate,
                             isActive = false,
                             activeColor = palette.accent,
@@ -1899,7 +1903,7 @@ fun DrawingQuickEditBar(
                         // Line alert
                         if (supportsLineAlert) {
                             QuickMenuActionChip(
-                                icon = Icons.Rounded.NotificationsActive,
+                                icon = iconPack.alerts,
                                 label = strings.drawAddLineAlert,
                                 isActive = true,
                                 activeColor = palette.accent,
@@ -1922,7 +1926,7 @@ fun DrawingQuickEditBar(
                             val slCond = if (slTarget <= drawing.price1) "PRICE_BELOW" else "PRICE_ABOVE"
 
                             QuickMenuActionChip(
-                                icon = Icons.Rounded.AddAlert,
+                                icon = iconPack.alerts,
                                 label = strings.drawTpAlertShort,
                                 isActive = true,
                                 activeColor = palette.bull,
@@ -1930,7 +1934,7 @@ fun DrawingQuickEditBar(
                                 onClick = { onCreateTargetAlert(tpCond, tpTarget) }
                             )
                             QuickMenuActionChip(
-                                icon = Icons.Rounded.AddAlert,
+                                icon = iconPack.alerts,
                                 label = strings.drawSlAlertShort,
                                 isActive = true,
                                 activeColor = palette.bear,
@@ -1942,7 +1946,7 @@ fun DrawingQuickEditBar(
                         if (isPositionTool) {
                             val riskText = String.format(Locale.US, "%.1f", styleCfg.riskPercent).trimEnd('0').trimEnd('.')
                             QuickMenuActionChip(
-                                icon = Icons.Rounded.Tune,
+                                icon = iconPack.tune,
                                 label = "${riskText}%",
                                 isActive = true,
                                 activeColor = palette.accent,
@@ -2029,10 +2033,10 @@ fun DrawingQuickEditBar(
                                 fontWeight = FontWeight.Medium
                             )
                             listOf(
-                                Triple(Icons.Rounded.KeyboardArrowUp, strings.drawNudgeUp, 0 to 1),
-                                Triple(Icons.Rounded.KeyboardArrowDown, strings.drawNudgeDown, 0 to -1),
-                                Triple(Icons.AutoMirrored.Rounded.KeyboardArrowLeft, strings.drawNudgeLeft, -1 to 0),
-                                Triple(Icons.AutoMirrored.Rounded.KeyboardArrowRight, strings.drawNudgeRight, 1 to 0)
+                                Triple(iconPack.chevronUp, strings.drawNudgeUp, 0 to 1),
+                                Triple(iconPack.chevronDown, strings.drawNudgeDown, 0 to -1),
+                                Triple(iconPack.prevArrow, strings.drawNudgeLeft, -1 to 0),
+                                Triple(iconPack.nextArrow, strings.drawNudgeRight, 1 to 0)
                             ).forEach { (icon, desc, delta) ->
                                 Box(
                                     contentAlignment = Alignment.Center,
@@ -2206,7 +2210,7 @@ fun DrawingQuickEditBar(
                             modifier = Modifier.testTag("quick_edit_coords_button")
                         ) {
                             Icon(
-                                Icons.Rounded.Settings,
+                                iconPack.settings,
                                 contentDescription = strings.drawCoordsBtn,
                                 tint = palette.textPrimary,
                                 modifier = Modifier.size(18.dp)
@@ -2221,7 +2225,7 @@ fun DrawingQuickEditBar(
                             modifier = Modifier.testTag("quick_edit_alert_button")
                         ) {
                             Icon(
-                                Icons.Rounded.AddAlert,
+                                iconPack.alerts,
                                 contentDescription = strings.drawAddAlertHere,
                                 tint = palette.warning,
                                 modifier = Modifier.size(18.dp)
@@ -2235,7 +2239,7 @@ fun DrawingQuickEditBar(
                         modifier = Modifier.testTag("quick_edit_lock_button")
                     ) {
                         Icon(
-                            if (drawing.isLocked) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                            if (drawing.isLocked) iconPack.lock else iconPack.unlock,
                             contentDescription = if (drawing.isLocked) strings.drawUnlock else strings.drawLock,
                             tint = if (drawing.isLocked) palette.warning else palette.textPrimary,
                             modifier = Modifier.size(18.dp)
@@ -2248,7 +2252,7 @@ fun DrawingQuickEditBar(
                         modifier = Modifier.testTag("quick_edit_delete_button")
                     ) {
                         Icon(
-                            Icons.Rounded.DeleteOutline,
+                            iconPack.delete,
                             contentDescription = strings.drawDeleteSelected,
                             tint = palette.bear,
                             modifier = Modifier.size(19.dp)
@@ -2272,7 +2276,7 @@ fun DrawingQuickEditBar(
                     modifier = Modifier.testTag("quick_edit_more_button")
                 ) {
                     Icon(
-                        Icons.Rounded.MoreHoriz,
+                        iconPack.moreTools,
                         contentDescription = strings.drawMoreOptionsDesc,
                         tint = if (showMoreMenu) palette.accent else palette.textPrimary,
                         modifier = Modifier.size(20.dp)
@@ -2553,7 +2557,7 @@ fun DrawingCoordinatesDialog(
                         )
                     }
                     IconButton(onClick = onDismiss) {
-                        Icon(Icons.Rounded.Close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                        Icon(LocalIconPack.current.close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
                     }
                 }
 
@@ -3235,6 +3239,7 @@ fun DrawingObjectsListDialog(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
     val clipboard = LocalClipboardManager.current
     var searchQuery by remember { mutableStateOf("") }
     var activeTab by remember { mutableIntStateOf(0) } // 0 = All, 1 = Drawings, 2 = Indicators
@@ -3324,7 +3329,7 @@ fun DrawingObjectsListDialog(
                     )
                     IconButton(onClick = onDismiss) {
                         Icon(
-                            imageVector = Icons.Rounded.Close,
+                            imageVector = iconPack.close,
                             contentDescription = "Close",
                             tint = palette.textSecondary,
                             modifier = Modifier.size(18.dp)
@@ -3376,7 +3381,7 @@ fun DrawingObjectsListDialog(
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         Icon(
-                            imageVector = if (hideAllDrawings) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                            imageVector = if (hideAllDrawings) iconPack.hidden else iconPack.visible,
                             contentDescription = null,
                             tint = if (hideAllDrawings) palette.accent else palette.textSecondary,
                             modifier = Modifier.size(14.dp)
@@ -3399,7 +3404,7 @@ fun DrawingObjectsListDialog(
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         Icon(
-                            imageVector = if (lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                            imageVector = if (lockAllDrawings) iconPack.lock else iconPack.unlock,
                             contentDescription = null,
                             tint = if (lockAllDrawings) palette.warning else palette.textSecondary,
                             modifier = Modifier.size(14.dp)
@@ -3426,7 +3431,7 @@ fun DrawingObjectsListDialog(
                             .padding(horizontal = 8.dp, vertical = 5.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
+                            imageVector = iconPack.copy,
                             contentDescription = null,
                             tint = palette.accent,
                             modifier = Modifier.size(14.dp)
@@ -3476,7 +3481,7 @@ fun DrawingObjectsListDialog(
                         onValueChange = { searchQuery = it },
                         placeholder = { Text(strings.drawObjectsSearchHint, style = MaterialTheme.typography.bodySmall) },
                         leadingIcon = {
-                            Icon(Icons.Rounded.Search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                            Icon(iconPack.search, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                         },
                         singleLine = true,
                         colors = OutlinedTextFieldDefaults.colors(
@@ -3563,7 +3568,7 @@ fun DrawingObjectsListDialog(
                                             .testTag("object_ind_vis_${model.scriptId}")
                                     ) {
                                         Icon(
-                                            imageVector = if (isHiddenInd) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            imageVector = if (isHiddenInd) iconPack.hidden else iconPack.visible,
                                             contentDescription = if (isHiddenInd) strings.drawShowDrawing else strings.drawHideDrawing,
                                             tint = if (isHiddenInd) palette.textMuted else palette.accent,
                                             modifier = Modifier.size(14.dp)
@@ -3577,7 +3582,7 @@ fun DrawingObjectsListDialog(
                                                 .testTag("object_ind_up_${model.scriptId}")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.KeyboardArrowUp,
+                                                imageVector = iconPack.chevronUp,
                                                 contentDescription = strings.drawLayerFrontBtn,
                                                 tint = palette.textSecondary,
                                                 modifier = Modifier.size(14.dp)
@@ -3590,7 +3595,7 @@ fun DrawingObjectsListDialog(
                                                 .testTag("object_ind_down_${model.scriptId}")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.KeyboardArrowDown,
+                                                imageVector = iconPack.chevronDown,
                                                 contentDescription = strings.drawLayerBackBtn,
                                                 tint = palette.textSecondary,
                                                 modifier = Modifier.size(14.dp)
@@ -3607,7 +3612,7 @@ fun DrawingObjectsListDialog(
                                             .testTag("object_ind_settings_${model.scriptId}")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Settings,
+                                            imageVector = iconPack.settings,
                                             contentDescription = model.scriptTitle,
                                             tint = palette.textSecondary,
                                             modifier = Modifier.size(14.dp)
@@ -3620,7 +3625,7 @@ fun DrawingObjectsListDialog(
                                             .testTag("object_ind_delete_${model.scriptId}")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Delete,
+                                            imageVector = iconPack.delete,
                                             contentDescription = strings.drawDeleteSelected,
                                             tint = palette.bear,
                                             modifier = Modifier.size(14.dp)
@@ -3707,7 +3712,7 @@ fun DrawingObjectsListDialog(
                                             .testTag("object_vis_${item.id}")
                                     ) {
                                         Icon(
-                                            imageVector = if (isHiddenItem) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            imageVector = if (isHiddenItem) iconPack.hidden else iconPack.visible,
                                             contentDescription = if (isHiddenItem) strings.drawShowDrawing else strings.drawHideDrawing,
                                             tint = if (isHiddenItem) palette.textMuted else palette.accent,
                                             modifier = Modifier.size(14.dp)
@@ -3720,7 +3725,7 @@ fun DrawingObjectsListDialog(
                                             .testTag("object_z_up_${item.id}")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.KeyboardArrowUp,
+                                            imageVector = iconPack.chevronUp,
                                             contentDescription = strings.drawLayerFrontBtn,
                                             tint = palette.textSecondary,
                                             modifier = Modifier.size(14.dp)
@@ -3733,7 +3738,7 @@ fun DrawingObjectsListDialog(
                                             .testTag("object_z_down_${item.id}")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                                            imageVector = iconPack.chevronDown,
                                             contentDescription = strings.drawLayerBackBtn,
                                             tint = palette.textSecondary,
                                             modifier = Modifier.size(14.dp)
@@ -3766,7 +3771,7 @@ fun DrawingObjectsListDialog(
                                                 .testTag("object_label_${item.id}")
                                         ) {
                                             Icon(
-                                                imageVector = Icons.Rounded.Edit,
+                                                imageVector = iconPack.edit,
                                                 contentDescription = strings.drawEditLabel,
                                                 tint = palette.textSecondary,
                                                 modifier = Modifier.size(14.dp)
@@ -3780,7 +3785,7 @@ fun DrawingObjectsListDialog(
                                             .testTag("object_lock_${item.id}")
                                     ) {
                                         Icon(
-                                            imageVector = if (item.isLocked || lockAllDrawings) Icons.Rounded.Lock else Icons.Rounded.LockOpen,
+                                            imageVector = if (item.isLocked || lockAllDrawings) iconPack.lock else iconPack.unlock,
                                             contentDescription = if (item.isLocked || lockAllDrawings) strings.drawUnlock else strings.drawLock,
                                             tint = if (item.isLocked || lockAllDrawings) palette.warning else palette.textMuted,
                                             modifier = Modifier.size(14.dp)
@@ -3793,7 +3798,7 @@ fun DrawingObjectsListDialog(
                                             .testTag("object_delete_${item.id}")
                                     ) {
                                         Icon(
-                                            Icons.Rounded.Delete,
+                                            iconPack.delete,
                                             contentDescription = strings.drawDeleteSelected,
                                             tint = palette.bear,
                                             modifier = Modifier.size(14.dp)
@@ -4033,7 +4038,7 @@ fun PositionColorsEditor(
                     ) {
                         if (sel) {
                             Icon(
-                                Icons.Rounded.Check,
+                                LocalIconPack.current.check,
                                 contentDescription = null,
                                 tint = if (col.luminance() > 0.45f) Color(0xFF0D1117) else Color.White,
                                 modifier = Modifier.size(12.dp)

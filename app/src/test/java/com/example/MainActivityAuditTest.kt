@@ -77,19 +77,20 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("nav_replay").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_alerts").assertDoesNotExist()
 
-        // Verify Markets opens unified hub with Mis Listas + Explorar tabs cleanly
+        // Verify Markets opens fullscreen Mis Listas directly (no embedded Explore tab)
         composeRule.onNodeWithTag("nav_watchlist").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("markets_hub_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("markets_hub_sheet").assertDoesNotExist()
         composeRule.onNodeWithTag("watchlist_manager_sheet").assertIsDisplayed()
-        composeRule.onNodeWithTag("watchlist_search_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("markets_tab_explore").performClick()
+        composeRule.onNodeWithTag("watchlist_group_items_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("close_watchlist_button").performClick()
+        composeRule.waitForIdle()
+
+        // Verify top-left ticker opens dedicated Symbol Explorer
+        composeRule.onNodeWithTag("ticker_selector_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("symbol_search_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("watchlist_search_input").assertIsDisplayed()
-        composeRule.onNodeWithTag("markets_tab_lists").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("watchlist_manager_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("close_watchlist_button").performClick()
         composeRule.waitForIdle()
 
@@ -3453,9 +3454,18 @@ class MainActivityAuditTest {
         // Floating rail in MainActivity starts collapsed if visible
         composeRule.onNodeWithTag("floating_favorite_drawing_rail").assertDoesNotExist()
 
-        // Open Watchlist bottom sheet -> scrim appears and closes sheet on tap
+        // Watchlist opens fullscreen inside the Scaffold (no modal bottom sheet scrim)
         composeRule.onNodeWithTag("nav_watchlist").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("watchlist_manager_sheet").assertIsDisplayed()
+        composeRule.onNodeWithTag("bottom_sheet_scrim").assertDoesNotExist()
+        composeRule.onNodeWithTag("close_watchlist_button").performClick()
+        composeRule.waitForIdle()
+
+        // Open Symbol Explorer bottom sheet -> scrim appears and closes sheet on tap
+        composeRule.onNodeWithTag("ticker_selector_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("symbol_search_sheet").assertIsDisplayed()
         composeRule.onNodeWithTag("bottom_sheet_scrim").assertIsDisplayed().performTouchInput {
             click(androidx.compose.ui.geometry.Offset(centerX, 24f))
         }

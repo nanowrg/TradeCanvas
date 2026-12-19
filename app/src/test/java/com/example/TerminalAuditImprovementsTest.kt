@@ -350,10 +350,11 @@ class TerminalAuditImprovementsTest {
         }
         composeRule.waitForIdle()
 
-        composeRule.onNodeWithTag("watchlist_columns_header").assertIsDisplayed()
+        composeRule.onNodeWithTag("watchlist_group_items_list").assertIsDisplayed()
+        composeRule.onNodeWithTag("watchlist_group_row_BITGET_FUTURES_BTCUSDT_BG").assertIsDisplayed()
         composeRule.onNodeWithText("BTC/USDT").assertIsDisplayed()
-        composeRule.onNodeWithText("+2.84%").assertIsDisplayed()
-        composeRule.onNodeWithText("-1.42%").assertIsDisplayed()
+        composeRule.onNodeWithText("+2.84%", substring = true).assertIsDisplayed()
+        composeRule.onNodeWithText("-1.42%", substring = true).assertIsDisplayed()
     }
 
     @Test

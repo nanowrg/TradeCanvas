@@ -19,6 +19,9 @@ import com.example.model.ChartBoxConfig
 import com.example.model.ChartType
 import com.example.model.ExchangeId
 import com.example.model.Timeframe
+import com.example.model.TimeframeSpec
+import com.example.model.parseCustomTimeframe
+import com.example.model.resolveTimeframeSpec
 import com.example.ui.chart.MagnetMode
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
@@ -148,8 +151,19 @@ data class AppPrefs(
     val floatingRailOffsetY: Int = 0,
     val posProfitColorHex: Long = 0L,
     val posLossColorHex: Long = 0L,
-    val posEntryColorHex: Long = 0L
+    val posEntryColorHex: Long = 0L,
+    // Custom timeframes & Watchlist fullscreen view settings
+    val customTimeframes: List<String> = emptyList(),
+    val activeCustomTimeframeCode: String? = null,
+    val watchlistShowDescriptions: Boolean = true,
+    val watchlistShowLogos: Boolean = true,
+    val watchlistShowFlags: Boolean = true,
+    val watchlistCompactChange: Boolean = true,
+    val watchlistCollapsedSections: Set<String> = emptySet()
 ) {
+    val effectiveTimeframeSpec: TimeframeSpec
+        get() = resolveTimeframeSpec(activeCustomTimeframeCode ?: activeTimeframe.code)
+
     val resolvedMagnetMode: MagnetMode
         get() = if (!crosshairMagnet) MagnetMode.OFF else MagnetMode.fromCode(magnetMode)
 
@@ -245,6 +259,13 @@ class PreferencesStore(private val context: Context) {
         val POS_PROFIT_COLOR = longPreferencesKey("pos_profit_color")
         val POS_LOSS_COLOR = longPreferencesKey("pos_loss_color")
         val POS_ENTRY_COLOR = longPreferencesKey("pos_entry_color")
+        val CUSTOM_TIMEFRAMES = stringPreferencesKey("custom_timeframes")
+        val ACTIVE_CUSTOM_TIMEFRAME = stringPreferencesKey("active_custom_timeframe")
+        val WATCHLIST_SHOW_DESCRIPTIONS = booleanPreferencesKey("watchlist_show_descriptions")
+        val WATCHLIST_SHOW_LOGOS = booleanPreferencesKey("watchlist_show_logos")
+        val WATCHLIST_SHOW_FLAGS = booleanPreferencesKey("watchlist_show_flags")
+        val WATCHLIST_COMPACT_CHANGE = booleanPreferencesKey("watchlist_compact_change")
+        val WATCHLIST_COLLAPSED_SECTIONS = stringSetPreferencesKey("watchlist_collapsed_sections")
         // Local-only cloud sync bookkeeping (never included in Firestore preferences doc)
         val CLOUD_PREFS_UPDATED_AT_MS = longPreferencesKey("cloud_prefs_updated_at_ms")
         val CLOUD_AUTO_SYNC_ENABLED = booleanPreferencesKey("cloud_auto_sync_enabled")
@@ -361,7 +382,20 @@ class PreferencesStore(private val context: Context) {
             floatingRailOffsetY = p[Keys.FLOATING_RAIL_OFFSET_Y] ?: 0,
             posProfitColorHex = p[Keys.POS_PROFIT_COLOR] ?: 0L,
             posLossColorHex = p[Keys.POS_LOSS_COLOR] ?: 0L,
-            posEntryColorHex = p[Keys.POS_ENTRY_COLOR] ?: 0L
+            posEntryColorHex = p[Keys.POS_ENTRY_COLOR] ?: 0L,
+            customTimeframes = p[Keys.CUSTOM_TIMEFRAMES]
+                ?.split("|")
+                ?.mapNotNull { parseCustomTimeframe(it)?.code }
+                ?.distinct()
+                ?: emptyList(),
+            activeCustomTimeframeCode = p[Keys.ACTIVE_CUSTOM_TIMEFRAME]
+                ?.takeIf { it.isNotBlank() }
+                ?.let { parseCustomTimeframe(it)?.takeIf { spec -> spec.isCustom }?.code },
+            watchlistShowDescriptions = p[Keys.WATCHLIST_SHOW_DESCRIPTIONS] ?: true,
+            watchlistShowLogos = p[Keys.WATCHLIST_SHOW_LOGOS] ?: true,
+            watchlistShowFlags = p[Keys.WATCHLIST_SHOW_FLAGS] ?: true,
+            watchlistCompactChange = p[Keys.WATCHLIST_COMPACT_CHANGE] ?: true,
+            watchlistCollapsedSections = p[Keys.WATCHLIST_COLLAPSED_SECTIONS] ?: emptySet()
         )
     }
 
@@ -377,7 +411,86 @@ class PreferencesStore(private val context: Context) {
     }
 
     suspend fun setTimeframe(timeframe: Timeframe) {
-        context.dataStore.edit { it[Keys.TIMEFRAME] = timeframe.code }
+        context.dataStore.edit {
+            it[Keys.TIMEFRAME] = timeframe.code
+            it.remove(Keys.ACTIVE_CUSTOM_TIMEFRAME)
+        }
+    }
+
+    suspend fun setTimeframeCode(rawCode: String) {
+        val spec = resolveTimeframeSpec(rawCode)
+        val builtIn = Timeframe.findByCodeOrNull(spec.code)
+        context.dataStore.edit {
+            if (builtIn != null && !spec.isCustom) {
+                it[Keys.TIMEFRAME] = builtIn.code
+                it.remove(Keys.ACTIVE_CUSTOM_TIMEFRAME)
+            } else {
+                val baseTf = com.example.data.network.MarketDataRepository.resolveBaseTimeframeFor(spec.minutes)
+                it[Keys.TIMEFRAME] = baseTf.code
+                it[Keys.ACTIVE_CUSTOM_TIMEFRAME] = spec.code
+            }
+        }
+    }
+
+    suspend fun addCustomTimeframe(rawCode: String): TimeframeSpec? {
+        val spec = parseCustomTimeframe(rawCode) ?: return null
+        if (spec.isCustom) {
+            editSynced { prefs ->
+                val current = prefs[Keys.CUSTOM_TIMEFRAMES]
+                    ?.split("|")
+                    ?.mapNotNull { parseCustomTimeframe(it)?.takeIf { s -> s.isCustom }?.code }
+                    ?.toMutableSet()
+                    ?: linkedSetOf()
+                current.add(spec.code)
+                prefs[Keys.CUSTOM_TIMEFRAMES] = current.joinToString("|")
+            }
+        }
+        return spec
+    }
+
+    suspend fun removeCustomTimeframe(code: String) {
+        val clean = code.trim()
+        editSynced { prefs ->
+            val current = prefs[Keys.CUSTOM_TIMEFRAMES]
+                ?.split("|")
+                ?.map { it.trim() }
+                ?.filter { it.isNotEmpty() && !it.equals(clean, ignoreCase = true) }
+                ?: emptyList()
+            prefs[Keys.CUSTOM_TIMEFRAMES] = current.joinToString("|")
+            if (prefs[Keys.ACTIVE_CUSTOM_TIMEFRAME]?.equals(clean, ignoreCase = true) == true) {
+                prefs.remove(Keys.ACTIVE_CUSTOM_TIMEFRAME)
+            }
+            val favs = (prefs[Keys.FAVORITE_TIMEFRAMES] ?: DEFAULT_FAVORITE_TIMEFRAMES)
+                .filterNot { it.equals(clean, ignoreCase = true) }
+                .toSet()
+            if (favs.isNotEmpty()) {
+                prefs[Keys.FAVORITE_TIMEFRAMES] = favs
+            }
+        }
+    }
+
+    suspend fun setWatchlistShowDescriptions(show: Boolean) {
+        editSynced { it[Keys.WATCHLIST_SHOW_DESCRIPTIONS] = show }
+    }
+
+    suspend fun setWatchlistShowLogos(show: Boolean) {
+        editSynced { it[Keys.WATCHLIST_SHOW_LOGOS] = show }
+    }
+
+    suspend fun setWatchlistShowFlags(show: Boolean) {
+        editSynced { it[Keys.WATCHLIST_SHOW_FLAGS] = show }
+    }
+
+    suspend fun setWatchlistCompactChange(compact: Boolean) {
+        editSynced { it[Keys.WATCHLIST_COMPACT_CHANGE] = compact }
+    }
+
+    suspend fun toggleWatchlistSectionCollapsed(sectionKey: String) {
+        editSynced { prefs ->
+            val current = (prefs[Keys.WATCHLIST_COLLAPSED_SECTIONS] ?: emptySet()).toMutableSet()
+            if (!current.add(sectionKey)) current.remove(sectionKey)
+            prefs[Keys.WATCHLIST_COLLAPSED_SECTIONS] = current
+        }
     }
 
     suspend fun setPreferRestPolling(prefer: Boolean) {
@@ -583,6 +696,17 @@ class PreferencesStore(private val context: Context) {
             it[Keys.POS_LOSS_COLOR] = currentPrefs.posLossColorHex
             it[Keys.POS_ENTRY_COLOR] = currentPrefs.posEntryColorHex
             it[Keys.BACKGROUND_ALERTS_ENABLED] = currentPrefs.backgroundAlertsEnabled
+            it[Keys.CUSTOM_TIMEFRAMES] = currentPrefs.customTimeframes.joinToString("|")
+            if (currentPrefs.activeCustomTimeframeCode.isNullOrBlank()) {
+                it.remove(Keys.ACTIVE_CUSTOM_TIMEFRAME)
+            } else {
+                it[Keys.ACTIVE_CUSTOM_TIMEFRAME] = currentPrefs.activeCustomTimeframeCode
+            }
+            it[Keys.WATCHLIST_SHOW_DESCRIPTIONS] = currentPrefs.watchlistShowDescriptions
+            it[Keys.WATCHLIST_SHOW_LOGOS] = currentPrefs.watchlistShowLogos
+            it[Keys.WATCHLIST_SHOW_FLAGS] = currentPrefs.watchlistShowFlags
+            it[Keys.WATCHLIST_COMPACT_CHANGE] = currentPrefs.watchlistCompactChange
+            it[Keys.WATCHLIST_COLLAPSED_SECTIONS] = currentPrefs.watchlistCollapsedSections
         }
     }
 
@@ -872,6 +996,12 @@ class PreferencesStore(private val context: Context) {
             it[Keys.POS_PROFIT_COLOR] = restored.posProfitColorHex
             it[Keys.POS_LOSS_COLOR] = restored.posLossColorHex
             it[Keys.POS_ENTRY_COLOR] = restored.posEntryColorHex
+            it[Keys.CUSTOM_TIMEFRAMES] = restored.customTimeframes.joinToString("|")
+            it[Keys.WATCHLIST_SHOW_DESCRIPTIONS] = restored.watchlistShowDescriptions
+            it[Keys.WATCHLIST_SHOW_LOGOS] = restored.watchlistShowLogos
+            it[Keys.WATCHLIST_SHOW_FLAGS] = restored.watchlistShowFlags
+            it[Keys.WATCHLIST_COMPACT_CHANGE] = restored.watchlistCompactChange
+            it[Keys.WATCHLIST_COLLAPSED_SECTIONS] = restored.watchlistCollapsedSections
         }
     }
 
@@ -945,6 +1075,12 @@ class PreferencesStore(private val context: Context) {
             it[Keys.POS_PROFIT_COLOR] = restored.posProfitColorHex
             it[Keys.POS_LOSS_COLOR] = restored.posLossColorHex
             it[Keys.POS_ENTRY_COLOR] = restored.posEntryColorHex
+            it[Keys.CUSTOM_TIMEFRAMES] = restored.customTimeframes.joinToString("|")
+            it[Keys.WATCHLIST_SHOW_DESCRIPTIONS] = restored.watchlistShowDescriptions
+            it[Keys.WATCHLIST_SHOW_LOGOS] = restored.watchlistShowLogos
+            it[Keys.WATCHLIST_SHOW_FLAGS] = restored.watchlistShowFlags
+            it[Keys.WATCHLIST_COMPACT_CHANGE] = restored.watchlistCompactChange
+            it[Keys.WATCHLIST_COLLAPSED_SECTIONS] = restored.watchlistCollapsedSections
             it[Keys.CLOUD_PREFS_UPDATED_AT_MS] = cloudUpdatedAtMs.coerceAtLeast(0L)
         }
     }

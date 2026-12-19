@@ -287,6 +287,15 @@ class ChartGeometry(
         return start..end
     }
 
+    fun strictVisibleRange(): IntRange {
+        if (totalBars <= 0) return 0 until 0
+        val leftBar = ceil((rightEdgeBarFloat - plotWidth / barSpacingPx).toDouble()).toInt()
+        val rightBar = floor(rightEdgeBarFloat.toDouble()).toInt()
+        val start = leftBar.coerceIn(0, totalBars - 1)
+        val end = rightBar.coerceIn(start, totalBars - 1)
+        return start..end
+    }
+
     companion object {
         fun clampRightOffset(
             rightOffset: Float,

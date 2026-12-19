@@ -158,358 +158,39 @@ class GeminiModule2Test {
     }
 
     @Test
-    fun copilotUi_hiddenWhenKeyInactive_enablesInNewAndEdit_autoFixesAndOpensPreview() {
+    fun pineStudio_hidesAiCopilotEvenWhenGeminiKeyIsActive() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val vm = ViewModelProvider(composeRule.activity)[TerminalViewModel::class.java]
-        vm.deleteGeminiApiKey()
-        GeminiKeyStore(context).deleteApiKey()
+        vm.saveGeminiApiKey("AIzaSyVerifyPineAiRemovedKey12345")
         composeRule.waitForIdle()
 
-        // Step A: Open Pine Studio -> Add New -> Step 1 Name -> Step 2 Code while API Key is INACTIVE
+        // Main screen chart AI Analyst button still appears when key is active
+        composeRule.onNodeWithTag("ai_chart_analyst_button").assertIsDisplayed()
+
+        // Open Pine Studio -> Add New -> Step 1 -> Step 2 Code
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("open_pine_manager_from_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pine_hub_add_new_btn").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_wizard_name_input").performTextInput("EMA AI Test")
+        composeRule.onNodeWithTag("pine_wizard_name_input").performTextInput("No AI Pine Test")
         composeRule.onNodeWithTag("pine_wizard_step1_next").performClick()
         composeRule.waitForIdle()
 
-        // Global visibility rule: Copilot icon MUST be absent when hasActiveGeminiKey == false
+        // AI Copilot UI must NOT exist in Pine Studio even with an active Gemini key
         composeRule.onNodeWithTag("pine_copilot_chat_button").assertDoesNotExist()
         composeRule.onNodeWithTag("pine_copilot_panel").assertDoesNotExist()
-        composeRule.onNodeWithContentDescription("Close").performClick()
-        composeRule.waitForIdle()
 
-        // Step B: Save Gemini API Key in Settings -> Data tab
-        composeRule.onNodeWithTag("nav_settings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_3").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_section_data_gemini_ai_header").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_gemini_section").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("gemini_api_key_input").performScrollTo().performTextInput("AIzaSyModule2CopilotTestKey1234")
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("save_gemini_key_button").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("gemini_status_badge").assertTextContains("Activa")
-        composeRule.onNodeWithTag("close_settings_button").performClick()
-        composeRule.waitForIdle()
-
-        // Configure scripted Gemini mock: Call 1 returns broken code, Call 2 returns valid Pine v6 code
-        val callCount = AtomicInteger(0)
-        var secondPromptBody = ""
-        val mockHttp = OkHttpClient.Builder()
-            .addInterceptor(Interceptor { chain ->
-                val idx = callCount.incrementAndGet()
-                val req = chain.request()
-                val buf = Buffer()
-                req.body?.writeTo(buf)
-                val bodyJson = JSONObject(buf.readUtf8())
-                if (idx >= 2) {
-                    val contents = bodyJson.getJSONArray("contents")
-                    secondPromptBody = contents.getJSONObject(contents.length() - 1)
-                        .getJSONArray("parts")
-                        .getJSONObject(0)
-                        .getString("text")
-                }
-                val replyText = if (idx == 1) {
-                    "Borrador inicial:\n```pine\n//@version=6\nindicator(\"EMA AI\", overlay=true)\ne = ta.unknown_magic(close, 9)\nplot(e, title=\"EMA\")\n```"
-                } else {
-                    "Corregido con función válida:\n```pine\n//@version=6\nindicator(\"EMA AI\", overlay=true)\ne = ta.ema(close, 9)\nplot(e, title=\"EMA 9\", color=#00E676, linewidth=2)\n```"
-                }
-                val respJson = JSONObject().apply {
-                    put(
-                        "candidates",
-                        org.json.JSONArray().put(
-                            JSONObject().put(
-                                "content",
-                                JSONObject().put(
-                                    "parts",
-                                    org.json.JSONArray().put(JSONObject().put("text", replyText))
-                                )
-                            )
-                        )
-                    )
-                }.toString()
-                Response.Builder()
-                    .request(req)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .body(respJson.toResponseBody("application/json".toMediaType()))
-                    .build()
-            })
-            .build()
-        vm.geminiRepository = GeminiRepository(httpClient = mockHttp)
-
-        // Open Pine Studio -> Add New -> assign name -> Step 2
-        composeRule.onNodeWithTag("nav_settings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("open_pine_manager_from_settings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_hub_add_new_btn").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_wizard_name_input").performTextInput("EMA AI Test")
-        composeRule.onNodeWithTag("pine_wizard_step1_next").performClick()
-        composeRule.waitForIdle()
-
-        // Copilot icon now appears in editor top bar
-        composeRule.onNodeWithTag("pine_copilot_chat_button").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_copilot_panel").assertIsDisplayed()
-        composeRule.onNodeWithTag("copilot_publish_button").assertIsDisplayed()
-
-        // Prompt #1 -> Gemini returns broken code
-        composeRule.onNodeWithTag("copilot_prompt_input").performTextInput("Crea una EMA rápida")
-        composeRule.onNodeWithTag("copilot_send_button").performClick()
-        waitUntilCondition { !vm.uiState.value.isCopilotLoading && vm.uiState.value.copilotMessages.size >= 2 }
-
-        // Press Publicar -> MUST fail validation, show error panel + Corregir errores, and NOT open preview
-        composeRule.onNodeWithTag("copilot_publish_button").performClick()
-        waitUntilCondition { vm.uiState.value.copilotPendingErrors.isNotEmpty() }
-
-        composeRule.onNodeWithTag("copilot_error_panel").assertIsDisplayed()
-        composeRule.onNodeWithTag("copilot_fix_errors_button").assertIsDisplayed()
-        composeRule.onNodeWithTag("pine_live_preview_panel").assertDoesNotExist()
-
-        // Press Corregir errores -> Gemini auto-fixes using error log
-        composeRule.onNodeWithTag("copilot_fix_errors_button").performClick()
-        waitUntilCondition { !vm.uiState.value.isCopilotLoading && callCount.get() >= 2 }
-        assertTrue(secondPromptBody.contains("ta.unknown_magic"))
-
-        // Press Publicar again -> 0 errors -> closes Copilot & opens existing Live Preview!
-        composeRule.onNodeWithTag("copilot_publish_button").performClick()
-        waitUntilCondition {
-            composeRule.onAllNodesWithTag("pine_live_preview_panel").fetchSemanticsNodes().isNotEmpty()
-        }
-        composeRule.onNodeWithTag("pine_live_preview_panel").assertIsDisplayed()
-
-        // Copilot button remains available in Fullscreen Edit mode for incremental refinements
-        composeRule.onNodeWithTag("pine_copilot_chat_button").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_copilot_panel").assertIsDisplayed()
-        composeRule.onNodeWithText("Crea una EMA rápida").assertIsDisplayed()
-    }
-
-    @Test
-    fun copilotUi_quota429WithPendingErrors_savesDraftAndResumesInEditLater() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val vm = ViewModelProvider(composeRule.activity)[TerminalViewModel::class.java]
-        vm.saveGeminiApiKey("AIzaSyQuotaResumeDraftKey12345")
-        composeRule.waitForIdle()
-
-        val httpCalls = AtomicInteger(0)
-        val mockHttp = OkHttpClient.Builder()
-            .addInterceptor(Interceptor { chain ->
-                val count = httpCalls.incrementAndGet()
-                val req = chain.request()
-                if (count == 1) {
-                    val replyText = "Código con error:\n```pine\n//@version=6\nindicator(\"Draft Script\")\nx = ta.invalid_fn(close)\nplot(x)\n```"
-                    val respJson = JSONObject().apply {
-                        put(
-                            "candidates",
-                            org.json.JSONArray().put(
-                                JSONObject().put(
-                                    "content",
-                                    JSONObject().put(
-                                        "parts",
-                                        org.json.JSONArray().put(JSONObject().put("text", replyText))
-                                    )
-                                )
-                            )
-                        )
-                    }.toString()
-                    Response.Builder()
-                        .request(req)
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(200)
-                        .message("OK")
-                        .body(respJson.toResponseBody("application/json".toMediaType()))
-                        .build()
-                } else {
-                    val errBody = """{"error":{"code":429,"message":"Quota exceeded","status":"RESOURCE_EXHAUSTED"}}"""
-                    Response.Builder()
-                        .request(req)
-                        .protocol(Protocol.HTTP_1_1)
-                        .code(429)
-                        .message("Too Many Requests")
-                        .body(errBody.toResponseBody("application/json".toMediaType()))
-                        .build()
-                }
-            })
-            .build()
-        vm.geminiRepository = GeminiRepository(httpClient = mockHttp)
-
-        // Create new script -> generate broken code -> Publish fails -> Corregir errores triggers 429
-        composeRule.onNodeWithTag("nav_settings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("open_pine_manager_from_settings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_hub_add_new_btn").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_wizard_name_input").performTextInput("Draft Recovery")
-        composeRule.onNodeWithTag("pine_wizard_step1_next").performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("pine_copilot_chat_button").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("copilot_prompt_input").performTextInput("Indicador personalizado de ruptura")
-        composeRule.onNodeWithTag("copilot_send_button").performClick()
-        waitUntilCondition { !vm.uiState.value.isCopilotLoading && vm.uiState.value.copilotMessages.size >= 2 }
-
-        composeRule.onNodeWithTag("copilot_publish_button").performClick()
-        waitUntilCondition { vm.uiState.value.copilotPendingErrors.isNotEmpty() }
-
-        // Now trigger auto-fix -> hits HTTP 429 RESOURCE_EXHAUSTED
-        composeRule.onNodeWithTag("copilot_fix_errors_button").performClick()
-        waitUntilCondition { vm.uiState.value.copilotShowSaveDraftOption }
-
-        composeRule.onNodeWithTag("copilot_error_banner").assertIsDisplayed()
-        composeRule.onNodeWithTag("copilot_save_draft_button").assertIsDisplayed().performClick()
-        waitUntilCondition {
-            vm.pineScripts.value.any { !it.isBuiltIn && it.title == "Draft Recovery" }
-        }
-
-        val savedDraft = vm.pineScripts.value.first { !it.isBuiltIn && it.title == "Draft Recovery" }
-        assertFalse("Saved broken draft must stay inactive on chart", savedDraft.isActive)
-        assertTrue(vm.uiState.value.copilotDraftWithErrorsIds.contains(savedDraft.id))
-
-        // Close Pine Studio completely, then reopen Edit on the saved draft script
-        composeRule.onNodeWithContentDescription("Close").performClick()
-        composeRule.waitForIdle()
-
-        composeRule.onNodeWithTag("nav_settings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("open_pine_manager_from_settings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_hub_edit_btn").performClick()
-        composeRule.waitForIdle()
-
-        // If custom script list opened (multiple custom scripts), select Draft Recovery
-        if (composeRule.onAllNodesWithText("Draft Recovery").fetchSemanticsNodes().isNotEmpty() &&
-            composeRule.onAllNodesWithTag("pine_copilot_chat_button").fetchSemanticsNodes().isEmpty()
-        ) {
-            composeRule.onNodeWithTag("pine_draft_badge_${savedDraft.id}", useUnmergedTree = true).assertIsDisplayed()
-            composeRule.onNodeWithText("Draft Recovery").performClick()
-            composeRule.waitForIdle()
-        }
-
-        // Open Copilot on reopened saved script -> previous conversation & pending errors are preserved!
-        composeRule.onNodeWithTag("pine_copilot_chat_button").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithText("Indicador personalizado de ruptura").assertIsDisplayed()
-        composeRule.onNodeWithTag("copilot_error_panel").assertIsDisplayed()
-        composeRule.onNodeWithTag("copilot_fix_errors_button").assertIsDisplayed()
-    }
-
-    @Test
-    fun wizardAndEdit_blockInvalidManualCode_andFixWithAiButtonAutoCorrects() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val vm = ViewModelProvider(composeRule.activity)[TerminalViewModel::class.java]
-        vm.deleteGeminiApiKey()
-        GeminiKeyStore(context).deleteApiKey()
-        composeRule.waitForIdle()
-
-        // 1. Enter Create Step 2 with INACTIVE Gemini key & enter broken Pine code manually
-        composeRule.onNodeWithTag("nav_settings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("open_pine_manager_from_settings").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_hub_add_new_btn").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_wizard_name_input").performTextInput("Manual Broken Fix")
-        composeRule.onNodeWithTag("pine_wizard_step1_next").performClick()
-        composeRule.waitForIdle()
-
-        val brokenCode = "//@version=6\nindicator(\"Manual Broken\", overlay=true)\nx = ta.unknown_fn(close, 10)\nplot(x)"
+        // Manual broken code still gets blocked by local validator with no AI fix buttons
+        val brokenCode = "//@version=6\nindicator(\"Broken\", overlay=true)\nx = ta.unknown_fn(close, 10)\nplot(x)"
         composeRule.onNodeWithTag("pine_wizard_code_input").performTextInput(brokenCode)
         composeRule.waitForIdle()
-
-        // Press Siguiente -> MUST block save/apply, show error panel, and keep AI buttons hidden
         composeRule.onNodeWithTag("pine_wizard_step2_finish").performClick()
         composeRule.waitForIdle()
-
         composeRule.onNodeWithTag("pine_wizard_error_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("pine_wizard_fix_with_ai_btn").assertDoesNotExist()
         composeRule.onNodeWithTag("pine_wizard_open_ai_chat_btn").assertDoesNotExist()
-        assertFalse(
-            "Broken script must NOT be applied or saved to chart",
-            vm.pineScripts.value.any { it.title == "Manual Broken Fix" }
-        )
-
-        // 2. Activate Gemini Key & configure mock HTTP auto-fix
-        vm.saveGeminiApiKey("AIzaSyManualFixBridgeTestKey999")
-        composeRule.waitForIdle()
-
-        val fixCalls = AtomicInteger(0)
-        var capturedFixPrompt = ""
-        val mockHttp = OkHttpClient.Builder()
-            .addInterceptor(Interceptor { chain ->
-                fixCalls.incrementAndGet()
-                val req = chain.request()
-                val buf = Buffer()
-                req.body?.writeTo(buf)
-                val bodyJson = JSONObject(buf.readUtf8())
-                val contents = bodyJson.getJSONArray("contents")
-                capturedFixPrompt = contents.getJSONObject(contents.length() - 1)
-                    .getJSONArray("parts")
-                    .getJSONObject(0)
-                    .getString("text")
-                val fixedReply = """
-                    Corregido:
-                    ```pine
-                    //@version=6
-                    indicator("Manual Broken Fix", overlay=true)
-                    x = ta.ema(close, 10)
-                    plot(x, title="EMA 10", color=#00E676)
-                    ```
-                """.trimIndent()
-                val respJson = JSONObject().put(
-                    "candidates",
-                    org.json.JSONArray().put(
-                        JSONObject().put(
-                            "content",
-                            JSONObject().put(
-                                "parts",
-                                org.json.JSONArray().put(JSONObject().put("text", fixedReply))
-                            )
-                        )
-                    )
-                ).toString()
-                Response.Builder()
-                    .request(req)
-                    .protocol(Protocol.HTTP_1_1)
-                    .code(200)
-                    .message("OK")
-                    .body(respJson.toResponseBody("application/json".toMediaType()))
-                    .build()
-            })
-            .build()
-        vm.geminiRepository = GeminiRepository(httpClient = mockHttp)
-
-        // Tap Siguiente again -> blocks & now offers "Corregir con IA" + "Abrir chat IA"
-        composeRule.onNodeWithTag("pine_wizard_step2_finish").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_wizard_error_panel").assertIsDisplayed()
-        composeRule.onNodeWithTag("pine_wizard_open_ai_chat_btn").assertIsDisplayed()
-        composeRule.onNodeWithTag("pine_wizard_fix_with_ai_btn").assertIsDisplayed().performClick()
-
-        waitUntilCondition { !vm.uiState.value.isCopilotLoading && fixCalls.get() >= 1 }
-        assertTrue(capturedFixPrompt.contains("ta.unknown_fn"))
-
-        // Switch back to editor or close Copilot -> fixed code is in editor -> Siguiente now succeeds cleanly!
-        composeRule.onNodeWithTag("copilot_manual_edit_btn").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_wizard_step2_finish").performClick()
-
-        waitUntilCondition {
-            vm.pineScripts.value.any { !it.isBuiltIn && it.title == "Manual Broken Fix" }
-        }
-        val created = vm.pineScripts.value.first { !it.isBuiltIn && it.title == "Manual Broken Fix" }
-        assertTrue(created.isActive)
-        assertTrue(created.sourceCode.contains("ta.ema(close, 10)"))
+        assertFalse(vm.pineScripts.value.any { it.title == "No AI Pine Test" })
     }
 }

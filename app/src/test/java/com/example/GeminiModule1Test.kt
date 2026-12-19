@@ -340,7 +340,7 @@ class GeminiModule1Test {
         )
         composeRule.waitForIdle()
 
-        assertTrue(capturedSystemPrompt.contains("=== LIVE CHART SNAPSHOT (READ-ONLY) ==="))
+        assertTrue(capturedSystemPrompt.contains("=== VISIBLE SCREEN CHART SNAPSHOT (READ-ONLY) ==="))
         composeRule.onNodeWithText("Confluencia alcista detectada en tu gráfico actual.").assertIsDisplayed()
 
         // Deleting API key immediately hides AI sheet & TopTerminalBar icon

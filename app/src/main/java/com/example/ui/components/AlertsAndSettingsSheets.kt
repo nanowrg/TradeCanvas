@@ -1,8 +1,11 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.content.Intent
 import android.content.pm.PackageManager
 import android.os.Build
+import android.os.PowerManager
+import android.provider.Settings
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -304,7 +307,7 @@ fun AlertsSheet(
             ) {
                 Text("${strings.alertsTitle} • ${symbolMeta.displayName}", style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
                 IconButton(onClick = onDismiss, modifier = Modifier.testTag("close_alerts_button")) {
-                    Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
+                    Icon(iconPack.close, contentDescription = "Close", tint = palette.textSecondary)
                 }
             }
 
@@ -329,7 +332,7 @@ fun AlertsSheet(
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
-                            Icons.Default.NotificationsActive,
+                            iconPack.alerts,
                             contentDescription = null,
                             tint = if (notifGranted) palette.bull else palette.accent,
                             modifier = Modifier.size(18.dp)
@@ -420,7 +423,7 @@ fun AlertsSheet(
                         trailingIcon = {
                             if (targetPriceText.isNotEmpty()) {
                                 IconButton(onClick = { targetPriceText = "" }) {
-                                    Icon(Icons.Default.Close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
+                                    Icon(iconPack.close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                                 }
                             }
                         },
@@ -448,13 +451,16 @@ fun AlertsSheet(
                         onClick = {
                             val p = targetPriceText.replace(',', '.').toDoubleOrNull()
                             if (p != null && p > 0.0) {
+                                if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
                                 onAddPriceAlert(condition, p)
                             }
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
                         modifier = Modifier.testTag("add_alert_button")
                     ) {
-                        Icon(Icons.Default.AddAlert, contentDescription = strings.addPriceAlert, modifier = Modifier.size(18.dp))
+                        Icon(iconPack.alerts, contentDescription = strings.addPriceAlert, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(4.dp))
                         Text(strings.add, fontWeight = FontWeight.Bold)
                     }
@@ -607,6 +613,9 @@ fun AlertsSheet(
                         Button(
                             onClick = {
                                 val thresh = indThresholdText.replace(',', '.').toDoubleOrNull() ?: return@Button
+                                if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
                                 onAddIndicatorAlert(
                                     selectedIndicator.scriptId,
                                     selectedIndicator.plotTitle,
@@ -617,7 +626,7 @@ fun AlertsSheet(
                             colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
                             modifier = Modifier.testTag("add_indicator_alert_button")
                         ) {
-                            Icon(Icons.Default.AddAlert, contentDescription = strings.alertCreateBtn, modifier = Modifier.size(18.dp))
+                            Icon(iconPack.alerts, contentDescription = strings.alertCreateBtn, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(strings.add, fontWeight = FontWeight.Bold)
                         }
@@ -667,6 +676,9 @@ fun AlertsSheet(
                         )
                         Button(
                             onClick = {
+                                if (!notifGranted && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                                    notifLauncher.launch(Manifest.permission.POST_NOTIFICATIONS)
+                                }
                                 onAddIndicatorAlert(
                                     selectedIndicator.scriptId,
                                     selectedIndicator.plotTitle,
@@ -677,7 +689,7 @@ fun AlertsSheet(
                             colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
                             modifier = Modifier.testTag("add_indicator_alert_button")
                         ) {
-                            Icon(Icons.Default.AddAlert, contentDescription = strings.alertCreateBtn, modifier = Modifier.size(18.dp))
+                            Icon(iconPack.alerts, contentDescription = strings.alertCreateBtn, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(4.dp))
                             Text(strings.add, fontWeight = FontWeight.Bold)
                         }
@@ -740,6 +752,76 @@ fun AlertsSheet(
                     }
                 },
                 modifier = Modifier.testTag("alerts_background_monitor_toggle")
+            )
+
+            val ignoringBatteryOpt = remember(context) {
+                runCatching {
+                    val pm = context.getSystemService(android.content.Context.POWER_SERVICE) as? PowerManager
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                        pm?.isIgnoringBatteryOptimizations(context.packageName) == true
+                    } else true
+                }.getOrDefault(true)
+            }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                Spacer(Modifier.height(6.dp))
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("alerts_battery_optimization_card")
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(palette.card)
+                        .border(1.dp, palette.border.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column(modifier = Modifier.weight(1f).padding(end = 8.dp)) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = strings.batteryOptimizationTitle,
+                                style = MaterialTheme.typography.labelLarge,
+                                color = palette.textPrimary,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                text = if (ignoringBatteryOpt) strings.batteryUnrestrictedBadge else strings.batteryRestrictedBadge,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = if (ignoringBatteryOpt) palette.bull else palette.warning,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                        Text(
+                            text = strings.batteryOptimizationSub,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = palette.textSecondary,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            runCatching {
+                                context.startActivity(
+                                    Intent(Settings.ACTION_IGNORE_BATTERY_OPTIMIZATION_SETTINGS).apply {
+                                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    }
+                                )
+                            }
+                        },
+                        modifier = Modifier.testTag("alerts_battery_settings_button")
+                    ) {
+                        Text(strings.batterySettingsBtn, style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                    }
+                }
+            }
+            Text(
+                text = strings.manualAlertsOnlyNote,
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.textMuted,
+                modifier = Modifier.padding(top = 6.dp, start = 2.dp, end = 2.dp)
             )
 
             Spacer(Modifier.height(6.dp))
@@ -927,16 +1009,16 @@ fun AlertsSheet(
                         if (!isDraw && r.thresholdPrice != null) {
                             IconButton(
                                 onClick = { editingRule = r },
-                                modifier = Modifier.size(34.dp).testTag("edit_alert_${r.id}")
+                                modifier = Modifier.testTag("edit_alert_${r.id}")
                             ) {
-                                Icon(Icons.Default.Edit, contentDescription = strings.editAlertTitle, tint = palette.textSecondary, modifier = Modifier.size(17.dp))
+                                Icon(iconPack.edit, contentDescription = strings.editAlertTitle, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
                             }
                         }
                         IconButton(
                             onClick = { onCloneRule(r) },
-                            modifier = Modifier.size(34.dp).testTag("clone_alert_${r.id}")
+                            modifier = Modifier.testTag("clone_alert_${r.id}")
                         ) {
-                            Icon(Icons.Rounded.ContentCopy, contentDescription = strings.alertCloneDesc, tint = palette.info, modifier = Modifier.size(16.dp))
+                            Icon(iconPack.copy, contentDescription = strings.alertCloneDesc, tint = palette.info, modifier = Modifier.size(17.dp))
                         }
                         Switch(
                             checked = r.enabled,
@@ -945,9 +1027,9 @@ fun AlertsSheet(
                         )
                         IconButton(
                             onClick = { onDeleteRule(r.id) },
-                            modifier = Modifier.size(34.dp).testTag("delete_alert_${r.id}")
+                            modifier = Modifier.testTag("delete_alert_${r.id}")
                         ) {
-                            Icon(Icons.Default.Delete, contentDescription = "Delete alert", tint = palette.bear, modifier = Modifier.size(17.dp))
+                            Icon(iconPack.delete, contentDescription = "Delete alert", tint = palette.bear, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
@@ -1616,7 +1698,7 @@ fun SettingsSheet(
                                 modifier = Modifier.weight(1f)
                             ) {
                                 Icon(
-                                    imageVector = if (isConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudSync,
+                                    imageVector = if (isConnected) iconPack.cloudDone else iconPack.cloudSync,
                                     contentDescription = strings.cloudSyncTitle,
                                     tint = if (isConnected) palette.bull else palette.accent,
                                     modifier = Modifier.size(22.dp)
@@ -1668,7 +1750,7 @@ fun SettingsSheet(
                         renderedCount++
                         CollapsibleSettingsSection(
                             title = strings.languageSetting,
-                            icon = Icons.Rounded.FontDownload,
+                            icon = iconPack.typography,
                             expanded = isSearching || languageExpanded,
                             onToggle = { languageExpanded = !languageExpanded },
                             sectionId = "data_language",
@@ -1712,7 +1794,7 @@ fun SettingsSheet(
                         renderedCount++
                         CollapsibleSettingsSection(
                             title = strings.settingsSecLicense,
-                            icon = Icons.Rounded.Info,
+                            icon = iconPack.info,
                             expanded = isSearching || licenseExpanded,
                             onToggle = { licenseExpanded = !licenseExpanded },
                             sectionId = "credits_license",
@@ -1737,7 +1819,7 @@ fun SettingsSheet(
                         renderedCount++
                         CollapsibleSettingsSection(
                             title = strings.settingsSecCredits,
-                            icon = Icons.Rounded.AutoAwesome,
+                            icon = iconPack.aiSparkle,
                             expanded = isSearching || creditsExpanded,
                             onToggle = { creditsExpanded = !creditsExpanded },
                             sectionId = "credits_attribution",
@@ -1887,7 +1969,7 @@ fun SettingsSheet(
                         }
                         CollapsibleSettingsSection(
                             title = strings.settingsSecChartLayout,
-                            icon = Icons.Rounded.Widgets,
+                            icon = iconPack.navMenuSelected,
                             expanded = isSearching || chartLayoutExpanded,
                             onToggle = { chartLayoutExpanded = !chartLayoutExpanded },
                             sectionId = "chart_layout",
@@ -2138,7 +2220,7 @@ fun SettingsSheet(
                     if (showAccentSwatches || showBgSwatches || showCandleSwatches || showPositionSwatches) {
                         CollapsibleSettingsSection(
                             title = strings.settingsSecQuickColors,
-                            icon = Icons.Rounded.Palette,
+                            icon = iconPack.palette,
                             expanded = isSearching || quickColorsExpanded,
                             onToggle = { quickColorsExpanded = !quickColorsExpanded },
                             sectionId = "appearance_quick_colors"
@@ -2275,7 +2357,7 @@ fun SettingsSheet(
                         renderedCount++
                         CollapsibleSettingsSection(
                             title = strings.iconPackTitle,
-                            icon = Icons.Rounded.Widgets,
+                            icon = iconPack.navMenuSelected,
                             expanded = isSearching || iconPackExpanded,
                             onToggle = { iconPackExpanded = !iconPackExpanded },
                             sectionId = "typography_icon_packs",
@@ -2321,12 +2403,15 @@ fun SettingsSheet(
                                                     verticalArrangement = Arrangement.spacedBy(5.dp)
                                                 ) {
                                                     Row(
-                                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                                                         verticalAlignment = Alignment.CenterVertically
                                                     ) {
-                                                        Icon(previewPack.navWatchlistSelected, contentDescription = null, tint = if (sel) accentTint else palette.textPrimary, modifier = Modifier.size(16.dp))
-                                                        Icon(previewPack.navChartSelected, contentDescription = null, tint = if (sel) accentTint else palette.textPrimary, modifier = Modifier.size(16.dp))
-                                                        Icon(previewPack.indicators, contentDescription = null, tint = if (sel) accentTint else palette.textPrimary, modifier = Modifier.size(16.dp))
+                                                        val pTint = if (sel) accentTint else palette.textPrimary
+                                                        Icon(previewPack.navWatchlistSelected, contentDescription = null, tint = pTint, modifier = Modifier.size(15.dp))
+                                                        Icon(previewPack.navChartSelected, contentDescription = null, tint = pTint, modifier = Modifier.size(15.dp))
+                                                        Icon(previewPack.drawTool, contentDescription = null, tint = pTint, modifier = Modifier.size(15.dp))
+                                                        Icon(previewPack.alerts, contentDescription = null, tint = pTint, modifier = Modifier.size(15.dp))
+                                                        Icon(previewPack.settings, contentDescription = null, tint = pTint, modifier = Modifier.size(15.dp))
                                                     }
                                                     Text(
                                                         text = label,
@@ -2489,7 +2574,7 @@ fun SettingsSheet(
                     if (showPolling || showHistory) {
                         CollapsibleSettingsSection(
                             title = strings.settingsSecStreamHistory,
-                            icon = Icons.Rounded.ShowChart,
+                            icon = iconPack.lineChart,
                             expanded = isSearching || streamHistoryExpanded,
                             onToggle = { streamHistoryExpanded = !streamHistoryExpanded },
                             sectionId = "data_stream_history",
@@ -2625,7 +2710,7 @@ fun SettingsSheet(
                                             modifier = Modifier.testTag("gemini_key_visibility_toggle")
                                         ) {
                                             Icon(
-                                                imageVector = if (revealGeminiKey) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                                imageVector = if (revealGeminiKey) iconPack.hidden else iconPack.visible,
                                                 contentDescription = if (revealGeminiKey) strings.aiHideKeyDesc else strings.aiShowKeyDesc,
                                                 tint = palette.textSecondary
                                             )
@@ -2680,7 +2765,7 @@ fun SettingsSheet(
                                             .testTag("delete_gemini_key_button")
                                     ) {
                                         Icon(
-                                            imageVector = Icons.Rounded.Delete,
+                                            imageVector = iconPack.delete,
                                             contentDescription = strings.aiDeleteKeyBtn,
                                             tint = if (hasActiveGeminiKey) palette.bear else palette.textMuted,
                                             modifier = Modifier.size(16.dp)
@@ -2706,7 +2791,7 @@ fun SettingsSheet(
                     if (showCache || showClearDraw) {
                         CollapsibleSettingsSection(
                             title = strings.settingsSecCacheCleanup,
-                            icon = Icons.Rounded.Delete,
+                            icon = iconPack.delete,
                             expanded = isSearching || cacheCleanupExpanded,
                             onToggle = { cacheCleanupExpanded = !cacheCleanupExpanded },
                             sectionId = "data_cache_cleanup",
@@ -2834,7 +2919,7 @@ fun SettingsSheet(
                         }.joinToString(" · ").ifBlank { strings.autosaveOffLabel }
                         CollapsibleSettingsSection(
                             title = strings.settingsSecAlertsChannels,
-                            icon = Icons.Rounded.NotificationsActive,
+                            icon = iconPack.alerts,
                             expanded = isSearching || alertsNotificationsExpanded,
                             onToggle = { alertsNotificationsExpanded = !alertsNotificationsExpanded },
                             sectionId = "alerts_notifications",
@@ -2909,7 +2994,7 @@ fun SettingsSheet(
                         }
                         CollapsibleSettingsSection(
                             title = strings.cloudSyncTitle,
-                            icon = if (cloudSync.user != null) Icons.Rounded.CloudDone else Icons.Rounded.CloudSync,
+                            icon = if (cloudSync.user != null) iconPack.cloudDone else iconPack.cloudSync,
                             expanded = isSearching || cloudSyncExpanded,
                             onToggle = { cloudSyncExpanded = !cloudSyncExpanded },
                             sectionId = "backup_cloud_sync",
@@ -3053,7 +3138,7 @@ fun SettingsSheet(
                                             .weight(1f)
                                             .testTag("export_backup_button")
                                     ) {
-                                        Icon(Icons.Rounded.ContentCopy, contentDescription = strings.exportBackupBtn, tint = palette.accent, modifier = Modifier.size(16.dp))
+                                        Icon(iconPack.copy, contentDescription = strings.exportBackupBtn, tint = palette.accent, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(4.dp))
                                         Text(strings.exportBackupBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                     }
@@ -3270,7 +3355,7 @@ private fun CollapsibleSettingsSection(
                     }
                 }
                 Icon(
-                    imageVector = if (expanded) Icons.Rounded.ExpandLess else Icons.Rounded.ExpandMore,
+                    imageVector = if (expanded) iconPack.chevronUp else iconPack.chevronDown,
                     contentDescription = title,
                     tint = palette.accent
                 )
@@ -3371,7 +3456,7 @@ fun TerminalLogDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Icon(Icons.Rounded.Terminal, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
+                Icon(LocalIconPack.current.terminalLog, contentDescription = null, tint = palette.accent, modifier = Modifier.size(20.dp))
                 Text(strings.menuTerminalLogTitle, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary)
             }
         },
@@ -3696,7 +3781,7 @@ private fun ThemePresetVisualCard(
                         .background(palette.accent)
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Check,
+                        imageVector = LocalIconPack.current.check,
                         contentDescription = null,
                         tint = palette.onAccent,
                         modifier = Modifier.size(12.dp)
@@ -3901,7 +3986,7 @@ private fun CloudSyncSettingsCard(
                 modifier = Modifier.weight(1f)
             ) {
                 Icon(
-                    imageVector = if (isConnected) Icons.Rounded.CloudDone else Icons.Rounded.CloudOff,
+                    imageVector = if (isConnected) LocalIconPack.current.cloudDone else Icons.Rounded.CloudOff,
                     contentDescription = null,
                     tint = statusColor,
                     modifier = Modifier.size(20.dp)

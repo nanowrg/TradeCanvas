@@ -93,7 +93,12 @@ object LocalBackupManager {
             "floatingRailOffsetY" to prefs.floatingRailOffsetY,
             "posProfitColorHex" to prefs.posProfitColorHex,
             "posLossColorHex" to prefs.posLossColorHex,
-            "posEntryColorHex" to prefs.posEntryColorHex
+            "posEntryColorHex" to prefs.posEntryColorHex,
+            "customTimeframes" to prefs.customTimeframes,
+            "watchlistShowDescriptions" to prefs.watchlistShowDescriptions,
+            "watchlistShowLogos" to prefs.watchlistShowLogos,
+            "watchlistShowFlags" to prefs.watchlistShowFlags,
+            "watchlistCompactChange" to prefs.watchlistCompactChange
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -297,7 +302,12 @@ object LocalBackupManager {
                     floatingRailOffsetY = pObj.optInt("floatingRailOffsetY", fallbackPrefs.floatingRailOffsetY),
                     posProfitColorHex = pObj.optLong("posProfitColorHex", fallbackPrefs.posProfitColorHex),
                     posLossColorHex = pObj.optLong("posLossColorHex", fallbackPrefs.posLossColorHex),
-                    posEntryColorHex = pObj.optLong("posEntryColorHex", fallbackPrefs.posEntryColorHex)
+                    posEntryColorHex = pObj.optLong("posEntryColorHex", fallbackPrefs.posEntryColorHex),
+                    customTimeframes = pObj.optStringList("customTimeframes") ?: fallbackPrefs.customTimeframes,
+                    watchlistShowDescriptions = pObj.optBoolean("watchlistShowDescriptions", fallbackPrefs.watchlistShowDescriptions),
+                    watchlistShowLogos = pObj.optBoolean("watchlistShowLogos", fallbackPrefs.watchlistShowLogos),
+                    watchlistShowFlags = pObj.optBoolean("watchlistShowFlags", fallbackPrefs.watchlistShowFlags),
+                    watchlistCompactChange = pObj.optBoolean("watchlistCompactChange", fallbackPrefs.watchlistCompactChange)
                 )
             } else fallbackPrefs
 

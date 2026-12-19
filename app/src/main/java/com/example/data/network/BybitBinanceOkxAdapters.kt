@@ -26,11 +26,18 @@ class BybitAdapter : ExchangeAdapter {
 
     private fun interval(tf: Timeframe): String = when (tf) {
         Timeframe.M1 -> "1"
+        Timeframe.M3 -> "3"
         Timeframe.M5 -> "5"
         Timeframe.M15 -> "15"
+        Timeframe.M30 -> "30"
         Timeframe.H1 -> "60"
+        Timeframe.H2 -> "120"
         Timeframe.H4 -> "240"
+        Timeframe.H6 -> "360"
+        Timeframe.H12 -> "720"
         Timeframe.D1 -> "D"
+        Timeframe.W1 -> "W"
+        else -> "1"
     }
 
     override suspend fun fetchCandlesPage(
@@ -263,11 +270,19 @@ class OkxSwapAdapter : ExchangeAdapter {
 
     private fun barStr(tf: Timeframe): String = when (tf) {
         Timeframe.M1 -> "1m"
+        Timeframe.M3 -> "3m"
         Timeframe.M5 -> "5m"
         Timeframe.M15 -> "15m"
+        Timeframe.M30 -> "30m"
         Timeframe.H1 -> "1H"
+        Timeframe.H2 -> "2H"
         Timeframe.H4 -> "4H"
+        Timeframe.H6 -> "6H"
+        Timeframe.H12 -> "12H"
         Timeframe.D1 -> "1D"
+        Timeframe.D3 -> "3D"
+        Timeframe.W1 -> "1W"
+        else -> "1m"
     }
 
     override suspend fun fetchCandlesPage(
@@ -384,11 +399,15 @@ class IndexAdapter : ExchangeAdapter {
         val symbolCandidates = candidateYahooSymbols(symbol)
         val candidates = when (timeframe) {
             Timeframe.M1 -> listOf("1m" to "7d", "1m" to "5d")
+            Timeframe.M2 -> listOf("2m" to "30d", "2m" to "14d")
             Timeframe.M5 -> listOf("5m" to "60d", "5m" to "30d")
             Timeframe.M15 -> listOf("15m" to "60d", "15m" to "30d")
+            Timeframe.M30 -> listOf("30m" to "60d", "30m" to "30d")
             Timeframe.H1 -> listOf("1h" to "730d", "1h" to "180d")
             Timeframe.H4 -> listOf("1h" to "730d", "1h" to "180d")
             Timeframe.D1 -> listOf("1d" to "max", "1d" to "10y", "1d" to "5y", "1d" to "2y")
+            Timeframe.W1 -> listOf("1wk" to "max", "1wk" to "10y", "1d" to "5y")
+            else -> listOf("1h" to "730d", "1h" to "180d")
         }
         val hosts = listOf("query1.finance.yahoo.com", "query2.finance.yahoo.com")
 

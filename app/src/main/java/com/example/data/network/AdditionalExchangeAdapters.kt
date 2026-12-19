@@ -49,6 +49,7 @@ class SimpleFxAdapter(
         Timeframe.H1 -> 3600L
         Timeframe.H4 -> 14400L
         Timeframe.D1 -> 86400L
+        else -> tf.minutes.toLong() * 60L
     }
 
     private fun fetchBearerTokenOrNull(forceRefresh: Boolean = false): String? {
@@ -446,11 +447,20 @@ class OandaAdapter(
 
     private fun granularity(tf: Timeframe): String = when (tf) {
         Timeframe.M1 -> "M1"
+        Timeframe.M2 -> "M2"
         Timeframe.M5 -> "M5"
+        Timeframe.M10 -> "M10"
         Timeframe.M15 -> "M15"
+        Timeframe.M30 -> "M30"
         Timeframe.H1 -> "H1"
+        Timeframe.H2 -> "H2"
         Timeframe.H4 -> "H4"
+        Timeframe.H6 -> "H6"
+        Timeframe.H8 -> "H8"
+        Timeframe.H12 -> "H12"
         Timeframe.D1 -> "D"
+        Timeframe.W1 -> "W"
+        else -> "M5"
     }
 
     override suspend fun fetchCandlesPage(
@@ -620,11 +630,19 @@ class KuCoinAdapter : ExchangeAdapter {
 
     private fun intervalStr(tf: Timeframe): String = when (tf) {
         Timeframe.M1 -> "1min"
+        Timeframe.M3 -> "3min"
         Timeframe.M5 -> "5min"
         Timeframe.M15 -> "15min"
+        Timeframe.M30 -> "30min"
         Timeframe.H1 -> "1hour"
+        Timeframe.H2 -> "2hour"
         Timeframe.H4 -> "4hour"
+        Timeframe.H6 -> "6hour"
+        Timeframe.H8 -> "8hour"
+        Timeframe.H12 -> "12hour"
         Timeframe.D1 -> "1day"
+        Timeframe.W1 -> "1week"
+        else -> "5min"
     }
 
     override suspend fun fetchCandlesPage(
@@ -680,9 +698,13 @@ class MexcAdapter : ExchangeAdapter {
         Timeframe.M1 -> "1m"
         Timeframe.M5 -> "5m"
         Timeframe.M15 -> "15m"
+        Timeframe.M30 -> "30m"
         Timeframe.H1 -> "60m"
         Timeframe.H4 -> "4h"
+        Timeframe.H8 -> "8h"
         Timeframe.D1 -> "1d"
+        Timeframe.W1 -> "1W"
+        else -> "1m"
     }
 
     override suspend fun fetchCandlesPage(
@@ -829,9 +851,14 @@ class TwelveDataAdapter(
         Timeframe.M1 -> "1min"
         Timeframe.M5 -> "5min"
         Timeframe.M15 -> "15min"
+        Timeframe.M30 -> "30min"
         Timeframe.H1 -> "1h"
+        Timeframe.H2 -> "2h"
         Timeframe.H4 -> "4h"
+        Timeframe.H8 -> "8h"
         Timeframe.D1 -> "1day"
+        Timeframe.W1 -> "1week"
+        else -> "1min"
     }
 
     override suspend fun fetchCandlesPage(
@@ -887,9 +914,12 @@ class FinnhubAdapter(
         Timeframe.M1 -> "1"
         Timeframe.M5 -> "5"
         Timeframe.M15 -> "15"
+        Timeframe.M30 -> "30"
         Timeframe.H1 -> "60"
         Timeframe.H4 -> "240"
         Timeframe.D1 -> "D"
+        Timeframe.W1 -> "W"
+        else -> "1"
     }
 
     override suspend fun fetchCandlesPage(

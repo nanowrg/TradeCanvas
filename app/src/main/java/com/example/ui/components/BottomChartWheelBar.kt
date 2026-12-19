@@ -3,7 +3,8 @@ package com.example.ui.components
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.gestures.detectVerticalDragGestures
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -20,24 +21,22 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Gesture
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.MoreHoriz
-import androidx.compose.material.icons.rounded.Star
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
@@ -56,14 +55,18 @@ import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.window.Popup
 import com.example.data.local.WatchlistEntity
 import com.example.i18n.LocalStrings
 import com.example.model.ChartType
 import com.example.model.Timeframe
+import com.example.model.allKnownTimeframeSpecs
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.LocalIconPack
+import kotlin.math.abs
 
 /**
  * Clean TradingView-inspired chart action toolbar sitting directly above the slim 4-tab
@@ -114,6 +117,13 @@ fun BottomChartWheelBar(
     onOpenGoToDate: () -> Unit = {},
     showFloatingRail: Boolean = false,
     onToggleFloatingRail: () -> Unit = {},
+    activeTimeframeCode: String = activeTimeframe.code,
+    activeTimeframeLabel: String = activeTimeframe.label,
+    customTimeframes: List<String> = emptyList(),
+    onSelectTimeframeCode: (String) -> Unit = { Timeframe.findByCodeOrNull(it)?.let(onSelectTimeframe) },
+    onToggleFavoriteTimeframeCode: (String) -> Unit = { Timeframe.findByCodeOrNull(it)?.let(onToggleFavoriteTimeframe) },
+    onAddCustomTimeframe: (String) -> Boolean = { false },
+    onRemoveCustomTimeframe: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -123,17 +133,26 @@ fun BottomChartWheelBar(
     val haptic = LocalHapticFeedback.current
 
     var tfMenuOpen by remember { mutableStateOf(false) }
+    var customTfDialogOpen by remember { mutableStateOf(false) }
+    var customTfInput by remember { mutableStateOf("") }
+    var customTfError by remember { mutableStateOf(false) }
     var chartTypeMenuOpen by remember { mutableStateOf(false) }
     var moreToolsMenuOpen by remember { mutableStateOf(false) }
 
-    val timeframeItems = remember { Timeframe.entries.toList() }
-    val activeTfIdx = remember(activeTimeframe) {
-        timeframeItems.indexOf(activeTimeframe).coerceAtLeast(0)
+    val timeframeSpecs = remember(customTimeframes) {
+        allKnownTimeframeSpecs(customTimeframes)
     }
-    val latestTfIdx by rememberUpdatedState(activeTfIdx)
-    val latestOnSelectTf by rememberUpdatedState(onSelectTimeframe)
+    val activeSpecIdx = remember(timeframeSpecs, activeTimeframeCode) {
+        timeframeSpecs.indexOfFirst { it.code.equals(activeTimeframeCode, ignoreCase = true) }
+            .takeIf { it >= 0 }
+            ?: timeframeSpecs.indexOfFirst { it.code == activeTimeframe.code }.coerceAtLeast(0)
+    }
+    val latestTfIdx by rememberUpdatedState(activeSpecIdx)
+    val latestSpecs by rememberUpdatedState(timeframeSpecs)
+    val latestOnSelectTfCode by rememberUpdatedState(onSelectTimeframeCode)
     val swipeStepPx = with(density) { 16.dp.toPx() }.coerceAtLeast(14f)
-    var tfDragAccumulator by remember { mutableFloatStateOf(0f) }
+    var isDraggingWheel by remember { mutableStateOf(false) }
+    var wheelPreviewIdx by remember { mutableIntStateOf(activeSpecIdx) }
 
     val iconCorner = iconPack.style.cornerRadius
     val activeChipBg = iconPack.style.softTint?.copy(alpha = 0.22f) ?: palette.accentDim
@@ -179,78 +198,201 @@ fun BottomChartWheelBar(
                                 horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 modifier = Modifier
                                     .testTag("timeframe_picker_button")
+                                    .minimumInteractiveComponentSize()
                                     .heightIn(min = 36.dp)
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.card)
-                                    .border(1.dp, palette.border.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
-                                    .pointerInput(timeframeItems.size, swipeStepPx) {
-                                        detectVerticalDragGestures(
-                                            onDragStart = { tfDragAccumulator = 0f },
-                                            onVerticalDrag = { change, dragAmount ->
-                                                change.consume()
-                                                tfDragAccumulator += dragAmount
-                                            },
-                                            onDragEnd = {
-                                                val steps = (tfDragAccumulator / swipeStepPx).toInt()
-                                                if (steps != 0 && timeframeItems.isNotEmpty()) {
-                                                    val count = timeframeItems.size
-                                                    val nextIdx = ((latestTfIdx - steps) % count + count) % count
-                                                    if (nextIdx != latestTfIdx) {
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        latestOnSelectTf(timeframeItems[nextIdx])
+                                    .clip(RoundedCornerShape(iconCorner))
+                                    .background(if (isDraggingWheel) palette.accentDim else palette.card)
+                                    .border(
+                                        1.dp,
+                                        if (isDraggingWheel) palette.accent else palette.border.copy(alpha = 0.85f),
+                                        RoundedCornerShape(iconCorner)
+                                    )
+                                    .pointerInput(timeframeSpecs.size, swipeStepPx) {
+                                        awaitEachGesture {
+                                            val down = awaitFirstDown(requireUnconsumed = false)
+                                            var curIdx = latestTfIdx
+                                            var accumY = 0f
+                                            var accumX = 0f
+                                            var totalDy = 0f
+                                            var dragging = false
+                                            var stepsFired = 0
+                                            val slop = viewConfiguration.touchSlop * 0.45f
+                                            while (true) {
+                                                val event = awaitPointerEvent()
+                                                val change = event.changes.firstOrNull { it.id == down.id }
+                                                    ?: event.changes.firstOrNull()
+                                                    ?: break
+                                                if (!change.pressed) {
+                                                    if (dragging && stepsFired == 0 && abs(totalDy) >= swipeStepPx * 0.35f) {
+                                                        val specs = latestSpecs
+                                                        if (specs.isNotEmpty()) {
+                                                            val count = specs.size
+                                                            val dir = if (totalDy < 0f) 1 else -1
+                                                            val nextIdx = ((curIdx + dir) % count + count) % count
+                                                            curIdx = nextIdx
+                                                            wheelPreviewIdx = nextIdx
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            latestOnSelectTfCode(specs[nextIdx].code)
+                                                        }
                                                     }
-                                                } else if (kotlin.math.abs(tfDragAccumulator) >= swipeStepPx * 0.4f) {
-                                                    val dir = if (tfDragAccumulator < 0f) 1 else -1
-                                                    val count = timeframeItems.size
-                                                    val nextIdx = ((latestTfIdx + dir) % count + count) % count
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                    latestOnSelectTf(timeframeItems[nextIdx])
+                                                    isDraggingWheel = false
+                                                    break
                                                 }
-                                                tfDragAccumulator = 0f
-                                            },
-                                            onDragCancel = { tfDragAccumulator = 0f }
-                                        )
+                                                val delta = change.position - change.previousPosition
+                                                accumY += delta.y
+                                                accumX += delta.x
+                                                totalDy += delta.y
+                                                if (!dragging && abs(totalDy) > slop && abs(totalDy) >= abs(accumX)) {
+                                                    dragging = true
+                                                    isDraggingWheel = true
+                                                    wheelPreviewIdx = curIdx
+                                                }
+                                                if (dragging) {
+                                                    change.consume()
+                                                    val steps = (accumY / swipeStepPx).toInt()
+                                                    if (steps != 0) {
+                                                        accumY -= steps * swipeStepPx
+                                                        val specs = latestSpecs
+                                                        if (specs.isNotEmpty()) {
+                                                            val count = specs.size
+                                                            val nextIdx = ((curIdx - steps) % count + count) % count
+                                                            if (nextIdx != curIdx) {
+                                                                curIdx = nextIdx
+                                                                stepsFired++
+                                                                wheelPreviewIdx = nextIdx
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                latestOnSelectTfCode(specs[nextIdx].code)
+                                                            }
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
                                     }
                                     .clickable { tfMenuOpen = true }
                                     .padding(horizontal = 10.dp, vertical = 6.dp)
                             ) {
                                 Text(
-                                    text = activeTimeframe.label,
+                                    text = activeTimeframeLabel,
                                     style = MaterialTheme.typography.labelLarge.copy(
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    color = palette.textPrimary,
+                                    color = if (isDraggingWheel) palette.accent else palette.textPrimary,
                                     maxLines = 1
                                 )
                                 Icon(
-                                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                                    imageVector = iconPack.chevronDown,
                                     contentDescription = strings.allTimeframesDesc,
-                                    tint = palette.textSecondary,
+                                    tint = if (isDraggingWheel) palette.accent else palette.textSecondary,
                                     modifier = Modifier.size(15.dp)
                                 )
+                            }
+
+                            if (isDraggingWheel && timeframeSpecs.isNotEmpty()) {
+                                val safeIdx = wheelPreviewIdx.coerceIn(timeframeSpecs.indices)
+                                val prevSpec = timeframeSpecs[(safeIdx - 1 + timeframeSpecs.size) % timeframeSpecs.size]
+                                val curSpec = timeframeSpecs[safeIdx]
+                                val nextSpec = timeframeSpecs[(safeIdx + 1) % timeframeSpecs.size]
+                                val offsetPx = with(density) { 54.dp.roundToPx() }
+                                Popup(
+                                    alignment = Alignment.TopCenter,
+                                    offset = IntOffset(0, -offsetPx)
+                                ) {
+                                    Surface(
+                                        color = palette.surface.copy(alpha = 0.96f),
+                                        shape = RoundedCornerShape(12.dp),
+                                        tonalElevation = 6.dp,
+                                        modifier = Modifier
+                                            .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
+                                            .testTag("timeframe_swipe_preview_popup")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
+                                        ) {
+                                            Text(
+                                                text = prevSpec.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.textMuted
+                                            )
+                                            Text(
+                                                text = curSpec.label,
+                                                style = MaterialTheme.typography.titleSmall,
+                                                color = palette.accent,
+                                                fontWeight = FontWeight.ExtraBold
+                                            )
+                                            Text(
+                                                text = nextSpec.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.textMuted
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
                             DropdownMenu(
                                 expanded = tfMenuOpen,
                                 onDismissRequest = { tfMenuOpen = false },
-                                modifier = Modifier.background(palette.surface)
+                                modifier = Modifier
+                                    .background(palette.surface)
+                                    .heightIn(max = 380.dp)
                             ) {
-                                Timeframe.entries.forEach { tf ->
-                                    val isSel = tf == activeTimeframe
-                                    val isPinned = tf.code in favoriteTimeframes
+                                DropdownMenuItem(
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = iconPack.add,
+                                            contentDescription = null,
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    text = {
+                                        Text(
+                                            text = strings.tfAddCustomBtn,
+                                            color = palette.accent,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    },
+                                    onClick = {
+                                        tfMenuOpen = false
+                                        customTfInput = ""
+                                        customTfError = false
+                                        customTfDialogOpen = true
+                                    },
+                                    modifier = Modifier.testTag("tf_add_custom_button")
+                                )
+                                HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
+                                timeframeSpecs.forEach { spec ->
+                                    val isSel = spec.code.equals(activeTimeframeCode, ignoreCase = true)
+                                    val isPinned = spec.code in favoriteTimeframes
                                     DropdownMenuItem(
                                         text = {
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            ) {
                                                 Text(
-                                                    text = tf.label,
+                                                    text = spec.label,
                                                     color = if (isSel) palette.accent else palette.textPrimary,
                                                     fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
                                                 )
+                                                if (spec.isCustom) {
+                                                    Text(
+                                                        text = strings.tfCustomSectionLabel,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                        color = palette.info,
+                                                        modifier = Modifier
+                                                            .clip(RoundedCornerShape(4.dp))
+                                                            .background(palette.info.copy(alpha = 0.14f))
+                                                            .padding(horizontal = 4.dp, vertical = 1.dp)
+                                                    )
+                                                }
                                                 if (isSel) {
-                                                    Spacer(Modifier.width(6.dp))
                                                     Icon(
-                                                        imageVector = Icons.Rounded.Check,
+                                                        imageVector = iconPack.check,
                                                         contentDescription = null,
                                                         tint = palette.accent,
                                                         modifier = Modifier.size(14.dp)
@@ -259,25 +401,44 @@ fun BottomChartWheelBar(
                                             }
                                         },
                                         trailingIcon = {
-                                            IconButton(
-                                                onClick = { onToggleFavoriteTimeframe(tf) },
-                                                modifier = Modifier
-                                                    .size(30.dp)
-                                                    .testTag("tf_star_${tf.code}")
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (isPinned) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-                                                    contentDescription = strings.pinTimeframeDesc,
-                                                    tint = if (isPinned) palette.accent else palette.textMuted,
-                                                    modifier = Modifier.size(16.dp)
-                                                )
+                                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                                if (spec.isCustom) {
+                                                    IconButton(
+                                                        onClick = { onRemoveCustomTimeframe(spec.code) },
+                                                        modifier = Modifier
+                                                            .minimumInteractiveComponentSize()
+                                                            .size(32.dp)
+                                                            .testTag("tf_delete_custom_${spec.code}")
+                                                    ) {
+                                                        Icon(
+                                                            imageVector = iconPack.delete,
+                                                            contentDescription = strings.deleteSymbol,
+                                                            tint = palette.textMuted,
+                                                            modifier = Modifier.size(14.dp)
+                                                        )
+                                                    }
+                                                }
+                                                IconButton(
+                                                    onClick = { onToggleFavoriteTimeframeCode(spec.code) },
+                                                    modifier = Modifier
+                                                        .minimumInteractiveComponentSize()
+                                                        .size(32.dp)
+                                                        .testTag("tf_star_${spec.code}")
+                                                ) {
+                                                    Icon(
+                                                        imageVector = if (isPinned) iconPack.starFilled else iconPack.starOutline,
+                                                        contentDescription = strings.pinTimeframeDesc,
+                                                        tint = if (isPinned) palette.accent else palette.textMuted,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                }
                                             }
                                         },
                                         onClick = {
-                                            onSelectTimeframe(tf)
+                                            onSelectTimeframeCode(spec.code)
                                             tfMenuOpen = false
                                         },
-                                        modifier = Modifier.testTag("tf_dropdown_item_${tf.code}")
+                                        modifier = Modifier.testTag("tf_dropdown_item_${spec.code}")
                                     )
                                 }
                             }
@@ -410,7 +571,7 @@ fun BottomChartWheelBar(
 
                         Box {
                             ExpressiveChartBarIcon(
-                                icon = Icons.Rounded.MoreHoriz,
+                                icon = iconPack.moreTools,
                                 contentDescription = strings.chartMoreToolsDesc,
                                 active = moreToolsMenuOpen || isRulerActive || isLaserActive || multiChartEnabled || isZenMode || isReplayActive || isReplayPicking,
                                 cornerRadius = iconCorner,
@@ -425,7 +586,7 @@ fun BottomChartWheelBar(
                                 modifier = Modifier.background(palette.surface)
                             ) {
                                 ChartMoreMenuItem(
-                                    icon = Icons.Rounded.Gesture,
+                                    icon = iconPack.laser,
                                     label = strings.menuLaserPointerTile,
                                     active = isLaserActive,
                                     testTag = "chart_laser_toggle",
@@ -511,6 +672,72 @@ fun BottomChartWheelBar(
             }
         }
     }
+
+    if (customTfDialogOpen) {
+        AlertDialog(
+            onDismissRequest = { customTfDialogOpen = false },
+            containerColor = palette.surface,
+            title = {
+                Text(
+                    text = strings.tfAddCustomTitle,
+                    style = MaterialTheme.typography.titleSmall,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = customTfInput,
+                        onValueChange = {
+                            customTfInput = it
+                            customTfError = false
+                        },
+                        singleLine = true,
+                        isError = customTfError,
+                        placeholder = {
+                            Text(strings.tfCustomHint, color = palette.textMuted)
+                        },
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.border,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("custom_tf_input")
+                    )
+                    if (customTfError) {
+                        Text(
+                            text = strings.tfCustomInvalidMsg,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.bear
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        if (onAddCustomTimeframe(customTfInput)) {
+                            customTfDialogOpen = false
+                        } else {
+                            customTfError = true
+                        }
+                    },
+                    modifier = Modifier.testTag("confirm_custom_tf_button")
+                ) {
+                    Text(strings.add, color = palette.accent, fontWeight = FontWeight.Bold)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { customTfDialogOpen = false }) {
+                    Text(strings.cancelLabel, color = palette.textSecondary)
+                }
+            }
+        )
+    }
 }
 
 @Composable
@@ -522,6 +749,7 @@ private fun ChartMoreMenuItem(
     onClick: () -> Unit
 ) {
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
     DropdownMenuItem(
         leadingIcon = {
             Icon(
@@ -542,7 +770,7 @@ private fun ChartMoreMenuItem(
         trailingIcon = if (active) {
             {
                 Icon(
-                    imageVector = Icons.Rounded.Check,
+                    imageVector = iconPack.check,
                     contentDescription = null,
                     tint = palette.accent,
                     modifier = Modifier.size(15.dp)
@@ -575,6 +803,7 @@ private fun ExpressiveChartBarIcon(
         contentAlignment = Alignment.Center,
         modifier = Modifier
             .testTag(testTag)
+            .minimumInteractiveComponentSize()
             .size(width = 34.dp, height = 34.dp)
             .clip(RoundedCornerShape(cornerRadius))
             .background(if (active) activeBgColor else Color.Transparent)

@@ -46,12 +46,6 @@ import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.ContentCopy
-import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material.icons.rounded.Warning
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.HorizontalDivider
@@ -158,11 +152,10 @@ import com.example.ui.components.DrawingPlacementBanner
 import com.example.ui.components.DrawingQuickEditBar
 import com.example.ui.components.DrawingTemplatesDialog
 import com.example.ui.components.FloatingFavoriteDrawingRail
-import com.example.ui.components.MarketsHubSheet
-import com.example.ui.components.PineCopilotCallbacks
-import com.example.ui.components.PineCopilotUiState
+import com.example.ui.components.GlobalSymbolSearchSheet
 import com.example.ui.components.PineStudioOpenMode
 import com.example.ui.components.PineStudioSheet
+import com.example.ui.components.WatchlistSheet
 import com.example.ui.components.ReplayControlBar
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.TerminalLogDialog
@@ -178,6 +171,7 @@ import kotlinx.coroutines.launch
 private enum class ActiveDrawer {
     NONE,
     MARKETS,
+    EXPLORE_SYMBOLS,
     PINE_STUDIO,
     ALERTS,
     SETTINGS,
@@ -267,7 +261,6 @@ private fun DegenViewApp(
     val coroutineScope = rememberCoroutineScope()
     val chartGraphicsLayer = rememberGraphicsLayer()
     var activeDrawer by remember { mutableStateOf(ActiveDrawer.NONE) }
-    var marketsInitialTab by remember { mutableIntStateOf(0) }
     var settingsInitialTab by remember { mutableIntStateOf(0) }
     var pineOpenMode by remember { mutableStateOf(PineStudioOpenMode.SETTINGS_HUB) }
     var drawingToolbarExpanded by remember { mutableStateOf(false) }
@@ -439,6 +432,7 @@ private fun DegenViewApp(
             val showChromeBars = !uiState.isZenMode
             val showBottomChrome = showChromeBars && !isImeVisible
             val isBottomSheetDrawer = activeDrawer != ActiveDrawer.NONE &&
+                activeDrawer != ActiveDrawer.MARKETS &&
                 activeDrawer != ActiveDrawer.PINE_STUDIO &&
                 activeDrawer != ActiveDrawer.SETTINGS
             val activeIndicatorCount = remember(uiState.indicatorModels, uiState.hiddenIndicatorIds) {
@@ -516,7 +510,6 @@ private fun DegenViewApp(
                                     activeDrawer = ActiveDrawer.NONE
                                 } else {
                                     watchlistForSecondaryPane = false
-                                    marketsInitialTab = 0
                                     activeDrawer = ActiveDrawer.MARKETS
                                     vm.refreshWatchlistTickers(false)
                                 }
@@ -548,7 +541,6 @@ private fun DegenViewApp(
                                     activeDrawer = ActiveDrawer.NONE
                                 } else {
                                     watchlistForSecondaryPane = false
-                                    marketsInitialTab = 0
                                     activeDrawer = ActiveDrawer.MARKETS
                                     vm.refreshWatchlistTickers(false)
                                 }
@@ -565,12 +557,57 @@ private fun DegenViewApp(
                         )
                     }
 
-                    // Main Chart Column
+                    // Main Chart / Fullscreen Watchlists Column
                     Box(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxHeight()
                     ) {
+                        if (activeDrawer == ActiveDrawer.MARKETS) {
+                            WatchlistSheet(
+                                watchlist = watchlist,
+                                watchlistGroups = watchlistGroups,
+                                watchlistGroupItems = watchlistGroupItems,
+                                activeGroupId = uiState.prefs.activeWatchlistGroupId,
+                                customProviders = customProviders,
+                                tickerQuotes = uiState.watchlistTickers,
+                                isLoadingTickers = uiState.isLoadingTickers,
+                                activeProviderId = uiState.activeSymbolMeta.providerId,
+                                activeSymbol = uiState.activeSymbolMeta.symbol,
+                                onSelectGroup = { vm.selectWatchlistGroup(it) },
+                                onCreateGroup = { name, colorHex -> vm.createWatchlistGroup(name, colorHex) },
+                                onRenameGroup = { gid, newName -> vm.renameWatchlistGroup(gid, newName) },
+                                onUpdateGroupColor = { gid, colorHex -> vm.updateWatchlistGroupColor(gid, colorHex) },
+                                onDeleteGroup = { gid -> vm.deleteWatchlistGroup(gid) },
+                                onMoveItem = { gid, ex, sym, delta -> vm.moveWatchlistGroupItem(gid, ex, sym, delta) },
+                                onRemoveFromGroup = { gid, ex, sym -> vm.removeSymbolFromWatchlistGroup(gid, ex, sym) },
+                                onSelectMarket = { pid, sym ->
+                                    vm.selectMarket(pid, sym)
+                                    activeDrawer = ActiveDrawer.NONE
+                                },
+                                onRefreshTickers = { vm.refreshWatchlistTickers(true) },
+                                onOpenSymbolSearch = {
+                                    watchlistForSecondaryPane = false
+                                    activeDrawer = ActiveDrawer.EXPLORE_SYMBOLS
+                                    vm.refreshRemoteCatalogs(false)
+                                },
+                                onDismiss = { activeDrawer = ActiveDrawer.NONE },
+                                embeddedMode = true,
+                                showDescriptions = uiState.prefs.watchlistShowDescriptions,
+                                showLogos = uiState.prefs.watchlistShowLogos,
+                                showFlags = uiState.prefs.watchlistShowFlags,
+                                compactChange = uiState.prefs.watchlistCompactChange,
+                                collapsedSections = uiState.prefs.watchlistCollapsedSections,
+                                onToggleShowDescriptions = { vm.setWatchlistShowDescriptions(it) },
+                                onToggleShowLogos = { vm.setWatchlistShowLogos(it) },
+                                onToggleShowFlags = { vm.setWatchlistShowFlags(it) },
+                                onToggleCompactChange = { vm.setWatchlistCompactChange(it) },
+                                onToggleSectionCollapsed = { gid, sec -> vm.toggleWatchlistSectionCollapsed(gid, sec) },
+                                onUpdateItemSection = { gid, ex, sym, sec -> vm.updateWatchlistItemSection(gid, ex, sym, sec) },
+                                onRenameSection = { gid, oldSec, newSec -> vm.renameWatchlistSection(gid, oldSec, newSec) },
+                                onUpdateItemFlag = { gid, ex, sym, hex -> vm.updateWatchlistItemFlag(gid, ex, sym, hex) }
+                            )
+                        } else {
                         Column(modifier = Modifier.fillMaxSize()) {
                             AnimatedVisibility(
                                 visible = showChromeBars,
@@ -585,8 +622,7 @@ private fun DegenViewApp(
                                     isReplayActive = uiState.replay.isActive,
                                     onOpenWatchlist = {
                                         watchlistForSecondaryPane = false
-                                        marketsInitialTab = 1
-                                        activeDrawer = ActiveDrawer.MARKETS
+                                        activeDrawer = ActiveDrawer.EXPLORE_SYMBOLS
                                         vm.refreshRemoteCatalogs(false)
                                     },
                                     onSelectTimeframe = { vm.selectTimeframe(it) },
@@ -644,7 +680,12 @@ private fun DegenViewApp(
                                     onOpenAiAnalyst = {
                                         activeDrawer = ActiveDrawer.NONE
                                         showChartAiAnalyst = !showChartAiAnalyst
-                                    }
+                                    },
+                                    activeTimeframeCode = uiState.prefs.effectiveTimeframeSpec.code,
+                                    activeTimeframeLabel = uiState.prefs.effectiveTimeframeSpec.label,
+                                    customTimeframes = uiState.prefs.customTimeframes,
+                                    onSelectTimeframeCode = { vm.selectTimeframeCode(it) },
+                                    onToggleFavoriteTimeframeCode = { vm.toggleFavoriteTimeframeCode(it) }
                                 )
                             }
 
@@ -692,8 +733,7 @@ private fun DegenViewApp(
                                     onLaserActiveChanged = { isPrimaryLaserActive = it },
                                     onOpenWatchlistForPane = { isSecondary ->
                                         watchlistForSecondaryPane = isSecondary
-                                        marketsInitialTab = 1
-                                        activeDrawer = ActiveDrawer.MARKETS
+                                        activeDrawer = ActiveDrawer.EXPLORE_SYMBOLS
                                         vm.refreshRemoteCatalogs(false)
                                     },
                                     modifier = Modifier.fillMaxSize()
@@ -756,6 +796,8 @@ private fun DegenViewApp(
                                         uiState.activeSymbolMeta,
                                         uiState.prefs.activeTimeframe,
                                         uiState.visibleCandles,
+                                        uiState.visibleScreenBarRange,
+                                        uiState.visibleScreenPriceRange,
                                         uiState.indicatorModels,
                                         uiState.hiddenIndicatorIds,
                                         drawings,
@@ -770,7 +812,10 @@ private fun DegenViewApp(
                                             hiddenIndicatorIds = uiState.hiddenIndicatorIds,
                                             drawings = drawings,
                                             hideAllDrawings = uiState.prefs.hideAllDrawings,
-                                            pineScripts = pineScripts
+                                            pineScripts = pineScripts,
+                                            visibleBarRange = uiState.visibleScreenBarRange,
+                                            visiblePriceRange = uiState.visibleScreenPriceRange,
+                                            strictScreenOnly = true
                                         )
                                     }
                                     ChartAiAnalystSheet(
@@ -801,7 +846,6 @@ private fun DegenViewApp(
                                     onSelectMarket = { pid, sym -> vm.selectMarket(pid, sym) },
                                     onOpenWatchlist = {
                                         watchlistForSecondaryPane = false
-                                        marketsInitialTab = 0
                                         activeDrawer = ActiveDrawer.MARKETS
                                         vm.refreshWatchlistTickers(false)
                                     },
@@ -872,9 +916,17 @@ private fun DegenViewApp(
                                     showFloatingRail = uiState.prefs.showFloatingDrawingRail,
                                     onToggleFloatingRail = {
                                         vm.setShowFloatingDrawingRail(!uiState.prefs.showFloatingDrawingRail)
-                                    }
+                                    },
+                                    activeTimeframeCode = uiState.prefs.effectiveTimeframeSpec.code,
+                                    activeTimeframeLabel = uiState.prefs.effectiveTimeframeSpec.label,
+                                    customTimeframes = uiState.prefs.customTimeframes,
+                                    onSelectTimeframeCode = { vm.selectTimeframeCode(it) },
+                                    onToggleFavoriteTimeframeCode = { vm.toggleFavoriteTimeframeCode(it) },
+                                    onAddCustomTimeframe = { vm.addCustomTimeframe(it) },
+                                    onRemoveCustomTimeframe = { vm.removeCustomTimeframe(it) }
                                 )
                             }
+                        }
                         }
                     }
 
@@ -896,7 +948,6 @@ private fun DegenViewApp(
                         ) {
                             DrawerSheetContent(
                                 activeDrawer = activeDrawer,
-                                marketsInitialTab = marketsInitialTab,
                                 settingsInitialTab = settingsInitialTab,
                                 pineOpenMode = pineOpenMode,
                                 vm = vm,
@@ -977,7 +1028,6 @@ private fun DegenViewApp(
                 ) {
                     DrawerSheetContent(
                         activeDrawer = activeDrawer,
-                        marketsInitialTab = marketsInitialTab,
                         settingsInitialTab = settingsInitialTab,
                         pineOpenMode = pineOpenMode,
                         vm = vm,
@@ -1038,7 +1088,6 @@ private fun DegenViewApp(
                 ) {
                     DrawerSheetContent(
                         activeDrawer = ActiveDrawer.PINE_STUDIO,
-                        marketsInitialTab = marketsInitialTab,
                         settingsInitialTab = settingsInitialTab,
                         pineOpenMode = pineOpenMode,
                         vm = vm,
@@ -1087,7 +1136,6 @@ private fun DegenViewApp(
                 ) {
                     DrawerSheetContent(
                         activeDrawer = ActiveDrawer.SETTINGS,
-                        marketsInitialTab = marketsInitialTab,
                         settingsInitialTab = settingsInitialTab,
                         pineOpenMode = pineOpenMode,
                         vm = vm,
@@ -1163,7 +1211,7 @@ private fun DegenViewApp(
                     drawing = editingCoordsDrawing,
                     minTick = uiState.activeSymbolMeta.minTick,
                     candles = uiState.visibleCandles,
-                    timeframeMs = uiState.prefs.activeTimeframe.ms,
+                    timeframeMs = uiState.prefs.effectiveTimeframeSpec.ms,
                     maxZOrder = drawings.maxOfOrNull { it.zOrder } ?: 0,
                     onConfirm = { p1, p2, p3 -> vm.confirmEditDrawingCoords(p1, p2, p3) },
                     onConfirmFull = { pts, t1, p1, t2, p2, t3, p3, z, tfVis, styleCfg ->
@@ -1278,6 +1326,7 @@ private fun ChartViewportSection(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
     val clipboardManager = LocalClipboardManager.current
     val viewportSnapshotState = vm.viewportState.collectAsStateWithLifecycle()
 
@@ -1445,6 +1494,9 @@ private fun ChartViewportSection(
             minTick = uiState.activeSymbolMeta.minTick,
             renderedTimeframe = uiState.renderedTimeframe,
             targetTimeframe = uiState.prefs.activeTimeframe,
+            renderedTimeframeMs = uiState.renderedTimeframeMs,
+            renderedTimeframeLabel = uiState.renderedTimeframeCode,
+            targetTimeframeLabel = uiState.prefs.effectiveTimeframeSpec.label,
             isSwitchingTimeframe = uiState.isSwitchingTimeframe,
             viewportSnapshotState = viewportSnapshotState,
             onViewportChange = onViewportChangeCb,
@@ -1498,6 +1550,9 @@ private fun ChartViewportSection(
             hasExternalBottomOverlayBar = hasExternalBottomOverlayBar,
             externalBottomOverlayHeightDp = externalBottomOverlayHeightDp,
             onTopLeftHudHeightChange = { chartTopLeftHudHeightPx = it },
+            onVisibleViewportInfoChanged = { range, minP, maxP ->
+                vm.updateVisibleScreenViewport(range, minP, maxP)
+            },
             drawablesSnapshotLayer = drawablesSnapshotLayer
         )
 
@@ -1684,7 +1739,7 @@ private fun ChartViewportSection(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Rounded.NotificationsActive, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
+                            Icon(iconPack.alerts, contentDescription = null, tint = palette.onAccent, modifier = Modifier.size(16.dp))
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = "${ev.symbol}: ${ev.title} — ${ev.message}",
@@ -1697,7 +1752,7 @@ private fun ChartViewportSection(
                             )
                             Spacer(Modifier.width(8.dp))
                             Icon(
-                                imageVector = Icons.Rounded.Close,
+                                imageVector = iconPack.close,
                                 contentDescription = "Dismiss",
                                 tint = palette.onAccent,
                                 modifier = Modifier
@@ -1772,7 +1827,7 @@ private fun ChartViewportSection(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Icon(
-                                        Icons.Rounded.ContentCopy,
+                                        iconPack.copy,
                                         contentDescription = strings.pineErrorCopyBtn,
                                         tint = palette.bear,
                                         modifier = Modifier.size(13.dp)
@@ -1788,7 +1843,7 @@ private fun ChartViewportSection(
                             }
                             Spacer(Modifier.width(4.dp))
                             Icon(
-                                Icons.Rounded.Close,
+                                iconPack.close,
                                 contentDescription = "Dismiss",
                                 tint = palette.textSecondary,
                                 modifier = Modifier
@@ -1887,9 +1942,9 @@ private fun ChartViewportSection(
                 ) {
                     Text(
                         text = if (zenPrice != null) {
-                            "${uiState.activeSymbolMeta.displayName} · ${uiState.prefs.activeTimeframe.label} · $zenPrice"
+                            "${uiState.activeSymbolMeta.displayName} · ${uiState.prefs.effectiveTimeframeSpec.label} · $zenPrice"
                         } else {
-                            "${uiState.activeSymbolMeta.displayName} · ${uiState.prefs.activeTimeframe.label}"
+                            "${uiState.activeSymbolMeta.displayName} · ${uiState.prefs.effectiveTimeframeSpec.label}"
                         },
                         style = MaterialTheme.typography.labelSmall,
                         color = palette.textPrimary,
@@ -1897,7 +1952,7 @@ private fun ChartViewportSection(
                     )
                     Spacer(Modifier.width(6.dp))
                     Icon(
-                        imageVector = Icons.Rounded.FullscreenExit,
+                        imageVector = iconPack.fullscreenExit,
                         contentDescription = strings.zenModeExitDesc,
                         tint = palette.accent,
                         modifier = Modifier.size(16.dp)
@@ -1976,7 +2031,7 @@ private fun ChartViewportSection(
                 )
                 Spacer(Modifier.width(2.dp))
                 Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    imageVector = iconPack.chevronDown,
                     contentDescription = strings.multiChartTopLabel,
                     tint = palette.accent,
                     modifier = Modifier.size(14.dp)
@@ -1994,7 +2049,7 @@ private fun ChartViewportSection(
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.SwapVert,
+                    imageVector = iconPack.swap,
                     contentDescription = strings.multiChartSwapPanesDesc,
                     tint = palette.accent,
                     modifier = Modifier.size(15.dp)
@@ -2019,7 +2074,7 @@ private fun ChartViewportSection(
                 )
                 Spacer(Modifier.width(2.dp))
                 Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    imageVector = iconPack.chevronDown,
                     contentDescription = strings.multiChartBottomLabel,
                     tint = palette.accent,
                     modifier = Modifier.size(14.dp)
@@ -2202,7 +2257,11 @@ private fun PrimaryChartCanvasSlot(
     hasExternalBottomOverlayBar: Boolean = false,
     externalBottomOverlayHeightDp: Dp = 0.dp,
     onTopLeftHudHeightChange: (Int) -> Unit = {},
-    drawablesSnapshotLayer: GraphicsLayer
+    onVisibleViewportInfoChanged: (IntRange, Double, Double) -> Unit = { _, _, _ -> },
+    drawablesSnapshotLayer: GraphicsLayer,
+    renderedTimeframeMs: Long = renderedTimeframe.ms,
+    renderedTimeframeLabel: String = renderedTimeframe.label,
+    targetTimeframeLabel: String = targetTimeframe.label
 ) {
     val palette = LocalDegenColors.current
     Box(modifier = Modifier.fillMaxSize()) {
@@ -2211,6 +2270,8 @@ private fun PrimaryChartCanvasSlot(
             indicators = indicators,
             minTick = minTick,
             timeframe = renderedTimeframe,
+            timeframeMsOverride = renderedTimeframeMs,
+            timeframeLabelOverride = renderedTimeframeLabel,
             viewportSnapshotState = viewportSnapshotState,
             onViewportChange = onViewportChange,
             onSubpaneFractionCommitted = onSubpaneFractionCommitted,
@@ -2265,6 +2326,7 @@ private fun PrimaryChartCanvasSlot(
             isZenMode = isZenMode,
             isSwitchingTimeframe = isSwitchingTimeframe,
             onTopLeftHudHeightChange = onTopLeftHudHeightChange,
+            onVisibleViewportInfoChanged = onVisibleViewportInfoChanged,
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithContent {
@@ -2297,7 +2359,7 @@ private fun PrimaryChartCanvasSlot(
                         modifier = Modifier.size(12.dp)
                     )
                     Text(
-                        text = targetTimeframe.label,
+                        text = targetTimeframeLabel,
                         style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                         color = palette.accent,
                         fontWeight = FontWeight.Bold
@@ -2311,7 +2373,6 @@ private fun PrimaryChartCanvasSlot(
 @Composable
 private fun DrawerSheetContent(
     activeDrawer: ActiveDrawer,
-    marketsInitialTab: Int = 0,
     settingsInitialTab: Int = 0,
     pineOpenMode: PineStudioOpenMode,
     vm: TerminalViewModel,
@@ -2337,14 +2398,11 @@ private fun DrawerSheetContent(
 ) {
     val context = LocalContext.current
     when (activeDrawer) {
-        ActiveDrawer.MARKETS -> {
+        ActiveDrawer.EXPLORE_SYMBOLS -> {
             val targetSecondary = watchlistForSecondaryPane && uiState.prefs.multiChartEnabled
-            MarketsHubSheet(
-                initialTab = marketsInitialTab,
+            GlobalSymbolSearchSheet(
                 watchlist = watchlist,
                 watchlistGroups = watchlistGroups,
-                watchlistGroupItems = watchlistGroupItems,
-                activeGroupId = uiState.prefs.activeWatchlistGroupId,
                 customProviders = customProviders,
                 apiConnections = apiConnections,
                 remoteCatalog = uiState.remoteCatalogSymbols,
@@ -2354,13 +2412,6 @@ private fun DrawerSheetContent(
                 hiddenProviderIds = uiState.prefs.hiddenProviderIds,
                 activeProviderId = uiState.activeSymbolMeta.providerId,
                 activeSymbol = uiState.activeSymbolMeta.symbol,
-                onSelectGroup = { vm.selectWatchlistGroup(it) },
-                onCreateGroup = { name, colorHex -> vm.createWatchlistGroup(name, colorHex) },
-                onRenameGroup = { gid, newName -> vm.renameWatchlistGroup(gid, newName) },
-                onUpdateGroupColor = { gid, colorHex -> vm.updateWatchlistGroupColor(gid, colorHex) },
-                onDeleteGroup = { gid -> vm.deleteWatchlistGroup(gid) },
-                onMoveItem = { gid, ex, sym, delta -> vm.moveWatchlistGroupItem(gid, ex, sym, delta) },
-                onRemoveFromGroup = { gid, ex, sym -> vm.removeSymbolFromWatchlistGroup(gid, ex, sym) },
                 onSelectMarket = { pid, sym ->
                     if (targetSecondary) vm.selectSecondaryMarket(pid, sym)
                     else vm.selectMarket(pid, sym)
@@ -2375,10 +2426,9 @@ private fun DrawerSheetContent(
                 onAddSymbolToGroup = { gid, pid, sym, disp, desc, cls, tick ->
                     vm.addSymbolToWatchlistGroup(gid, pid, sym, disp, desc, cls, tick)
                 },
-                onRefreshTickers = { vm.refreshWatchlistTickers(true) },
                 onRefreshCatalog = { vm.refreshRemoteCatalogs(true) },
-                onRefreshCatalogIfNeeded = { vm.refreshRemoteCatalogs(false) },
                 onOpenBrokersHub = onOpenBrokersHub,
+                onDismiss = onDismiss,
                 onDeleteSymbol = { vm.removeWatchlistSymbol(it) },
                 multiChartEnabled = uiState.prefs.multiChartEnabled,
                 editingSecondaryPane = targetSecondary,
@@ -2386,9 +2436,13 @@ private fun DrawerSheetContent(
                 secondaryProviderId = uiState.prefs.secondaryProviderId,
                 secondarySymbol = uiState.secondarySymbolMeta.symbol,
                 secondaryDisplayName = uiState.secondarySymbolMeta.displayName,
-                onDismiss = onDismiss
+                watchlistGroupItems = watchlistGroupItems,
+                onAddSymbolToGroupInSection = { gid, pid, sym, disp, desc, cls, tick, sec ->
+                    vm.addSymbolToWatchlistGroup(gid, pid, sym, disp, desc, cls, tick, sectionName = sec)
+                }
             )
         }
+        ActiveDrawer.MARKETS -> Unit
         ActiveDrawer.PINE_STUDIO -> PineStudioSheet(
             scripts = pineScripts,
             selectedScriptId = uiState.selectedStudioScriptId,
@@ -2410,31 +2464,6 @@ private fun DrawerSheetContent(
             h1Candles = uiState.h1Candles,
             symbolMeta = uiState.activeSymbolMeta,
             timeframe = uiState.prefs.activeTimeframe,
-            copilotState = PineCopilotUiState(
-                hasActiveGeminiKey = uiState.hasActiveGeminiKey,
-                activeScriptId = uiState.activeCopilotScriptId,
-                messages = uiState.copilotMessages,
-                generatedCode = uiState.copilotGeneratedCode,
-                pendingErrors = uiState.copilotPendingErrors,
-                isLoading = uiState.isCopilotLoading,
-                errorMessage = uiState.copilotErrorMessage,
-                showSaveDraftOption = uiState.copilotShowSaveDraftOption,
-                draftWithErrorIds = uiState.copilotDraftWithErrorsIds
-            ),
-            copilotCallbacks = PineCopilotCallbacks(
-                onOpenCopilot = { sid, sTitle, sCode -> vm.openScriptCopilot(sid, sTitle, sCode) },
-                onCloseCopilot = { sid, sTitle, sCode -> vm.closeScriptCopilot(sid, sTitle, sCode) },
-                onSyncManualCode = { sid, sTitle, sCode -> vm.syncCopilotManualCode(sid, sTitle, sCode) },
-                onSendPrompt = { sid, sTitle, sCode, prompt -> vm.sendCopilotPrompt(sid, sTitle, sCode, prompt) },
-                onRequestAutoFix = { sid, sTitle, sCode, errs -> vm.requestCopilotAutoFix(sid, sTitle, sCode, errs) },
-                onPublishScript = { sid, sTitle, code, existing, onOk ->
-                    vm.publishCopilotScript(sid, sTitle, code, existing, onOk)
-                },
-                onSaveDraftWithErrors = { sid, sTitle, code, existing, onSaved ->
-                    vm.saveCopilotDraftWithErrors(sid, sTitle, code, existing, onSaved)
-                },
-                onClearSession = { sid -> vm.clearCopilotSession(sid) }
-            ),
             onCreateUserPineScriptWithId = { name, code, explicitId ->
                 vm.createUserPineScript(name, code, explicitId = explicitId)
             }

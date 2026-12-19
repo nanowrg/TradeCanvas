@@ -56,7 +56,9 @@ data class WatchlistGroupItemEntity(
     val groupId: String,
     val exchange: String,
     val symbol: String,
-    val sortOrder: Int
+    val sortOrder: Int,
+    val sectionName: String = "",
+    val flagColorHex: Long = 0L
 )
 
 @Entity(tableName = "pine_scripts")

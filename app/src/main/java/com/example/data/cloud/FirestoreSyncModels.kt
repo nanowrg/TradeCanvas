@@ -194,6 +194,11 @@ object FirestoreSyncModels {
             "posProfitColorHex" to prefs.posProfitColorHex,
             "posLossColorHex" to prefs.posLossColorHex,
             "posEntryColorHex" to prefs.posEntryColorHex,
+            "customTimeframes" to prefs.customTimeframes.take(30),
+            "watchlistShowDescriptions" to prefs.watchlistShowDescriptions,
+            "watchlistShowLogos" to prefs.watchlistShowLogos,
+            "watchlistShowFlags" to prefs.watchlistShowFlags,
+            "watchlistCompactChange" to prefs.watchlistCompactChange,
             "updatedAtMs" to updatedAtMs.coerceAtLeast(0L),
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -281,7 +286,12 @@ object FirestoreSyncModels {
             floatingRailOffsetY = doc.getLong("floatingRailOffsetY")?.toInt() ?: fallback.floatingRailOffsetY,
             posProfitColorHex = doc.getLong("posProfitColorHex") ?: fallback.posProfitColorHex,
             posLossColorHex = doc.getLong("posLossColorHex") ?: fallback.posLossColorHex,
-            posEntryColorHex = doc.getLong("posEntryColorHex") ?: fallback.posEntryColorHex
+            posEntryColorHex = doc.getLong("posEntryColorHex") ?: fallback.posEntryColorHex,
+            customTimeframes = doc.readStringList("customTimeframes").ifEmpty { fallback.customTimeframes },
+            watchlistShowDescriptions = doc.getBoolean("watchlistShowDescriptions") ?: fallback.watchlistShowDescriptions,
+            watchlistShowLogos = doc.getBoolean("watchlistShowLogos") ?: fallback.watchlistShowLogos,
+            watchlistShowFlags = doc.getBoolean("watchlistShowFlags") ?: fallback.watchlistShowFlags,
+            watchlistCompactChange = doc.getBoolean("watchlistCompactChange") ?: fallback.watchlistCompactChange
         )
         return restored to updatedAtMs
     }
@@ -349,7 +359,9 @@ object FirestoreSyncModels {
             hashMapOf<String, Any>(
                 "exchange" to item.exchange.take(64),
                 "symbol" to item.symbol.take(64),
-                "sortOrder" to item.sortOrder
+                "sortOrder" to item.sortOrder,
+                "sectionName" to item.sectionName.take(48),
+                "flagColorHex" to item.flagColorHex
             )
         },
         "deleted" to deleted,
@@ -382,7 +394,16 @@ object FirestoreSyncModels {
             val ex = m["exchange"]?.toString()?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
             val sym = m["symbol"]?.toString()?.takeIf { it.isNotBlank() } ?: return@mapIndexedNotNull null
             val order = (m["sortOrder"] as? Number)?.toInt() ?: idx
-            WatchlistGroupItemEntity(groupId = id, exchange = ex, symbol = sym, sortOrder = order)
+            val sec = m["sectionName"]?.toString().orEmpty().take(48)
+            val flag = (m["flagColorHex"] as? Number)?.toLong() ?: 0L
+            WatchlistGroupItemEntity(
+                groupId = id,
+                exchange = ex,
+                symbol = sym,
+                sortOrder = order,
+                sectionName = sec,
+                flagColorHex = flag
+            )
         }
         return SyncedWatchlistGroup(
             group = group,

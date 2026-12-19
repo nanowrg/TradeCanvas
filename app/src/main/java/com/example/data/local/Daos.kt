@@ -218,22 +218,41 @@ interface WatchlistGroupDao {
     @Query("DELETE FROM watchlist_group_items WHERE exchange = :exchange AND symbol = :symbol")
     suspend fun deleteSymbolFromAllGroups(exchange: String, symbol: String)
 
+    @Query("UPDATE watchlist_group_items SET sectionName = :sectionName WHERE groupId = :groupId AND exchange = :exchange AND symbol = :symbol")
+    suspend fun updateItemSection(groupId: String, exchange: String, symbol: String, sectionName: String)
+
+    @Query("UPDATE watchlist_group_items SET flagColorHex = :flagColorHex WHERE groupId = :groupId AND exchange = :exchange AND symbol = :symbol")
+    suspend fun updateItemFlag(groupId: String, exchange: String, symbol: String, flagColorHex: Long)
+
+    @Query("UPDATE watchlist_group_items SET sectionName = :newSection WHERE groupId = :groupId AND sectionName = :oldSection")
+    suspend fun renameSectionInGroup(groupId: String, oldSection: String, newSection: String)
+
     @Transaction
-    suspend fun appendGroupItemIfAbsent(groupId: String, exchange: String, symbol: String) {
+    suspend fun appendGroupItemIfAbsent(
+        groupId: String,
+        exchange: String,
+        symbol: String,
+        sectionName: String = "",
+        flagColorHex: Long = 0L
+    ) {
         val existing = getItemsForGroup(groupId)
-        val alreadyPresent = existing.any {
+        val match = existing.firstOrNull {
             it.exchange == exchange && it.symbol.equals(symbol, ignoreCase = true)
         }
-        if (!alreadyPresent) {
+        if (match == null) {
             val nextOrder = (existing.maxOfOrNull { it.sortOrder } ?: -1) + 1
             upsertGroupItem(
                 WatchlistGroupItemEntity(
                     groupId = groupId,
                     exchange = exchange,
                     symbol = symbol,
-                    sortOrder = nextOrder
+                    sortOrder = nextOrder,
+                    sectionName = sectionName.trim(),
+                    flagColorHex = flagColorHex
                 )
             )
+        } else if (sectionName.isNotBlank() && match.sectionName != sectionName.trim()) {
+            updateItemSection(groupId, match.exchange, match.symbol, sectionName.trim())
         }
     }
 

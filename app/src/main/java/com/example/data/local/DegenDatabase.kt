@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
         WatchlistGroupEntity::class,
         WatchlistGroupItemEntity::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 abstract class DegenDatabase : RoomDatabase() {
@@ -101,6 +101,13 @@ abstract class DegenDatabase : RoomDatabase() {
             }
         }
 
+        private val MIGRATION_7_8 = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE watchlist_group_items ADD COLUMN sectionName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE watchlist_group_items ADD COLUMN flagColorHex INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         fun getInstance(context: Context): DegenDatabase {
             val appCtx = context.applicationContext
             val dbPath = appCtx.getDatabasePath("degenview_terminal.db").absolutePath
@@ -120,7 +127,7 @@ abstract class DegenDatabase : RoomDatabase() {
                     DegenDatabase::class.java,
                     "degenview_terminal.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                 INSTANCE = instance
@@ -246,29 +253,29 @@ abstract class DegenDatabase : RoomDatabase() {
                 groupDao.insertGroupsIgnore(seedGroups)
                 val seedItems = listOf(
                     // Cripto
-                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BITGET_FUTURES.id, "BTCUSDT", 0),
-                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BITGET_FUTURES.id, "ETHUSDT", 1),
-                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BITGET_FUTURES.id, "SOLUSDT", 2),
-                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BITGET_FUTURES.id, "XRPUSDT", 3),
-                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BINANCE_SPOT.id, "BNBUSDT", 4),
+                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BITGET_FUTURES.id, "BTCUSDT", 0, sectionName = "BITGET FUT"),
+                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BITGET_FUTURES.id, "ETHUSDT", 1, sectionName = "BITGET FUT"),
+                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BITGET_FUTURES.id, "SOLUSDT", 2, sectionName = "BITGET FUT"),
+                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BITGET_FUTURES.id, "XRPUSDT", 3, sectionName = "BITGET FUT"),
+                    WatchlistGroupItemEntity("list_crypto", ExchangeId.BINANCE_SPOT.id, "BNBUSDT", 4, sectionName = "SPOT"),
                     // Índices NY
-                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^GSPC", 0),
-                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^NDX", 1),
-                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^DJI", 2),
-                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^RUT", 3),
-                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^GDAXI", 4),
+                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^GSPC", 0, sectionName = "INDICES"),
+                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^NDX", 1, sectionName = "INDICES"),
+                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^DJI", 2, sectionName = "INDICES"),
+                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^RUT", 3, sectionName = "INDICES"),
+                    WatchlistGroupItemEntity("list_indices", ExchangeId.INDICES.id, "^GDAXI", 4, sectionName = "INDICES"),
                     // Oro & Macro
-                    WatchlistGroupItemEntity("list_gold_macro", ExchangeId.INDICES.id, "GC=F", 0),
-                    WatchlistGroupItemEntity("list_gold_macro", ExchangeId.BITGET_FUTURES.id, "XAUUSDT", 1),
-                    WatchlistGroupItemEntity("list_gold_macro", ExchangeId.BINANCE_SPOT.id, "PAXGUSDT", 2),
-                    WatchlistGroupItemEntity("list_gold_macro", ExchangeId.INDICES.id, "^GSPC", 3),
+                    WatchlistGroupItemEntity("list_gold_macro", ExchangeId.INDICES.id, "GC=F", 0, sectionName = "ORO & MACRO"),
+                    WatchlistGroupItemEntity("list_gold_macro", ExchangeId.BITGET_FUTURES.id, "XAUUSDT", 1, sectionName = "ORO & MACRO"),
+                    WatchlistGroupItemEntity("list_gold_macro", ExchangeId.BINANCE_SPOT.id, "PAXGUSDT", 2, sectionName = "ORO & MACRO"),
+                    WatchlistGroupItemEntity("list_gold_macro", ExchangeId.INDICES.id, "^GSPC", 3, sectionName = "INDICES"),
                     // Forex
-                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "EURUSD=X", 0),
-                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "GBPUSD=X", 1),
-                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "USDJPY=X", 2),
-                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "AUDUSD=X", 3),
-                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "USDCAD=X", 4),
-                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "USDCHF=X", 5)
+                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "EURUSD=X", 0, sectionName = "FOREX"),
+                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "GBPUSD=X", 1, sectionName = "FOREX"),
+                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "USDJPY=X", 2, sectionName = "FOREX"),
+                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "AUDUSD=X", 3, sectionName = "FOREX"),
+                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "USDCAD=X", 4, sectionName = "FOREX"),
+                    WatchlistGroupItemEntity("list_forex", ExchangeId.INDICES.id, "USDCHF=X", 5, sectionName = "FOREX")
                 )
                 groupDao.insertGroupItemsIgnore(seedItems)
             }

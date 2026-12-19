@@ -26,6 +26,8 @@ import com.example.ui.chart.DrawingMath
 import com.example.ui.chart.DrawingToolType
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.OkHttpClient
@@ -65,7 +67,11 @@ class AlertDispatcher(
                 channelId,
                 "TradeCanvas Signals & Price Alerts",
                 NotificationManager.IMPORTANCE_HIGH
-            )
+            ).apply {
+                enableVibration(true)
+                enableLights(true)
+                lockscreenVisibility = android.app.Notification.VISIBILITY_PUBLIC
+            }
             mgr?.createNotificationChannel(channel)
         }
     }
@@ -158,41 +164,43 @@ class AlertDispatcher(
         telegramApiBaseUrl: String = TELEGRAM_API_BASE
     ): AlertEventEntity? = withContext(Dispatchers.IO) {
         if (prevPrice == null || prevPrice <= 0.0 || currentPrice <= 0.0) return@withContext null
-        val enabled = alertDao.getEnabledRules()
-            .filter {
-                it.exchange == providerId &&
-                    it.symbol.equals(symbol, ignoreCase = true) &&
-                    !isIndicatorCondition(it.conditionType) &&
-                    !isDrawingCondition(it.conditionType)
-            }
-        var latestEvent: AlertEventEntity? = null
-        val now = System.currentTimeMillis()
+        evalMutex.withLock {
+            val enabled = alertDao.getEnabledRules()
+                .filter {
+                    it.exchange == providerId &&
+                        it.symbol.equals(symbol, ignoreCase = true) &&
+                        !isIndicatorCondition(it.conditionType) &&
+                        !isDrawingCondition(it.conditionType)
+                }
+            var latestEvent: AlertEventEntity? = null
+            val now = System.currentTimeMillis()
 
-        for (rule in enabled) {
-            val threshold = rule.thresholdPrice ?: continue
-            if (evaluatePriceCrossing(rule.conditionType, prevPrice, currentPrice, threshold)) {
-                val title = "$symbol Price Alert"
-                val conditionDesc = "${rule.conditionType} ${String.format(Locale.US, "%.4f", threshold).trimEnd('0').trimEnd('.')}"
-                val msg = "$conditionDesc (Last: $currentPrice)"
-                latestEvent = dispatchAlert(
-                    symbol = symbol,
-                    exchangeName = providerShortName,
-                    title = title,
-                    message = msg,
-                    webhookUrl = webhookUrl,
-                    soundEnabled = soundEnabled,
-                    vibrateEnabled = vibrateEnabled,
-                    timeframeLabel = timeframeLabel,
-                    triggerPrice = currentPrice,
-                    conditionDesc = conditionDesc,
-                    telegramBotToken = telegramBotToken,
-                    telegramChatId = telegramChatId,
-                    telegramApiBaseUrl = telegramApiBaseUrl
-                )
-                alertDao.upsertRule(rule.copy(enabled = false, lastTriggeredAtMs = now))
+            for (rule in enabled) {
+                val threshold = rule.thresholdPrice ?: continue
+                if (evaluatePriceCrossing(rule.conditionType, prevPrice, currentPrice, threshold)) {
+                    val title = "$symbol Price Alert"
+                    val conditionDesc = "${rule.conditionType} ${String.format(Locale.US, "%.4f", threshold).trimEnd('0').trimEnd('.')}"
+                    val msg = "$conditionDesc (Last: $currentPrice)"
+                    latestEvent = dispatchAlert(
+                        symbol = symbol,
+                        exchangeName = providerShortName,
+                        title = title,
+                        message = msg,
+                        webhookUrl = webhookUrl,
+                        soundEnabled = soundEnabled,
+                        vibrateEnabled = vibrateEnabled,
+                        timeframeLabel = timeframeLabel,
+                        triggerPrice = currentPrice,
+                        conditionDesc = conditionDesc,
+                        telegramBotToken = telegramBotToken,
+                        telegramChatId = telegramChatId,
+                        telegramApiBaseUrl = telegramApiBaseUrl
+                    )
+                    alertDao.upsertRule(rule.copy(enabled = false, lastTriggeredAtMs = now))
+                }
             }
+            latestEvent
         }
-        latestEvent
     }
 
     suspend fun evaluateIndicatorAlerts(
@@ -210,56 +218,58 @@ class AlertDispatcher(
         telegramApiBaseUrl: String = TELEGRAM_API_BASE
     ): AlertEventEntity? = withContext(Dispatchers.IO) {
         if (candles.size < 2) return@withContext null
-        val enabled = alertDao.getEnabledRules()
-            .filter {
-                it.exchange == providerId &&
-                    it.symbol.equals(symbol, ignoreCase = true) &&
-                    isIndicatorCondition(it.conditionType)
-            }
-        if (enabled.isEmpty()) return@withContext null
+        evalMutex.withLock {
+            val enabled = alertDao.getEnabledRules()
+                .filter {
+                    it.exchange == providerId &&
+                        it.symbol.equals(symbol, ignoreCase = true) &&
+                        isIndicatorCondition(it.conditionType)
+                }
+            if (enabled.isEmpty()) return@withLock null
 
-        val prevClose = candles[candles.lastIndex - 1].close
-        val curClose = candles.last().close
-        var latestEvent: AlertEventEntity? = null
-        val now = System.currentTimeMillis()
+            val prevClose = candles[candles.lastIndex - 1].close
+            val curClose = candles.last().close
+            var latestEvent: AlertEventEntity? = null
+            val now = System.currentTimeMillis()
 
-        for (rule in enabled) {
-            val (scriptId, plotTitle) = parseIndicatorSignal(rule.signalName)
-            if (plotTitle.isBlank()) continue
-            val pair = resolveIndicatorPair(scriptId, plotTitle, indicatorModels, candles) ?: continue
-            val (prevInd, curInd) = pair
-            val crossed = evaluateIndicatorCrossing(
-                conditionType = rule.conditionType,
-                prevInd = prevInd,
-                curInd = curInd,
-                prevClose = prevClose,
-                curClose = curClose,
-                threshold = rule.thresholdPrice
-            )
-            if (crossed) {
-                val thresholdText = rule.thresholdPrice?.let { String.format(Locale.US, "%.2f", it) } ?: "Price"
-                val title = "$symbol • $plotTitle Alert"
-                val conditionDesc = "$plotTitle ${rule.conditionType} ($thresholdText) -> ${String.format(Locale.US, "%.2f", curInd)}"
-                val msg = "${rule.conditionType} ($thresholdText) | Now: ${String.format(Locale.US, "%.2f", curInd)}"
-                latestEvent = dispatchAlert(
-                    symbol = symbol,
-                    exchangeName = providerShortName,
-                    title = title,
-                    message = msg,
-                    webhookUrl = webhookUrl,
-                    soundEnabled = soundEnabled,
-                    vibrateEnabled = vibrateEnabled,
-                    timeframeLabel = timeframeLabel,
-                    triggerPrice = curClose,
-                    conditionDesc = conditionDesc,
-                    telegramBotToken = telegramBotToken,
-                    telegramChatId = telegramChatId,
-                    telegramApiBaseUrl = telegramApiBaseUrl
+            for (rule in enabled) {
+                val (scriptId, plotTitle) = parseIndicatorSignal(rule.signalName)
+                if (plotTitle.isBlank()) continue
+                val pair = resolveIndicatorPair(scriptId, plotTitle, indicatorModels, candles) ?: continue
+                val (prevInd, curInd) = pair
+                val crossed = evaluateIndicatorCrossing(
+                    conditionType = rule.conditionType,
+                    prevInd = prevInd,
+                    curInd = curInd,
+                    prevClose = prevClose,
+                    curClose = curClose,
+                    threshold = rule.thresholdPrice
                 )
-                alertDao.upsertRule(rule.copy(enabled = false, lastTriggeredAtMs = now))
+                if (crossed) {
+                    val thresholdText = rule.thresholdPrice?.let { String.format(Locale.US, "%.2f", it) } ?: "Price"
+                    val title = "$symbol • $plotTitle Alert"
+                    val conditionDesc = "$plotTitle ${rule.conditionType} ($thresholdText) -> ${String.format(Locale.US, "%.2f", curInd)}"
+                    val msg = "${rule.conditionType} ($thresholdText) | Now: ${String.format(Locale.US, "%.2f", curInd)}"
+                    latestEvent = dispatchAlert(
+                        symbol = symbol,
+                        exchangeName = providerShortName,
+                        title = title,
+                        message = msg,
+                        webhookUrl = webhookUrl,
+                        soundEnabled = soundEnabled,
+                        vibrateEnabled = vibrateEnabled,
+                        timeframeLabel = timeframeLabel,
+                        triggerPrice = curClose,
+                        conditionDesc = conditionDesc,
+                        telegramBotToken = telegramBotToken,
+                        telegramChatId = telegramChatId,
+                        telegramApiBaseUrl = telegramApiBaseUrl
+                    )
+                    alertDao.upsertRule(rule.copy(enabled = false, lastTriggeredAtMs = now))
+                }
             }
+            latestEvent
         }
-        latestEvent
     }
 
     suspend fun evaluateDrawingAlerts(
@@ -277,69 +287,71 @@ class AlertDispatcher(
         telegramApiBaseUrl: String = TELEGRAM_API_BASE
     ): AlertEventEntity? = withContext(Dispatchers.IO) {
         if (candles.size < 2) return@withContext null
-        val enabled = alertDao.getEnabledRules()
-            .filter {
-                it.exchange == providerId &&
-                    it.symbol.equals(symbol, ignoreCase = true) &&
-                    isDrawingCondition(it.conditionType)
-            }
-        if (enabled.isEmpty()) return@withContext null
+        evalMutex.withLock {
+            val enabled = alertDao.getEnabledRules()
+                .filter {
+                    it.exchange == providerId &&
+                        it.symbol.equals(symbol, ignoreCase = true) &&
+                        isDrawingCondition(it.conditionType)
+                }
+            if (enabled.isEmpty()) return@withLock null
 
-        val prevBar = candles[candles.lastIndex - 1]
-        val curBar = candles.last()
-        var latestEvent: AlertEventEntity? = null
-        val now = System.currentTimeMillis()
+            val prevBar = candles[candles.lastIndex - 1]
+            val curBar = candles.last()
+            var latestEvent: AlertEventEntity? = null
+            val now = System.currentTimeMillis()
 
-        for (rule in enabled) {
-            val spec = parseDrawingSignal(rule.signalName) ?: continue
-            val liveDrawing = drawings.firstOrNull { it.id == spec.drawingId }
-            if (liveDrawing != null && liveDrawing.paneId != "main") continue
+            for (rule in enabled) {
+                val spec = parseDrawingSignal(rule.signalName) ?: continue
+                val liveDrawing = drawings.firstOrNull { it.id == spec.drawingId }
+                if (liveDrawing != null && liveDrawing.paneId != "main") continue
 
-            val tool = DrawingToolType.fromName(liveDrawing?.toolType ?: spec.toolType)
-            val t1 = liveDrawing?.timeMs1 ?: spec.timeMs1
-            val p1 = liveDrawing?.price1 ?: spec.price1
-            val t2 = liveDrawing?.timeMs2 ?: spec.timeMs2
-            val p2 = liveDrawing?.price2 ?: spec.price2
+                val tool = DrawingToolType.fromName(liveDrawing?.toolType ?: spec.toolType)
+                val t1 = liveDrawing?.timeMs1 ?: spec.timeMs1
+                val p1 = liveDrawing?.price1 ?: spec.price1
+                val t2 = liveDrawing?.timeMs2 ?: spec.timeMs2
+                val p2 = liveDrawing?.price2 ?: spec.price2
 
-            val prevLinePrice = DrawingMath.evaluateDrawingLinePriceAtTime(tool, t1, p1, t2, p2, prevBar.openTimeMs) ?: continue
-            val curLinePrice = DrawingMath.evaluateDrawingLinePriceAtTime(tool, t1, p1, t2, p2, curBar.openTimeMs) ?: continue
+                val prevLinePrice = DrawingMath.evaluateDrawingLinePriceAtTime(tool, t1, p1, t2, p2, prevBar.openTimeMs) ?: continue
+                val curLinePrice = DrawingMath.evaluateDrawingLinePriceAtTime(tool, t1, p1, t2, p2, curBar.openTimeMs) ?: continue
 
-            val crossed = when (rule.conditionType) {
-                "DRAWING_ABOVE" -> prevBar.close < prevLinePrice && curBar.close >= curLinePrice
-                "DRAWING_BELOW" -> prevBar.close > prevLinePrice && curBar.close <= curLinePrice
-                "DRAWING_CROSS" -> (prevBar.close < prevLinePrice && curBar.close >= curLinePrice) ||
-                    (prevBar.close > prevLinePrice && curBar.close <= curLinePrice)
-                else -> false
-            }
-            if (crossed) {
-                val title = "$symbol • ${tool.name} Alert"
-                val conditionDesc = "${tool.name} ${rule.conditionType} @ ${String.format(Locale.US, "%.4f", curLinePrice)}"
-                val msg = "${rule.conditionType} @ ${String.format(Locale.US, "%.4f", curLinePrice)} (Close: ${curBar.close})"
-                latestEvent = dispatchAlert(
-                    symbol = symbol,
-                    exchangeName = providerShortName,
-                    title = title,
-                    message = msg,
-                    webhookUrl = webhookUrl,
-                    soundEnabled = soundEnabled,
-                    vibrateEnabled = vibrateEnabled,
-                    timeframeLabel = timeframeLabel,
-                    triggerPrice = curBar.close,
-                    conditionDesc = conditionDesc,
-                    telegramBotToken = telegramBotToken,
-                    telegramChatId = telegramChatId,
-                    telegramApiBaseUrl = telegramApiBaseUrl
-                )
-                alertDao.upsertRule(
-                    rule.copy(
-                        thresholdPrice = curLinePrice,
-                        enabled = false,
-                        lastTriggeredAtMs = now
+                val crossed = when (rule.conditionType) {
+                    "DRAWING_ABOVE" -> prevBar.close < prevLinePrice && curBar.close >= curLinePrice
+                    "DRAWING_BELOW" -> prevBar.close > prevLinePrice && curBar.close <= curLinePrice
+                    "DRAWING_CROSS" -> (prevBar.close < prevLinePrice && curBar.close >= curLinePrice) ||
+                        (prevBar.close > prevLinePrice && curBar.close <= curLinePrice)
+                    else -> false
+                }
+                if (crossed) {
+                    val title = "$symbol • ${tool.name} Alert"
+                    val conditionDesc = "${tool.name} ${rule.conditionType} @ ${String.format(Locale.US, "%.4f", curLinePrice)}"
+                    val msg = "${rule.conditionType} @ ${String.format(Locale.US, "%.4f", curLinePrice)} (Close: ${curBar.close})"
+                    latestEvent = dispatchAlert(
+                        symbol = symbol,
+                        exchangeName = providerShortName,
+                        title = title,
+                        message = msg,
+                        webhookUrl = webhookUrl,
+                        soundEnabled = soundEnabled,
+                        vibrateEnabled = vibrateEnabled,
+                        timeframeLabel = timeframeLabel,
+                        triggerPrice = curBar.close,
+                        conditionDesc = conditionDesc,
+                        telegramBotToken = telegramBotToken,
+                        telegramChatId = telegramChatId,
+                        telegramApiBaseUrl = telegramApiBaseUrl
                     )
-                )
+                    alertDao.upsertRule(
+                        rule.copy(
+                            thresholdPrice = curLinePrice,
+                            enabled = false,
+                            lastTriggeredAtMs = now
+                        )
+                    )
+                }
             }
+            latestEvent
         }
-        latestEvent
     }
 
     suspend fun evaluateScriptTriggers(
@@ -510,12 +522,18 @@ class AlertDispatcher(
             .setContentIntent(contentIntent)
             .setPriority(NotificationCompat.PRIORITY_HIGH)
             .setCategory(NotificationCompat.CATEGORY_ALARM)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
             .setAutoCancel(true)
         if (!soundEnabled && !vibrateEnabled) {
             builder.setSilent(true)
+        } else {
+            var defaults = 0
+            if (soundEnabled) defaults = defaults or NotificationCompat.DEFAULT_SOUND
+            if (vibrateEnabled) defaults = defaults or NotificationCompat.DEFAULT_VIBRATE
+            if (defaults != 0) builder.setDefaults(defaults)
         }
-        NotificationManagerCompat.from(context)
-            .notify((System.currentTimeMillis() and 0x7FFFFFFF).toInt(), builder.build())
+        val notifId = ((System.currentTimeMillis() and 0x0FFFFFFF).toInt()) + 10_000
+        NotificationManagerCompat.from(context).notify(notifId, builder.build())
     }
 
     private fun sendWebhook(
@@ -605,6 +623,7 @@ class AlertDispatcher(
     }
 
     companion object {
+        private val evalMutex = Mutex()
         const val TELEGRAM_API_BASE = "https://api.telegram.org"
         const val BUILTIN_RSI_SCRIPT_ID = "builtin_rsi_14"
         const val BUILTIN_RSI_PLOT_TITLE = "RSI(14)"

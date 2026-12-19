@@ -105,7 +105,7 @@ class SettingsOverhaulTest {
             assertNotNull(typo.labelMedium.fontFamily)
         }
 
-        assertEquals(4, IconPackStyle.entries.size)
+        assertEquals(8, IconPackStyle.entries.size)
         IconPackStyle.entries.forEach { style ->
             val pack = AppIconPack.fromStyle(style)
             assertEquals(style, pack.style)
@@ -113,6 +113,9 @@ class SettingsOverhaulTest {
             assertNotNull(pack.navChartSelected)
             assertNotNull(pack.navMenuSelected)
             assertNotNull(pack.back)
+            assertNotNull(pack.drawTool)
+            assertNotNull(pack.alerts)
+            assertNotNull(pack.settings)
         }
     }
 

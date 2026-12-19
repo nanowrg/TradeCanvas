@@ -25,26 +25,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowLeft
-import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
-import androidx.compose.material.icons.automirrored.rounded.ShowChart
-import androidx.compose.material.icons.outlined.StarBorder
-import androidx.compose.material.icons.rounded.AutoAwesome
-import androidx.compose.material.icons.rounded.CandlestickChart
-import androidx.compose.material.icons.rounded.Check
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.FastRewind
-import androidx.compose.material.icons.rounded.Fullscreen
-import androidx.compose.material.icons.rounded.FullscreenExit
-import androidx.compose.material.icons.rounded.KeyboardArrowDown
-import androidx.compose.material.icons.rounded.NotificationsActive
-import androidx.compose.material.icons.rounded.PhotoCamera
-import androidx.compose.material.icons.rounded.Refresh
-import androidx.compose.material.icons.rounded.Save
-import androidx.compose.material.icons.rounded.Star
-import androidx.compose.material.icons.rounded.Tune
-import androidx.compose.material.icons.rounded.ViewColumn
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -92,6 +72,8 @@ import com.example.model.ChartType
 import com.example.model.StreamHealth
 import com.example.model.SymbolMeta
 import com.example.model.Timeframe
+import com.example.model.TimeframeSpec
+import com.example.model.allKnownTimeframeSpecs
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.LocalIconPack
 import com.example.ui.theme.TimeoutYellow
@@ -140,10 +122,16 @@ fun TopTerminalBar(
     onToggleMultiChart: () -> Unit = {},
     hasActiveGeminiKey: Boolean = false,
     isAiAnalystOpen: Boolean = false,
-    onOpenAiAnalyst: () -> Unit = {}
+    onOpenAiAnalyst: () -> Unit = {},
+    activeTimeframeCode: String = timeframe.code,
+    activeTimeframeLabel: String = timeframe.label,
+    customTimeframes: List<String> = emptyList(),
+    onSelectTimeframeCode: ((String) -> Unit)? = null,
+    onToggleFavoriteTimeframeCode: ((String) -> Unit)? = null
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
     var chartMenuOpen by remember { mutableStateOf(false) }
     var chartBoxDialogOpen by remember { mutableStateOf(false) }
     var tfMenuOpen by remember { mutableStateOf(false) }
@@ -159,9 +147,12 @@ fun TopTerminalBar(
     } else null
     val pctDelta = activeTickerQuote?.change24hPct ?: candleDeltaPct
 
-    val displayedTimeframes = remember(favoriteTimeframes, timeframe) {
-        val pinned = Timeframe.entries.filter { it.code in favoriteTimeframes || it == timeframe }
-        pinned.ifEmpty { listOf(timeframe) }
+    val allTfSpecs = remember(customTimeframes) {
+        allKnownTimeframeSpecs(customTimeframes)
+    }
+    val displayedTimeframeSpecs = remember(favoriteTimeframes, activeTimeframeCode, allTfSpecs) {
+        val pinned = allTfSpecs.filter { it.code in favoriteTimeframes || it.code.equals(activeTimeframeCode, ignoreCase = true) }
+        pinned.ifEmpty { listOf(TimeframeSpec(activeTimeframeCode, activeTimeframeLabel, timeframe.minutes, timeframe.ms)) }
     }
 
     Surface(
@@ -274,13 +265,20 @@ fun TopTerminalBar(
                     )
 
                     TimeframeAndTypeStrip(
-                        displayedTimeframes = displayedTimeframes,
-                        activeTimeframe = timeframe,
+                        displayedTimeframeSpecs = displayedTimeframeSpecs,
+                        allTimeframeSpecs = allTfSpecs,
+                        activeTimeframeCode = activeTimeframeCode,
                         tfMenuOpen = tfMenuOpen,
                         onSetTfMenuOpen = { tfMenuOpen = it },
                         favoriteTimeframes = favoriteTimeframes,
-                        onSelectTimeframe = onSelectTimeframe,
-                        onToggleFavoriteTimeframe = onToggleFavoriteTimeframe,
+                        onSelectTimeframeCode = { code ->
+                            if (onSelectTimeframeCode != null) onSelectTimeframeCode(code)
+                            else Timeframe.findByCodeOrNull(code)?.let(onSelectTimeframe)
+                        },
+                        onToggleFavoriteTimeframeCode = { code ->
+                            if (onToggleFavoriteTimeframeCode != null) onToggleFavoriteTimeframeCode(code)
+                            else Timeframe.findByCodeOrNull(code)?.let(onToggleFavoriteTimeframe)
+                        },
                         chartType = chartType,
                         chartMenuOpen = chartMenuOpen,
                         onSetChartMenuOpen = { chartMenuOpen = it },
@@ -370,13 +368,20 @@ fun TopTerminalBar(
                         horizontalArrangement = Arrangement.SpaceBetween
                     ) {
                         TimeframeAndTypeStrip(
-                            displayedTimeframes = displayedTimeframes,
-                            activeTimeframe = timeframe,
+                            displayedTimeframeSpecs = displayedTimeframeSpecs,
+                            allTimeframeSpecs = allTfSpecs,
+                            activeTimeframeCode = activeTimeframeCode,
                             tfMenuOpen = tfMenuOpen,
                             onSetTfMenuOpen = { tfMenuOpen = it },
                             favoriteTimeframes = favoriteTimeframes,
-                            onSelectTimeframe = onSelectTimeframe,
-                            onToggleFavoriteTimeframe = onToggleFavoriteTimeframe,
+                            onSelectTimeframeCode = { code ->
+                                if (onSelectTimeframeCode != null) onSelectTimeframeCode(code)
+                                else Timeframe.findByCodeOrNull(code)?.let(onSelectTimeframe)
+                            },
+                            onToggleFavoriteTimeframeCode = { code ->
+                                if (onToggleFavoriteTimeframeCode != null) onToggleFavoriteTimeframeCode(code)
+                                else Timeframe.findByCodeOrNull(code)?.let(onToggleFavoriteTimeframe)
+                            },
                             chartType = chartType,
                             chartMenuOpen = chartMenuOpen,
                             onSetChartMenuOpen = { chartMenuOpen = it },
@@ -480,7 +485,7 @@ private fun TickerSelectorCluster(
                     .clickable { onPrevSymbol() }
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowLeft,
+                    imageVector = LocalIconPack.current.prevArrow,
                     contentDescription = strings.prevSymbolDesc,
                     tint = palette.textSecondary,
                     modifier = Modifier.size(16.dp)
@@ -548,7 +553,7 @@ private fun TickerSelectorCluster(
                         )
                         Spacer(Modifier.width(2.dp))
                         Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            imageVector = LocalIconPack.current.chevronDown,
                             contentDescription = strings.marketsTitle,
                             tint = palette.textSecondary,
                             modifier = Modifier.size(15.dp)
@@ -578,7 +583,7 @@ private fun TickerSelectorCluster(
                         )
                         Spacer(Modifier.width(2.dp))
                         Icon(
-                            imageVector = Icons.Rounded.KeyboardArrowDown,
+                            imageVector = LocalIconPack.current.chevronDown,
                             contentDescription = strings.marketsTitle,
                             tint = palette.accent,
                             modifier = Modifier.size(15.dp)
@@ -607,7 +612,7 @@ private fun TickerSelectorCluster(
                     .clickable { onNextSymbol() }
             ) {
                 Icon(
-                    imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
+                    imageVector = LocalIconPack.current.nextArrow,
                     contentDescription = strings.nextSymbolDesc,
                     tint = palette.textSecondary,
                     modifier = Modifier.size(16.dp)
@@ -722,7 +727,7 @@ private fun LivePriceCluster(
                             .padding(3.dp)
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Refresh,
+                            imageVector = LocalIconPack.current.refresh,
                             contentDescription = strings.reconnectStream,
                             tint = dotColor,
                             modifier = Modifier.size(11.dp)
@@ -862,7 +867,7 @@ private fun LivePriceCluster(
                         modifier = Modifier.size(30.dp).testTag("top_favorite_active_button")
                     ) {
                         Icon(
-                            imageVector = if (isActiveFavorite) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                            imageVector = if (isActiveFavorite) LocalIconPack.current.starFilled else LocalIconPack.current.starOutline,
                             contentDescription = strings.favoritesOnly,
                             tint = if (isActiveFavorite) palette.accent else palette.textMuted,
                             modifier = Modifier.size(18.dp)
@@ -965,7 +970,7 @@ private fun StreamStatusChip(
         if (canReconnect) {
             Spacer(Modifier.width(3.dp))
             Icon(
-                imageVector = Icons.Rounded.Refresh,
+                imageVector = LocalIconPack.current.refresh,
                 contentDescription = strings.reconnectStream,
                 tint = dotColor,
                 modifier = Modifier.size(11.dp)
@@ -1049,7 +1054,7 @@ internal fun ChartTypeDropdownMenu(
             },
             leadingIcon = {
                 Icon(
-                    imageVector = Icons.Rounded.Tune,
+                    imageVector = LocalIconPack.current.tune,
                     contentDescription = strings.chartBoxConfigBtn,
                     tint = palette.accent,
                     modifier = Modifier.size(16.dp)
@@ -1087,7 +1092,7 @@ internal fun ChartTypeDropdownMenu(
                 trailingIcon = if (selectedCt) {
                     {
                         Icon(
-                            imageVector = Icons.Rounded.Check,
+                            imageVector = LocalIconPack.current.check,
                             contentDescription = null,
                             tint = palette.accent,
                             modifier = Modifier.size(16.dp)
@@ -1106,13 +1111,14 @@ internal fun ChartTypeDropdownMenu(
 
 @Composable
 private fun TimeframeAndTypeStrip(
-    displayedTimeframes: List<Timeframe>,
-    activeTimeframe: Timeframe,
+    displayedTimeframeSpecs: List<TimeframeSpec>,
+    allTimeframeSpecs: List<TimeframeSpec>,
+    activeTimeframeCode: String,
     tfMenuOpen: Boolean,
     onSetTfMenuOpen: (Boolean) -> Unit,
     favoriteTimeframes: Set<String>,
-    onSelectTimeframe: (Timeframe) -> Unit,
-    onToggleFavoriteTimeframe: (Timeframe) -> Unit,
+    onSelectTimeframeCode: (String) -> Unit,
+    onToggleFavoriteTimeframeCode: (String) -> Unit,
     chartType: ChartType,
     chartMenuOpen: Boolean,
     onSetChartMenuOpen: (Boolean) -> Unit,
@@ -1122,17 +1128,18 @@ private fun TimeframeAndTypeStrip(
     modifier: Modifier = Modifier
 ) {
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
     Row(
         modifier = modifier.horizontalScroll(rememberScrollState()),
         horizontalArrangement = Arrangement.spacedBy(4.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
-        displayedTimeframes.forEach { tf ->
-            val selected = tf == activeTimeframe
+        displayedTimeframeSpecs.forEach { spec ->
+            val selected = spec.code.equals(activeTimeframeCode, ignoreCase = true)
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .testTag("tf_chip_${tf.code}")
+                    .testTag("tf_chip_${spec.code}")
                     .heightIn(min = 28.dp)
                     .clip(RoundedCornerShape(6.dp))
                     .background(if (selected) palette.accentDim else palette.card)
@@ -1141,11 +1148,11 @@ private fun TimeframeAndTypeStrip(
                         if (selected) palette.accent else palette.border,
                         RoundedCornerShape(6.dp)
                     )
-                    .clickable { onSelectTimeframe(tf) }
+                    .clickable { onSelectTimeframeCode(spec.code) }
                     .padding(horizontal = 7.dp, vertical = 4.dp)
             ) {
                 Text(
-                    text = tf.label,
+                    text = spec.label,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (selected) palette.accent else palette.textSecondary,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
@@ -1167,7 +1174,7 @@ private fun TimeframeAndTypeStrip(
                     .padding(horizontal = 5.dp, vertical = 4.dp)
             ) {
                 Icon(
-                    imageVector = Icons.Rounded.KeyboardArrowDown,
+                    imageVector = iconPack.chevronDown,
                     contentDescription = strings.allTimeframesDesc,
                     tint = palette.textSecondary,
                     modifier = Modifier.size(15.dp)
@@ -1176,23 +1183,25 @@ private fun TimeframeAndTypeStrip(
             DropdownMenu(
                 expanded = tfMenuOpen,
                 onDismissRequest = { onSetTfMenuOpen(false) },
-                modifier = Modifier.background(palette.surface)
+                modifier = Modifier
+                    .background(palette.surface)
+                    .heightIn(max = 380.dp)
             ) {
-                Timeframe.entries.forEach { tf ->
-                    val isSel = tf == activeTimeframe
-                    val isPinned = tf.code in favoriteTimeframes
+                allTimeframeSpecs.forEach { spec ->
+                    val isSel = spec.code.equals(activeTimeframeCode, ignoreCase = true)
+                    val isPinned = spec.code in favoriteTimeframes
                     DropdownMenuItem(
                         text = {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
-                                    text = tf.label,
+                                    text = spec.label,
                                     color = if (isSel) palette.accent else palette.textPrimary,
                                     fontWeight = if (isSel) FontWeight.Bold else FontWeight.Medium
                                 )
                                 if (isSel) {
                                     Spacer(Modifier.width(6.dp))
                                     Icon(
-                                        imageVector = Icons.Rounded.Check,
+                                        imageVector = iconPack.check,
                                         contentDescription = null,
                                         tint = palette.accent,
                                         modifier = Modifier.size(14.dp)
@@ -1202,13 +1211,13 @@ private fun TimeframeAndTypeStrip(
                         },
                         trailingIcon = {
                             IconButton(
-                                onClick = { onToggleFavoriteTimeframe(tf) },
+                                onClick = { onToggleFavoriteTimeframeCode(spec.code) },
                                 modifier = Modifier
                                     .size(30.dp)
-                                    .testTag("tf_star_${tf.code}")
+                                    .testTag("tf_star_${spec.code}")
                             ) {
                                 Icon(
-                                    imageVector = if (isPinned) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                                    imageVector = if (isPinned) iconPack.starFilled else iconPack.starOutline,
                                     contentDescription = strings.pinTimeframeDesc,
                                     tint = if (isPinned) palette.accent else palette.textMuted,
                                     modifier = Modifier.size(16.dp)
@@ -1216,7 +1225,7 @@ private fun TimeframeAndTypeStrip(
                             }
                         },
                         onClick = {
-                            onSelectTimeframe(tf)
+                            onSelectTimeframeCode(spec.code)
                             onSetTfMenuOpen(false)
                         }
                     )
@@ -1245,7 +1254,7 @@ private fun TimeframeAndTypeStrip(
                     .padding(horizontal = 6.dp, vertical = 4.dp)
             ) {
                 Icon(
-                    imageVector = if (isLineFamily) Icons.AutoMirrored.Rounded.ShowChart else Icons.Rounded.CandlestickChart,
+                    imageVector = if (isLineFamily) iconPack.lineChart else iconPack.candleChart,
                     contentDescription = strings.chartTypeTitle,
                     tint = palette.accent,
                     modifier = Modifier.size(13.dp)
@@ -1582,7 +1591,7 @@ private fun ChartBoxConfigCard(
                     modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Icon(
-                        imageVector = Icons.Rounded.Close,
+                        imageVector = LocalIconPack.current.close,
                         contentDescription = null,
                         tint = palette.textSecondary,
                         modifier = Modifier.size(18.dp)

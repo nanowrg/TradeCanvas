@@ -9,6 +9,8 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.WindowInsets
@@ -27,17 +29,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.PlaylistAdd
-import androidx.compose.material.icons.filled.Add
-import androidx.compose.material.icons.filled.Close
-import androidx.compose.material.icons.filled.Delete
-import androidx.compose.material.icons.filled.Key
-import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material.icons.filled.Search
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.filled.SwapVert
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FilterChip
@@ -71,6 +62,7 @@ import com.example.data.local.ApiConnectionEntity
 import com.example.data.local.CustomProviderEntity
 import com.example.data.local.WatchlistEntity
 import com.example.data.local.WatchlistGroupEntity
+import com.example.data.local.WatchlistGroupItemEntity
 import com.example.data.network.MarketTickerQuote
 import com.example.data.network.ProviderCatalog
 import com.example.data.network.RemoteSymbolEntry
@@ -79,6 +71,7 @@ import com.example.engine.pine.PineTechnicalLib
 import com.example.i18n.LocalStrings
 import com.example.model.AssetClass
 import com.example.ui.theme.LocalDegenColors
+import com.example.ui.theme.LocalIconPack
 import java.util.Locale
 
 private data class PendingListTarget(
@@ -126,13 +119,25 @@ fun GlobalSymbolSearchSheet(
     secondaryProviderId: String = activeProviderId,
     secondarySymbol: String = activeSymbol,
     secondaryDisplayName: String = secondarySymbol,
-    embeddedMode: Boolean = false
+    embeddedMode: Boolean = false,
+    watchlistGroupItems: List<WatchlistGroupItemEntity> = emptyList(),
+    onAddSymbolToGroupInSection: ((
+        groupId: String,
+        providerId: String,
+        symbol: String,
+        displayName: String,
+        description: String,
+        assetClass: AssetClass,
+        minTick: Double,
+        sectionName: String
+    ) -> Unit)? = null
 ) {
     if (!embeddedMode) {
         BackHandler { onDismiss() }
     }
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
 
     val targetProviderId = if (multiChartEnabled && editingSecondaryPane) secondaryProviderId else activeProviderId
     val targetSymbol = if (multiChartEnabled && editingSecondaryPane) secondarySymbol else activeSymbol
@@ -324,7 +329,7 @@ fun GlobalSymbolSearchSheet(
                             onDismiss()
                             onOpenBrokersHub()
                         },
-                        leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp)) },
+                        leadingIcon = { Icon(iconPack.key, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp)) },
                         label = { Text("+ API / Broker", color = palette.accent) }
                     )
                 }
@@ -357,7 +362,7 @@ fun GlobalSymbolSearchSheet(
                             onClick = onRefreshCatalog,
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("refresh_catalog_button")
                         ) {
-                            Icon(Icons.Default.Refresh, contentDescription = strings.searchRefreshLabel, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                            Icon(iconPack.refresh, contentDescription = strings.searchRefreshLabel, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
                         }
                         FilterChip(
                             selected = false,
@@ -365,14 +370,14 @@ fun GlobalSymbolSearchSheet(
                                 onDismiss()
                                 onOpenBrokersHub()
                             },
-                            leadingIcon = { Icon(Icons.Default.Key, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp)) },
+                            leadingIcon = { Icon(iconPack.key, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp)) },
                             label = { Text("+ API / Broker", color = palette.accent) }
                         )
                         IconButton(
                             onClick = onDismiss,
                             modifier = Modifier.minimumInteractiveComponentSize().testTag("close_watchlist_button")
                         ) {
-                            Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
+                            Icon(iconPack.close, contentDescription = "Close", tint = palette.textSecondary)
                         }
                     }
                 }
@@ -382,11 +387,11 @@ fun GlobalSymbolSearchSheet(
                 value = query,
                 onValueChange = { query = it },
                 placeholder = { Text(strings.searchSymbolHint, style = MaterialTheme.typography.bodyMedium, color = palette.textMuted) },
-                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null, tint = palette.textSecondary) },
+                leadingIcon = { Icon(iconPack.search, contentDescription = null, tint = palette.textSecondary) },
                 trailingIcon = {
                     if (query.isNotEmpty()) {
                         IconButton(onClick = { query = "" }) {
-                            Icon(Icons.Default.Close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                            Icon(iconPack.close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
                         }
                     }
                 },
@@ -539,7 +544,7 @@ fun GlobalSymbolSearchSheet(
                                         modifier = Modifier.size(26.dp).testTag("watchlist_active_fav_button")
                                     ) {
                                         Icon(
-                                            imageVector = if (activeWatchlistItem.isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                            imageVector = if (activeWatchlistItem.isFavorite) iconPack.starFilled else iconPack.starOutline,
                                             contentDescription = "Favorite active symbol",
                                             tint = if (activeWatchlistItem.isFavorite) palette.accent else palette.textMuted,
                                             modifier = Modifier.size(16.dp)
@@ -634,7 +639,7 @@ fun GlobalSymbolSearchSheet(
                         }
                     },
                     label = { Text(strings.favoritesOnly) },
-                    leadingIcon = { Icon(Icons.Default.Star, contentDescription = null, modifier = Modifier.size(16.dp)) },
+                    leadingIcon = { Icon(iconPack.starFilled, contentDescription = null, modifier = Modifier.size(16.dp)) },
                     modifier = Modifier.testTag("filter_favorites_chip"),
                     colors = FilterChipDefaults.filterChipColors(
                         selectedContainerColor = palette.accentDim,
@@ -743,7 +748,7 @@ fun GlobalSymbolSearchSheet(
                         .padding(horizontal = 8.dp, vertical = 4.dp)
                 ) {
                     Icon(
-                        imageVector = Icons.Default.SwapVert,
+                        imageVector = iconPack.sort,
                         contentDescription = sortLabel,
                         tint = if (sortMode != WatchlistSortMode.SAVED_ORDER) palette.accent else palette.textSecondary,
                         modifier = Modifier.size(13.dp)
@@ -787,7 +792,7 @@ fun GlobalSymbolSearchSheet(
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
                             Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                                Icon(Icons.Default.Add, contentDescription = strings.add, tint = palette.accent, modifier = Modifier.size(18.dp))
+                                Icon(iconPack.add, contentDescription = strings.add, tint = palette.accent, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
                                 Text(
                                     text = "${strings.addCustomSymbol}: $cleanCustomCandidate",
@@ -866,7 +871,7 @@ fun GlobalSymbolSearchSheet(
                             modifier = Modifier.size(32.dp)
                         ) {
                             Icon(
-                                imageVector = if (item.isFavorite) Icons.Default.Star else Icons.Outlined.StarBorder,
+                                imageVector = if (item.isFavorite) iconPack.starFilled else iconPack.starOutline,
                                 contentDescription = "Toggle favorite",
                                 tint = if (item.isFavorite) palette.accent else palette.textMuted,
                                 modifier = Modifier.size(17.dp)
@@ -959,7 +964,7 @@ fun GlobalSymbolSearchSheet(
                                     .testTag("add_to_list_${item.exchange}_${item.symbol}")
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                    imageVector = iconPack.playlistAdd,
                                     contentDescription = strings.addedToWatchlistShort,
                                     tint = palette.accent,
                                     modifier = Modifier.size(17.dp)
@@ -974,7 +979,7 @@ fun GlobalSymbolSearchSheet(
                                     .testTag("delete_watchlist_${item.exchange}_${item.symbol}")
                             ) {
                                 Icon(
-                                    imageVector = Icons.Default.Delete,
+                                    imageVector = iconPack.delete,
                                     contentDescription = strings.deleteSymbol,
                                     tint = palette.textMuted,
                                     modifier = Modifier.size(16.dp)
@@ -1015,7 +1020,7 @@ fun GlobalSymbolSearchSheet(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Icon(
-                            imageVector = Icons.Default.Add,
+                            imageVector = iconPack.add,
                             contentDescription = strings.add,
                             tint = palette.accent,
                             modifier = Modifier.size(18.dp).padding(start = 2.dp)
@@ -1101,7 +1106,7 @@ fun GlobalSymbolSearchSheet(
                                     .testTag("add_remote_to_list_${entry.providerId}_${entry.symbol}")
                             ) {
                                 Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.PlaylistAdd,
+                                    imageVector = iconPack.playlistAdd,
                                     contentDescription = strings.addedToWatchlistShort,
                                     tint = palette.accent,
                                     modifier = Modifier.size(17.dp)
@@ -1136,41 +1141,103 @@ fun GlobalSymbolSearchSheet(
     }
 
     pendingListTarget?.let { target ->
+        var sectionDraft by remember(target) { mutableStateOf("") }
+        val existingSections = remember(watchlistGroupItems) {
+            watchlistGroupItems
+                .mapNotNull { it.sectionName.trim().takeIf(String::isNotEmpty) }
+                .distinct()
+        }
         AlertDialog(
             onDismissRequest = { pendingListTarget = null },
             containerColor = palette.surface,
             title = {
                 Text(
-                    text = "${strings.addedToWatchlistShort} · ${target.displayName}",
+                    text = "${strings.watchlistExplorerAddTitle} · ${target.displayName}",
                     style = MaterialTheme.typography.titleSmall,
                     color = palette.textPrimary
                 )
             },
             text = {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
                     modifier = Modifier.testTag("watchlist_group_picker_dialog")
                 ) {
+                    OutlinedTextField(
+                        value = sectionDraft,
+                        onValueChange = { sectionDraft = it },
+                        label = { Text(strings.watchlistExplorerSectionOptional, style = MaterialTheme.typography.labelSmall) },
+                        singleLine = true,
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = palette.accent,
+                            unfocusedBorderColor = palette.border,
+                            focusedTextColor = palette.textPrimary,
+                            unfocusedTextColor = palette.textPrimary
+                        ),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pick_watchlist_section_input")
+                    )
+                    if (existingSections.isNotEmpty()) {
+                        @OptIn(ExperimentalLayoutApi::class)
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                        ) {
+                            existingSections.forEach { sec ->
+                                val isChosen = sectionDraft.equals(sec, ignoreCase = true)
+                                Box(
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(if (isChosen) palette.accentDim else palette.card)
+                                        .border(1.dp, if (isChosen) palette.accent else palette.border, RoundedCornerShape(6.dp))
+                                        .clickable { sectionDraft = if (isChosen) "" else sec }
+                                        .padding(horizontal = 8.dp, vertical = 4.dp)
+                                ) {
+                                    Text(
+                                        text = sec,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (isChosen) palette.accent else palette.textSecondary,
+                                        fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Medium
+                                    )
+                                }
+                            }
+                        }
+                    }
                     watchlistGroups.forEach { grp ->
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
+                                .heightIn(min = 48.dp)
                                 .testTag("pick_watchlist_group_${grp.id}")
                                 .clip(RoundedCornerShape(8.dp))
                                 .background(palette.card)
                                 .border(1.dp, Color(grp.colorHex).copy(alpha = 0.6f), RoundedCornerShape(8.dp))
                                 .clickable {
-                                    onAddSymbolToGroup(
-                                        grp.id,
-                                        target.providerId,
-                                        target.symbol,
-                                        target.displayName,
-                                        target.description,
-                                        target.assetClass,
-                                        target.minTick
-                                    )
+                                    val cleanSec = sectionDraft.trim()
+                                    if (onAddSymbolToGroupInSection != null) {
+                                        onAddSymbolToGroupInSection(
+                                            grp.id,
+                                            target.providerId,
+                                            target.symbol,
+                                            target.displayName,
+                                            target.description,
+                                            target.assetClass,
+                                            target.minTick,
+                                            cleanSec
+                                        )
+                                    } else {
+                                        onAddSymbolToGroup(
+                                            grp.id,
+                                            target.providerId,
+                                            target.symbol,
+                                            target.displayName,
+                                            target.description,
+                                            target.assetClass,
+                                            target.minTick
+                                        )
+                                    }
                                     pendingListTarget = null
                                 }
                                 .padding(horizontal = 12.dp, vertical = 10.dp)
@@ -1189,7 +1256,7 @@ fun GlobalSymbolSearchSheet(
                                 modifier = Modifier.weight(1f)
                             )
                             Icon(
-                                imageVector = Icons.Default.Add,
+                                imageVector = iconPack.add,
                                 contentDescription = strings.add,
                                 tint = Color(grp.colorHex),
                                 modifier = Modifier.size(16.dp)

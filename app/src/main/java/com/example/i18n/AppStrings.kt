@@ -866,6 +866,36 @@ sealed interface AppStrings {
     val drawLineStyleLabel: String
     val drawStrokeWidthLabel: String
     val drawDeselectDesc: String
+    // Background Reliability & Manual-Only Alerts
+    val batteryOptimizationTitle: String
+    val batteryOptimizationSub: String
+    val batteryUnrestrictedBadge: String
+    val batteryRestrictedBadge: String
+    val batterySettingsBtn: String
+    val manualAlertsOnlyNote: String
+    // Custom timeframes & Fullscreen Mis listas / Explorer
+    val tfAddCustomBtn: String
+    val tfAddCustomTitle: String
+    val tfCustomHint: String
+    val tfCustomExamples: String
+    val tfCustomInvalidMsg: String
+    val tfCustomSectionLabel: String
+    val watchlistAddListPill: String
+    val watchlistAddSymbolPill: String
+    val watchlistMenuDescriptions: String
+    val watchlistMenuLogos: String
+    val watchlistMenuFlags: String
+    val watchlistMenuCompactChange: String
+    val watchlistMenuReorder: String
+    val watchlistNewSectionBtn: String
+    val watchlistSectionPrompt: String
+    val watchlistMoveToSection: String
+    val watchlistSectionNone: String
+    val watchlistFlagColorTitle: String
+    val watchlistFlagClear: String
+    val watchlistAllListsTitle: String
+    val watchlistExplorerAddTitle: String
+    val watchlistExplorerSectionOptional: String
 }
 
 object SpanishStrings : AppStrings {
@@ -1672,6 +1702,34 @@ object SpanishStrings : AppStrings {
     override val drawLineStyleLabel = "Línea"
     override val drawStrokeWidthLabel = "Grosor"
     override val drawDeselectDesc = "Deseleccionar"
+    override val batteryOptimizationTitle = "Batería sin restricciones"
+    override val batteryOptimizationSub = "Permite que las alertas lleguen aunque cierres la app o bloquees la pantalla"
+    override val batteryUnrestrictedBadge = "Sin restricción"
+    override val batteryRestrictedBadge = "Optimizada"
+    override val batterySettingsBtn = "Ajustar"
+    override val manualAlertsOnlyNote = "Solo alertas manuales: ninguna estrategia o indicador disparará alertas por sí solo"
+    override val tfAddCustomBtn = "+ Personalizar"
+    override val tfAddCustomTitle = "Nuevo marco temporal"
+    override val tfCustomHint = "Ej: 7m, 45m, 3h, 2D"
+    override val tfCustomExamples = "Unidades válidas: m (minutos), h (horas), D (días), W (semanas)"
+    override val tfCustomInvalidMsg = "Formato inválido. Usa por ejemplo 7m, 45m, 3h o 2D"
+    override val tfCustomSectionLabel = "Personalizados"
+    override val watchlistAddListPill = "+ Añadir lista"
+    override val watchlistAddSymbolPill = "+ Añadir símbolo"
+    override val watchlistMenuDescriptions = "Descripciones"
+    override val watchlistMenuLogos = "Logos"
+    override val watchlistMenuFlags = "Banderas de color"
+    override val watchlistMenuCompactChange = "Cambio compacto en línea"
+    override val watchlistMenuReorder = "Reordenar símbolos"
+    override val watchlistNewSectionBtn = "Nueva sección"
+    override val watchlistSectionPrompt = "Nombre de sección (ej. FUTUROS, SPOT)"
+    override val watchlistMoveToSection = "Mover a sección"
+    override val watchlistSectionNone = "Sin sección"
+    override val watchlistFlagColorTitle = "Bandera de color"
+    override val watchlistFlagClear = "Sin bandera"
+    override val watchlistAllListsTitle = "Mis listas"
+    override val watchlistExplorerAddTitle = "Añadir a lista"
+    override val watchlistExplorerSectionOptional = "Sección (opcional)"
 }
 
 object EnglishStrings : AppStrings {
@@ -2478,6 +2536,34 @@ object EnglishStrings : AppStrings {
     override val drawLineStyleLabel = "Line"
     override val drawStrokeWidthLabel = "Width"
     override val drawDeselectDesc = "Deselect"
+    override val batteryOptimizationTitle = "Unrestricted battery"
+    override val batteryOptimizationSub = "Keeps manual alerts active when the app is closed or screen is off"
+    override val batteryUnrestrictedBadge = "Unrestricted"
+    override val batteryRestrictedBadge = "Optimized"
+    override val batterySettingsBtn = "Adjust"
+    override val manualAlertsOnlyNote = "Manual alerts only: indicators never trigger automatic alerts unless you create a rule"
+    override val tfAddCustomBtn = "+ Custom"
+    override val tfAddCustomTitle = "New custom timeframe"
+    override val tfCustomHint = "e.g. 7m, 45m, 3h, 2D"
+    override val tfCustomExamples = "Valid units: m (minutes), h (hours), D (days), W (weeks)"
+    override val tfCustomInvalidMsg = "Invalid format. Try e.g. 7m, 45m, 3h or 2D"
+    override val tfCustomSectionLabel = "Custom"
+    override val watchlistAddListPill = "+ Add list"
+    override val watchlistAddSymbolPill = "+ Add symbol"
+    override val watchlistMenuDescriptions = "Descriptions"
+    override val watchlistMenuLogos = "Logos"
+    override val watchlistMenuFlags = "Color flags"
+    override val watchlistMenuCompactChange = "Compact inline change"
+    override val watchlistMenuReorder = "Reorder symbols"
+    override val watchlistNewSectionBtn = "New section"
+    override val watchlistSectionPrompt = "Section name (e.g. FUTURES, SPOT)"
+    override val watchlistMoveToSection = "Move to section"
+    override val watchlistSectionNone = "No section"
+    override val watchlistFlagColorTitle = "Flag color"
+    override val watchlistFlagClear = "Clear flag"
+    override val watchlistAllListsTitle = "My Lists"
+    override val watchlistExplorerAddTitle = "Add to watchlist"
+    override val watchlistExplorerSectionOptional = "Section (optional)"
 }
 
 fun stringsFor(language: AppLanguage): AppStrings =

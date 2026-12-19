@@ -304,8 +304,6 @@ fun PineStudioSheet(
                     h1Candles = h1Candles,
                     symbolMeta = symbolMeta,
                     timeframe = timeframe,
-                    copilotState = copilotState,
-                    copilotCallbacks = copilotCallbacks,
                     onCodeChange = { wizardCode = it },
                     onBack = { flow = PineSettingsFlow.ADD_STEP_NAME },
                     onSaveAndFinish = {
@@ -331,7 +329,7 @@ fun PineStudioSheet(
             PineSettingsFlow.EDIT_LIST -> {
                 PineEditPickerScreen(
                     scripts = scripts,
-                    draftWithErrorIds = copilotState.draftWithErrorIds,
+                    draftWithErrorIds = emptySet(),
                     initialTab = libraryInitialTab,
                     onSelectToEdit = { script ->
                         previewStarter = null
@@ -756,30 +754,10 @@ private fun PineAddWizardStep2Code(
     val palette = LocalDegenColors.current
     val clipboard = LocalClipboardManager.current
     var tfv by remember(scriptId) { mutableStateOf(TextFieldValue(code, TextRange(code.length))) }
-    var showCopilot by remember(scriptId) { mutableStateOf(false) }
-    var lastAppliedCopilotCode by remember(scriptId) { mutableStateOf("") }
     var wizardValidationErrors by remember(scriptId) { mutableStateOf<List<String>>(emptyList()) }
 
     if (tfv.text != code) {
         tfv = TextFieldValue(code, TextRange(code.length))
-    }
-
-    LaunchedEffect(copilotState.hasActiveGeminiKey) {
-        if (!copilotState.hasActiveGeminiKey && showCopilot) {
-            showCopilot = false
-        }
-    }
-
-    LaunchedEffect(copilotState.generatedCode, copilotState.activeScriptId, showCopilot) {
-        val gen = copilotState.generatedCode
-        if (copilotState.activeScriptId == scriptId && !gen.isNullOrBlank() && gen != lastAppliedCopilotCode) {
-            lastAppliedCopilotCode = gen
-            if (gen != tfv.text) {
-                tfv = TextFieldValue(gen, TextRange(gen.length))
-                wizardValidationErrors = emptyList()
-                onCodeChange(gen)
-            }
-        }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -790,52 +768,22 @@ private fun PineAddWizardStep2Code(
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = {
-                if (showCopilot) {
-                    copilotCallbacks.onCloseCopilot(scriptId, scriptName, tfv.text)
-                    showCopilot = false
-                } else {
-                    onBack()
-                }
-            }, modifier = Modifier.minimumInteractiveComponentSize()) {
+            IconButton(
+                onClick = onBack,
+                modifier = Modifier.minimumInteractiveComponentSize()
+            ) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.pineWizardBackBtn, tint = palette.textPrimary)
             }
             Column(modifier = Modifier.weight(1f)) {
                 Text(strings.pineWizardStep2Title, style = MaterialTheme.typography.titleMedium, color = palette.textPrimary, fontWeight = FontWeight.Bold)
                 Text(scriptName, style = MaterialTheme.typography.labelSmall, color = palette.accent, maxLines = 1)
             }
-            if (copilotState.hasActiveGeminiKey) {
-                IconButton(
-                    onClick = {
-                        if (showCopilot) {
-                            copilotCallbacks.onCloseCopilot(scriptId, scriptName, tfv.text)
-                            showCopilot = false
-                        } else {
-                            wizardValidationErrors = emptyList()
-                            copilotCallbacks.onOpenCopilot(scriptId, scriptName, tfv.text)
-                            showCopilot = true
-                        }
-                    },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("pine_copilot_chat_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = strings.copilotBtnDesc,
-                        tint = if (showCopilot) palette.accent else palette.info,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
-            }
             IconButton(
                 onClick = {
                     val formatted = PineCodeUtils.formatPineCode(tfv.text)
                     tfv = TextFieldValue(formatted, TextRange(formatted.length))
-                    lastAppliedCopilotCode = formatted
                     wizardValidationErrors = emptyList()
                     onCodeChange(formatted)
-                    copilotCallbacks.onSyncManualCode(scriptId, scriptName, formatted)
                     onNotifyMessage(strings.pineEditorFormattedMsg)
                 },
                 modifier = Modifier.testTag("pine_wizard_format_btn")
@@ -847,193 +795,101 @@ private fun PineAddWizardStep2Code(
             }
         }
 
-        BoxWithConstraints(
+        Column(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .padding(12.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            val showSplitEditorWithCopilot = showCopilot && copilotState.hasActiveGeminiKey && maxHeight >= 600.dp
-            if (showCopilot && copilotState.hasActiveGeminiKey) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(10.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
+            Button(
+                onClick = {
+                    val clip = clipboard.getText()?.text.orEmpty()
+                    if (clip.isBlank()) {
+                        onNotifyMessage(strings.pasteEmptyMsg)
+                    } else {
+                        tfv = TextFieldValue(clip, TextRange(clip.length))
+                        wizardValidationErrors = emptyList()
+                        onCodeChange(clip)
+                    }
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = palette.accentDim, contentColor = palette.accent),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .minimumInteractiveComponentSize()
+                    .border(1.dp, palette.accent, RoundedCornerShape(10.dp))
+                    .testTag("pine_wizard_paste_btn")
+            ) {
+                Icon(Icons.Default.ContentPaste, contentDescription = strings.pastePineClipboard, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(8.dp))
+                Text(strings.pastePineClipboard, fontWeight = FontWeight.Bold)
+            }
+
+            // Ready-to-use Pine v6 Snippets
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = strings.pineSnippetsLabel,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.textSecondary,
+                    fontWeight = FontWeight.Bold
+                )
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    if (showSplitEditorWithCopilot) {
-                        PineCodeEditorWithGutter(
-                            value = tfv,
-                            onValueChange = { next ->
-                                tfv = next
-                                lastAppliedCopilotCode = next.text
-                                onCodeChange(next.text)
-                                copilotCallbacks.onSyncManualCode(scriptId, scriptName, next.text)
-                            },
-                            readOnly = false,
-                            placeholder = strings.pineWizardCodeHint,
-                            testTag = "pine_wizard_code_input",
+                    PineV6Snippets.snippets.forEach { snip ->
+                        val lbl = if (strings.language == AppLanguage.ES) snip.labelEs else snip.labelEn
+                        Box(
                             modifier = Modifier
-                                .weight(0.32f)
-                                .fillMaxWidth()
-                        )
-                    }
-                    PineCopilotPanel(
-                        scriptTitle = scriptName,
-                        currentEditorCode = tfv.text,
-                        copilotState = copilotState,
-                        onSendPrompt = { prompt ->
-                            copilotCallbacks.onSendPrompt(scriptId, scriptName, tfv.text, prompt)
-                        },
-                        onPublish = {
-                            val candidate = tfv.text.ifBlank { copilotState.generatedCode.orEmpty() }
-                            copilotCallbacks.onPublishScript(scriptId, scriptName, candidate, null) { savedEntity ->
-                                showCopilot = false
-                                onCopilotPublishedOpenPreview(savedEntity)
-                            }
-                        },
-                        onFixErrors = {
-                            copilotCallbacks.onRequestAutoFix(scriptId, scriptName, tfv.text, copilotState.pendingErrors)
-                        },
-                        onSaveDraftWithErrors = {
-                            copilotCallbacks.onSaveDraftWithErrors(scriptId, scriptName, tfv.text, null) {
-                                showCopilot = false
-                            }
-                        },
-                        onClearChat = { copilotCallbacks.onClearSession(scriptId) },
-                        onSwitchToManualEditor = {
-                            copilotCallbacks.onCloseCopilot(scriptId, scriptName, tfv.text)
-                            showCopilot = false
-                        },
-                        onDismiss = {
-                            copilotCallbacks.onCloseCopilot(scriptId, scriptName, tfv.text)
-                            showCopilot = false
-                        },
-                        modifier = Modifier
-                            .weight(if (showSplitEditorWithCopilot) 0.68f else 1f)
-                            .fillMaxWidth()
-                    )
-                }
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    Button(
-                        onClick = {
-                            val clip = clipboard.getText()?.text.orEmpty()
-                            if (clip.isBlank()) {
-                                onNotifyMessage(strings.pasteEmptyMsg)
-                            } else {
-                                tfv = TextFieldValue(clip, TextRange(clip.length))
-                                lastAppliedCopilotCode = clip
-                                wizardValidationErrors = emptyList()
-                                onCodeChange(clip)
-                                copilotCallbacks.onSyncManualCode(scriptId, scriptName, clip)
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.accentDim, contentColor = palette.accent),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .minimumInteractiveComponentSize()
-                            .border(1.dp, palette.accent, RoundedCornerShape(10.dp))
-                            .testTag("pine_wizard_paste_btn")
-                    ) {
-                        Icon(Icons.Default.ContentPaste, contentDescription = strings.pastePineClipboard, modifier = Modifier.size(18.dp))
-                        Spacer(Modifier.width(8.dp))
-                        Text(strings.pastePineClipboard, fontWeight = FontWeight.Bold)
-                    }
-
-                    // Ready-to-use Pine v6 Snippets
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Text(
-                            text = strings.pineSnippetsLabel,
-                            style = MaterialTheme.typography.labelSmall,
-                            color = palette.textSecondary,
-                            fontWeight = FontWeight.Bold
-                        )
-                        Row(
-                            modifier = Modifier.horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            PineV6Snippets.snippets.forEach { snip ->
-                                val lbl = if (strings.language == AppLanguage.ES) snip.labelEs else snip.labelEn
-                                Box(
-                                    modifier = Modifier
-                                        .testTag("pine_wizard_snippet_${snip.id}")
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(palette.card)
-                                        .border(1.dp, palette.border, RoundedCornerShape(8.dp))
-                                        .clickable {
-                                            tfv = TextFieldValue(snip.source, TextRange(snip.source.length))
-                                            lastAppliedCopilotCode = snip.source
-                                            wizardValidationErrors = emptyList()
-                                            onCodeChange(snip.source)
-                                            copilotCallbacks.onSyncManualCode(scriptId, scriptName, snip.source)
-                                        }
-                                        .padding(horizontal = 9.dp, vertical = 5.dp)
-                                ) {
-                                    Text(lbl, style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                                .testTag("pine_wizard_snippet_${snip.id}")
+                                .clip(RoundedCornerShape(8.dp))
+                                .background(palette.card)
+                                .border(1.dp, palette.border, RoundedCornerShape(8.dp))
+                                .clickable {
+                                    tfv = TextFieldValue(snip.source, TextRange(snip.source.length))
+                                    wizardValidationErrors = emptyList()
+                                    onCodeChange(snip.source)
                                 }
-                            }
+                                .padding(horizontal = 9.dp, vertical = 5.dp)
+                        ) {
+                            Text(lbl, style = MaterialTheme.typography.labelSmall, color = palette.accent)
                         }
                     }
-
-                    PineCodeEditorWithGutter(
-                        value = tfv,
-                        onValueChange = { next ->
-                            if (next.text != tfv.text) {
-                                wizardValidationErrors = emptyList()
-                            }
-                            tfv = next
-                            lastAppliedCopilotCode = next.text
-                            onCodeChange(next.text)
-                            copilotCallbacks.onSyncManualCode(scriptId, scriptName, next.text)
-                        },
-                        readOnly = false,
-                        placeholder = strings.pineWizardCodeHint,
-                        testTag = "pine_wizard_code_input",
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                    )
-
-                    if (wizardValidationErrors.isNotEmpty()) {
-                        PineValidationBlockedErrorCard(
-                            errors = wizardValidationErrors,
-                            hasActiveGeminiKey = copilotState.hasActiveGeminiKey,
-                            isCopilotLoading = copilotState.isLoading,
-                            onFixWithAi = {
-                                val errs = wizardValidationErrors
-                                copilotCallbacks.onOpenCopilot(scriptId, scriptName, tfv.text)
-                                showCopilot = true
-                                wizardValidationErrors = emptyList()
-                                copilotCallbacks.onRequestAutoFix(scriptId, scriptName, tfv.text, errs)
-                            },
-                            onOpenAiChat = {
-                                copilotCallbacks.onOpenCopilot(scriptId, scriptName, tfv.text)
-                                showCopilot = true
-                                wizardValidationErrors = emptyList()
-                            },
-                            panelTag = "pine_wizard_error_panel",
-                            fixBtnTag = "pine_wizard_fix_with_ai_btn",
-                            openChatBtnTag = "pine_wizard_open_ai_chat_btn"
-                        )
-                    }
-
-                    PineQuickTokensBar(
-                        onInsertToken = { tok ->
-                            val next = insertPineTokenAtSelection(tfv, tok.insertText)
-                            tfv = next
-                            lastAppliedCopilotCode = next.text
-                            wizardValidationErrors = emptyList()
-                            onCodeChange(next.text)
-                            copilotCallbacks.onSyncManualCode(scriptId, scriptName, next.text)
-                        }
-                    )
                 }
             }
+
+            PineCodeEditorWithGutter(
+                value = tfv,
+                onValueChange = { next ->
+                    if (next.text != tfv.text) {
+                        wizardValidationErrors = emptyList()
+                    }
+                    tfv = next
+                    onCodeChange(next.text)
+                },
+                readOnly = false,
+                placeholder = strings.pineWizardCodeHint,
+                testTag = "pine_wizard_code_input",
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
+
+            if (wizardValidationErrors.isNotEmpty()) {
+                PineValidationBlockedErrorCard(
+                    errors = wizardValidationErrors,
+                    panelTag = "pine_wizard_error_panel"
+                )
+            }
+
+            PineQuickTokensBar(
+                onInsertToken = { tok ->
+                    val next = insertPineTokenAtSelection(tfv, tok.insertText)
+                    tfv = next
+                    wizardValidationErrors = emptyList()
+                    onCodeChange(next.text)
+                }
+            )
         }
 
         Row(
@@ -1293,29 +1149,7 @@ private fun PineEditPickerScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(script.title, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary, fontWeight = FontWeight.Bold)
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text("Pine v6", style = MaterialTheme.typography.labelSmall, color = palette.accent)
-                                if (script.id in draftWithErrorIds) {
-                                    Box(
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(4.dp))
-                                            .background(palette.warning.copy(alpha = 0.2f))
-                                            .border(1.dp, palette.warning.copy(alpha = 0.65f), RoundedCornerShape(4.dp))
-                                            .padding(horizontal = 5.dp, vertical = 1.dp)
-                                            .testTag("pine_draft_badge_${script.id}")
-                                    ) {
-                                        Text(
-                                            text = strings.copilotDraftBadge,
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                            color = palette.warning,
-                                            fontWeight = FontWeight.Bold
-                                        )
-                                    }
-                                }
-                            }
+                            Text("Pine v6", style = MaterialTheme.typography.labelSmall, color = palette.accent)
                         }
                         Switch(
                             checked = script.isActive,
@@ -1473,36 +1307,7 @@ private fun PineFullscreenEditorScreen(
     var livePreviewEnabled by remember(script.id, initialLivePreview) { mutableStateOf(initialLivePreview) }
     var editorTab by remember(script.id) { mutableStateOf(PineEditorSubTab.CODE) }
     val previewOverrides = remember(script.id) { mutableStateMapOf<String, String>() }
-    var showCopilot by remember(script.id) { mutableStateOf(false) }
-    var lastAppliedCopilotCode by remember(script.id) { mutableStateOf(script.sourceCode) }
     var editorValidationErrors by remember(script.id) { mutableStateOf<List<String>>(emptyList()) }
-
-    LaunchedEffect(copilotState.hasActiveGeminiKey) {
-        if (!copilotState.hasActiveGeminiKey && showCopilot) {
-            showCopilot = false
-        }
-    }
-
-    LaunchedEffect(copilotState.generatedCode, copilotState.activeScriptId, showCopilot) {
-        val gen = copilotState.generatedCode
-        if (!script.isBuiltIn &&
-            copilotState.activeScriptId == script.id &&
-            !gen.isNullOrBlank() &&
-            gen != lastAppliedCopilotCode
-        ) {
-            lastAppliedCopilotCode = gen
-            if (gen != tfv.text) {
-                if (undoStack.lastOrNull() != tfv.text) {
-                    if (undoStack.size >= 25) undoStack.removeAt(0)
-                    undoStack.add(tfv.text)
-                }
-                tfv = TextFieldValue(gen, TextRange(gen.length))
-                validationMessage = null
-                validationHasError = false
-                editorValidationErrors = emptyList()
-            }
-        }
-    }
 
     val effectiveCandles = remember(candles) {
         if (candles.size >= 20) candles else buildFallbackPreviewCandles(96)
@@ -1554,10 +1359,8 @@ private fun PineFullscreenEditorScreen(
     }
 
     fun setCodeText(nextText: String, cursorPos: Int = nextText.length) {
-        lastAppliedCopilotCode = nextText
         editorValidationErrors = emptyList()
         tfv = TextFieldValue(nextText, TextRange(cursorPos.coerceIn(0, nextText.length)))
-        copilotCallbacks.onSyncManualCode(script.id, title, nextText)
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1569,14 +1372,7 @@ private fun PineFullscreenEditorScreen(
                 .padding(horizontal = 6.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = {
-                if (showCopilot) {
-                    copilotCallbacks.onCloseCopilot(script.id, title, code)
-                    showCopilot = false
-                } else {
-                    onBack()
-                }
-            }) {
+            IconButton(onClick = onBack) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.pineWizardBackBtn, tint = palette.textPrimary)
             }
             Box(modifier = Modifier.weight(1f)) {
@@ -1594,30 +1390,6 @@ private fun PineFullscreenEditorScreen(
                     ),
                     modifier = Modifier.fillMaxWidth()
                 )
-            }
-            if (!script.isBuiltIn && copilotState.hasActiveGeminiKey) {
-                IconButton(
-                    onClick = {
-                        if (showCopilot) {
-                            copilotCallbacks.onCloseCopilot(script.id, title, code)
-                            showCopilot = false
-                        } else {
-                            editorValidationErrors = emptyList()
-                            copilotCallbacks.onOpenCopilot(script.id, title, code)
-                            showCopilot = true
-                        }
-                    },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .testTag("pine_copilot_chat_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = strings.copilotBtnDesc,
-                        tint = if (showCopilot) palette.accent else palette.info,
-                        modifier = Modifier.size(19.dp)
-                    )
-                }
             }
             if (customScripts.size > 1 && !script.isBuiltIn) {
                 Box {
@@ -1639,7 +1411,6 @@ private fun PineFullscreenEditorScreen(
                                 },
                                 onClick = {
                                     showSwitchMenu = false
-                                    showCopilot = false
                                     onSelectOtherScript(item.id)
                                 }
                             )
@@ -1695,12 +1466,7 @@ private fun PineFullscreenEditorScreen(
             ) {
                 Icon(Icons.Default.ContentCopy, contentDescription = strings.copyCodeBtn, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
             }
-            IconButton(onClick = {
-                if (showCopilot) {
-                    copilotCallbacks.onCloseCopilot(script.id, title, code)
-                }
-                onDismiss()
-            }) {
+            IconButton(onClick = onDismiss) {
                 Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
             }
         }
@@ -1867,23 +1633,40 @@ private fun PineFullscreenEditorScreen(
         }
 
         // Main Body: Adaptive Copilot Overlay/Split OR Live Preview + Code Editor
-        BoxWithConstraints(
+        Box(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
         ) {
-            val showSplitEditorWithCopilot = showCopilot && copilotState.hasActiveGeminiKey && !script.isBuiltIn && maxHeight >= 580.dp
-            if (showCopilot && copilotState.hasActiveGeminiKey && !script.isBuiltIn) {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 10.dp, vertical = 6.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (showSplitEditorWithCopilot) {
-                        PineCodeEditorWithGutter(
-                            value = tfv,
-                            onValueChange = { next ->
+            Column(modifier = Modifier.fillMaxSize()) {
+                // Split Live Preview Panel inside Pine Studio
+                if (livePreviewEnabled && liveModel != null) {
+                    PineStudioLivePreviewPanel(
+                        candles = effectiveCandles,
+                        model = liveModel,
+                        inputDefs = parsedInputs,
+                        overrides = previewOverrides,
+                        onUpdateOverride = { key, value -> previewOverrides[key] = value },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
+                    )
+                }
+
+                if (editorTab == PineEditorSubTab.STRATEGY_TESTER) {
+                    PineStrategyTesterPanel(
+                        summary = liveModel?.strategySummary,
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+                } else {
+                    // Mobile-adapted Line-Numbered + Syntax-Highlighted Code Editor
+                    PineCodeEditorWithGutter(
+                        value = tfv,
+                        onValueChange = { next ->
+                            if (!script.isBuiltIn) {
                                 if (next.text != code) {
                                     pushUndo(code)
                                     validationMessage = null
@@ -1891,149 +1674,37 @@ private fun PineFullscreenEditorScreen(
                                     editorValidationErrors = emptyList()
                                 }
                                 tfv = next
-                                lastAppliedCopilotCode = next.text
-                                copilotCallbacks.onSyncManualCode(script.id, title, next.text)
-                            },
-                            readOnly = false,
-                            placeholder = strings.pineWizardCodeHint,
-                            testTag = "pine_fullscreen_code_editor",
-                            modifier = Modifier
-                                .weight(0.32f)
-                                .fillMaxWidth()
+                            }
+                        },
+                        readOnly = script.isBuiltIn,
+                        placeholder = strings.pineWizardCodeHint,
+                        testTag = "pine_fullscreen_code_editor",
+                        modifier = Modifier
+                            .weight(1f)
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                    )
+
+                    if (!script.isBuiltIn && editorValidationErrors.isNotEmpty()) {
+                        PineValidationBlockedErrorCard(
+                            errors = editorValidationErrors,
+                            panelTag = "pine_editor_error_panel",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
-                    PineCopilotPanel(
-                        scriptTitle = title,
-                        currentEditorCode = code,
-                        copilotState = copilotState,
-                        onSendPrompt = { prompt ->
-                            copilotCallbacks.onSendPrompt(script.id, title, code, prompt)
-                        },
-                        onPublish = {
-                            val candidate = code.ifBlank { copilotState.generatedCode.orEmpty() }
-                            copilotCallbacks.onPublishScript(script.id, title, candidate, script) { savedEntity ->
-                                title = savedEntity.title
-                                lastAppliedCopilotCode = savedEntity.sourceCode
-                                tfv = TextFieldValue(savedEntity.sourceCode, TextRange(savedEntity.sourceCode.length))
-                                validationMessage = strings.copilotPublishSuccessMsg
+
+                    if (!script.isBuiltIn) {
+                        PineQuickTokensBar(
+                            onInsertToken = { tok ->
+                                pushUndo(code)
+                                val next = insertPineTokenAtSelection(tfv, tok.insertText)
+                                tfv = next
+                                validationMessage = null
                                 validationHasError = false
                                 editorValidationErrors = emptyList()
-                                showCopilot = false
-                                editorTab = PineEditorSubTab.CODE
-                                livePreviewEnabled = true
-                            }
-                        },
-                        onFixErrors = {
-                            copilotCallbacks.onRequestAutoFix(script.id, title, code, copilotState.pendingErrors)
-                        },
-                        onSaveDraftWithErrors = {
-                            copilotCallbacks.onSaveDraftWithErrors(script.id, title, code, script) {
-                                showCopilot = false
-                            }
-                        },
-                        onClearChat = { copilotCallbacks.onClearSession(script.id) },
-                        onSwitchToManualEditor = {
-                            copilotCallbacks.onCloseCopilot(script.id, title, code)
-                            showCopilot = false
-                        },
-                        onDismiss = {
-                            copilotCallbacks.onCloseCopilot(script.id, title, code)
-                            showCopilot = false
-                        },
-                        modifier = Modifier
-                            .weight(if (showSplitEditorWithCopilot) 0.68f else 1f)
-                            .fillMaxWidth()
-                    )
-                }
-            } else {
-                Column(modifier = Modifier.fillMaxSize()) {
-                    // Split Live Preview Panel inside Pine Studio
-                    if (livePreviewEnabled && liveModel != null) {
-                        PineStudioLivePreviewPanel(
-                            candles = effectiveCandles,
-                            model = liveModel,
-                            inputDefs = parsedInputs,
-                            overrides = previewOverrides,
-                            onUpdateOverride = { key, value -> previewOverrides[key] = value },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 4.dp)
-                        )
-                    }
-
-                    if (editorTab == PineEditorSubTab.STRATEGY_TESTER) {
-                        PineStrategyTesterPanel(
-                            summary = liveModel?.strategySummary,
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
-                        )
-                    } else {
-                        // Mobile-adapted Line-Numbered + Syntax-Highlighted Code Editor
-                        PineCodeEditorWithGutter(
-                            value = tfv,
-                            onValueChange = { next ->
-                                if (!script.isBuiltIn) {
-                                    if (next.text != code) {
-                                        pushUndo(code)
-                                        validationMessage = null
-                                        validationHasError = false
-                                        editorValidationErrors = emptyList()
-                                    }
-                                    tfv = next
-                                    lastAppliedCopilotCode = next.text
-                                    copilotCallbacks.onSyncManualCode(script.id, title, next.text)
-                                }
                             },
-                            readOnly = script.isBuiltIn,
-                            placeholder = strings.pineWizardCodeHint,
-                            testTag = "pine_fullscreen_code_editor",
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxWidth()
-                                .padding(horizontal = 10.dp, vertical = 6.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
                         )
-
-                        if (!script.isBuiltIn && editorValidationErrors.isNotEmpty()) {
-                            PineValidationBlockedErrorCard(
-                                errors = editorValidationErrors,
-                                hasActiveGeminiKey = copilotState.hasActiveGeminiKey,
-                                isCopilotLoading = copilotState.isLoading,
-                                onFixWithAi = {
-                                    val errs = editorValidationErrors
-                                    copilotCallbacks.onOpenCopilot(script.id, title, code)
-                                    showCopilot = true
-                                    editorValidationErrors = emptyList()
-                                    copilotCallbacks.onRequestAutoFix(script.id, title, code, errs)
-                                },
-                                onOpenAiChat = {
-                                    copilotCallbacks.onOpenCopilot(script.id, title, code)
-                                    showCopilot = true
-                                    editorValidationErrors = emptyList()
-                                },
-                                panelTag = "pine_editor_error_panel",
-                                fixBtnTag = "pine_editor_fix_with_ai_btn",
-                                openChatBtnTag = "pine_editor_open_ai_chat_btn",
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                            )
-                        }
-
-                        if (!script.isBuiltIn) {
-                            PineQuickTokensBar(
-                                onInsertToken = { tok ->
-                                    pushUndo(code)
-                                    val next = insertPineTokenAtSelection(tfv, tok.insertText)
-                                    tfv = next
-                                    lastAppliedCopilotCode = next.text
-                                    validationMessage = null
-                                    validationHasError = false
-                                    editorValidationErrors = emptyList()
-                                    copilotCallbacks.onSyncManualCode(script.id, title, next.text)
-                                },
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 2.dp)
-                            )
-                        }
                     }
                 }
             }
@@ -3241,13 +2912,7 @@ private fun PineInputRow(
 @Composable
 private fun PineValidationBlockedErrorCard(
     errors: List<String>,
-    hasActiveGeminiKey: Boolean,
-    isCopilotLoading: Boolean,
-    onFixWithAi: () -> Unit,
-    onOpenAiChat: () -> Unit,
     panelTag: String,
-    fixBtnTag: String,
-    openChatBtnTag: String,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -3298,65 +2963,6 @@ private fun PineValidationBlockedErrorCard(
                     ),
                     color = palette.textPrimary
                 )
-            }
-        }
-
-        if (hasActiveGeminiKey) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                Button(
-                    onClick = onFixWithAi,
-                    enabled = !isCopilotLoading,
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = palette.warning,
-                        contentColor = palette.onWarning
-                    ),
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .testTag(fixBtnTag)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.AutoFixHigh,
-                        contentDescription = strings.copilotFixWithAiBtn,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = strings.copilotFixWithAiBtn,
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
-
-                OutlinedButton(
-                    onClick = onOpenAiChat,
-                    enabled = !isCopilotLoading,
-                    modifier = Modifier
-                        .weight(1f)
-                        .minimumInteractiveComponentSize()
-                        .testTag(openChatBtnTag)
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.AutoAwesome,
-                        contentDescription = strings.copilotOpenChatBtn,
-                        tint = palette.info,
-                        modifier = Modifier.size(15.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text(
-                        text = strings.copilotOpenChatBtn,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = palette.info,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                }
             }
         }
     }

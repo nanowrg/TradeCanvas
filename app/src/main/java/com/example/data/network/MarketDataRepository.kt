@@ -10,6 +10,7 @@ import com.example.model.Candle
 import com.example.model.ExchangeId
 import com.example.model.StreamHealth
 import com.example.model.Timeframe
+import com.example.model.resolveTimeframeSpec
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
@@ -33,6 +34,57 @@ class MarketDataRepository(
     private val apiConnectionDao: ApiConnectionDao? = null,
     private val customProviderDao: CustomProviderDao? = null
 ) {
+    companion object {
+        private val NATIVE_BASE_DESC = listOf(
+            Timeframe.D1,
+            Timeframe.H4,
+            Timeframe.H1,
+            Timeframe.M15,
+            Timeframe.M5,
+            Timeframe.M1
+        )
+        private val NATIVE_BASE_CODES = setOf("1m", "5m", "15m", "1h", "4h", "1d")
+
+        fun resolveBaseTimeframeFor(targetMinutes: Int): Timeframe {
+            val safeMin = targetMinutes.coerceAtLeast(1)
+            return NATIVE_BASE_DESC.firstOrNull { base ->
+                safeMin >= base.minutes && safeMin % base.minutes == 0
+            } ?: Timeframe.M1
+        }
+
+        fun resampleCandles(
+            baseCandles: List<Candle>,
+            targetMs: Long,
+            baseMs: Long,
+            nowMs: Long = System.currentTimeMillis()
+        ): List<Candle> {
+            if (baseCandles.isEmpty() || targetMs <= baseMs || targetMs <= 0L) return baseCandles
+            val buckets = TreeMap<Long, Candle>()
+            for (c in baseCandles) {
+                val bucketMs = Math.floorDiv(c.openTimeMs, targetMs) * targetMs
+                val endMs = bucketMs + targetMs
+                val closedByClock = endMs <= nowMs
+                val closedByTailBar = c.isConfirmed && (c.openTimeMs + baseMs >= endMs)
+                val prev = buckets[bucketMs]
+                if (prev == null) {
+                    buckets[bucketMs] = c.copy(
+                        openTimeMs = bucketMs,
+                        isConfirmed = closedByClock || closedByTailBar
+                    )
+                } else {
+                    buckets[bucketMs] = prev.copy(
+                        high = maxOf(prev.high, c.high),
+                        low = minOf(prev.low, c.low),
+                        close = c.close,
+                        volume = prev.volume + c.volume,
+                        isConfirmed = closedByClock || closedByTailBar
+                    )
+                }
+            }
+            return buckets.values.toList()
+        }
+    }
+
     private val staticAdapters: Map<String, ExchangeAdapter> = mapOf(
         ExchangeId.BITGET_FUTURES.id to BitgetAdapter(),
         ExchangeId.BITUNIX_FUTURES.id to BitunixAdapter(),
@@ -101,8 +153,14 @@ class MarketDataRepository(
         providerId: String,
         symbol: String,
         timeframe: Timeframe
+    ): List<Candle> = getCachedCandles(providerId, symbol, timeframe.code)
+
+    suspend fun getCachedCandles(
+        providerId: String,
+        symbol: String,
+        timeframeCode: String
     ): List<Candle> = withContext(Dispatchers.IO) {
-        candleDao.getCandles(providerId, symbol, timeframe.code).map {
+        candleDao.getCandles(providerId, symbol, timeframeCode).map {
             Candle(it.openTimeMs, it.open, it.high, it.low, it.close, it.volume, it.isConfirmed)
         }
     }
@@ -122,7 +180,7 @@ class MarketDataRepository(
             if (cached.size >= 400) return@runCatching cached
             val h1Limit = if (providerId == "SIMPLEFX") 500 else 600
             val page = resolveAdapter(providerId).fetchCandlesPage(symbol, Timeframe.H1, limit = h1Limit, endTimeMs = null)
-            if (page.isNotEmpty()) persistCandles(providerId, symbol, Timeframe.H1, page)
+            if (page.isNotEmpty()) persistCandles(providerId, symbol, Timeframe.H1.code, page)
             page.ifEmpty { cached }
         }.getOrElse { getCachedCandles(providerId, symbol, Timeframe.H1) }
     }
@@ -132,20 +190,57 @@ class MarketDataRepository(
         symbol: String,
         timeframe: Timeframe = Timeframe.M5,
         limit: Int = 120
+    ): List<Candle> = fetchLatestCandlesSnapshot(
+        providerId = providerId,
+        symbol = symbol,
+        timeframeCode = timeframe.code,
+        timeframeMs = timeframe.ms,
+        limit = limit
+    )
+
+    suspend fun fetchLatestCandlesSnapshot(
+        providerId: String,
+        symbol: String,
+        timeframeCode: String,
+        timeframeMs: Long,
+        limit: Int = 120
     ): List<Candle> = withContext(Dispatchers.IO) {
-        val cached = getCachedCandles(providerId, symbol, timeframe)
-        runCatching {
-            val page = resolveAdapter(providerId).fetchCandlesPage(symbol, timeframe, limit = limit, endTimeMs = null)
-            if (page.isNotEmpty()) {
-                val merged = TreeMap<Long, Candle>()
-                cached.forEach { merged[it.openTimeMs] = it }
-                page.forEach { merged[it.openTimeMs] = it }
-                persistIncrementalCandles(providerId, symbol, timeframe, page)
-                merged.values.toList()
-            } else {
-                cached
-            }
-        }.getOrElse { cached }
+        val canonicalCode = timeframeCode.lowercase()
+        if (canonicalCode in NATIVE_BASE_CODES) {
+            val tf = Timeframe.fromCode(canonicalCode)
+            val cached = getCachedCandles(providerId, symbol, tf.code)
+            runCatching {
+                val page = resolveAdapter(providerId).fetchCandlesPage(symbol, tf, limit = limit, endTimeMs = null)
+                if (page.isNotEmpty()) {
+                    val merged = TreeMap<Long, Candle>()
+                    cached.forEach { merged[it.openTimeMs] = it }
+                    page.forEach { merged[it.openTimeMs] = it }
+                    persistIncrementalCandles(providerId, symbol, tf.code, page)
+                    merged.values.toList()
+                } else {
+                    cached
+                }
+            }.getOrElse { cached }
+        } else {
+            val targetMinutes = (timeframeMs / 60_000L).toInt().coerceAtLeast(1)
+            val baseTf = resolveBaseTimeframeFor(targetMinutes)
+            val ratio = (timeframeMs / baseTf.ms).coerceAtLeast(1L)
+            val baseLimit = (limit.toLong() * ratio).coerceIn(limit.toLong(), 1500L).toInt()
+            val cached = getCachedCandles(providerId, symbol, timeframeCode)
+            runCatching {
+                val basePage = resolveAdapter(providerId).fetchCandlesPage(symbol, baseTf, limit = baseLimit, endTimeMs = null)
+                if (basePage.isNotEmpty()) {
+                    val resampled = resampleCandles(basePage, timeframeMs, baseTf.ms)
+                    val merged = TreeMap<Long, Candle>()
+                    cached.forEach { merged[it.openTimeMs] = it }
+                    resampled.forEach { merged[it.openTimeMs] = it }
+                    persistIncrementalCandles(providerId, symbol, timeframeCode, resampled)
+                    merged.values.toList()
+                } else {
+                    cached
+                }
+            }.getOrElse { cached }
+        }
     }
 
     fun observeMarketStream(
@@ -155,15 +250,100 @@ class MarketDataRepository(
         timeframe: Timeframe,
         preferRestPolling: Boolean,
         targetCount: Int = 3200
+    ): Flow<MarketStreamUpdate> = observeMarketStream(
+        providerId = providerId,
+        symbol = symbol,
+        assetClass = assetClass,
+        timeframeCode = timeframe.code,
+        timeframeMs = timeframe.ms,
+        preferRestPolling = preferRestPolling,
+        targetCount = targetCount
+    )
+
+    fun observeMarketStream(
+        providerId: String,
+        symbol: String,
+        assetClass: AssetClass,
+        timeframeCode: String,
+        timeframeMs: Long,
+        preferRestPolling: Boolean,
+        targetCount: Int = 3200
+    ): Flow<MarketStreamUpdate> {
+        val canonical = resolveTimeframeSpec(timeframeCode)
+        if (canonical.code.lowercase() in NATIVE_BASE_CODES) {
+            return observeNativeMarketStream(
+                providerId = providerId,
+                symbol = symbol,
+                assetClass = assetClass,
+                timeframe = Timeframe.fromCode(canonical.code),
+                preferRestPolling = preferRestPolling,
+                targetCount = targetCount
+            )
+        }
+        val baseTf = resolveBaseTimeframeFor(canonical.minutes)
+        val ratio = (canonical.ms / baseTf.ms).coerceAtLeast(1L)
+        val baseTargetCount = (targetCount.toLong() * ratio).coerceIn(300L, 18_000L).toInt()
+        return flow {
+            val needsH1 = assetClass == AssetClass.INDEX
+            val cachedDerived = getCachedCandles(providerId, symbol, canonical.code)
+            val cachedH1 = if (needsH1) getCachedCandles(providerId, symbol, Timeframe.H1.code) else emptyList()
+            if (cachedDerived.isNotEmpty()) {
+                emit(MarketStreamUpdate(cachedDerived, cachedH1, StreamHealth.LOADING))
+            }
+            var persistedFullDerived = false
+            var lastPersistMs = 0L
+            observeNativeMarketStream(
+                providerId = providerId,
+                symbol = symbol,
+                assetClass = assetClass,
+                timeframe = baseTf,
+                preferRestPolling = preferRestPolling,
+                targetCount = baseTargetCount
+            ).collect { update ->
+                val resampled = resampleCandles(update.candles, canonical.ms, baseTf.ms)
+                val mergedMap = TreeMap<Long, Candle>()
+                cachedDerived.forEach { mergedMap[it.openTimeMs] = it }
+                resampled.forEach { mergedMap[it.openTimeMs] = it }
+                val finalSeries = mergedMap.values.toList()
+                val nowMs = System.currentTimeMillis()
+                if (resampled.isNotEmpty()) {
+                    if (!persistedFullDerived && update.health != StreamHealth.LOADING) {
+                        persistCandles(providerId, symbol, canonical.code, finalSeries)
+                        persistedFullDerived = true
+                        lastPersistMs = nowMs
+                    } else if (nowMs - lastPersistMs >= 8_000L) {
+                        persistIncrementalCandles(providerId, symbol, canonical.code, resampled.takeLast(4))
+                        lastPersistMs = nowMs
+                    }
+                }
+                emit(
+                    MarketStreamUpdate(
+                        candles = finalSeries,
+                        h1Candles = update.h1Candles,
+                        health = update.health,
+                        errorMessage = update.errorMessage
+                    )
+                )
+            }
+        }.flowOn(Dispatchers.IO)
+    }
+
+    private fun observeNativeMarketStream(
+        providerId: String,
+        symbol: String,
+        assetClass: AssetClass,
+        timeframe: Timeframe,
+        preferRestPolling: Boolean,
+        targetCount: Int = 3200
     ): Flow<MarketStreamUpdate> = flow {
         val adapter = resolveAdapter(providerId)
         val needsH1 = assetClass == AssetClass.INDEX
-        val cached = getCachedCandles(providerId, symbol, timeframe)
+        val cached = getCachedCandles(providerId, symbol, timeframe.code)
         val cachedNewestMs = cached.lastOrNull()?.openTimeMs
         val cachedH1 = when {
             !needsH1 -> emptyList()
             timeframe == Timeframe.H1 -> cached
-            else -> getCachedCandles(providerId, symbol, Timeframe.H1)
+            else -> getCachedCandles(providerId, symbol, Timeframe.H1.code)
         }
         if (cached.isNotEmpty()) {
             emit(MarketStreamUpdate(cached, cachedH1, StreamHealth.LOADING))
@@ -191,7 +371,7 @@ class MarketDataRepository(
                     freshMerged[c.openTimeMs] = c
                     candlesMap[c.openTimeMs] = c
                 }
-                persistCandles(providerId, symbol, timeframe, firstPage)
+                persistCandles(providerId, symbol, timeframe.code, firstPage)
             }
             val snapshot = candlesMap.values.toList()
             if (needsH1 && timeframe == Timeframe.H1) {
@@ -253,7 +433,7 @@ class MarketDataRepository(
                 delay(45L)
             }
             if (freshMerged.isNotEmpty()) {
-                persistCandles(providerId, symbol, timeframe, freshMerged.values.toList())
+                persistCandles(providerId, symbol, timeframe.code, freshMerged.values.toList())
             }
         }
 
@@ -324,7 +504,7 @@ class MarketDataRepository(
                 pages++
 
                 if (added > 0 && (!hadBarsBeforePage || pages % 2 == 0)) {
-                    persistCandles(providerId, symbol, timeframe, page)
+                    persistCandles(providerId, symbol, timeframe.code, page)
                     val snapshot = candlesMap.values.toList()
                     if (needsH1 && timeframe == Timeframe.H1) {
                         h1Bars = snapshot
@@ -337,7 +517,7 @@ class MarketDataRepository(
 
         if (candlesMap.isNotEmpty()) {
             val snapshot = candlesMap.values.toList()
-            persistCandles(providerId, symbol, timeframe, snapshot)
+            persistCandles(providerId, symbol, timeframe.code, snapshot)
             if (needsH1 && timeframe == Timeframe.H1) {
                 h1Bars = snapshot
             }
@@ -391,10 +571,10 @@ class MarketDataRepository(
                             candlesMap[mergedBar.openTimeMs] = mergedBar
                             val nowMs = System.currentTimeMillis()
                             if (confirmedPrev != null) {
-                                persistIncrementalCandles(providerId, symbol, timeframe, listOf(confirmedPrev, mergedBar))
+                                persistIncrementalCandles(providerId, symbol, timeframe.code, listOf(confirmedPrev, mergedBar))
                                 lastWsPersistMs = nowMs
                             } else if (nowMs - lastWsPersistMs >= 12_000L) {
-                                persistIncrementalCandles(providerId, symbol, timeframe, listOf(mergedBar))
+                                persistIncrementalCandles(providerId, symbol, timeframe.code, listOf(mergedBar))
                                 lastWsPersistMs = nowMs
                             }
                             val snapshot = candlesMap.values.toList()
@@ -440,7 +620,7 @@ class MarketDataRepository(
                                 }
                             }
                             if (closedToPersist != null) {
-                                persistIncrementalCandles(providerId, symbol, timeframe, closedToPersist)
+                                persistIncrementalCandles(providerId, symbol, timeframe.code, closedToPersist)
                             }
                             if (changed) {
                                 val snapshot = candlesMap.values.toList()
@@ -475,6 +655,45 @@ class MarketDataRepository(
     }.flowOn(Dispatchers.IO)
 
     suspend fun loadOlderHistoryPage(
+        providerId: String,
+        symbol: String,
+        timeframeCode: String,
+        timeframeMs: Long,
+        oldestLoadedMs: Long
+    ): List<Candle> = withContext(Dispatchers.IO) {
+        val nativeTf = Timeframe.findByCodeOrNull(timeframeCode)
+        if (nativeTf != null && timeframeCode.lowercase() in NATIVE_BASE_CODES) {
+            return@withContext loadNativeOlderHistoryPage(providerId, symbol, nativeTf, oldestLoadedMs)
+        }
+        val baseTf = resolveBaseTimeframeFor((timeframeMs / 60_000L).toInt().coerceAtLeast(1))
+        val ratio = (timeframeMs / baseTf.ms).coerceAtLeast(1L).coerceIn(1L, 6L).toInt()
+        val collectedBase = TreeMap<Long, Candle>()
+        var cursor = oldestLoadedMs
+        for (step in 0 until ratio) {
+            val basePage = loadNativeOlderHistoryPage(providerId, symbol, baseTf, cursor)
+            if (basePage.isEmpty()) break
+            basePage.forEach { collectedBase[it.openTimeMs] = it }
+            val earliest = basePage.first().openTimeMs
+            if (earliest >= cursor) break
+            cursor = earliest
+        }
+        if (collectedBase.isEmpty()) return@withContext emptyList()
+        val resampled = resampleCandles(collectedBase.values.toList(), timeframeMs, baseTf.ms)
+            .filter { it.openTimeMs < oldestLoadedMs }
+        if (resampled.isNotEmpty()) {
+            persistCandles(providerId, symbol, timeframeCode, resampled)
+        }
+        resampled
+    }
+
+    suspend fun loadOlderHistoryPage(
+        providerId: String,
+        symbol: String,
+        timeframe: Timeframe,
+        oldestLoadedMs: Long
+    ): List<Candle> = loadOlderHistoryPage(providerId, symbol, timeframe.code, timeframe.ms, oldestLoadedMs)
+
+    private suspend fun loadNativeOlderHistoryPage(
         providerId: String,
         symbol: String,
         timeframe: Timeframe,
@@ -519,7 +738,7 @@ class MarketDataRepository(
             if (collected.size >= pageSize) break
         }
         if (collected.isNotEmpty()) {
-            persistCandles(providerId, symbol, timeframe, collected.values.toList())
+            persistCandles(providerId, symbol, timeframe.code, collected.values.toList())
         }
         collected.values.toList()
     }
@@ -527,55 +746,61 @@ class MarketDataRepository(
     suspend fun prefetchCompanionTimeframes(
         providerId: String,
         symbol: String,
-        activeTimeframe: Timeframe
+        activeTimeframeCode: String
     ) = withContext(Dispatchers.IO) {
         val adapter = runCatching { resolveAdapter(providerId) }.getOrNull() ?: return@withContext
         val companions = listOf(Timeframe.M15, Timeframe.H1, Timeframe.H4, Timeframe.D1, Timeframe.M5, Timeframe.M1)
-            .filter { it != activeTimeframe }
+            .filter { !it.code.equals(activeTimeframeCode, ignoreCase = true) }
         for (tf in companions) {
             if (!currentCoroutineContext().isActive) break
-            val existing = getCachedCandles(providerId, symbol, tf)
+            val existing = getCachedCandles(providerId, symbol, tf.code)
             if (existing.size >= 250) continue
             runCatching {
                 val page = adapter.fetchCandlesPage(symbol, tf, limit = 500, endTimeMs = null)
                 if (page.isNotEmpty()) {
-                    persistCandles(providerId, symbol, tf, page)
+                    persistCandles(providerId, symbol, tf.code, page)
                 }
             }
             delay(180L)
         }
     }
 
+    suspend fun prefetchCompanionTimeframes(
+        providerId: String,
+        symbol: String,
+        activeTimeframe: Timeframe
+    ) = prefetchCompanionTimeframes(providerId, symbol, activeTimeframe.code)
+
     private suspend fun persistIncrementalCandles(
         providerId: String,
         symbol: String,
-        timeframe: Timeframe,
+        timeframeCode: String,
         candles: List<Candle>
     ) {
         if (candles.isEmpty()) return
-        candleDao.upsertCandles(candles.toEntities(providerId, symbol, timeframe))
+        candleDao.upsertCandles(candles.toEntities(providerId, symbol, timeframeCode))
     }
 
     private suspend fun persistCandles(
         providerId: String,
         symbol: String,
-        timeframe: Timeframe,
+        timeframeCode: String,
         candles: List<Candle>
     ) {
         if (candles.isEmpty()) return
-        candleDao.upsertCandles(candles.toEntities(providerId, symbol, timeframe))
-        candleDao.trimOldCandles(providerId, symbol, timeframe.code, 25000)
+        candleDao.upsertCandles(candles.toEntities(providerId, symbol, timeframeCode))
+        candleDao.trimOldCandles(providerId, symbol, timeframeCode, 25000)
     }
 
     private fun List<Candle>.toEntities(
         providerId: String,
         symbol: String,
-        timeframe: Timeframe
+        timeframeCode: String
     ): List<CandleEntity> = map {
         CandleEntity(
             exchange = providerId,
             symbol = symbol,
-            timeframe = timeframe.code,
+            timeframe = timeframeCode,
             openTimeMs = it.openTimeMs,
             open = it.open,
             high = it.high,
