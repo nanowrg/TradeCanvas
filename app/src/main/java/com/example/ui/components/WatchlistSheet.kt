@@ -25,6 +25,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.pager.HorizontalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -44,13 +46,11 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
-import androidx.compose.material3.SwipeToDismissBox
-import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
-import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -167,41 +167,47 @@ fun WatchlistSheet(
         watchlist.associateBy { "${it.exchange}_${it.symbol.uppercase(Locale.US)}" }
     }
 
-    val activeRows = remember(watchlistGroupItems, resolvedGroupId, metaByKey, customProviders, query) {
-        val raw = watchlistGroupItems
-            .filter { it.groupId == resolvedGroupId }
-            .sortedBy { it.sortOrder }
+    val rowsByGroupId = remember(watchlistGroups, watchlistGroupItems, metaByKey, customProviders, query) {
         val q = query.trim().lowercase(Locale.US)
-        raw.map { gi ->
-            val meta = metaByKey["${gi.exchange}_${gi.symbol.uppercase(Locale.US)}"]
-            val resolvedAsset = runCatching {
-                AssetClass.valueOf(meta?.assetClass ?: AssetClass.CRYPTO.name)
-            }.getOrDefault(AssetClass.CRYPTO)
-            val disp = meta?.displayName ?: when {
-                gi.symbol.endsWith("USDT") -> "${gi.symbol.removeSuffix("USDT")}/USDT"
-                else -> gi.symbol
+        val result = HashMap<String, List<ResolvedWatchlistRow>>(watchlistGroups.size)
+        watchlistGroups.forEach { grp ->
+            val raw = watchlistGroupItems
+                .filter { it.groupId == grp.id }
+                .sortedBy { it.sortOrder }
+            result[grp.id] = raw.map { gi ->
+                val meta = metaByKey["${gi.exchange}_${gi.symbol.uppercase(Locale.US)}"]
+                val resolvedAsset = runCatching {
+                    AssetClass.valueOf(meta?.assetClass ?: AssetClass.CRYPTO.name)
+                }.getOrDefault(AssetClass.CRYPTO)
+                val disp = meta?.displayName ?: when {
+                    gi.symbol.endsWith("USDT") -> "${gi.symbol.removeSuffix("USDT")}/USDT"
+                    else -> gi.symbol
+                }
+                val desc = meta?.description ?: ProviderCatalog.shortNameFor(gi.exchange, customProviders)
+                val short = ProviderCatalog.shortNameFor(gi.exchange, customProviders)
+                val tick = meta?.minTick ?: 0.01
+                ResolvedWatchlistRow(
+                    groupItem = gi,
+                    meta = meta,
+                    displayName = disp,
+                    description = desc,
+                    shortName = short,
+                    assetClass = resolvedAsset,
+                    minTick = tick
+                )
+            }.filter { row ->
+                q.isEmpty() ||
+                    row.groupItem.symbol.lowercase(Locale.US).contains(q) ||
+                    row.displayName.lowercase(Locale.US).contains(q) ||
+                    row.description.lowercase(Locale.US).contains(q) ||
+                    row.shortName.lowercase(Locale.US).contains(q) ||
+                    row.groupItem.sectionName.lowercase(Locale.US).contains(q)
             }
-            val desc = meta?.description ?: ProviderCatalog.shortNameFor(gi.exchange, customProviders)
-            val short = ProviderCatalog.shortNameFor(gi.exchange, customProviders)
-            val tick = meta?.minTick ?: 0.01
-            ResolvedWatchlistRow(
-                groupItem = gi,
-                meta = meta,
-                displayName = disp,
-                description = desc,
-                shortName = short,
-                assetClass = resolvedAsset,
-                minTick = tick
-            )
-        }.filter { row ->
-            q.isEmpty() ||
-                row.groupItem.symbol.lowercase(Locale.US).contains(q) ||
-                row.displayName.lowercase(Locale.US).contains(q) ||
-                row.description.lowercase(Locale.US).contains(q) ||
-                row.shortName.lowercase(Locale.US).contains(q) ||
-                row.groupItem.sectionName.lowercase(Locale.US).contains(q)
         }
+        result
     }
+
+    val activeRows = rowsByGroupId[resolvedGroupId].orEmpty()
 
     val existingSections = remember(watchlistGroupItems, resolvedGroupId) {
         watchlistGroupItems
@@ -211,13 +217,24 @@ fun WatchlistSheet(
             .distinct()
     }
 
-    val groupedSections = remember(activeRows) {
-        val map = LinkedHashMap<String, MutableList<ResolvedWatchlistRow>>()
-        activeRows.forEach { row ->
-            val sec = row.groupItem.sectionName.trim()
-            map.getOrPut(sec) { mutableListOf() }.add(row)
+    val pagerInitialIndex = remember(watchlistGroups, resolvedGroupId) {
+        watchlistGroups.indexOfFirst { it.id == resolvedGroupId }.coerceAtLeast(0)
+    }
+    val pagerState = rememberPagerState(
+        initialPage = pagerInitialIndex,
+        pageCount = { watchlistGroups.size.coerceAtLeast(1) }
+    )
+    LaunchedEffect(resolvedGroupId, watchlistGroups) {
+        val targetIdx = watchlistGroups.indexOfFirst { it.id == resolvedGroupId }
+        if (targetIdx >= 0 && targetIdx != pagerState.currentPage && !pagerState.isScrollInProgress) {
+            pagerState.animateScrollToPage(targetIdx)
         }
-        map.entries.map { it.key to it.value.toList() }
+    }
+    LaunchedEffect(pagerState.settledPage, watchlistGroups) {
+        val grp = watchlistGroups.getOrNull(pagerState.settledPage)
+        if (grp != null && grp.id != resolvedGroupId) {
+            onSelectGroup(grp.id)
+        }
     }
 
     val containerBg = if (embeddedMode) palette.bgVoid else palette.surface
@@ -591,126 +608,116 @@ fun WatchlistSheet(
 
                 HorizontalDivider(color = palette.border.copy(alpha = 0.45f))
 
-                if (activeRows.isEmpty()) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.spacedBy(10.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .weight(1f)
-                            .padding(vertical = 36.dp, horizontal = 24.dp)
-                            .testTag("watchlist_empty_state")
-                    ) {
-                        Text(
-                            text = strings.emptyWatchlistGroupHint,
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = palette.textSecondary
-                        )
-                        Button(
-                            onClick = onOpenSymbolSearch,
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-                            shape = RoundedCornerShape(24.dp)
-                        ) {
-                            Icon(iconPack.add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text(strings.watchlistAddSymbolPill, fontWeight = FontWeight.Bold)
+                HorizontalPager(
+                    state = pagerState,
+                    beyondViewportPageCount = 1,
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth()
+                        .testTag("watchlist_groups_pager")
+                ) { pageIndex ->
+                    val pageGroup = watchlistGroups.getOrNull(pageIndex)
+                    val pageGroupId = pageGroup?.id ?: resolvedGroupId
+                    val pageRows = rowsByGroupId[pageGroupId].orEmpty()
+                    val pageGroupedSections = remember(pageRows) {
+                        val map = LinkedHashMap<String, MutableList<ResolvedWatchlistRow>>()
+                        pageRows.forEach { row ->
+                            val sec = row.groupItem.sectionName.trim()
+                            map.getOrPut(sec) { mutableListOf() }.add(row)
                         }
+                        map.entries.map { it.key to it.value.toList() }
                     }
-                } else {
-                    LazyColumn(
-                        contentPadding = PaddingValues(bottom = 78.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxWidth()
-                            .testTag("watchlist_group_items_list")
-                    ) {
-                        groupedSections.forEach { (sectionName, sectionRows) ->
-                            val collapseKey = "$resolvedGroupId::$sectionName"
-                            val isCollapsed = sectionName.isNotBlank() && collapseKey in collapsedSections
+                    val isCurrentPage = pageGroupId == resolvedGroupId
 
-                            if (sectionName.isNotBlank()) {
-                                item(key = "section_header_$sectionName") {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("watchlist_section_$sectionName")
-                                            .combinedClickable(
-                                                onClick = { onToggleSectionCollapsed(resolvedGroupId, sectionName) },
-                                                onLongClick = { renamingSectionName = sectionName }
-                                            )
-                                            .padding(horizontal = 12.dp, vertical = 9.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = if (isCollapsed) iconPack.nextArrow else iconPack.chevronDown,
-                                            contentDescription = sectionName,
-                                            tint = palette.textSecondary,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                        Spacer(Modifier.width(8.dp))
-                                        Text(
-                                            text = sectionName.uppercase(Locale.US),
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                letterSpacing = 0.7.sp,
-                                                fontWeight = FontWeight.Bold
-                                            ),
-                                            color = palette.textSecondary,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Text(
-                                            text = "${sectionRows.size}",
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.textMuted
-                                        )
-                                    }
-                                    HorizontalDivider(color = palette.border.copy(alpha = 0.25f))
-                                }
+                    if (pageRows.isEmpty()) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .padding(vertical = 36.dp, horizontal = 24.dp)
+                                .then(if (isCurrentPage) Modifier.testTag("watchlist_empty_state") else Modifier)
+                        ) {
+                            Text(
+                                text = strings.emptyWatchlistGroupHint,
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = palette.textSecondary
+                            )
+                            Button(
+                                onClick = onOpenSymbolSearch,
+                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                                shape = RoundedCornerShape(24.dp)
+                            ) {
+                                Icon(iconPack.add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(Modifier.width(6.dp))
+                                Text(strings.watchlistAddSymbolPill, fontWeight = FontWeight.Bold)
                             }
+                        }
+                    } else {
+                        LazyColumn(
+                            contentPadding = PaddingValues(bottom = 78.dp),
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .then(if (isCurrentPage) Modifier.testTag("watchlist_group_items_list") else Modifier)
+                        ) {
+                            pageGroupedSections.forEach { (sectionName, sectionRows) ->
+                                val collapseKey = "$pageGroupId::$sectionName"
+                                val isCollapsed = sectionName.isNotBlank() && collapseKey in collapsedSections
 
-                            if (!isCollapsed) {
-                                itemsIndexed(
-                                    items = sectionRows,
-                                    key = { _, row -> "row_${row.groupItem.groupId}_${row.groupItem.exchange}_${row.groupItem.symbol}" }
-                                ) { indexInSection, row ->
-                                    val item = row.groupItem
-                                    val isSelected = item.exchange == activeProviderId &&
-                                        item.symbol.equals(activeSymbol, ignoreCase = true)
-                                    val quote = tickerQuotes[SymbolCatalogService.tickerKey(item.exchange, item.symbol)]
-                                    val isPos = (quote?.change24hPct ?: 0.0) >= 0.0
-                                    val chgColor = if (isPos) palette.bull else palette.bear
-                                    val chgPillTextColor = if (chgColor.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
-                                    val sign = if (isPos) "+" else ""
-                                    val flagColor = item.flagColorHex.takeIf { it != 0L }?.let { Color(it) }
-
-                                    val dismissState = rememberSwipeToDismissBoxState(
-                                        confirmValueChange = { value ->
-                                            if (value == SwipeToDismissBoxValue.EndToStart || value == SwipeToDismissBoxValue.StartToEnd) {
-                                                onRemoveFromGroup(item.groupId, item.exchange, item.symbol)
-                                                true
-                                            } else {
-                                                false
-                                            }
-                                        }
-                                    )
-
-                                    SwipeToDismissBox(
-                                        state = dismissState,
-                                        backgroundContent = {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxSize()
-                                                    .background(palette.bear.copy(alpha = 0.22f))
-                                                    .padding(horizontal = 16.dp),
-                                                contentAlignment = Alignment.CenterEnd
-                                            ) {
-                                                Icon(
-                                                    imageVector = iconPack.delete,
-                                                    contentDescription = strings.deleteSymbol,
-                                                    tint = palette.bear
+                                if (sectionName.isNotBlank()) {
+                                    item(key = "section_header_${pageGroupId}_$sectionName") {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .testTag("watchlist_section_$sectionName")
+                                                .combinedClickable(
+                                                    onClick = { onToggleSectionCollapsed(pageGroupId, sectionName) },
+                                                    onLongClick = { renamingSectionName = sectionName }
                                                 )
-                                            }
+                                                .padding(horizontal = 12.dp, vertical = 9.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = if (isCollapsed) iconPack.nextArrow else iconPack.chevronDown,
+                                                contentDescription = sectionName,
+                                                tint = palette.textSecondary,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                            Spacer(Modifier.width(8.dp))
+                                            Text(
+                                                text = sectionName.uppercase(Locale.US),
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    letterSpacing = 0.7.sp,
+                                                    fontWeight = FontWeight.Bold
+                                                ),
+                                                color = palette.textSecondary,
+                                                modifier = Modifier.weight(1f)
+                                            )
+                                            Text(
+                                                text = "${sectionRows.size}",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.textMuted
+                                            )
                                         }
-                                    ) {
+                                        HorizontalDivider(color = palette.border.copy(alpha = 0.25f))
+                                    }
+                                }
+
+                                if (!isCollapsed) {
+                                    itemsIndexed(
+                                        items = sectionRows,
+                                        key = { _, row -> "row_${row.groupItem.groupId}_${row.groupItem.exchange}_${row.groupItem.symbol}" }
+                                    ) { indexInSection, row ->
+                                        val item = row.groupItem
+                                        val isSelected = item.exchange == activeProviderId &&
+                                            item.symbol.equals(activeSymbol, ignoreCase = true)
+                                        val quote = tickerQuotes[SymbolCatalogService.tickerKey(item.exchange, item.symbol)]
+                                        val isPos = (quote?.change24hPct ?: 0.0) >= 0.0
+                                        val chgColor = if (isPos) palette.bull else palette.bear
+                                        val chgPillTextColor = if (chgColor.luminance() > 0.45f) Color(0xFF0A0D12) else Color.White
+                                        val sign = if (isPos) "+" else ""
+                                        val flagColor = item.flagColorHex.takeIf { it != 0L }?.let { Color(it) }
+
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier
@@ -925,8 +932,8 @@ fun WatchlistSheet(
                                                 }
                                             }
                                         }
+                                        HorizontalDivider(color = palette.border.copy(alpha = 0.2f))
                                     }
-                                    HorizontalDivider(color = palette.border.copy(alpha = 0.2f))
                                 }
                             }
                         }

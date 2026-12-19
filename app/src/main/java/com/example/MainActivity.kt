@@ -161,6 +161,7 @@ import com.example.ui.components.SettingsSheet
 import com.example.ui.components.EmbeddedChartPricePill
 import com.example.ui.components.TerminalLogDialog
 import com.example.ui.components.TopTerminalBar
+import com.example.ui.components.buildWatchlistCarouselItems
 import com.example.service.AlertBackgroundScheduler
 import com.example.ui.theme.DegenViewTheme
 import com.example.ui.theme.LocalDegenColors
@@ -457,35 +458,16 @@ private fun DegenViewApp(
             }
             val favoriteCarouselItems = remember(
                 watchlist,
+                watchlistGroups,
                 watchlistGroupItems,
                 uiState.prefs.activeWatchlistGroupId
             ) {
-                val favByKey = watchlist
-                    .filter { it.isFavorite }
-                    .associateBy { "${it.exchange}_${it.symbol.uppercase()}" }
-                val activeGid = uiState.prefs.activeWatchlistGroupId
-                val seen = HashSet<String>()
-                val ordered = ArrayList<WatchlistEntity>(favByKey.size)
-                watchlistGroupItems
-                    .filter { it.groupId == activeGid }
-                    .sortedBy { it.sortOrder }
-                    .forEach { gi ->
-                        val key = "${gi.exchange}_${gi.symbol.uppercase()}"
-                        val meta = favByKey[key]
-                        if (meta != null && seen.add(key)) {
-                            ordered.add(meta)
-                        }
-                    }
-                watchlist
-                    .filter { it.isFavorite }
-                    .sortedBy { it.sortOrder }
-                    .forEach { meta ->
-                        val key = "${meta.exchange}_${meta.symbol.uppercase()}"
-                        if (seen.add(key)) {
-                            ordered.add(meta)
-                        }
-                    }
-                ordered
+                buildWatchlistCarouselItems(
+                    watchlist = watchlist,
+                    watchlistGroups = watchlistGroups,
+                    watchlistGroupItems = watchlistGroupItems,
+                    activeWatchlistGroupId = uiState.prefs.activeWatchlistGroupId
+                )
             }
 
             Scaffold(

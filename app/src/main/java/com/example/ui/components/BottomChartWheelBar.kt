@@ -65,6 +65,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import com.example.data.local.WatchlistEntity
+import com.example.data.local.WatchlistGroupEntity
+import com.example.data.local.WatchlistGroupItemEntity
 import com.example.i18n.LocalStrings
 import com.example.model.AssetClass
 import com.example.model.ChartType
@@ -76,11 +78,65 @@ import java.util.Locale
 import kotlin.math.abs
 
 /**
+ * Returns ONLY the pairs belonging to the user's active Markets watchlist group,
+ * grouped strictly by category (`sectionName`) in appearance order and sorted by
+ * `sortOrder` within each category — matching `WatchlistSheet` 1:1.
+ */
+internal fun buildWatchlistCarouselItems(
+    watchlist: List<WatchlistEntity>,
+    watchlistGroups: List<WatchlistGroupEntity>,
+    watchlistGroupItems: List<WatchlistGroupItemEntity>,
+    activeWatchlistGroupId: String
+): List<WatchlistEntity> {
+    val resolvedGroupId = if (watchlistGroups.any { it.id == activeWatchlistGroupId }) {
+        activeWatchlistGroupId
+    } else {
+        watchlistGroups.firstOrNull()?.id.orEmpty()
+    }
+    if (resolvedGroupId.isEmpty()) return emptyList()
+
+    val metaByKey = watchlist.associateBy { "${it.exchange}_${it.symbol.uppercase(Locale.US)}" }
+    val bySection = LinkedHashMap<String, MutableList<WatchlistGroupItemEntity>>()
+    watchlistGroupItems
+        .filter { it.groupId == resolvedGroupId }
+        .sortedBy { it.sortOrder }
+        .forEach { gi ->
+            bySection.getOrPut(gi.sectionName.trim()) { mutableListOf() }.add(gi)
+        }
+
+    val seen = HashSet<String>()
+    val ordered = ArrayList<WatchlistEntity>()
+    bySection.values.forEach { sectionItems ->
+        sectionItems.forEach { gi ->
+            val key = "${gi.exchange}_${gi.symbol.uppercase(Locale.US)}"
+            if (!seen.add(key)) return@forEach
+            val meta = metaByKey[key] ?: WatchlistEntity(
+                exchange = gi.exchange,
+                symbol = gi.symbol,
+                displayName = if (gi.symbol.endsWith("USDT", ignoreCase = true)) {
+                    "${gi.symbol.dropLast(4)}/USDT"
+                } else {
+                    gi.symbol
+                },
+                description = gi.exchange,
+                assetClass = AssetClass.CRYPTO.name,
+                timezone = "UTC",
+                minTick = 0.01,
+                isFavorite = false,
+                sortOrder = gi.sortOrder
+            )
+            ordered.add(meta)
+        }
+    }
+    return ordered
+}
+
+/**
  * Clean TradingView-inspired bottom chart action toolbar:
- *  - Left cluster: [Icon + Pair] pill (tap -> Explorer, hold/slide -> floating horizontal
- *    carousel of favorite pairs in list order), [TF] pill (tap -> all built-in + custom TFs,
- *    hold/slide -> floating horizontal carousel of favorite TFs), Chart Type icon, simple `fx`.
- *  - Right cluster: Draw toggle, Undo only, Fullscreen toggle, conditional Save, and `•••`
+ *  - Left cluster: unified [Icon + Pair | TF] pill (pair tap -> Explorer, pair hold/slide ->
+ *    floating carousel of the active Markets list in category order; TF tap -> all built-in +
+ *    custom TFs, TF hold/slide -> floating carousel of favorite TFs), Chart Type icon, simple `fx`.
+ *  - Right cluster: Draw toggle, Undo only, Fullscreen toggle, and `•••`
  *    secondary tools menu (including Chart AI Analyst when Gemini API key is active).
  */
 @Composable
@@ -178,7 +234,7 @@ fun BottomChartWheelBar(
     var isScrubbingTf by remember { mutableStateOf(false) }
     var scrubTfPreviewIdx by remember { mutableIntStateOf(activeFavTfIdx) }
 
-    // Pair carousel: ONLY favorite pairs in list order.
+    // Pair carousel: ONLY pairs in the active Markets list, ordered by category.
     val carouselPairs = remember(favoriteCarouselItems, activeProviderId, activeSymbol, activeDisplayName, activeAssetClass) {
         if (favoriteCarouselItems.isNotEmpty()) {
             favoriteCarouselItems
@@ -369,7 +425,7 @@ fun BottomChartWheelBar(
                     }
                 }
 
-                val barScrollModifier = if (maxWidth >= 480.dp && !hasUnsavedChanges) {
+                val barScrollModifier = if (maxWidth >= 480.dp) {
                     Modifier.fillMaxWidth()
                 } else {
                     Modifier
@@ -382,193 +438,225 @@ fun BottomChartWheelBar(
                         .height(50.dp)
                         .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (maxWidth >= 480.dp && !hasUnsavedChanges) Arrangement.SpaceBetween else Arrangement.spacedBy(0.dp)
+                    horizontalArrangement = if (maxWidth >= 480.dp) Arrangement.SpaceBetween else Arrangement.spacedBy(0.dp)
                 ) {
-                    // Left cluster: [Icon Pair] + [TF] + [Chart Type] + [fx]
+                    // Left cluster: unified [Icon Pair | TF] pill + [Chart Type] + [fx]
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
-                        // Pair selector pill (tap -> Explorer, slide horizontally -> favorite pairs carousel)
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        // Combined Pair + Timeframe pill sharing one capsule frame while keeping 48.dp touch targets
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .testTag("ticker_selector_button")
-                                .minimumInteractiveComponentSize()
-                                .heightIn(min = 36.dp)
-                                .clip(RoundedCornerShape(18.dp))
-                                .background(if (isScrubbingPair) palette.accentDim else palette.card)
-                                .border(
-                                    1.dp,
-                                    if (isScrubbingPair) palette.accent else palette.border.copy(alpha = 0.85f),
-                                    RoundedCornerShape(18.dp)
-                                )
-                                .pointerInput(carouselPairs.size, pairStepPx) {
-                                    awaitEachGesture {
-                                        val down = awaitFirstDown(requireUnconsumed = false)
-                                        val startIdx = latestPairIdx
-                                        var currentIdx = startIdx
-                                        var totalDx = 0f
-                                        var totalDy = 0f
-                                        var dragging = false
-                                        val slop = viewConfiguration.touchSlop * 0.45f
-                                        while (true) {
-                                            val event = awaitPointerEvent()
-                                            val change = event.changes.firstOrNull { it.id == down.id }
-                                                ?: event.changes.firstOrNull()
-                                                ?: break
-                                            if (!change.pressed) {
-                                                if (dragging) {
-                                                    val items = latestPairs
-                                                    val target = items.getOrNull(currentIdx)
-                                                    if (target != null) {
-                                                        latestOnSelectMarket(target.exchange, target.symbol)
+                                .height(48.dp)
+                                .testTag("pair_tf_combined_pill")
+                        ) {
+                            // Shared visual capsule (36.dp tall) spanning both segments
+                            Box(
+                                modifier = Modifier
+                                    .matchParentSize()
+                                    .padding(vertical = 6.dp)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(palette.card)
+                                    .border(
+                                        width = 1.dp,
+                                        color = if (isScrubbingPair || isScrubbingTf) {
+                                            palette.accent
+                                        } else {
+                                            palette.border.copy(alpha = 0.85f)
+                                        },
+                                        shape = RoundedCornerShape(18.dp)
+                                    )
+                            )
+
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier.height(48.dp)
+                            ) {
+                                // Left segment: Pair selector (tap -> Explorer, slide horizontally -> active Markets list carousel)
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                    modifier = Modifier
+                                        .testTag("ticker_selector_button")
+                                        .minimumInteractiveComponentSize()
+                                        .height(48.dp)
+                                        .pointerInput(carouselPairs.size, pairStepPx) {
+                                            awaitEachGesture {
+                                                val down = awaitFirstDown(requireUnconsumed = false)
+                                                val startIdx = latestPairIdx
+                                                var currentIdx = startIdx
+                                                var totalDx = 0f
+                                                var totalDy = 0f
+                                                var dragging = false
+                                                val slop = viewConfiguration.touchSlop * 0.45f
+                                                while (true) {
+                                                    val event = awaitPointerEvent()
+                                                    val change = event.changes.firstOrNull { it.id == down.id }
+                                                        ?: event.changes.firstOrNull()
+                                                        ?: break
+                                                    if (!change.pressed) {
+                                                        if (dragging) {
+                                                            val items = latestPairs
+                                                            val target = items.getOrNull(currentIdx)
+                                                            if (target != null) {
+                                                                latestOnSelectMarket(target.exchange, target.symbol)
+                                                            }
+                                                            isScrubbingPair = false
+                                                        }
+                                                        break
                                                     }
-                                                    isScrubbingPair = false
-                                                }
-                                                break
-                                            }
-                                            val dx = change.position.x - down.position.x
-                                            val dy = change.position.y - down.position.y
-                                            totalDx = dx
-                                            totalDy = dy
-                                            if (!dragging && abs(totalDx) > slop && abs(totalDx) >= abs(totalDy) * 0.75f) {
-                                                dragging = true
-                                                closeAnyMenu()
-                                                isScrubbingTf = false
-                                                scrubPairPreviewIdx = startIdx
-                                                isScrubbingPair = true
-                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                            }
-                                            if (dragging) {
-                                                change.consume()
-                                                val items = latestPairs
-                                                if (items.isNotEmpty()) {
-                                                    val deltaSteps = (totalDx / pairStepPx).toInt()
-                                                    val nextIdx = (startIdx + deltaSteps).coerceIn(0, items.lastIndex)
-                                                    if (nextIdx != currentIdx) {
-                                                        currentIdx = nextIdx
-                                                        scrubPairPreviewIdx = nextIdx
+                                                    val dx = change.position.x - down.position.x
+                                                    val dy = change.position.y - down.position.y
+                                                    totalDx = dx
+                                                    totalDy = dy
+                                                    if (!dragging && abs(totalDx) > slop && abs(totalDx) >= abs(totalDy) * 0.75f) {
+                                                        dragging = true
+                                                        closeAnyMenu()
+                                                        isScrubbingTf = false
+                                                        scrubPairPreviewIdx = startIdx
+                                                        isScrubbingPair = true
                                                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                     }
+                                                    if (dragging) {
+                                                        change.consume()
+                                                        val items = latestPairs
+                                                        if (items.isNotEmpty()) {
+                                                            val deltaSteps = (totalDx / pairStepPx).toInt()
+                                                            val nextIdx = (startIdx + deltaSteps).coerceIn(0, items.lastIndex)
+                                                            if (nextIdx != currentIdx) {
+                                                                currentIdx = nextIdx
+                                                                scrubPairPreviewIdx = nextIdx
+                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                            }
+                                                        }
+                                                    }
                                                 }
                                             }
                                         }
-                                    }
-                                }
-                                .clickable {
-                                    closeAnyMenu()
-                                    onOpenSymbolExplorer()
-                                }
-                                .padding(start = 5.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
-                        ) {
-                            SymbolIconBadge(
-                                symbol = activeSymbol,
-                                assetClass = activeAssetClass,
-                                size = 20.dp,
-                                accentFallback = palette.accent
-                            )
-                            Text(
-                                text = compactPairLabel,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold
-                                ),
-                                color = if (isScrubbingPair) palette.accent else palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.widthIn(max = maxPairTextWidth)
-                            )
-                        }
-
-                        // Timeframe selector pill (tap -> all TFs menu, slide horizontally -> favorite TFs carousel)
-                        Box(modifier = Modifier.testTag("timeframe_wheel_picker")) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .testTag("timeframe_picker_button")
-                                    .minimumInteractiveComponentSize()
-                                    .heightIn(min = 36.dp)
-                                    .clip(RoundedCornerShape(18.dp))
-                                    .background(if (isScrubbingTf) palette.accentDim else palette.card)
-                                    .border(
-                                        1.dp,
-                                        if (isScrubbingTf) palette.accent else palette.border.copy(alpha = 0.85f),
-                                        RoundedCornerShape(18.dp)
+                                        .clickable {
+                                            closeAnyMenu()
+                                            onOpenSymbolExplorer()
+                                        }
+                                        .padding(vertical = 6.dp)
+                                        .clip(RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
+                                        .background(if (isScrubbingPair) palette.accentDim else Color.Transparent)
+                                        .padding(start = 6.dp, end = 8.dp)
+                                ) {
+                                    SymbolIconBadge(
+                                        symbol = activeSymbol,
+                                        assetClass = activeAssetClass,
+                                        size = 20.dp,
+                                        accentFallback = palette.accent
                                     )
-                                    .pointerInput(favoriteTfSpecs.size, tfStepPx) {
-                                        awaitEachGesture {
-                                            val down = awaitFirstDown(requireUnconsumed = false)
-                                            val startIdx = latestFavTfIdx
-                                            var currentIdx = startIdx
-                                            var totalDx = 0f
-                                            var totalDy = 0f
-                                            var dragging = false
-                                            val slop = viewConfiguration.touchSlop * 0.45f
-                                            while (true) {
-                                                val event = awaitPointerEvent()
-                                                val change = event.changes.firstOrNull { it.id == down.id }
-                                                    ?: event.changes.firstOrNull()
-                                                    ?: break
-                                                if (!change.pressed) {
-                                                    if (dragging) {
-                                                        val specs = latestFavTfSpecs
-                                                        val target = specs.getOrNull(currentIdx)
-                                                        if (target != null) {
-                                                            latestOnSelectTfCode(target.code)
+                                    Text(
+                                        text = compactPairLabel,
+                                        style = MaterialTheme.typography.labelLarge.copy(
+                                            fontSize = 11.5.sp,
+                                            fontWeight = FontWeight.Bold
+                                        ),
+                                        color = if (isScrubbingPair) palette.accent else palette.textPrimary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.widthIn(max = maxPairTextWidth)
+                                    )
+                                }
+
+                                // Subtle vertical divider separating Pair and Timeframe inside the shared pill
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(16.dp)
+                                        .background(palette.border.copy(alpha = 0.7f))
+                                )
+
+                                // Right segment: Timeframe selector (tap -> all TFs menu, slide horizontally -> favorite TFs carousel)
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier.testTag("timeframe_wheel_picker")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .testTag("timeframe_picker_button")
+                                            .minimumInteractiveComponentSize()
+                                            .height(48.dp)
+                                            .pointerInput(favoriteTfSpecs.size, tfStepPx) {
+                                                awaitEachGesture {
+                                                    val down = awaitFirstDown(requireUnconsumed = false)
+                                                    val startIdx = latestFavTfIdx
+                                                    var currentIdx = startIdx
+                                                    var totalDx = 0f
+                                                    var totalDy = 0f
+                                                    var dragging = false
+                                                    val slop = viewConfiguration.touchSlop * 0.45f
+                                                    while (true) {
+                                                        val event = awaitPointerEvent()
+                                                        val change = event.changes.firstOrNull { it.id == down.id }
+                                                            ?: event.changes.firstOrNull()
+                                                            ?: break
+                                                        if (!change.pressed) {
+                                                            if (dragging) {
+                                                                val specs = latestFavTfSpecs
+                                                                val target = specs.getOrNull(currentIdx)
+                                                                if (target != null) {
+                                                                    latestOnSelectTfCode(target.code)
+                                                                }
+                                                                isScrubbingTf = false
+                                                            }
+                                                            break
                                                         }
-                                                        isScrubbingTf = false
-                                                    }
-                                                    break
-                                                }
-                                                totalDx = change.position.x - down.position.x
-                                                totalDy = change.position.y - down.position.y
-                                                if (!dragging && abs(totalDx) > slop && abs(totalDx) >= abs(totalDy) * 0.75f) {
-                                                    dragging = true
-                                                    closeAnyMenu()
-                                                    isScrubbingPair = false
-                                                    scrubTfPreviewIdx = startIdx
-                                                    isScrubbingTf = true
-                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                }
-                                                if (dragging) {
-                                                    change.consume()
-                                                    val specs = latestFavTfSpecs
-                                                    if (specs.isNotEmpty()) {
-                                                        val deltaSteps = (totalDx / tfStepPx).toInt()
-                                                        val nextIdx = (startIdx + deltaSteps).coerceIn(0, specs.lastIndex)
-                                                        if (nextIdx != currentIdx) {
-                                                            currentIdx = nextIdx
-                                                            scrubTfPreviewIdx = nextIdx
+                                                        totalDx = change.position.x - down.position.x
+                                                        totalDy = change.position.y - down.position.y
+                                                        if (!dragging && abs(totalDx) > slop && abs(totalDx) >= abs(totalDy) * 0.75f) {
+                                                            dragging = true
+                                                            closeAnyMenu()
+                                                            isScrubbingPair = false
+                                                            scrubTfPreviewIdx = startIdx
+                                                            isScrubbingTf = true
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         }
+                                                        if (dragging) {
+                                                            change.consume()
+                                                            val specs = latestFavTfSpecs
+                                                            if (specs.isNotEmpty()) {
+                                                                val deltaSteps = (totalDx / tfStepPx).toInt()
+                                                                val nextIdx = (startIdx + deltaSteps).coerceIn(0, specs.lastIndex)
+                                                                if (nextIdx != currentIdx) {
+                                                                    currentIdx = nextIdx
+                                                                    scrubTfPreviewIdx = nextIdx
+                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                }
+                                                            }
+                                                        }
                                                     }
                                                 }
                                             }
-                                        }
+                                            .clickable {
+                                                chartTypeMenuOpen = false
+                                                moreToolsMenuOpen = false
+                                                tfMenuOpen = true
+                                            }
+                                            .padding(vertical = 6.dp)
+                                            .clip(RoundedCornerShape(topEnd = 18.dp, bottomEnd = 18.dp))
+                                            .background(if (isScrubbingTf) palette.accentDim else Color.Transparent)
+                                            .padding(start = 8.dp, end = 10.dp)
+                                    ) {
+                                        Text(
+                                            text = activeTimeframeLabel,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontSize = 12.sp,
+                                                fontWeight = FontWeight.Bold
+                                            ),
+                                            color = if (isScrubbingTf) palette.accent else palette.textPrimary,
+                                            maxLines = 1
+                                        )
                                     }
-                                    .clickable {
-                                        chartTypeMenuOpen = false
-                                        moreToolsMenuOpen = false
-                                        tfMenuOpen = true
-                                    }
-                                    .padding(horizontal = 9.dp, vertical = 5.dp)
-                            ) {
-                                Text(
-                                    text = activeTimeframeLabel,
-                                    style = MaterialTheme.typography.labelLarge.copy(
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold
-                                    ),
-                                    color = if (isScrubbingTf) palette.accent else palette.textPrimary,
-                                    maxLines = 1
-                                )
-                            }
 
-                            DropdownMenu(
-                                expanded = tfMenuOpen,
-                                onDismissRequest = { tfMenuOpen = false },
+                                    DropdownMenu(
+                                        expanded = tfMenuOpen,
+                                        onDismissRequest = { tfMenuOpen = false },
                                 modifier = Modifier
                                     .background(palette.surface)
                                     .heightIn(max = 380.dp)
@@ -676,6 +764,8 @@ fun BottomChartWheelBar(
                                 }
                             }
                         }
+                    }
+                        }
 
                         // Chart Type picker icon
                         Box {
@@ -776,18 +866,6 @@ fun BottomChartWheelBar(
                             },
                             testTag = "zen_mode_button"
                         )
-
-                        if (hasUnsavedChanges) {
-                            ExpressiveChartBarIcon(
-                                icon = iconPack.save,
-                                contentDescription = strings.saveSessionBtnDesc,
-                                active = true,
-                                cornerRadius = iconCorner,
-                                activeBgColor = activeChipBg,
-                                onClick = onSaveSession,
-                                testTag = "save_session_button"
-                            )
-                        }
 
                         Box {
                             ExpressiveChartBarIcon(

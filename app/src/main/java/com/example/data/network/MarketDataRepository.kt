@@ -20,6 +20,8 @@ import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.withContext
+import java.util.Collections
+import java.util.LinkedHashMap
 import java.util.TreeMap
 
 data class MarketStreamUpdate(
@@ -82,6 +84,26 @@ class MarketDataRepository(
                 }
             }
             return buckets.values.toList()
+        }
+    }
+
+    private val memoryCandleCache: MutableMap<String, List<Candle>> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, List<Candle>>(32, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<Candle>>?): Boolean {
+                return size > 28
+            }
+        }
+    )
+
+    private fun cacheKey(providerId: String, symbol: String, timeframeCode: String): String =
+        "${providerId}_${symbol.uppercase()}_${timeframeCode.lowercase()}"
+
+    fun peekCachedCandles(providerId: String, symbol: String, timeframeCode: String): List<Candle>? =
+        memoryCandleCache[cacheKey(providerId, symbol, timeframeCode)]?.takeIf { it.isNotEmpty() }
+
+    private fun putMemoryCache(providerId: String, symbol: String, timeframeCode: String, candles: List<Candle>) {
+        if (candles.isNotEmpty()) {
+            memoryCandleCache[cacheKey(providerId, symbol, timeframeCode)] = candles
         }
     }
 
@@ -160,9 +182,15 @@ class MarketDataRepository(
         symbol: String,
         timeframeCode: String
     ): List<Candle> = withContext(Dispatchers.IO) {
-        candleDao.getCandles(providerId, symbol, timeframeCode).map {
+        val mem = memoryCandleCache[cacheKey(providerId, symbol, timeframeCode)]
+        if (!mem.isNullOrEmpty()) return@withContext mem
+        val loaded = candleDao.getCandles(providerId, symbol, timeframeCode).map {
             Candle(it.openTimeMs, it.open, it.high, it.low, it.close, it.volume, it.isConfirmed)
         }
+        if (loaded.isNotEmpty()) {
+            putMemoryCache(providerId, symbol, timeframeCode, loaded)
+        }
+        loaded
     }
 
     suspend fun getCachedCandleCount(): Int = withContext(Dispatchers.IO) {
@@ -282,7 +310,8 @@ class MarketDataRepository(
         }
         val baseTf = resolveBaseTimeframeFor(canonical.minutes)
         val ratio = (canonical.ms / baseTf.ms).coerceAtLeast(1L)
-        val baseTargetCount = (targetCount.toLong() * ratio).coerceIn(300L, 18_000L).toInt()
+        // Cap initial custom-TF base fetch to keep uncached switches fast; users can scroll left for older history.
+        val baseTargetCount = (targetCount.toLong() * ratio).coerceIn(300L, 4_500L).toInt()
         return flow {
             val needsH1 = assetClass == AssetClass.INDEX
             val cachedDerived = getCachedCandles(providerId, symbol, canonical.code)
@@ -305,6 +334,15 @@ class MarketDataRepository(
                 cachedDerived.forEach { mergedMap[it.openTimeMs] = it }
                 resampled.forEach { mergedMap[it.openTimeMs] = it }
                 val finalSeries = mergedMap.values.toList()
+                putMemoryCache(providerId, symbol, canonical.code, finalSeries)
+                emit(
+                    MarketStreamUpdate(
+                        candles = finalSeries,
+                        h1Candles = update.h1Candles,
+                        health = update.health,
+                        errorMessage = update.errorMessage
+                    )
+                )
                 val nowMs = System.currentTimeMillis()
                 if (resampled.isNotEmpty()) {
                     if (!persistedFullDerived && update.health != StreamHealth.LOADING) {
@@ -316,14 +354,6 @@ class MarketDataRepository(
                         lastPersistMs = nowMs
                     }
                 }
-                emit(
-                    MarketStreamUpdate(
-                        candles = finalSeries,
-                        h1Candles = update.h1Candles,
-                        health = update.health,
-                        errorMessage = update.errorMessage
-                    )
-                )
             }
         }.flowOn(Dispatchers.IO)
     }
@@ -371,15 +401,21 @@ class MarketDataRepository(
                     freshMerged[c.openTimeMs] = c
                     candlesMap[c.openTimeMs] = c
                 }
-                persistCandles(providerId, symbol, timeframe.code, firstPage)
             }
             val snapshot = candlesMap.values.toList()
+            if (snapshot.isNotEmpty()) {
+                putMemoryCache(providerId, symbol, timeframe.code, snapshot)
+            }
             if (needsH1 && timeframe == Timeframe.H1) {
                 h1Bars = snapshot
             } else if (needsH1 && h1Bars.isEmpty()) {
                 h1Bars = loadH1Companion(providerId, symbol, needsH1 = true)
             }
+            // Emit immediately so chart + indicators appear before SQLite upsert/trim completes
             emit(MarketStreamUpdate(snapshot, h1Bars, StreamHealth.LOADING))
+            if (firstPage.isNotEmpty()) {
+                persistIncrementalCandles(providerId, symbol, timeframe.code, firstPage)
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {
@@ -503,25 +539,27 @@ class MarketDataRepository(
                 }
                 pages++
 
-                if (added > 0 && (!hadBarsBeforePage || pages % 2 == 0)) {
-                    persistCandles(providerId, symbol, timeframe.code, page)
+                if (added > 0 && (!hadBarsBeforePage || pages % 3 == 0)) {
                     val snapshot = candlesMap.values.toList()
+                    putMemoryCache(providerId, symbol, timeframe.code, snapshot)
                     if (needsH1 && timeframe == Timeframe.H1) {
                         h1Bars = snapshot
                     }
                     emit(MarketStreamUpdate(snapshot, h1Bars, StreamHealth.LOADING))
+                    persistIncrementalCandles(providerId, symbol, timeframe.code, page)
                 }
-                delay(45L)
+                delay(30L)
             }
         }
 
         if (candlesMap.isNotEmpty()) {
             val snapshot = candlesMap.values.toList()
-            persistCandles(providerId, symbol, timeframe.code, snapshot)
+            putMemoryCache(providerId, symbol, timeframe.code, snapshot)
             if (needsH1 && timeframe == Timeframe.H1) {
                 h1Bars = snapshot
             }
             emit(MarketStreamUpdate(snapshot, h1Bars, StreamHealth.POLLING_FALLBACK))
+            persistCandles(providerId, symbol, timeframe.code, snapshot)
         } else {
             emit(MarketStreamUpdate(emptyList(), h1Bars, StreamHealth.POLLING_FALLBACK))
         }
@@ -746,22 +784,31 @@ class MarketDataRepository(
     suspend fun prefetchCompanionTimeframes(
         providerId: String,
         symbol: String,
-        activeTimeframeCode: String
+        activeTimeframeCode: String,
+        preferredCodes: Collection<String> = emptyList()
     ) = withContext(Dispatchers.IO) {
         val adapter = runCatching { resolveAdapter(providerId) }.getOrNull() ?: return@withContext
-        val companions = listOf(Timeframe.M15, Timeframe.H1, Timeframe.H4, Timeframe.D1, Timeframe.M5, Timeframe.M1)
+        val preferredNative = preferredCodes
+            .mapNotNull { Timeframe.findByCodeOrNull(it) }
+        val defaults = listOf(Timeframe.M15, Timeframe.H1, Timeframe.H4, Timeframe.D1, Timeframe.M5, Timeframe.M1)
+        val companions = (preferredNative + defaults)
+            .distinctBy { it.code.lowercase() }
             .filter { !it.code.equals(activeTimeframeCode, ignoreCase = true) }
         for (tf in companions) {
             if (!currentCoroutineContext().isActive) break
             val existing = getCachedCandles(providerId, symbol, tf.code)
-            if (existing.size >= 250) continue
+            if (existing.size >= 200) {
+                putMemoryCache(providerId, symbol, tf.code, existing)
+                continue
+            }
             runCatching {
                 val page = adapter.fetchCandlesPage(symbol, tf, limit = 500, endTimeMs = null)
                 if (page.isNotEmpty()) {
+                    putMemoryCache(providerId, symbol, tf.code, page)
                     persistCandles(providerId, symbol, tf.code, page)
                 }
             }
-            delay(180L)
+            delay(120L)
         }
     }
 
@@ -812,6 +859,7 @@ class MarketDataRepository(
     }
 
     suspend fun clearCache() = withContext(Dispatchers.IO) {
+        memoryCandleCache.clear()
         candleDao.clearAllCandles()
     }
 

@@ -395,19 +395,15 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("close_settings_button").performClick()
         composeRule.waitForIdle()
 
-        // 4. Unsaved changes show save_session_button next to Snapshot; clicking saves local session file
-        composeRule.waitUntil(timeoutMillis = 3_000L) {
-            composeRule.onNodeWithTag("save_session_button").fetchSemanticsNode().let {
-                it.layoutInfo.isPlaced && it.boundsInRoot.width > 0f
-            }
-        }
+        // 4. Manual save_session_button is removed from the bottom bar (auto-save enabled)
+        composeRule.onNodeWithTag("save_session_button").assertDoesNotExist()
         val vm = androidx.lifecycle.ViewModelProvider(composeRule.activity)[com.example.viewmodel.TerminalViewModel::class.java]
         val sessionFile = java.io.File(
             vm.getApplication<android.app.Application>().filesDir,
             "degenview_local_session.json"
         )
         sessionFile.delete()
-        composeRule.onNodeWithTag("save_session_button").assertIsDisplayed().performClick()
+        vm.saveLocalSession()
         val deadline = System.currentTimeMillis() + 5_000L
         while (!sessionFile.exists() && System.currentTimeMillis() < deadline) {
             Thread.sleep(25L)
@@ -425,9 +421,7 @@ class MainActivityAuditTest {
         assertEquals(com.example.ui.theme.DegenThemePresets.bullCandleSwatches[2], savedSession.prefs.bullCandleColorHex)
         assertEquals(com.example.ui.theme.DegenThemePresets.bearCandleSwatches[3], savedSession.prefs.bearCandleColorHex)
         assertEquals(bgSwatches[1], savedSession.prefs.chartBgColorHex)
-        composeRule.waitUntil(timeoutMillis = 3_000L) {
-            runCatching { composeRule.onNodeWithTag("save_session_button").assertDoesNotExist(); true }.getOrDefault(false)
-        }
+        composeRule.onNodeWithTag("save_session_button").assertDoesNotExist()
     }
 
     @Test

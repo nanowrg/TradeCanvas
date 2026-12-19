@@ -88,7 +88,10 @@ import androidx.compose.ui.graphics.luminance
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -103,6 +106,8 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
+import java.util.Collections
+import java.util.LinkedHashMap
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import java.util.concurrent.atomic.AtomicInteger
@@ -335,8 +340,17 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private var lastTickPrice: Double? = null
     private var currentStreamMarketKey: Pair<String, String>? = null
     private var currentSecondaryMarketKey: Pair<String, String>? = null
+    private var activeStreamKey: StreamKey? = null
+    private var activeEvalJob: Job? = null
     private val exhaustedHistoryKeys = mutableSetOf<String>()
     private val evalRequests = Channel<Unit>(Channel.CONFLATED)
+    private val indicatorModelCache: MutableMap<String, List<IndicatorRenderModel>> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, List<IndicatorRenderModel>>(28, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<IndicatorRenderModel>>?): Boolean {
+                return size > 24
+            }
+        }
+    )
     private val undoStack = ArrayDeque<DrawingUndoAction>()
     private val redoStack = ArrayDeque<DrawingUndoAction>()
 
@@ -455,7 +469,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             for (trigger in evalRequests) {
                 val barCount = _uiState.value.visibleCandles.size
                 runIndicatorEvaluation(pineScripts.value)
-                delay(if (barCount > 2500) 95L else 28L)
+                delay(if (barCount > 2500) 60L else 18L)
             }
         }
 
@@ -482,6 +496,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     ) {
                         return@collectLatest
                     }
+                    if (activeStreamKey == key && currentStreamMarketKey == (key.providerId to key.symbol.uppercase())) {
+                        return@collectLatest
+                    }
                     val meta = resolveSymbolMeta(key.providerId, key.symbol)
                     val latestPrefs = _uiState.value.prefs
                     if (pendingPrefsWrites.get() > 0 &&
@@ -491,66 +508,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     ) {
                         return@collectLatest
                     }
-                    val approxTf = Timeframe.findByCodeOrNull(key.timeframeCode)
-                        ?: MarketDataRepository.resolveBaseTimeframeFor((key.timeframeMs / 60_000L).toInt().coerceAtLeast(1))
-                    replayPlayJob?.cancel()
-                    val nextMarketKey = key.providerId to key.symbol.uppercase()
-                    val curStateSnapshot = _uiState.value
-                    val isTimeframeOnlySwitch = currentStreamMarketKey == nextMarketKey &&
-                        curStateSnapshot.fullCandles.isNotEmpty()
-                    currentStreamMarketKey = nextMarketKey
-                    if (isTimeframeOnlySwitch) {
-                        _uiState.update {
-                            it.copy(
-                                activeSymbolMeta = meta,
-                                streamHealth = StreamHealth.LOADING,
-                                streamError = null,
-                                isSwitchingTimeframe = true,
-                                isLoadingOlderHistory = false,
-                                replay = ReplayState(),
-                                selectedDrawingId = null
-                            )
-                        }
-                    } else {
-                        val curShowSubpane = _viewportState.value.showSubpane
-                        val curSubFrac = latestPrefs.subpaneHeightFraction
-                        val curScaleMode = _viewportState.value.scaleMode
-                        val curInverted = _viewportState.value.invertPriceAxis
-                        _viewportState.value = ChartViewportState(
-                            showSubpane = curShowSubpane,
-                            subpaneHeightFraction = curSubFrac,
-                            scaleMode = curScaleMode,
-                            invertPriceAxis = curInverted
-                        )
-                        _uiState.update {
-                            it.copy(
-                                activeSymbolMeta = meta,
-                                fullCandles = emptyList(),
-                                visibleCandles = emptyList(),
-                                h1Candles = emptyList(),
-                                indicatorModels = emptyList(),
-                                streamHealth = StreamHealth.LOADING,
-                                streamError = null,
-                                isSwitchingTimeframe = false,
-                                renderedTimeframe = approxTf,
-                                renderedTimeframeCode = key.timeframeCode,
-                                renderedTimeframeMs = key.timeframeMs,
-                                isLoadingOlderHistory = false,
-                                replay = ReplayState(),
-                                selectedDrawingId = null
-                            )
-                        }
-                    }
-                    lastTickPrice = null
-                    startMarketStream(
-                        providerId = key.providerId,
-                        meta = meta,
-                        timeframeCode = key.timeframeCode,
-                        timeframeMs = key.timeframeMs,
-                        preferPolling = key.preferPolling,
-                        targetCount = key.historyTargetBars,
-                        isTimeframeTransition = isTimeframeOnlySwitch
-                    )
+                    applyStreamSwitch(key, meta)
                     refreshCachedCandleCount()
                 }
         }
@@ -703,7 +661,25 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     }
 
     private suspend fun resolveSymbolMeta(providerId: String, symbol: String): SymbolMeta {
-        val customList = db.customProviderDao().getAll()
+        val memWatch = watchlist.value.firstOrNull {
+            it.exchange == providerId && it.symbol.equals(symbol, ignoreCase = true)
+        }
+        val memCustom = customProviders.value
+        if (memWatch != null) {
+            return SymbolMeta(
+                exchange = ExchangeId.fromId(providerId),
+                symbol = memWatch.symbol,
+                displayName = memWatch.displayName,
+                description = memWatch.description,
+                assetClass = runCatching { AssetClass.valueOf(memWatch.assetClass) }.getOrDefault(AssetClass.CRYPTO),
+                timezone = memWatch.timezone,
+                minTick = memWatch.minTick,
+                isFavorite = memWatch.isFavorite,
+                providerId = providerId,
+                providerShortName = ProviderCatalog.shortNameFor(providerId, memCustom)
+            )
+        }
+        val customList = if (memCustom.isNotEmpty()) memCustom else db.customProviderDao().getAll()
         val shortName = ProviderCatalog.shortNameFor(providerId, customList)
         val found = db.watchlistDao().getAll()
             .firstOrNull { it.exchange == providerId && it.symbol.equals(symbol, ignoreCase = true) }
@@ -810,12 +786,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         return@collectLatest
                     }
                     val freshCandles = update.candles
-                    val preEvaluatedModels = evaluateIndicatorsFor(
+                    val cachedModels = peekIndicatorCache(
                         scripts = pineScripts.value,
                         candles = freshCandles,
                         h1 = update.h1Candles,
                         meta = meta,
-                        tf = approxTf
+                        tfCode = timeframeCode
                     )
                     val curVpSnap = _viewportState.value
                     _viewportState.value = ChartViewportState(
@@ -842,7 +818,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                             fullCandles = freshCandles,
                             visibleCandles = freshCandles,
                             h1Candles = update.h1Candles,
-                            indicatorModels = preEvaluatedModels,
+                            indicatorModels = cachedModels ?: state.indicatorModels,
                             streamHealth = update.health,
                             streamError = update.errorMessage,
                             isSwitchingTimeframe = false,
@@ -855,6 +831,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     pendingAtomicTransition = false
                     prevLastBarOpenMs = freshCandles.lastOrNull()?.openTimeMs
                     lastTickPrice = freshCandles.lastOrNull()?.close
+                    if (cachedModels == null) {
+                        evalRequests.trySend(Unit)
+                    }
                     return@collectLatest
                 }
 
@@ -987,9 +966,137 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             }
         }
         prefetchJob = viewModelScope.launch {
-            delay(1800L)
-            marketRepo.prefetchCompanionTimeframes(providerId, meta.symbol, timeframeCode)
+            delay(700L)
+            marketRepo.prefetchCompanionTimeframes(
+                providerId = providerId,
+                symbol = meta.symbol,
+                activeTimeframeCode = timeframeCode,
+                preferredCodes = _uiState.value.prefs.favoriteTimeframes
+            )
         }
+    }
+
+    private fun applyStreamSwitch(key: StreamKey, meta: SymbolMeta) {
+        val approxTf = Timeframe.findByCodeOrNull(key.timeframeCode)
+            ?: MarketDataRepository.resolveBaseTimeframeFor((key.timeframeMs / 60_000L).toInt().coerceAtLeast(1))
+        replayPlayJob?.cancel()
+        activeEvalJob?.cancel()
+        val nextMarketKey = key.providerId to key.symbol.uppercase()
+        val curStateSnapshot = _uiState.value
+        val isTimeframeOnlySwitch = currentStreamMarketKey == nextMarketKey &&
+            curStateSnapshot.fullCandles.isNotEmpty()
+        currentStreamMarketKey = nextMarketKey
+        activeStreamKey = key
+
+        val ramCandles = marketRepo.peekCachedCandles(key.providerId, meta.symbol, key.timeframeCode)
+        val ramH1 = if (meta.assetClass == AssetClass.INDEX) {
+            if (key.timeframeCode.equals(Timeframe.H1.code, ignoreCase = true)) ramCandles.orEmpty()
+            else marketRepo.peekCachedCandles(key.providerId, meta.symbol, Timeframe.H1.code).orEmpty()
+        } else {
+            emptyList()
+        }
+        val ramModels = if (!ramCandles.isNullOrEmpty()) {
+            peekIndicatorCache(
+                scripts = pineScripts.value,
+                candles = ramCandles,
+                h1 = ramH1,
+                meta = meta,
+                tfCode = key.timeframeCode
+            )
+        } else {
+            null
+        }
+
+        if (!ramCandles.isNullOrEmpty()) {
+            val curVpSnap = _viewportState.value
+            _viewportState.value = ChartViewportState(
+                showSubpane = curVpSnap.showSubpane,
+                subpaneHeightFraction = curStateSnapshot.prefs.subpaneHeightFraction,
+                scaleMode = curVpSnap.scaleMode,
+                invertPriceAxis = curVpSnap.invertPriceAxis
+            )
+            _uiState.update { state ->
+                val activeKey = SymbolCatalogService.tickerKey(key.providerId, meta.symbol)
+                val derivedQuote = buildCandleFallbackQuote(
+                    key.providerId,
+                    meta.symbol,
+                    ramCandles,
+                    key.timeframeMs,
+                    state.watchlistTickers[activeKey]
+                )
+                state.copy(
+                    activeSymbolMeta = meta,
+                    fullCandles = ramCandles,
+                    visibleCandles = ramCandles,
+                    h1Candles = ramH1,
+                    indicatorModels = ramModels ?: if (isTimeframeOnlySwitch) state.indicatorModels else emptyList(),
+                    streamHealth = StreamHealth.LOADING,
+                    streamError = null,
+                    isSwitchingTimeframe = false,
+                    renderedTimeframe = approxTf,
+                    renderedTimeframeCode = key.timeframeCode,
+                    renderedTimeframeMs = key.timeframeMs,
+                    isLoadingOlderHistory = false,
+                    replay = ReplayState(),
+                    selectedDrawingId = null,
+                    watchlistTickers = if (derivedQuote != null) state.watchlistTickers + (activeKey to derivedQuote) else state.watchlistTickers
+                )
+            }
+            if (ramModels == null) {
+                evalRequests.trySend(Unit)
+            }
+        } else if (isTimeframeOnlySwitch) {
+            _uiState.update {
+                it.copy(
+                    activeSymbolMeta = meta,
+                    streamHealth = StreamHealth.LOADING,
+                    streamError = null,
+                    isSwitchingTimeframe = true,
+                    isLoadingOlderHistory = false,
+                    replay = ReplayState(),
+                    selectedDrawingId = null
+                )
+            }
+        } else {
+            val curShowSubpane = _viewportState.value.showSubpane
+            val curSubFrac = curStateSnapshot.prefs.subpaneHeightFraction
+            val curScaleMode = _viewportState.value.scaleMode
+            val curInverted = _viewportState.value.invertPriceAxis
+            _viewportState.value = ChartViewportState(
+                showSubpane = curShowSubpane,
+                subpaneHeightFraction = curSubFrac,
+                scaleMode = curScaleMode,
+                invertPriceAxis = curInverted
+            )
+            _uiState.update {
+                it.copy(
+                    activeSymbolMeta = meta,
+                    fullCandles = emptyList(),
+                    visibleCandles = emptyList(),
+                    h1Candles = emptyList(),
+                    indicatorModels = emptyList(),
+                    streamHealth = StreamHealth.LOADING,
+                    streamError = null,
+                    isSwitchingTimeframe = false,
+                    renderedTimeframe = approxTf,
+                    renderedTimeframeCode = key.timeframeCode,
+                    renderedTimeframeMs = key.timeframeMs,
+                    isLoadingOlderHistory = false,
+                    replay = ReplayState(),
+                    selectedDrawingId = null
+                )
+            }
+        }
+        lastTickPrice = ramCandles?.lastOrNull()?.close
+        startMarketStream(
+            providerId = key.providerId,
+            meta = meta,
+            timeframeCode = key.timeframeCode,
+            timeframeMs = key.timeframeMs,
+            preferPolling = key.preferPolling,
+            targetCount = key.historyTargetBars,
+            isTimeframeTransition = isTimeframeOnlySwitch && ramCandles.isNullOrEmpty()
+        )
     }
 
     private fun startSecondaryMarketStream(
@@ -1099,52 +1206,96 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    private fun indicatorCacheKey(
+        scripts: List<PineScriptEntity>,
+        candles: List<Candle>,
+        h1: List<Candle>,
+        meta: SymbolMeta,
+        tfCode: String
+    ): String {
+        val scriptsSig = buildString {
+            for (s in scripts) {
+                if (s.isActive) {
+                    append(s.id).append(':').append(s.updatedAtMs).append(':')
+                        .append(s.inputOverridesJson.hashCode()).append(':')
+                        .append(s.sourceCode.hashCode()).append('|')
+                }
+            }
+        }
+        val first = candles.firstOrNull()
+        val last = candles.lastOrNull()
+        return "${meta.providerId}_${meta.symbol.uppercase()}_${tfCode.lowercase()}_${scriptsSig.hashCode()}_${candles.size}_${first?.openTimeMs}_${last?.openTimeMs}_${last?.close}_${h1.size}"
+    }
+
+    private fun peekIndicatorCache(
+        scripts: List<PineScriptEntity>,
+        candles: List<Candle>,
+        h1: List<Candle>,
+        meta: SymbolMeta,
+        tfCode: String
+    ): List<IndicatorRenderModel>? {
+        if (candles.isEmpty()) return emptyList()
+        return indicatorModelCache[indicatorCacheKey(scripts, candles, h1, meta, tfCode)]
+    }
+
     private suspend fun evaluateIndicatorsFor(
         scripts: List<PineScriptEntity>,
         candles: List<Candle>,
         h1: List<Candle>,
         meta: SymbolMeta,
-        tf: Timeframe
+        tf: Timeframe,
+        tfCode: String = tf.code
     ): List<IndicatorRenderModel> = withContext(Dispatchers.Default) {
-        scripts.filter { it.isActive }.map { script ->
-            val rawModel = if (script.id == MewEvoSource.MEW_EVO_ID) {
-                mewEvaluator.evaluate(
-                    scriptId = script.id,
-                    scriptTitle = script.title,
-                    candles = candles,
-                    h1Candles = h1,
-                    symbolMeta = meta,
-                    timeframe = tf,
-                    overridesJson = script.inputOverridesJson
-                )
-            } else {
-                val nativeModel = NativeIndicatorEvaluator.evaluate(
-                    scriptId = script.id,
-                    scriptTitle = script.title,
-                    candles = candles,
-                    timeframe = tf,
-                    overridesJson = script.inputOverridesJson
-                )
-                nativeModel ?: run {
-                    val evaluated = pineInterpreter.evaluate(
-                        scriptId = script.id,
-                        source = script.sourceCode,
-                        candles = candles,
-                        symbolMeta = meta,
-                        timeframe = tf,
-                        overridesJson = script.inputOverridesJson,
-                        h1Candles = h1,
-                        fallbackTitle = script.title
-                    )
-                    if (!script.isBuiltIn && script.title.isNotBlank()) {
-                        evaluated.copy(scriptTitle = script.title)
+        val activeScripts = scripts.filter { it.isActive }
+        if (activeScripts.isEmpty() || candles.isEmpty()) return@withContext emptyList()
+        val cacheKey = indicatorCacheKey(activeScripts, candles, h1, meta, tfCode)
+        indicatorModelCache[cacheKey]?.let { return@withContext it }
+
+        val evaluated = coroutineScope {
+            activeScripts.map { script ->
+                async(Dispatchers.Default) {
+                    val rawModel = if (script.id == MewEvoSource.MEW_EVO_ID) {
+                        mewEvaluator.evaluate(
+                            scriptId = script.id,
+                            scriptTitle = script.title,
+                            candles = candles,
+                            h1Candles = h1,
+                            symbolMeta = meta,
+                            timeframe = tf,
+                            overridesJson = script.inputOverridesJson
+                        )
                     } else {
-                        evaluated
+                        val nativeModel = NativeIndicatorEvaluator.evaluate(
+                            scriptId = script.id,
+                            scriptTitle = script.title,
+                            candles = candles,
+                            timeframe = tf,
+                            overridesJson = script.inputOverridesJson
+                        )
+                        nativeModel ?: run {
+                            val result = pineInterpreter.evaluate(
+                                scriptId = script.id,
+                                source = script.sourceCode,
+                                candles = candles,
+                                symbolMeta = meta,
+                                timeframe = tf,
+                                overridesJson = script.inputOverridesJson,
+                                h1Candles = h1,
+                                fallbackTitle = script.title
+                            )
+                            if (!script.isBuiltIn && script.title.isNotBlank()) {
+                                result.copy(scriptTitle = script.title)
+                            } else {
+                                result
+                            }
+                        }
                     }
+                    PlotStyleOverrides.applyToModel(rawModel, script.inputOverridesJson)
                 }
-            }
-            PlotStyleOverrides.applyToModel(rawModel, script.inputOverridesJson)
+            }.awaitAll()
         }
+        indicatorModelCache[cacheKey] = evaluated
+        evaluated
     }
 
     private suspend fun runIndicatorEvaluation(scripts: List<PineScriptEntity>) {
@@ -1153,29 +1304,40 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val h1 = state.h1Candles
         val meta = state.activeSymbolMeta
         val tf = state.prefs.activeTimeframe
+        val tfCode = state.prefs.effectiveTimeframeSpec.code
 
-        val models = evaluateIndicatorsFor(scripts, candles, h1, meta, tf)
+        val models = evaluateIndicatorsFor(scripts, candles, h1, meta, tf, tfCode)
 
+        // Guard against writing stale results if the user switched pair/TF while evaluating
+        val latest = _uiState.value
+        if (latest.activeSymbolMeta.providerId != meta.providerId ||
+            !latest.activeSymbolMeta.symbol.equals(meta.symbol, ignoreCase = true) ||
+            latest.prefs.effectiveTimeframeSpec.code != tfCode
+        ) {
+            return
+        }
         _uiState.update { it.copy(indicatorModels = models) }
 
-        if (!state.replay.isActive) {
+        if (!state.replay.isActive && candles.isNotEmpty()) {
             val prefs = state.prefs
             val (tgToken, tgChatId) = activeTelegramCreds()
-            val indEv = alertDispatcher.evaluateIndicatorAlerts(
-                providerId = meta.providerId,
-                providerShortName = meta.providerShortName,
-                symbol = meta.symbol,
-                candles = candles,
-                indicatorModels = models,
-                webhookUrl = prefs.webhookUrl,
-                soundEnabled = prefs.alertSoundEnabled,
-                vibrateEnabled = prefs.alertVibrateEnabled,
-                timeframeLabel = tf.label,
-                telegramBotToken = tgToken,
-                telegramChatId = tgChatId
-            )
-            if (indEv != null) {
-                _uiState.update { it.copy(latestAlertBanner = indEv) }
+            viewModelScope.launch(Dispatchers.IO) {
+                val indEv = alertDispatcher.evaluateIndicatorAlerts(
+                    providerId = meta.providerId,
+                    providerShortName = meta.providerShortName,
+                    symbol = meta.symbol,
+                    candles = candles,
+                    indicatorModels = models,
+                    webhookUrl = prefs.webhookUrl,
+                    soundEnabled = prefs.alertSoundEnabled,
+                    vibrateEnabled = prefs.alertVibrateEnabled,
+                    timeframeLabel = tf.label,
+                    telegramBotToken = tgToken,
+                    telegramChatId = tgChatId
+                )
+                if (indEv != null) {
+                    _uiState.update { it.copy(latestAlertBanner = indEv) }
+                }
             }
         }
     }
@@ -1235,6 +1397,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun selectMarket(providerId: String, symbol: String) {
         val immediateMeta = buildImmediateSymbolMeta(providerId, symbol)
+        val curPrefs = _uiState.value.prefs
+        val spec = curPrefs.effectiveTimeframeSpec
         _uiState.update { state ->
             state.copy(
                 prefs = state.prefs.copy(activeProviderId = providerId, activeSymbol = symbol),
@@ -1243,6 +1407,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 activeDrawingTool = DrawingToolType.NONE
             )
         }
+        val key = StreamKey(
+            providerId = providerId,
+            symbol = symbol,
+            timeframeCode = spec.code,
+            timeframeMs = spec.ms,
+            preferPolling = curPrefs.preferRestPolling,
+            historyTargetBars = curPrefs.historyTargetBars
+        )
+        applyStreamSwitch(key, immediateMeta)
         launchPrefsWrite {
             val meta = resolveSymbolMeta(providerId, symbol)
             _uiState.update { state ->
@@ -1266,6 +1439,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val spec = resolveTimeframeSpec(rawCode)
         val approxTf = Timeframe.findByCodeOrNull(spec.code)
             ?: MarketDataRepository.resolveBaseTimeframeFor((spec.ms / 60_000L).toInt().coerceAtLeast(1))
+        val curState = _uiState.value
+        val curPrefs = curState.prefs
         _uiState.update { state ->
             state.copy(
                 prefs = state.prefs.copy(
@@ -1275,6 +1450,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 hasUnsavedSessionChanges = true
             )
         }
+        val key = StreamKey(
+            providerId = curPrefs.activeProviderId,
+            symbol = curPrefs.activeSymbol,
+            timeframeCode = spec.code,
+            timeframeMs = spec.ms,
+            preferPolling = curPrefs.preferRestPolling,
+            historyTargetBars = curPrefs.historyTargetBars
+        )
+        applyStreamSwitch(key, curState.activeSymbolMeta)
         launchPrefsWrite {
             prefsStore.setTimeframeCode(spec.code)
         }
