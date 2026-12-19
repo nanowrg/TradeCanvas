@@ -1772,3 +1772,50 @@ private fun chartTypeShortLabel(type: ChartType, strings: AppStrings): String = 
     ChartType.POINT_FIGURE -> "P&F"
     ChartType.RANGE_BARS -> "Range"
 }
+
+/**
+ * Compact translucent price & connection badge embedded directly in the top-right
+ * corner of the chart canvas so the top chrome bar can be removed entirely.
+ */
+@Composable
+fun EmbeddedChartPricePill(
+    symbolMeta: SymbolMeta,
+    candles: List<Candle>,
+    streamHealth: StreamHealth,
+    isReplayActive: Boolean,
+    isLoadingOlderHistory: Boolean,
+    activeTickerQuote: MarketTickerQuote?,
+    isActiveFavorite: Boolean,
+    onToggleActiveFavorite: () -> Unit,
+    onOpenExplorer: () -> Unit,
+    onRetryStream: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val lastCandle = candles.lastOrNull()
+    val prevClose = if (candles.size >= 2) candles[candles.size - 2].close else lastCandle?.open
+    val lastPrice = activeTickerQuote?.lastPrice ?: lastCandle?.close
+    val candleDeltaPct = if (lastCandle != null && prevClose != null && prevClose != 0.0) {
+        ((lastCandle.close - prevClose) / prevClose) * 100.0
+    } else null
+    val pctDelta = activeTickerQuote?.change24hPct ?: candleDeltaPct
+
+    Box(modifier = modifier) {
+        LivePriceCluster(
+            symbolMeta = symbolMeta,
+            lastPrice = lastPrice,
+            pctDelta = pctDelta,
+            activeTickerQuote = activeTickerQuote,
+            isActiveFavorite = isActiveFavorite,
+            onToggleActiveFavorite = onToggleActiveFavorite,
+            onOpenWatchlist = onOpenExplorer,
+            minTick = symbolMeta.minTick,
+            streamHealth = streamHealth,
+            isReplayActive = isReplayActive,
+            isLoadingOlderHistory = isLoadingOlderHistory,
+            onRetryStream = onRetryStream,
+            inline = true,
+            pillStyled = true
+        )
+    }
+}
+

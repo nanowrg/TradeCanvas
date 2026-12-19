@@ -158,6 +158,7 @@ import com.example.ui.components.PineStudioSheet
 import com.example.ui.components.WatchlistSheet
 import com.example.ui.components.ReplayControlBar
 import com.example.ui.components.SettingsSheet
+import com.example.ui.components.EmbeddedChartPricePill
 import com.example.ui.components.TerminalLogDialog
 import com.example.ui.components.TopTerminalBar
 import com.example.service.AlertBackgroundScheduler
@@ -321,6 +322,9 @@ private fun DegenViewApp(
     BackHandler(enabled = uiState.isZenMode) {
         vm.setZenMode(false)
     }
+    BackHandler(enabled = drawingToolbarExpanded && activeDrawer == ActiveDrawer.NONE && !uiState.isZenMode) {
+        drawingToolbarExpanded = false
+    }
 
     suspend fun captureAndSaveSnapshot() {
         isCapturingSnapshot = true
@@ -451,6 +455,38 @@ private fun DegenViewApp(
                         it.isFavorite
                 }
             }
+            val favoriteCarouselItems = remember(
+                watchlist,
+                watchlistGroupItems,
+                uiState.prefs.activeWatchlistGroupId
+            ) {
+                val favByKey = watchlist
+                    .filter { it.isFavorite }
+                    .associateBy { "${it.exchange}_${it.symbol.uppercase()}" }
+                val activeGid = uiState.prefs.activeWatchlistGroupId
+                val seen = HashSet<String>()
+                val ordered = ArrayList<WatchlistEntity>(favByKey.size)
+                watchlistGroupItems
+                    .filter { it.groupId == activeGid }
+                    .sortedBy { it.sortOrder }
+                    .forEach { gi ->
+                        val key = "${gi.exchange}_${gi.symbol.uppercase()}"
+                        val meta = favByKey[key]
+                        if (meta != null && seen.add(key)) {
+                            ordered.add(meta)
+                        }
+                    }
+                watchlist
+                    .filter { it.isFavorite }
+                    .sortedBy { it.sortOrder }
+                    .forEach { meta ->
+                        val key = "${meta.exchange}_${meta.symbol.uppercase()}"
+                        if (seen.add(key)) {
+                            ordered.add(meta)
+                        }
+                    }
+                ordered
+            }
 
             Scaffold(
                 containerColor = palette.bgVoid,
@@ -460,7 +496,12 @@ private fun DegenViewApp(
                     WindowInsets.safeDrawing
                 },
                 snackbarHost = {
-                    SnackbarHost(snackbarHostState) { data ->
+                    SnackbarHost(
+                        hostState = snackbarHostState,
+                        modifier = Modifier.padding(
+                            bottom = if (showBottomChrome && activeDrawer == ActiveDrawer.NONE) 56.dp else 0.dp
+                        )
+                    ) { data ->
                         Surface(
                             color = palette.surface,
                             shape = RoundedCornerShape(10.dp),
@@ -609,86 +650,6 @@ private fun DegenViewApp(
                             )
                         } else {
                         Column(modifier = Modifier.fillMaxSize()) {
-                            AnimatedVisibility(
-                                visible = showChromeBars,
-                                enter = expandVertically() + fadeIn(),
-                                exit = shrinkVertically() + fadeOut()
-                            ) {
-                                TopTerminalBar(
-                                    symbolMeta = uiState.activeSymbolMeta,
-                                    timeframe = uiState.prefs.activeTimeframe,
-                                    candles = uiState.visibleCandles,
-                                    streamHealth = uiState.streamHealth,
-                                    isReplayActive = uiState.replay.isActive,
-                                    onOpenWatchlist = {
-                                        watchlistForSecondaryPane = false
-                                        activeDrawer = ActiveDrawer.EXPLORE_SYMBOLS
-                                        vm.refreshRemoteCatalogs(false)
-                                    },
-                                    onSelectTimeframe = { vm.selectTimeframe(it) },
-                                    isLoadingOlderHistory = uiState.isLoadingOlderHistory,
-                                    onRetryStream = { vm.retryMarketStream() },
-                                    chartType = uiState.prefs.chartType,
-                                    onSelectChartType = { vm.setChartType(it) },
-                                    chartBoxConfig = uiState.prefs.chartBoxConfig,
-                                    onUpdateChartBoxConfig = { vm.setChartBoxConfig(it) },
-                                    onCaptureSnapshot = {
-                                        coroutineScope.launch { captureAndSaveSnapshot() }
-                                    },
-                                    hasUnsavedChanges = uiState.hasUnsavedSessionChanges,
-                                    onSaveSession = { vm.saveLocalSession() },
-                                    isReplayPicking = uiState.replay.isPickingCut,
-                                    onToggleReplay = {
-                                        activeDrawer = ActiveDrawer.NONE
-                                        if (uiState.replay.isActive || uiState.replay.isPickingCut) {
-                                            vm.exitReplay()
-                                        } else {
-                                            vm.startReplayPickMode()
-                                        }
-                                    },
-                                    activeIndicatorCount = activeIndicatorCount,
-                                    isIndicatorsDrawerOpen = sideDrawerOpen && sideDrawerTab == 1,
-                                    onToggleIndicators = {
-                                        activeDrawer = ActiveDrawer.NONE
-                                        if (sideDrawerOpen && sideDrawerTab == 1) {
-                                            sideDrawerOpen = false
-                                        } else {
-                                            sideDrawerTab = 1
-                                            sideDrawerOpen = true
-                                        }
-                                    },
-                                    favoriteTimeframes = uiState.prefs.favoriteTimeframes,
-                                    onToggleFavoriteTimeframe = { vm.toggleFavoriteTimeframe(it) },
-                                    canCycleSymbols = watchlist.size > 1,
-                                    onPrevSymbol = { vm.cycleWatchlistSymbol(-1) },
-                                    onNextSymbol = { vm.cycleWatchlistSymbol(1) },
-                                    isZenMode = uiState.isZenMode,
-                                    onToggleZenMode = {
-                                        activeDrawer = ActiveDrawer.NONE
-                                        vm.toggleZenMode()
-                                    },
-                                    compactSingleRow = compactSingleTopRow,
-                                    activeTickerQuote = activeTickerQuote,
-                                    isActiveFavorite = isActiveFavorite,
-                                    onToggleActiveFavorite = { vm.toggleActiveSymbolFavorite() },
-                                    minimalHeaderMode = true,
-                                    onOpenBoxConfig = { showChartBoxConfigDialog = true },
-                                    multiChartEnabled = uiState.prefs.multiChartEnabled,
-                                    onToggleMultiChart = { vm.toggleMultiChart() },
-                                    hasActiveGeminiKey = uiState.hasActiveGeminiKey,
-                                    isAiAnalystOpen = showChartAiAnalyst && uiState.hasActiveGeminiKey,
-                                    onOpenAiAnalyst = {
-                                        activeDrawer = ActiveDrawer.NONE
-                                        showChartAiAnalyst = !showChartAiAnalyst
-                                    },
-                                    activeTimeframeCode = uiState.prefs.effectiveTimeframeSpec.code,
-                                    activeTimeframeLabel = uiState.prefs.effectiveTimeframeSpec.label,
-                                    customTimeframes = uiState.prefs.customTimeframes,
-                                    onSelectTimeframeCode = { vm.selectTimeframeCode(it) },
-                                    onToggleFavoriteTimeframeCode = { vm.toggleFavoriteTimeframeCode(it) }
-                                )
-                            }
-
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
@@ -738,6 +699,30 @@ private fun DegenViewApp(
                                     },
                                     modifier = Modifier.fillMaxSize()
                                 )
+
+                                // Embedded live price pill inside top-right of chart canvas (clears right price axis)
+                                if (showChromeBars && !isCapturingSnapshot) {
+                                    EmbeddedChartPricePill(
+                                        symbolMeta = uiState.activeSymbolMeta,
+                                        candles = uiState.visibleCandles,
+                                        streamHealth = uiState.streamHealth,
+                                        isReplayActive = uiState.replay.isActive,
+                                        isLoadingOlderHistory = uiState.isLoadingOlderHistory,
+                                        activeTickerQuote = activeTickerQuote,
+                                        isActiveFavorite = isActiveFavorite,
+                                        onToggleActiveFavorite = { vm.toggleActiveSymbolFavorite() },
+                                        onOpenExplorer = {
+                                            watchlistForSecondaryPane = false
+                                            activeDrawer = ActiveDrawer.EXPLORE_SYMBOLS
+                                            vm.refreshRemoteCatalogs(false)
+                                        },
+                                        onRetryStream = { vm.retryMarketStream() },
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 8.dp, end = 66.dp)
+                                            .testTag("embedded_chart_price_pill")
+                                    )
+                                }
 
                                 if (showChartAiAnalyst &&
                                     uiState.hasActiveGeminiKey &&
@@ -838,9 +823,11 @@ private fun DegenViewApp(
                             ) {
                                 BottomChartWheelBar(
                                     watchlist = watchlist,
+                                    favoriteCarouselItems = favoriteCarouselItems,
                                     activeProviderId = uiState.activeSymbolMeta.providerId,
                                     activeSymbol = uiState.activeSymbolMeta.symbol,
                                     activeDisplayName = uiState.activeSymbolMeta.displayName,
+                                    activeAssetClass = uiState.activeSymbolMeta.assetClass,
                                     activeTimeframe = uiState.prefs.activeTimeframe,
                                     favoriteTimeframes = uiState.prefs.favoriteTimeframes,
                                     onSelectMarket = { pid, sym -> vm.selectMarket(pid, sym) },
@@ -849,14 +836,24 @@ private fun DegenViewApp(
                                         activeDrawer = ActiveDrawer.MARKETS
                                         vm.refreshWatchlistTickers(false)
                                     },
+                                    onOpenSymbolExplorer = {
+                                        watchlistForSecondaryPane = false
+                                        activeDrawer = ActiveDrawer.EXPLORE_SYMBOLS
+                                        vm.refreshRemoteCatalogs(false)
+                                    },
                                     onSelectTimeframe = { vm.selectTimeframe(it) },
                                     onToggleFavoriteTimeframe = { vm.toggleFavoriteTimeframe(it) },
                                     isDrawingModeActive = drawingToolbarExpanded || uiState.activeDrawingTool != DrawingToolType.NONE,
-                                    onToggleDrawings = { drawingToolbarExpanded = !drawingToolbarExpanded },
+                                    onToggleDrawings = {
+                                        sideDrawerOpen = false
+                                        showChartAiAnalyst = false
+                                        drawingToolbarExpanded = !drawingToolbarExpanded
+                                    },
                                     activeIndicatorCount = activeIndicatorCount,
                                     isIndicatorsDrawerOpen = sideDrawerOpen && sideDrawerTab == 1,
                                     onToggleIndicators = {
                                         activeDrawer = ActiveDrawer.NONE
+                                        drawingToolbarExpanded = false
                                         if (sideDrawerOpen && sideDrawerTab == 1) {
                                             sideDrawerOpen = false
                                         } else {
@@ -873,6 +870,7 @@ private fun DegenViewApp(
                                     isZenMode = uiState.isZenMode,
                                     onToggleZenMode = {
                                         activeDrawer = ActiveDrawer.NONE
+                                        drawingToolbarExpanded = false
                                         vm.toggleZenMode()
                                     },
                                     onCaptureSnapshot = {
@@ -884,6 +882,7 @@ private fun DegenViewApp(
                                     isRulerActive = isPrimaryRulerActive,
                                     onToggleRuler = {
                                         activeDrawer = ActiveDrawer.NONE
+                                        drawingToolbarExpanded = false
                                         toggleRulerRequestTick++
                                     },
                                     isLaserActive = isPrimaryLaserActive,
@@ -903,6 +902,7 @@ private fun DegenViewApp(
                                     isReplayPicking = uiState.replay.isPickingCut,
                                     onToggleReplay = {
                                         activeDrawer = ActiveDrawer.NONE
+                                        drawingToolbarExpanded = false
                                         if (uiState.replay.isActive || uiState.replay.isPickingCut) {
                                             vm.exitReplay()
                                         } else {
@@ -911,11 +911,19 @@ private fun DegenViewApp(
                                     },
                                     onOpenGoToDate = {
                                         activeDrawer = ActiveDrawer.NONE
+                                        drawingToolbarExpanded = false
                                         openGoToDateRequestTick++
                                     },
                                     showFloatingRail = uiState.prefs.showFloatingDrawingRail,
                                     onToggleFloatingRail = {
                                         vm.setShowFloatingDrawingRail(!uiState.prefs.showFloatingDrawingRail)
+                                    },
+                                    hasActiveGeminiKey = uiState.hasActiveGeminiKey,
+                                    isAiAnalystOpen = showChartAiAnalyst && uiState.hasActiveGeminiKey,
+                                    onOpenAiAnalyst = {
+                                        activeDrawer = ActiveDrawer.NONE
+                                        drawingToolbarExpanded = false
+                                        showChartAiAnalyst = !showChartAiAnalyst
                                     },
                                     activeTimeframeCode = uiState.prefs.effectiveTimeframeSpec.code,
                                     activeTimeframeLabel = uiState.prefs.effectiveTimeframeSpec.label,
@@ -1558,6 +1566,34 @@ private fun ChartViewportSection(
 
         if (!isCapturingSnapshot) {
         if (!uiState.replay.isActive && !uiState.replay.isPickingCut) {
+            if (drawingToolbarExpanded) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .pointerInput(Unit) {
+                            awaitEachGesture {
+                                val down = awaitFirstDown(requireUnconsumed = false)
+                                down.consume()
+                                var movedTooFar = false
+                                val slop = viewConfiguration.touchSlop
+                                while (true) {
+                                    val event = awaitPointerEvent()
+                                    event.changes.forEach { change ->
+                                        if ((change.position - down.position).getDistance() > slop) {
+                                            movedTooFar = true
+                                        }
+                                        change.consume()
+                                    }
+                                    if (event.changes.all { !it.pressed }) {
+                                        if (!movedTooFar) onSetDrawingToolbarExpanded(false)
+                                        break
+                                    }
+                                }
+                            }
+                        }
+                        .testTag("drawing_toolbar_scrim")
+                )
+            }
             ChartDrawingToolbarOverlay(
             isExpanded = drawingToolbarExpanded,
             activeTool = uiState.activeDrawingTool,

@@ -285,8 +285,10 @@ class GeminiModule1Test {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("gemini_status_badge").assertTextContains("Activa")
 
-        // Close Settings and verify AI sparkle button now appears on TopTerminalBar
+        // Close Settings and verify AI sparkle button now appears inside bottom 3-dots menu
         composeRule.onNodeWithTag("close_settings_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("chart_more_tools_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ai_chart_analyst_button").assertIsDisplayed()
 
@@ -356,6 +358,8 @@ class GeminiModule1Test {
         composeRule.onNodeWithTag("close_settings_button").performClick()
         composeRule.waitForIdle()
 
+        composeRule.onNodeWithTag("chart_more_tools_button").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("ai_chart_analyst_button").assertDoesNotExist()
         composeRule.onNodeWithTag("chart_ai_analyst_sheet").assertDoesNotExist()
     }

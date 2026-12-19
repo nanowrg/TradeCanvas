@@ -868,7 +868,7 @@ fun GlobalSymbolSearchSheet(
                     ) {
                         IconButton(
                             onClick = { onToggleFavorite(item) },
-                            modifier = Modifier.size(32.dp)
+                            modifier = Modifier.minimumInteractiveComponentSize().size(32.dp)
                         ) {
                             Icon(
                                 imageVector = if (item.isFavorite) iconPack.starFilled else iconPack.starOutline,
@@ -877,6 +877,13 @@ fun GlobalSymbolSearchSheet(
                                 modifier = Modifier.size(17.dp)
                             )
                         }
+                        SymbolIconBadge(
+                            symbol = item.symbol,
+                            assetClass = assetCls,
+                            size = 28.dp,
+                            accentFallback = palette.accent
+                        )
+                        Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Row(verticalAlignment = Alignment.CenterVertically) {
                                 Text(
@@ -1023,7 +1030,14 @@ fun GlobalSymbolSearchSheet(
                             imageVector = iconPack.add,
                             contentDescription = strings.add,
                             tint = palette.accent,
-                            modifier = Modifier.size(18.dp).padding(start = 2.dp)
+                            modifier = Modifier.size(16.dp).padding(start = 1.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        SymbolIconBadge(
+                            symbol = entry.symbol,
+                            assetClass = entry.assetClass,
+                            size = 26.dp,
+                            accentFallback = palette.accent
                         )
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {

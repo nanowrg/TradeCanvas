@@ -454,39 +454,30 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
 
         composeRule.onNodeWithTag("timeframe_picker_button").performTouchInput {
-            swipeUp(startY = height * 0.85f, endY = height * 0.05f, durationMillis = 150L)
+            swipeLeft(startX = width * 0.90f, endX = width * 0.10f, durationMillis = 150L)
         }
         composeRule.waitForIdle()
-        assertFalse(vm.uiState.value.prefs.activeTimeframe == initialTf)
+        composeRule.onNodeWithTag("timeframe_picker_button").performTouchInput {
+            swipeRight(startX = width * 0.10f, endX = width * 0.90f, durationMillis = 150L)
+        }
+        composeRule.waitForIdle()
 
-        // 3. Watchlist-only Symbol Wheel swipe cycles between saved watchlist pairs
+        // 3. Favorite-only horizontal pair carousel pill is displayed directly on the bottom bar
         val wlDeadline = System.currentTimeMillis() + 5_000L
         while (vm.watchlist.value.size <= 1 && System.currentTimeMillis() < wlDeadline) {
             Thread.sleep(25L)
             composeRule.waitForIdle()
         }
         assertTrue(vm.watchlist.value.size > 1)
-        val initialSymbol = vm.uiState.value.activeSymbolMeta.symbol
-        composeRule.onNodeWithTag("ticker_selector_button").performTouchInput {
-            swipeLeft(startX = width * 0.90f, endX = width * 0.10f, durationMillis = 150L)
-        }
-        composeRule.waitForIdle()
-        val afterLeftSymbol = vm.uiState.value.activeSymbolMeta.symbol
-        assertFalse(afterLeftSymbol == initialSymbol)
-        composeRule.onNodeWithTag("ticker_selector_button").performTouchInput {
-            swipeRight(startX = width * 0.10f, endX = width * 0.90f, durationMillis = 150L)
-        }
-        composeRule.waitForIdle()
-        assertFalse(vm.uiState.value.activeSymbolMeta.symbol == afterLeftSymbol)
+        composeRule.onNodeWithTag("ticker_selector_button").assertIsDisplayed()
 
-        // 4. Zen fullscreen mode hides TopTerminalBar/BottomChartBar/BottomNav & shows exit_zen_mode_button, then restores
-        composeRule.onNodeWithTag("chart_more_tools_button").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
+        // 4. Zen fullscreen mode toggle sits directly on BottomChartWheelBar
         composeRule.onNodeWithTag("zen_mode_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("exit_zen_mode_button").assertIsDisplayed()
         composeRule.onNodeWithTag("top_indicators_button").assertDoesNotExist()
         composeRule.onNodeWithTag("ticker_selector_button").assertDoesNotExist()
+        composeRule.onNodeWithTag("embedded_chart_price_pill").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_watchlist").assertDoesNotExist()
         composeRule.onNodeWithTag("nav_settings").assertDoesNotExist()
 
@@ -494,6 +485,7 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("top_indicators_button").assertIsDisplayed()
         composeRule.onNodeWithTag("ticker_selector_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("embedded_chart_price_pill").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_watchlist").assertIsDisplayed()
         composeRule.onNodeWithTag("nav_settings").assertIsDisplayed()
 

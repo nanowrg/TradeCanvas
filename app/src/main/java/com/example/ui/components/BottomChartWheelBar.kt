@@ -18,6 +18,10 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -35,6 +39,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -61,31 +66,36 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
 import com.example.data.local.WatchlistEntity
 import com.example.i18n.LocalStrings
+import com.example.model.AssetClass
 import com.example.model.ChartType
 import com.example.model.Timeframe
 import com.example.model.allKnownTimeframeSpecs
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.LocalIconPack
+import java.util.Locale
 import kotlin.math.abs
 
 /**
- * Clean TradingView-inspired chart action toolbar sitting directly above the slim 4-tab
- * bottom navigation bar:
- *  - Left cluster: [Timeframe ▾] pill (tap dropdown + vertical swipe detent cycling),
- *    Chart Type picker icon, and `fx Indicadores` pill.
- *  - Right cluster: Draw pencil toggle, Undo / Redo, conditional Save session, and `•••`
- *    secondary chart tools menu (Ruler, Multi-Chart, Zen, Snapshot, Replay, Go to Date, Rail).
+ * Clean TradingView-inspired bottom chart action toolbar:
+ *  - Left cluster: [Icon + Pair] pill (tap -> Explorer, hold/slide -> floating horizontal
+ *    carousel of favorite pairs in list order), [TF] pill (tap -> all built-in + custom TFs,
+ *    hold/slide -> floating horizontal carousel of favorite TFs), Chart Type icon, simple `fx`.
+ *  - Right cluster: Draw toggle, Undo only, Fullscreen toggle, conditional Save, and `•••`
+ *    secondary tools menu (including Chart AI Analyst when Gemini API key is active).
  */
 @Composable
 fun BottomChartWheelBar(
     watchlist: List<WatchlistEntity>,
+    favoriteCarouselItems: List<WatchlistEntity> = watchlist.filter { it.isFavorite },
     activeProviderId: String,
     activeSymbol: String,
     activeDisplayName: String,
+    activeAssetClass: AssetClass = AssetClass.CRYPTO,
     activeTimeframe: Timeframe,
     favoriteTimeframes: Set<String>,
     onSelectMarket: (providerId: String, symbol: String) -> Unit,
     onOpenWatchlist: () -> Unit,
+    onOpenSymbolExplorer: () -> Unit = onOpenWatchlist,
     onSelectTimeframe: (Timeframe) -> Unit,
     onToggleFavoriteTimeframe: (Timeframe) -> Unit,
     isDrawingModeActive: Boolean,
@@ -94,9 +104,9 @@ fun BottomChartWheelBar(
     isIndicatorsDrawerOpen: Boolean,
     onToggleIndicators: () -> Unit,
     canUndoDrawing: Boolean,
-    canRedoDrawing: Boolean,
+    canRedoDrawing: Boolean = false,
     onUndoDrawing: () -> Unit,
-    onRedoDrawing: () -> Unit,
+    onRedoDrawing: () -> Unit = {},
     hasUnsavedChanges: Boolean,
     onSaveSession: () -> Unit,
     isZenMode: Boolean,
@@ -117,6 +127,9 @@ fun BottomChartWheelBar(
     onOpenGoToDate: () -> Unit = {},
     showFloatingRail: Boolean = false,
     onToggleFloatingRail: () -> Unit = {},
+    hasActiveGeminiKey: Boolean = false,
+    isAiAnalystOpen: Boolean = false,
+    onOpenAiAnalyst: () -> Unit = {},
     activeTimeframeCode: String = activeTimeframe.code,
     activeTimeframeLabel: String = activeTimeframe.label,
     customTimeframes: List<String> = emptyList(),
@@ -139,23 +152,70 @@ fun BottomChartWheelBar(
     var chartTypeMenuOpen by remember { mutableStateOf(false) }
     var moreToolsMenuOpen by remember { mutableStateOf(false) }
 
-    val timeframeSpecs = remember(customTimeframes) {
+    // Timeframes: menu shows all (built-in + custom); horizontal carousel shows ONLY favorites.
+    val allTimeframeSpecs = remember(customTimeframes) {
         allKnownTimeframeSpecs(customTimeframes)
     }
-    val activeSpecIdx = remember(timeframeSpecs, activeTimeframeCode) {
-        timeframeSpecs.indexOfFirst { it.code.equals(activeTimeframeCode, ignoreCase = true) }
-            .takeIf { it >= 0 }
-            ?: timeframeSpecs.indexOfFirst { it.code == activeTimeframe.code }.coerceAtLeast(0)
+    val favoriteTfSpecs = remember(allTimeframeSpecs, favoriteTimeframes, activeTimeframeCode) {
+        val favs = allTimeframeSpecs.filter { spec ->
+            favoriteTimeframes.any { it.equals(spec.code, ignoreCase = true) }
+        }
+        if (favs.isNotEmpty()) {
+            favs
+        } else {
+            allTimeframeSpecs.filter { it.code.equals(activeTimeframeCode, ignoreCase = true) }
+                .ifEmpty { allTimeframeSpecs.take(1) }
+        }
     }
-    val latestTfIdx by rememberUpdatedState(activeSpecIdx)
-    val latestSpecs by rememberUpdatedState(timeframeSpecs)
+    val activeFavTfIdx = remember(favoriteTfSpecs, activeTimeframeCode) {
+        favoriteTfSpecs.indexOfFirst { it.code.equals(activeTimeframeCode, ignoreCase = true) }
+            .coerceAtLeast(0)
+    }
+    val latestFavTfIdx by rememberUpdatedState(activeFavTfIdx)
+    val latestFavTfSpecs by rememberUpdatedState(favoriteTfSpecs)
     val latestOnSelectTfCode by rememberUpdatedState(onSelectTimeframeCode)
-    val swipeStepPx = with(density) { 16.dp.toPx() }.coerceAtLeast(14f)
-    var isDraggingWheel by remember { mutableStateOf(false) }
-    var wheelPreviewIdx by remember { mutableIntStateOf(activeSpecIdx) }
 
+    var isScrubbingTf by remember { mutableStateOf(false) }
+    var scrubTfPreviewIdx by remember { mutableIntStateOf(activeFavTfIdx) }
+
+    // Pair carousel: ONLY favorite pairs in list order.
+    val carouselPairs = remember(favoriteCarouselItems, activeProviderId, activeSymbol, activeDisplayName, activeAssetClass) {
+        if (favoriteCarouselItems.isNotEmpty()) {
+            favoriteCarouselItems
+        } else {
+            listOf(
+                WatchlistEntity(
+                    exchange = activeProviderId,
+                    symbol = activeSymbol,
+                    displayName = activeDisplayName,
+                    description = activeDisplayName,
+                    assetClass = activeAssetClass.name,
+                    timezone = "UTC",
+                    minTick = 0.01,
+                    isFavorite = false,
+                    sortOrder = 0
+                )
+            )
+        }
+    }
+    val activePairIdx = remember(carouselPairs, activeProviderId, activeSymbol) {
+        carouselPairs.indexOfFirst {
+            it.exchange == activeProviderId && it.symbol.equals(activeSymbol, ignoreCase = true)
+        }.coerceAtLeast(0)
+    }
+    val latestPairIdx by rememberUpdatedState(activePairIdx)
+    val latestPairs by rememberUpdatedState(carouselPairs)
+    val latestOnSelectMarket by rememberUpdatedState(onSelectMarket)
+
+    var isScrubbingPair by remember { mutableStateOf(false) }
+    var scrubPairPreviewIdx by remember { mutableIntStateOf(activePairIdx) }
+
+    val pairStepPx = with(density) { 42.dp.toPx() }.coerceAtLeast(24f)
+    val tfStepPx = with(density) { 30.dp.toPx() }.coerceAtLeast(20f)
+    val popupOffsetPx = with(density) { 58.dp.roundToPx() }
     val iconCorner = iconPack.style.cornerRadius
     val activeChipBg = iconPack.style.softTint?.copy(alpha = 0.22f) ?: palette.accentDim
+
     val isLineFamily = chartType == ChartType.LINE ||
         chartType == ChartType.LINE_MARKERS ||
         chartType == ChartType.STEP_LINE ||
@@ -164,6 +224,17 @@ fun BottomChartWheelBar(
         chartType == ChartType.BASELINE ||
         chartType == ChartType.KAGI
 
+    val compactPairLabel = remember(activeDisplayName, activeSymbol) {
+        val raw = activeDisplayName.ifBlank { activeSymbol }.trim()
+        raw.removeSuffix("PERP").take(11)
+    }
+
+    val closeAnyMenu: () -> Unit = {
+        tfMenuOpen = false
+        chartTypeMenuOpen = false
+        moreToolsMenuOpen = false
+    }
+
     Surface(
         color = palette.surface,
         modifier = modifier.fillMaxWidth()
@@ -171,8 +242,134 @@ fun BottomChartWheelBar(
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
             BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
-                val useSplitLayout = maxWidth >= 380.dp && !hasUnsavedChanges
-                val rowScrollModifier = if (useSplitLayout) {
+                val maxPairTextWidth = when {
+                    maxWidth < 360.dp -> 50.dp
+                    maxWidth < 430.dp -> 60.dp
+                    else -> 98.dp
+                }
+
+                // Floating horizontal pair carousel (appears directly above the bottom bar while scrubbing)
+                if (isScrubbingPair && carouselPairs.isNotEmpty()) {
+                    val safeIdx = scrubPairPreviewIdx.coerceIn(carouselPairs.indices)
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(safeIdx) {
+                        listState.animateScrollToItem((safeIdx - 1).coerceAtLeast(0))
+                    }
+                    Popup(
+                        alignment = Alignment.TopStart,
+                        offset = IntOffset(with(density) { 8.dp.roundToPx() }, -popupOffsetPx)
+                    ) {
+                        Surface(
+                            color = palette.bgVoid.copy(alpha = 0.96f),
+                            shape = RoundedCornerShape(24.dp),
+                            tonalElevation = 8.dp,
+                            modifier = Modifier
+                                .widthIn(max = maxWidth - 16.dp)
+                                .border(1.dp, palette.border.copy(alpha = 0.9f), RoundedCornerShape(24.dp))
+                                .testTag("pair_swipe_carousel_popup")
+                        ) {
+                            LazyRow(
+                                state = listState,
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                itemsIndexed(carouselPairs, key = { idx, item -> "car_${item.exchange}_${item.symbol}_$idx" }) { idx, item ->
+                                    val highlighted = idx == safeIdx
+                                    val assetCls = runCatching { AssetClass.valueOf(item.assetClass) }.getOrDefault(AssetClass.CRYPTO)
+                                    val label = item.displayName.ifBlank { item.symbol }.removeSuffix("PERP").take(10)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(18.dp))
+                                            .background(if (highlighted) palette.card else Color.Transparent)
+                                            .border(
+                                                width = if (highlighted) 1.dp else 0.dp,
+                                                color = if (highlighted) palette.accent.copy(alpha = 0.85f) else Color.Transparent,
+                                                shape = RoundedCornerShape(18.dp)
+                                            )
+                                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                                    ) {
+                                        SymbolIconBadge(
+                                            symbol = item.symbol,
+                                            assetClass = assetCls,
+                                            size = if (highlighted) 24.dp else 20.dp,
+                                            accentFallback = palette.accent
+                                        )
+                                        Text(
+                                            text = label,
+                                            style = MaterialTheme.typography.labelMedium.copy(
+                                                fontSize = if (highlighted) 12.sp else 11.sp,
+                                                fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.Medium
+                                            ),
+                                            color = if (highlighted) palette.textPrimary else palette.textMuted,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Floating horizontal favorite-timeframes carousel (appears while scrubbing the TF pill)
+                if (isScrubbingTf && favoriteTfSpecs.isNotEmpty()) {
+                    val safeIdx = scrubTfPreviewIdx.coerceIn(favoriteTfSpecs.indices)
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(safeIdx) {
+                        listState.animateScrollToItem((safeIdx - 2).coerceAtLeast(0))
+                    }
+                    Popup(
+                        alignment = Alignment.TopStart,
+                        offset = IntOffset(with(density) { 8.dp.roundToPx() }, -popupOffsetPx)
+                    ) {
+                        Surface(
+                            color = palette.bgVoid.copy(alpha = 0.96f),
+                            shape = RoundedCornerShape(22.dp),
+                            tonalElevation = 8.dp,
+                            modifier = Modifier
+                                .widthIn(max = maxWidth - 16.dp)
+                                .border(1.dp, palette.border.copy(alpha = 0.9f), RoundedCornerShape(22.dp))
+                                .testTag("timeframe_swipe_preview_popup")
+                        ) {
+                            LazyRow(
+                                state = listState,
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            ) {
+                                itemsIndexed(favoriteTfSpecs, key = { _, spec -> "car_tf_${spec.code}" }) { idx, spec ->
+                                    val highlighted = idx == safeIdx
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(14.dp))
+                                            .background(if (highlighted) palette.card else Color.Transparent)
+                                            .border(
+                                                width = if (highlighted) 1.dp else 0.dp,
+                                                color = if (highlighted) palette.accent.copy(alpha = 0.85f) else Color.Transparent,
+                                                shape = RoundedCornerShape(14.dp)
+                                            )
+                                            .padding(horizontal = 11.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = spec.label,
+                                            style = MaterialTheme.typography.labelLarge.copy(
+                                                fontSize = if (highlighted) 13.sp else 12.sp,
+                                                fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.Medium
+                                            ),
+                                            color = if (highlighted) palette.accent else palette.textMuted,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                val barScrollModifier = if (maxWidth >= 480.dp && !hasUnsavedChanges) {
                     Modifier.fillMaxWidth()
                 } else {
                     Modifier
@@ -181,41 +378,133 @@ fun BottomChartWheelBar(
                 }
 
                 Row(
-                    modifier = rowScrollModifier
+                    modifier = barScrollModifier
                         .height(50.dp)
-                        .padding(horizontal = 10.dp),
+                        .padding(horizontal = 4.dp),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = if (useSplitLayout) Arrangement.SpaceBetween else Arrangement.spacedBy(4.dp)
+                    horizontalArrangement = if (maxWidth >= 480.dp && !hasUnsavedChanges) Arrangement.SpaceBetween else Arrangement.spacedBy(0.dp)
                 ) {
-                    // Left cluster: [15m ▾] + Chart Type + fx Indicadores
+                    // Left cluster: [Icon Pair] + [TF] + [Chart Type] + [fx]
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                        horizontalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
+                        // Pair selector pill (tap -> Explorer, slide horizontally -> favorite pairs carousel)
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                            modifier = Modifier
+                                .testTag("ticker_selector_button")
+                                .minimumInteractiveComponentSize()
+                                .heightIn(min = 36.dp)
+                                .clip(RoundedCornerShape(18.dp))
+                                .background(if (isScrubbingPair) palette.accentDim else palette.card)
+                                .border(
+                                    1.dp,
+                                    if (isScrubbingPair) palette.accent else palette.border.copy(alpha = 0.85f),
+                                    RoundedCornerShape(18.dp)
+                                )
+                                .pointerInput(carouselPairs.size, pairStepPx) {
+                                    awaitEachGesture {
+                                        val down = awaitFirstDown(requireUnconsumed = false)
+                                        val startIdx = latestPairIdx
+                                        var currentIdx = startIdx
+                                        var totalDx = 0f
+                                        var totalDy = 0f
+                                        var dragging = false
+                                        val slop = viewConfiguration.touchSlop * 0.45f
+                                        while (true) {
+                                            val event = awaitPointerEvent()
+                                            val change = event.changes.firstOrNull { it.id == down.id }
+                                                ?: event.changes.firstOrNull()
+                                                ?: break
+                                            if (!change.pressed) {
+                                                if (dragging) {
+                                                    val items = latestPairs
+                                                    val target = items.getOrNull(currentIdx)
+                                                    if (target != null) {
+                                                        latestOnSelectMarket(target.exchange, target.symbol)
+                                                    }
+                                                    isScrubbingPair = false
+                                                }
+                                                break
+                                            }
+                                            val dx = change.position.x - down.position.x
+                                            val dy = change.position.y - down.position.y
+                                            totalDx = dx
+                                            totalDy = dy
+                                            if (!dragging && abs(totalDx) > slop && abs(totalDx) >= abs(totalDy) * 0.75f) {
+                                                dragging = true
+                                                closeAnyMenu()
+                                                isScrubbingTf = false
+                                                scrubPairPreviewIdx = startIdx
+                                                isScrubbingPair = true
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                            if (dragging) {
+                                                change.consume()
+                                                val items = latestPairs
+                                                if (items.isNotEmpty()) {
+                                                    val deltaSteps = (totalDx / pairStepPx).toInt()
+                                                    val nextIdx = (startIdx + deltaSteps).coerceIn(0, items.lastIndex)
+                                                    if (nextIdx != currentIdx) {
+                                                        currentIdx = nextIdx
+                                                        scrubPairPreviewIdx = nextIdx
+                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                                .clickable {
+                                    closeAnyMenu()
+                                    onOpenSymbolExplorer()
+                                }
+                                .padding(start = 5.dp, end = 8.dp, top = 4.dp, bottom = 4.dp)
+                        ) {
+                            SymbolIconBadge(
+                                symbol = activeSymbol,
+                                assetClass = activeAssetClass,
+                                size = 20.dp,
+                                accentFallback = palette.accent
+                            )
+                            Text(
+                                text = compactPairLabel,
+                                style = MaterialTheme.typography.labelLarge.copy(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = if (isScrubbingPair) palette.accent else palette.textPrimary,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.widthIn(max = maxPairTextWidth)
+                            )
+                        }
+
+                        // Timeframe selector pill (tap -> all TFs menu, slide horizontally -> favorite TFs carousel)
                         Box(modifier = Modifier.testTag("timeframe_wheel_picker")) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .testTag("timeframe_picker_button")
                                     .minimumInteractiveComponentSize()
                                     .heightIn(min = 36.dp)
-                                    .clip(RoundedCornerShape(iconCorner))
-                                    .background(if (isDraggingWheel) palette.accentDim else palette.card)
+                                    .clip(RoundedCornerShape(18.dp))
+                                    .background(if (isScrubbingTf) palette.accentDim else palette.card)
                                     .border(
                                         1.dp,
-                                        if (isDraggingWheel) palette.accent else palette.border.copy(alpha = 0.85f),
-                                        RoundedCornerShape(iconCorner)
+                                        if (isScrubbingTf) palette.accent else palette.border.copy(alpha = 0.85f),
+                                        RoundedCornerShape(18.dp)
                                     )
-                                    .pointerInput(timeframeSpecs.size, swipeStepPx) {
+                                    .pointerInput(favoriteTfSpecs.size, tfStepPx) {
                                         awaitEachGesture {
                                             val down = awaitFirstDown(requireUnconsumed = false)
-                                            var curIdx = latestTfIdx
-                                            var accumY = 0f
-                                            var accumX = 0f
+                                            val startIdx = latestFavTfIdx
+                                            var currentIdx = startIdx
+                                            var totalDx = 0f
                                             var totalDy = 0f
                                             var dragging = false
-                                            var stepsFired = 0
                                             val slop = viewConfiguration.touchSlop * 0.45f
                                             while (true) {
                                                 val event = awaitPointerEvent()
@@ -223,114 +512,58 @@ fun BottomChartWheelBar(
                                                     ?: event.changes.firstOrNull()
                                                     ?: break
                                                 if (!change.pressed) {
-                                                    if (dragging && stepsFired == 0 && abs(totalDy) >= swipeStepPx * 0.35f) {
-                                                        val specs = latestSpecs
-                                                        if (specs.isNotEmpty()) {
-                                                            val count = specs.size
-                                                            val dir = if (totalDy < 0f) 1 else -1
-                                                            val nextIdx = ((curIdx + dir) % count + count) % count
-                                                            curIdx = nextIdx
-                                                            wheelPreviewIdx = nextIdx
-                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                            latestOnSelectTfCode(specs[nextIdx].code)
+                                                    if (dragging) {
+                                                        val specs = latestFavTfSpecs
+                                                        val target = specs.getOrNull(currentIdx)
+                                                        if (target != null) {
+                                                            latestOnSelectTfCode(target.code)
                                                         }
+                                                        isScrubbingTf = false
                                                     }
-                                                    isDraggingWheel = false
                                                     break
                                                 }
-                                                val delta = change.position - change.previousPosition
-                                                accumY += delta.y
-                                                accumX += delta.x
-                                                totalDy += delta.y
-                                                if (!dragging && abs(totalDy) > slop && abs(totalDy) >= abs(accumX)) {
+                                                totalDx = change.position.x - down.position.x
+                                                totalDy = change.position.y - down.position.y
+                                                if (!dragging && abs(totalDx) > slop && abs(totalDx) >= abs(totalDy) * 0.75f) {
                                                     dragging = true
-                                                    isDraggingWheel = true
-                                                    wheelPreviewIdx = curIdx
+                                                    closeAnyMenu()
+                                                    isScrubbingPair = false
+                                                    scrubTfPreviewIdx = startIdx
+                                                    isScrubbingTf = true
+                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                 }
                                                 if (dragging) {
                                                     change.consume()
-                                                    val steps = (accumY / swipeStepPx).toInt()
-                                                    if (steps != 0) {
-                                                        accumY -= steps * swipeStepPx
-                                                        val specs = latestSpecs
-                                                        if (specs.isNotEmpty()) {
-                                                            val count = specs.size
-                                                            val nextIdx = ((curIdx - steps) % count + count) % count
-                                                            if (nextIdx != curIdx) {
-                                                                curIdx = nextIdx
-                                                                stepsFired++
-                                                                wheelPreviewIdx = nextIdx
-                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                                latestOnSelectTfCode(specs[nextIdx].code)
-                                                            }
+                                                    val specs = latestFavTfSpecs
+                                                    if (specs.isNotEmpty()) {
+                                                        val deltaSteps = (totalDx / tfStepPx).toInt()
+                                                        val nextIdx = (startIdx + deltaSteps).coerceIn(0, specs.lastIndex)
+                                                        if (nextIdx != currentIdx) {
+                                                            currentIdx = nextIdx
+                                                            scrubTfPreviewIdx = nextIdx
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                                         }
                                                     }
                                                 }
                                             }
                                         }
                                     }
-                                    .clickable { tfMenuOpen = true }
-                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    .clickable {
+                                        chartTypeMenuOpen = false
+                                        moreToolsMenuOpen = false
+                                        tfMenuOpen = true
+                                    }
+                                    .padding(horizontal = 9.dp, vertical = 5.dp)
                             ) {
                                 Text(
                                     text = activeTimeframeLabel,
                                     style = MaterialTheme.typography.labelLarge.copy(
-                                        fontSize = 13.sp,
+                                        fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold
                                     ),
-                                    color = if (isDraggingWheel) palette.accent else palette.textPrimary,
+                                    color = if (isScrubbingTf) palette.accent else palette.textPrimary,
                                     maxLines = 1
                                 )
-                                Icon(
-                                    imageVector = iconPack.chevronDown,
-                                    contentDescription = strings.allTimeframesDesc,
-                                    tint = if (isDraggingWheel) palette.accent else palette.textSecondary,
-                                    modifier = Modifier.size(15.dp)
-                                )
-                            }
-
-                            if (isDraggingWheel && timeframeSpecs.isNotEmpty()) {
-                                val safeIdx = wheelPreviewIdx.coerceIn(timeframeSpecs.indices)
-                                val prevSpec = timeframeSpecs[(safeIdx - 1 + timeframeSpecs.size) % timeframeSpecs.size]
-                                val curSpec = timeframeSpecs[safeIdx]
-                                val nextSpec = timeframeSpecs[(safeIdx + 1) % timeframeSpecs.size]
-                                val offsetPx = with(density) { 54.dp.roundToPx() }
-                                Popup(
-                                    alignment = Alignment.TopCenter,
-                                    offset = IntOffset(0, -offsetPx)
-                                ) {
-                                    Surface(
-                                        color = palette.surface.copy(alpha = 0.96f),
-                                        shape = RoundedCornerShape(12.dp),
-                                        tonalElevation = 6.dp,
-                                        modifier = Modifier
-                                            .border(1.dp, palette.accent.copy(alpha = 0.7f), RoundedCornerShape(12.dp))
-                                            .testTag("timeframe_swipe_preview_popup")
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp)
-                                        ) {
-                                            Text(
-                                                text = prevSpec.label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = palette.textMuted
-                                            )
-                                            Text(
-                                                text = curSpec.label,
-                                                style = MaterialTheme.typography.titleSmall,
-                                                color = palette.accent,
-                                                fontWeight = FontWeight.ExtraBold
-                                            )
-                                            Text(
-                                                text = nextSpec.label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = palette.textMuted
-                                            )
-                                        }
-                                    }
-                                }
                             }
 
                             DropdownMenu(
@@ -365,9 +598,9 @@ fun BottomChartWheelBar(
                                     modifier = Modifier.testTag("tf_add_custom_button")
                                 )
                                 HorizontalDivider(color = palette.border.copy(alpha = 0.5f))
-                                timeframeSpecs.forEach { spec ->
+                                allTimeframeSpecs.forEach { spec ->
                                     val isSel = spec.code.equals(activeTimeframeCode, ignoreCase = true)
-                                    val isPinned = spec.code in favoriteTimeframes
+                                    val isPinned = favoriteTimeframes.any { it.equals(spec.code, ignoreCase = true) }
                                     DropdownMenuItem(
                                         text = {
                                             Row(
@@ -427,9 +660,9 @@ fun BottomChartWheelBar(
                                                 ) {
                                                     Icon(
                                                         imageVector = if (isPinned) iconPack.starFilled else iconPack.starOutline,
-                                                        contentDescription = strings.pinTimeframeDesc,
+                                                        contentDescription = spec.label,
                                                         tint = if (isPinned) palette.accent else palette.textMuted,
-                                                        modifier = Modifier.size(16.dp)
+                                                        modifier = Modifier.size(15.dp)
                                                     )
                                                 }
                                             }
@@ -444,7 +677,7 @@ fun BottomChartWheelBar(
                             }
                         }
 
-                        // Chart Type Selector
+                        // Chart Type picker icon
                         Box {
                             ExpressiveChartBarIcon(
                                 icon = if (isLineFamily) iconPack.lineChart else iconPack.candleChart,
@@ -452,78 +685,60 @@ fun BottomChartWheelBar(
                                 active = chartTypeMenuOpen,
                                 cornerRadius = iconCorner,
                                 activeBgColor = activeChipBg,
-                                onClick = { chartTypeMenuOpen = true },
-                                testTag = "chart_type_button"
+                                onClick = {
+                                    tfMenuOpen = false
+                                    moreToolsMenuOpen = false
+                                    chartTypeMenuOpen = true
+                                },
+                                testTag = "chart_type_picker_button"
                             )
                             ChartTypeDropdownMenu(
                                 chartType = chartType,
                                 expanded = chartTypeMenuOpen,
+                                onSelectChartType = { type ->
+                                    onSelectChartType(type)
+                                    chartTypeMenuOpen = false
+                                },
+                                onOpenBoxConfig = {
+                                    chartTypeMenuOpen = false
+                                    onOpenBoxConfig()
+                                },
                                 onDismiss = { chartTypeMenuOpen = false },
-                                onSelectChartType = onSelectChartType,
-                                onOpenBoxConfig = onOpenBoxConfig,
                                 strings = strings
                             )
                         }
 
-                        // fx Indicadores Pill
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                        // Simple `fx` button — NO label, NO counter badge
+                        Box(
+                            contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .testTag("top_indicators_button")
-                                .heightIn(min = 36.dp)
+                                .minimumInteractiveComponentSize()
+                                .size(width = 34.dp, height = 34.dp)
                                 .clip(RoundedCornerShape(iconCorner))
-                                .background(
-                                    if (isIndicatorsDrawerOpen) activeChipBg else Color.Transparent
-                                )
-                                .clickable { onToggleIndicators() }
-                                .padding(horizontal = 8.dp, vertical = 6.dp)
+                                .background(if (isIndicatorsDrawerOpen) activeChipBg else Color.Transparent)
+                                .clickable {
+                                    closeAnyMenu()
+                                    onToggleIndicators()
+                                }
                         ) {
                             Text(
                                 text = "fx",
                                 style = MaterialTheme.typography.titleSmall.copy(
-                                    fontSize = 14.sp,
+                                    fontSize = 15.sp,
                                     fontStyle = FontStyle.Italic,
                                     fontWeight = FontWeight.ExtraBold
                                 ),
                                 color = if (isIndicatorsDrawerOpen || activeIndicatorCount > 0) palette.accent else palette.textPrimary,
                                 maxLines = 1
                             )
-                            Text(
-                                text = strings.indActionBtnLabel,
-                                style = MaterialTheme.typography.labelLarge.copy(
-                                    fontSize = 12.5.sp,
-                                    fontWeight = FontWeight.Medium
-                                ),
-                                color = if (isIndicatorsDrawerOpen) palette.accent else palette.textPrimary,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            if (activeIndicatorCount > 0) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(16.dp)
-                                        .clip(CircleShape)
-                                        .background(palette.accent)
-                                ) {
-                                    Text(
-                                        text = if (activeIndicatorCount > 9) "9+" else "$activeIndicatorCount",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontSize = 9.sp,
-                                            fontWeight = FontWeight.ExtraBold
-                                        ),
-                                        color = palette.onAccent
-                                    )
-                                }
-                            }
                         }
                     }
 
-                    // Right cluster: Pencil + Undo/Redo + conditional Save + More Tools (•••)
+                    // Right cluster: Draw + Undo (no Redo) + Fullscreen + conditional Save + More (•••)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                        horizontalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
                         ExpressiveChartBarIcon(
                             icon = iconPack.drawTool,
@@ -531,7 +746,10 @@ fun BottomChartWheelBar(
                             active = isDrawingModeActive,
                             cornerRadius = iconCorner,
                             activeBgColor = activeChipBg,
-                            onClick = onToggleDrawings,
+                            onClick = {
+                                closeAnyMenu()
+                                onToggleDrawings()
+                            },
                             testTag = "bottom_draw_button"
                         )
 
@@ -547,14 +765,16 @@ fun BottomChartWheelBar(
                         )
 
                         ExpressiveChartBarIcon(
-                            icon = iconPack.redo,
-                            contentDescription = strings.drawRedo,
-                            active = false,
-                            enabled = canRedoDrawing,
+                            icon = if (isZenMode) iconPack.fullscreenExit else iconPack.fullscreenEnter,
+                            contentDescription = if (isZenMode) strings.zenModeExitDesc else strings.zenModeEnterDesc,
+                            active = isZenMode,
                             cornerRadius = iconCorner,
                             activeBgColor = activeChipBg,
-                            onClick = onRedoDrawing,
-                            testTag = "bottom_redo_drawing_button"
+                            onClick = {
+                                closeAnyMenu()
+                                onToggleZenMode()
+                            },
+                            testTag = "zen_mode_button"
                         )
 
                         if (hasUnsavedChanges) {
@@ -573,10 +793,14 @@ fun BottomChartWheelBar(
                             ExpressiveChartBarIcon(
                                 icon = iconPack.moreTools,
                                 contentDescription = strings.chartMoreToolsDesc,
-                                active = moreToolsMenuOpen || isRulerActive || isLaserActive || multiChartEnabled || isZenMode || isReplayActive || isReplayPicking,
+                                active = moreToolsMenuOpen || isRulerActive || isLaserActive || multiChartEnabled || isReplayActive || isReplayPicking || (hasActiveGeminiKey && isAiAnalystOpen),
                                 cornerRadius = iconCorner,
                                 activeBgColor = activeChipBg,
-                                onClick = { moreToolsMenuOpen = true },
+                                onClick = {
+                                    tfMenuOpen = false
+                                    chartTypeMenuOpen = false
+                                    moreToolsMenuOpen = true
+                                },
                                 testTag = "chart_more_tools_button"
                             )
 
@@ -585,6 +809,19 @@ fun BottomChartWheelBar(
                                 onDismissRequest = { moreToolsMenuOpen = false },
                                 modifier = Modifier.background(palette.surface)
                             ) {
+                                if (hasActiveGeminiKey) {
+                                    ChartMoreMenuItem(
+                                        icon = iconPack.aiSparkle,
+                                        label = strings.aiAnalystEntryDesc,
+                                        active = isAiAnalystOpen,
+                                        testTag = "ai_chart_analyst_button",
+                                        onClick = {
+                                            moreToolsMenuOpen = false
+                                            onOpenAiAnalyst()
+                                        }
+                                    )
+                                    HorizontalDivider(color = palette.border.copy(alpha = 0.45f))
+                                }
                                 ChartMoreMenuItem(
                                     icon = iconPack.laser,
                                     label = strings.menuLaserPointerTile,
@@ -613,16 +850,6 @@ fun BottomChartWheelBar(
                                     onClick = {
                                         moreToolsMenuOpen = false
                                         onToggleMultiChart()
-                                    }
-                                )
-                                ChartMoreMenuItem(
-                                    icon = if (isZenMode) iconPack.fullscreenExit else iconPack.fullscreenEnter,
-                                    label = if (isZenMode) strings.zenModeExitDesc else strings.zenModeEnterDesc,
-                                    active = isZenMode,
-                                    testTag = "zen_mode_button",
-                                    onClick = {
-                                        moreToolsMenuOpen = false
-                                        onToggleZenMode()
                                     }
                                 )
                                 ChartMoreMenuItem(
@@ -804,7 +1031,7 @@ private fun ExpressiveChartBarIcon(
         modifier = Modifier
             .testTag(testTag)
             .minimumInteractiveComponentSize()
-            .size(width = 34.dp, height = 34.dp)
+            .size(width = 32.dp, height = 34.dp)
             .clip(RoundedCornerShape(cornerRadius))
             .background(if (active) activeBgColor else Color.Transparent)
             .clickable(enabled = enabled) { onClick() }

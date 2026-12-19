@@ -760,9 +760,10 @@ fun WatchlistSheet(
                                             }
 
                                             if (showLogos) {
-                                                SymbolMonogramBadge(
+                                                SymbolIconBadge(
                                                     symbol = item.symbol,
                                                     assetClass = row.assetClass,
+                                                    size = 30.dp,
                                                     accentFallback = palette.accent
                                                 )
                                                 Spacer(Modifier.width(10.dp))
@@ -1385,48 +1386,4 @@ private fun ViewToggleMenuItem(
         } else null,
         onClick = onClick
     )
-}
-
-@Composable
-private fun SymbolMonogramBadge(
-    symbol: String,
-    assetClass: AssetClass,
-    accentFallback: Color
-) {
-    val clean = symbol.uppercase(Locale.US)
-        .removeSuffix(".P")
-        .removeSuffix("PERP")
-        .removeSuffix("USDT")
-        .removeSuffix("USD")
-        .trim()
-    val (label, bgColor, textColor) = when {
-        clean.contains("BTC") -> Triple("₿", Color(0xFFF7931A), Color.White)
-        clean.contains("ETH") -> Triple("Ξ", Color(0xFF627EEA), Color.White)
-        clean.contains("SOL") -> Triple("S", Color(0xFF14F195), Color(0xFF0B141A))
-        clean.contains("BNB") -> Triple("B", Color(0xFFF3BA2F), Color(0xFF14110A))
-        clean.contains("XAU") || assetClass == AssetClass.GOLD -> Triple("Au", Color(0xFFF59E0B), Color(0xFF1A1204))
-        clean.contains("SPX") || clean.contains("500") -> Triple("500", Color(0xFFDC2626), Color.White)
-        clean.contains("NAS") || clean.contains("100") -> Triple("100", Color(0xFF0EA5E9), Color.White)
-        clean.contains("US2000") -> Triple("2000", Color(0xFF6D28D9), Color.White)
-        clean.contains("JP225") -> Triple("225", Color(0xFF2563EB), Color.White)
-        clean.contains("DXY") || assetClass == AssetClass.FOREX -> Triple("$", Color(0xFF059669), Color.White)
-        else -> Triple(clean.take(3).ifBlank { "TC" }, accentFallback.copy(alpha = 0.24f), Color.White)
-    }
-    Box(
-        contentAlignment = Alignment.Center,
-        modifier = Modifier
-            .size(30.dp)
-            .clip(CircleShape)
-            .background(bgColor)
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall.copy(
-                fontSize = if (label.length >= 3) 9.sp else 12.sp,
-                fontWeight = FontWeight.ExtraBold
-            ),
-            color = textColor,
-            maxLines = 1
-        )
-    }
 }

@@ -164,10 +164,12 @@ class GeminiModule2Test {
         vm.saveGeminiApiKey("AIzaSyVerifyPineAiRemovedKey12345")
         composeRule.waitForIdle()
 
-        // Main screen chart AI Analyst button still appears when key is active
+        // Main screen chart AI Analyst button now lives inside bottom 3-dots menu when key is active
+        composeRule.onNodeWithTag("chart_more_tools_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("ai_chart_analyst_button").assertIsDisplayed()
-
-        // Open Pine Studio -> Add New -> Step 1 -> Step 2 Code
+        composeRule.activityRule.scenario.onActivity { it.onBackPressedDispatcher.onBackPressed() }
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("open_pine_manager_from_settings").performClick()
