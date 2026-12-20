@@ -148,13 +148,21 @@ fun ChartSideDrawer(
 
     Row(
         verticalAlignment = Alignment.CenterVertically,
-        modifier = modifier.fillMaxHeight()
+        modifier = modifier
+            .fillMaxHeight()
+            .graphicsLayer {
+                translationX = if (isOpen || slideProgress > 0.01f) {
+                    -(1f - slideProgress) * drawerWidth.toPx()
+                } else {
+                    0f
+                }
+            }
     ) {
         if (isOpen || slideProgress > 0.01f) {
             Box(
                 contentAlignment = Alignment.CenterEnd,
                 modifier = Modifier
-                    .width(drawerWidth * slideProgress)
+                    .width(drawerWidth)
                     .fillMaxHeight()
                     .clipToBounds()
             ) {

@@ -742,6 +742,7 @@ fun ChartDrawingToolbarOverlay(
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     val iconPack = LocalIconPack.current
+    val toolMetaMap = rememberDrawingToolMetaMap(strings)
     var selectedCategory by remember { mutableStateOf(ToolbarToolCategory.FAVORITES) }
     var showManualColorPicker by remember { mutableStateOf(false) }
 
@@ -825,7 +826,7 @@ fun ChartDrawingToolbarOverlay(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         displayedTools.forEach { tool ->
-                            val meta = drawingToolUiMeta(tool, strings)
+                            val meta = toolMetaMap[tool] ?: drawingToolUiMeta(tool, strings)
                             val selected = activeTool == tool
                             val tint = when {
                                 selected -> palette.accent
@@ -3505,6 +3506,7 @@ fun DrawingObjectsListDialog(
                     val emptyMsg = if (activeTab == 2) strings.indObjectsEmpty else strings.drawObjectsEmpty
                     Text(emptyMsg, style = MaterialTheme.typography.bodyMedium, color = palette.textSecondary)
                 } else {
+                    val objectToolMetaMap = rememberDrawingToolMetaMap(strings)
                     LazyColumn(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -3637,12 +3639,12 @@ fun DrawingObjectsListDialog(
 
                         if (showDrawings) {
                             items(filteredDrawings, key = { it.id }) { item ->
-                                val tool = DrawingToolType.fromName(item.toolType)
-                                val meta = drawingToolUiMeta(tool, strings)
+                                val tool = remember(item.toolType) { DrawingToolType.fromName(item.toolType) }
+                                val meta = objectToolMetaMap[tool] ?: drawingToolUiMeta(tool, strings)
                                 val isSel = item.id == selectedDrawingId
-                                val styleCfgItem = DrawingStyleConfig.fromJson(item.styleConfigJson)
+                                val styleCfgItem = remember(item.styleConfigJson) { DrawingStyleConfig.fromJson(item.styleConfigJson) }
                                 val isHiddenItem = styleCfgItem.isHidden
-                                val note = DrawingMath.extractDisplayLabel(item.labelText)
+                                val note = remember(item.labelText) { DrawingMath.extractDisplayLabel(item.labelText) }
                                 val priceSummary = if (tool == DrawingToolType.LONG_POSITION || tool == DrawingToolType.SHORT_POSITION) {
                                     val (sl, tp) = DrawingMath.computeLongShortTargets(
                                         tool == DrawingToolType.LONG_POSITION,

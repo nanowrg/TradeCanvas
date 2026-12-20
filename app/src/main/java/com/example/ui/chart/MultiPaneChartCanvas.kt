@@ -166,6 +166,7 @@ import com.example.ui.theme.LocalDegenColors
 import com.example.util.CompatTime
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -541,46 +542,50 @@ fun MultiPaneChartCanvas(
         }
     }
     val showSubpane = hasSubpane && viewportShowSubpane
-    val liveScreenViewport = viewportSnapshotState?.value ?: viewport
 
     LaunchedEffect(
         renderCandles,
         chartSeries,
-        liveScreenViewport,
+        viewport,
+        viewportSnapshotState,
         canvasSizePx,
-        showSubpane,
-        subpaneFractionUi
+        showSubpane
     ) {
         if (renderCandles.isEmpty() || canvasSizePx.width <= 0 || canvasSizePx.height <= 0) return@LaunchedEffect
-        val paneLayout = computePaneLayout(
-            totalW = canvasSizePx.width.toFloat(),
-            totalH = canvasSizePx.height.toFloat(),
-            showSubpane = showSubpane,
-            subpaneHeightFraction = liveScreenViewport.subpaneHeightFraction,
-            priceAxisWidthPx = priceAxisWidthPx,
-            timeAxisHeightPx = timeAxisHeightPx,
-            subpaneDividerHeightPx = subpaneDividerHeightPx
-        )
-        val geo = ChartGeometry.compute(
-            candles = renderCandles,
-            viewport = liveScreenViewport,
-            plotLeft = paneLayout.plotLeft,
-            plotRight = paneLayout.plotRight,
-            mainTop = paneLayout.mainTop,
-            mainBottom = paneLayout.mainBottom,
-            subTop = paneLayout.subTop,
-            subBottom = paneLayout.subBottom
-        )
-        val dispRange = geo.strictVisibleRange()
-        val idxMap = chartSeries.sourceBarIndices
-        val rawRange = if (!dispRange.isEmpty() && idxMap != null && idxMap.isNotEmpty() && candles.isNotEmpty()) {
-            val rawStart = idxMap[dispRange.first.coerceIn(0, idxMap.lastIndex)].coerceIn(0, candles.lastIndex)
-            val rawEnd = idxMap[dispRange.last.coerceIn(0, idxMap.lastIndex)].coerceIn(rawStart, candles.lastIndex)
-            rawStart..rawEnd
-        } else {
-            dispRange
-        }
-        onVisibleViewportInfoChanged(rawRange, geo.minPrice, geo.maxPrice)
+        snapshotFlow { viewportSnapshotState?.value ?: viewport }
+            .distinctUntilChanged()
+            .collectLatest { liveScreenViewport ->
+                delay(140L)
+                val paneLayout = computePaneLayout(
+                    totalW = canvasSizePx.width.toFloat(),
+                    totalH = canvasSizePx.height.toFloat(),
+                    showSubpane = showSubpane,
+                    subpaneHeightFraction = liveScreenViewport.subpaneHeightFraction,
+                    priceAxisWidthPx = priceAxisWidthPx,
+                    timeAxisHeightPx = timeAxisHeightPx,
+                    subpaneDividerHeightPx = subpaneDividerHeightPx
+                )
+                val geo = ChartGeometry.compute(
+                    candles = renderCandles,
+                    viewport = liveScreenViewport,
+                    plotLeft = paneLayout.plotLeft,
+                    plotRight = paneLayout.plotRight,
+                    mainTop = paneLayout.mainTop,
+                    mainBottom = paneLayout.mainBottom,
+                    subTop = paneLayout.subTop,
+                    subBottom = paneLayout.subBottom
+                )
+                val dispRange = geo.strictVisibleRange()
+                val idxMap = chartSeries.sourceBarIndices
+                val rawRange = if (!dispRange.isEmpty() && idxMap != null && idxMap.isNotEmpty() && candles.isNotEmpty()) {
+                    val rawStart = idxMap[dispRange.first.coerceIn(0, idxMap.lastIndex)].coerceIn(0, candles.lastIndex)
+                    val rawEnd = idxMap[dispRange.last.coerceIn(0, idxMap.lastIndex)].coerceIn(rawStart, candles.lastIndex)
+                    rawStart..rawEnd
+                } else {
+                    dispRange
+                }
+                onVisibleViewportInfoChanged(rawRange, geo.minPrice, geo.maxPrice)
+            }
     }
 
     var plotWidthPx by remember { mutableFloatStateOf(800f) }

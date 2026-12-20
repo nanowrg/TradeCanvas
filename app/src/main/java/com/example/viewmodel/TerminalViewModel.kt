@@ -341,7 +341,6 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private var currentStreamMarketKey: Pair<String, String>? = null
     private var currentSecondaryMarketKey: Pair<String, String>? = null
     private var activeStreamKey: StreamKey? = null
-    private var activeEvalJob: Job? = null
     private val exhaustedHistoryKeys = mutableSetOf<String>()
     private val evalRequests = Channel<Unit>(Channel.CONFLATED)
     private val indicatorModelCache: MutableMap<String, List<IndicatorRenderModel>> = Collections.synchronizedMap(
@@ -802,14 +801,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     )
                     _uiState.update { state ->
                         val activeKey = SymbolCatalogService.tickerKey(providerId, meta.symbol)
+                        val existingQuote = state.watchlistTickers[activeKey]
                         val derivedQuote = buildCandleFallbackQuote(
                             providerId,
                             meta.symbol,
                             freshCandles,
                             timeframeMs,
-                            state.watchlistTickers[activeKey]
+                            existingQuote
                         )
-                        val updatedTickers = if (derivedQuote != null) {
+                        val updatedTickers = if (derivedQuote != null && derivedQuote !== existingQuote) {
                             state.watchlistTickers + (activeKey to derivedQuote)
                         } else {
                             state.watchlistTickers
@@ -894,12 +894,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
                 _uiState.update { state ->
                     val activeKey = SymbolCatalogService.tickerKey(providerId, meta.symbol)
+                    val existingQuote = state.watchlistTickers[activeKey]
                     val derivedQuote = if (visible.isNotEmpty() && !replay.isActive) {
-                        buildCandleFallbackQuote(providerId, meta.symbol, visible, timeframeMs, state.watchlistTickers[activeKey])
+                        buildCandleFallbackQuote(providerId, meta.symbol, visible, timeframeMs, existingQuote)
                     } else {
                         null
                     }
-                    val updatedTickers = if (derivedQuote != null) {
+                    val updatedTickers = if (derivedQuote != null && derivedQuote !== existingQuote) {
                         state.watchlistTickers + (activeKey to derivedQuote)
                     } else {
                         state.watchlistTickers
@@ -980,7 +981,6 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val approxTf = Timeframe.findByCodeOrNull(key.timeframeCode)
             ?: MarketDataRepository.resolveBaseTimeframeFor((key.timeframeMs / 60_000L).toInt().coerceAtLeast(1))
         replayPlayJob?.cancel()
-        activeEvalJob?.cancel()
         val nextMarketKey = key.providerId to key.symbol.uppercase()
         val curStateSnapshot = _uiState.value
         val isTimeframeOnlySwitch = currentStreamMarketKey == nextMarketKey &&
@@ -1017,12 +1017,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             )
             _uiState.update { state ->
                 val activeKey = SymbolCatalogService.tickerKey(key.providerId, meta.symbol)
+                val existingQuote = state.watchlistTickers[activeKey]
                 val derivedQuote = buildCandleFallbackQuote(
                     key.providerId,
                     meta.symbol,
                     ramCandles,
                     key.timeframeMs,
-                    state.watchlistTickers[activeKey]
+                    existingQuote
                 )
                 state.copy(
                     activeSymbolMeta = meta,
@@ -1039,7 +1040,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     isLoadingOlderHistory = false,
                     replay = ReplayState(),
                     selectedDrawingId = null,
-                    watchlistTickers = if (derivedQuote != null) state.watchlistTickers + (activeKey to derivedQuote) else state.watchlistTickers
+                    watchlistTickers = if (derivedQuote != null && derivedQuote !== existingQuote) state.watchlistTickers + (activeKey to derivedQuote) else state.watchlistTickers
                 )
             }
             if (ramModels == null) {
@@ -2082,44 +2083,92 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         existingQuote: MarketTickerQuote?
     ): MarketTickerQuote? {
         val latest = candles.lastOrNull() ?: return existingQuote
+        val nowMs = System.currentTimeMillis()
+        val freshRestWindow = existingQuote != null &&
+            (nowMs - existingQuote.updatedAtMs) < 90_000L &&
+            existingQuote.high24h != null
+        if (freshRestWindow) {
+            if (existingQuote.lastPrice == latest.close) {
+                return existingQuote
+            }
+            val refNet = existingQuote.priceChange24h ?: if (candles.size >= 2) {
+                latest.close - candles[candles.size - 2].close
+            } else null
+            return existingQuote.copy(
+                lastPrice = latest.close,
+                priceChange24h = refNet,
+                updatedAtMs = nowMs
+            )
+        }
+
+        val lastIdx = candles.lastIndex
         val cutoffMs = latest.openTimeMs - 24L * 3600_000L
-        val window24h = if (timeframeMs >= 24L * 3600_000L) {
-            candles.takeLast(2)
+        var windowStartIdx = lastIdx
+        var refPrice = latest.open
+        var high24h = latest.high
+        var low24h = latest.low
+        var volQuote = latest.volume * latest.close
+
+        if (timeframeMs >= 24L * 3600_000L) {
+            if (lastIdx >= 1) {
+                val prev = candles[lastIdx - 1]
+                windowStartIdx = lastIdx - 1
+                refPrice = prev.close
+                if (prev.high > high24h) high24h = prev.high
+                if (prev.low < low24h) low24h = prev.low
+                volQuote += prev.volume * prev.close
+            }
         } else {
-            candles.filter { it.openTimeMs >= cutoffMs }.ifEmpty { candles.takeLast(2) }
+            var idx = lastIdx - 1
+            var foundCutoff = false
+            while (idx >= 0) {
+                val c = candles[idx]
+                if (c.openTimeMs >= cutoffMs) {
+                    windowStartIdx = idx
+                    if (c.high > high24h) high24h = c.high
+                    if (c.low < low24h) low24h = c.low
+                    volQuote += c.volume * c.close
+                    idx--
+                } else {
+                    refPrice = c.close
+                    foundCutoff = true
+                    break
+                }
+            }
+            if (!foundCutoff) {
+                if (lastIdx >= 1 && windowStartIdx == lastIdx) {
+                    val prev = candles[lastIdx - 1]
+                    if (prev.high > high24h) high24h = prev.high
+                    if (prev.low < low24h) low24h = prev.low
+                    volQuote += prev.volume * prev.close
+                    refPrice = prev.open
+                } else {
+                    refPrice = candles[windowStartIdx].open
+                }
+            }
         }
-        val refPrice = if (timeframeMs >= 24L * 3600_000L) {
-            candles.getOrNull(candles.size - 2)?.close ?: latest.open
-        } else {
-            candles.lastOrNull { it.openTimeMs <= cutoffMs }?.close ?: window24h.first().open
-        }
+
         val candleChgPct = if (refPrice > 0.0) ((latest.close - refPrice) / refPrice) * 100.0 else 0.0
         val candleChgNet = if (refPrice > 0.0) latest.close - refPrice else null
-        val candleHigh = window24h.maxOfOrNull { it.high }
-        val candleLow = window24h.minOfOrNull { it.low }
-        val candleVolQuote = window24h.sumOf { it.volume * it.close }
-
-        val freshRestWindow = existingQuote != null &&
-            (System.currentTimeMillis() - existingQuote.updatedAtMs) < 90_000L &&
-            existingQuote.high24h != null
-        return if (freshRestWindow && existingQuote != null) {
-            existingQuote.copy(
-                lastPrice = latest.close,
-                priceChange24h = existingQuote.priceChange24h ?: candleChgNet,
-                updatedAtMs = System.currentTimeMillis()
-            )
-        } else {
-            MarketTickerQuote(
-                providerId = providerId,
-                symbol = symbol,
-                lastPrice = latest.close,
-                change24hPct = candleChgPct,
-                priceChange24h = candleChgNet,
-                high24h = candleHigh,
-                low24h = candleLow,
-                volume24hQuote = candleVolQuote.takeIf { it > 0.0 }
-            )
+        val nextVol = volQuote.takeIf { it > 0.0 }
+        if (existingQuote != null &&
+            existingQuote.lastPrice == latest.close &&
+            existingQuote.high24h == high24h &&
+            existingQuote.low24h == low24h &&
+            existingQuote.change24hPct == candleChgPct
+        ) {
+            return existingQuote
         }
+        return MarketTickerQuote(
+            providerId = providerId,
+            symbol = symbol,
+            lastPrice = latest.close,
+            change24hPct = candleChgPct,
+            priceChange24h = candleChgNet,
+            high24h = high24h,
+            low24h = low24h,
+            volume24hQuote = nextVol
+        )
     }
 
     fun setChartType(type: ChartType) {
