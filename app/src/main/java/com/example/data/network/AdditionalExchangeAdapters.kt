@@ -206,13 +206,16 @@ class SimpleFxAdapter(
                             if (!s.equals(canonicalSymbol, ignoreCase = true) && !s.equals(cleanInput, ignoreCase = true)) {
                                 continue
                             }
-                            val bid = optFiniteDouble(item, "b", "a")
+                            val bid = (optFiniteDouble(item, "b", "a")
                                 ?: optFiniteDouble(item, "bid", "ask")
-                                ?: optFiniteDouble(item, "p", "c")
+                                ?: optFiniteDouble(item, "p", "c"))
+                                ?.takeIf { it.isFinite() && it > 0.0 }
                                 ?: continue
                             val tsMs = optEpochMs(item, "t", "time") ?: System.currentTimeMillis()
-                            val bucket = (tsMs / timeframe.ms) * timeframe.ms
-                            if (bucket != currentBucketStart) {
+                            val bucket = MarketDataRepository.alignBucketStartMs(tsMs, timeframe.ms)
+                            if (bucket < currentBucketStart) {
+                                continue
+                            } else if (bucket != currentBucketStart) {
                                 currentBucketStart = bucket
                                 barOpen = bid
                                 barHigh = bid
@@ -393,15 +396,17 @@ class SimpleFxAdapter(
                     val l = optFiniteDouble(obj, "low", "l") ?: continue
                     val c = optFiniteDouble(obj, "close", "c") ?: continue
                     val v = optFiniteDouble(obj, "volume", "v") ?: 0.0
-                    merged[tsMs] = Candle(
-                        openTimeMs = tsMs,
-                        open = o,
-                        high = h,
-                        low = l,
-                        close = c,
-                        volume = v,
-                        isConfirmed = tsMs + timeframe.ms <= nowMs
-                    )
+                    MarketDataRepository.normalizeCandle(
+                        Candle(
+                            openTimeMs = tsMs,
+                            open = o,
+                            high = h,
+                            low = l,
+                            close = c,
+                            volume = v,
+                            isConfirmed = tsMs + timeframe.ms <= nowMs
+                        )
+                    )?.let { merged[tsMs] = it }
                 } else {
                     val row = arr.optJSONArray(i) ?: continue
                     if (row.length() < 5) continue
@@ -417,8 +422,8 @@ class SimpleFxAdapter(
                     val v = if (row.length() > 5) {
                         row.optString(5).toDoubleOrNull() ?: row.optDouble(5, 0.0).let { if (it.isFinite()) it else 0.0 }
                     } else 0.0
-                    if (o.isFinite() && h.isFinite() && l.isFinite() && c.isFinite()) {
-                        merged[tsMs] = Candle(
+                    MarketDataRepository.normalizeCandle(
+                        Candle(
                             openTimeMs = tsMs,
                             open = o,
                             high = h,
@@ -427,7 +432,7 @@ class SimpleFxAdapter(
                             volume = v,
                             isConfirmed = tsMs + timeframe.ms <= nowMs
                         )
-                    }
+                    )?.let { merged[tsMs] = it }
                 }
             }
             return merged.values.toList()
@@ -707,12 +712,28 @@ class MexcAdapter : ExchangeAdapter {
         else -> "1m"
     }
 
+    private val nativeTimeframes = setOf(
+        Timeframe.M1, Timeframe.M5, Timeframe.M15, Timeframe.M30,
+        Timeframe.H1, Timeframe.H4, Timeframe.H8, Timeframe.D1, Timeframe.W1
+    )
+
     override suspend fun fetchCandlesPage(
         symbol: String,
         timeframe: Timeframe,
         limit: Int,
         endTimeMs: Long?
     ): List<Candle> = withContext(Dispatchers.IO) {
+        if (timeframe !in nativeTimeframes) {
+            val baseTf = MarketDataRepository.resolveBaseTimeframeFor(timeframe.minutes)
+            val ratio = (timeframe.minutes / baseTf.minutes).coerceAtLeast(1)
+            val baseBars = fetchCandlesPage(
+                symbol = symbol,
+                timeframe = baseTf,
+                limit = (limit * ratio).coerceIn(limit, 1000),
+                endTimeMs = endTimeMs
+            )
+            return@withContext MarketDataRepository.resampleCandles(baseBars, timeframe.ms, baseTf.ms)
+        }
         val clean = symbol.uppercase().trim()
         val url = StringBuilder("https://api.mexc.com/api/v3/klines")
             .append("?symbol=").append(clean)
@@ -735,7 +756,9 @@ class MexcAdapter : ExchangeAdapter {
                 val l = row.optString(3).toDoubleOrNull() ?: continue
                 val c = row.optString(4).toDoubleOrNull() ?: continue
                 val v = row.optString(5).toDoubleOrNull() ?: 0.0
-                out.add(Candle(ts, o, h, l, c, v, isConfirmed = ts + timeframe.ms <= nowMs))
+                MarketDataRepository.normalizeCandle(
+                    Candle(ts, o, h, l, c, v, isConfirmed = ts + timeframe.ms <= nowMs)
+                )?.let { out.add(it) }
             }
             out.sortBy { it.openTimeMs }
             out
@@ -861,12 +884,29 @@ class TwelveDataAdapter(
         else -> "1min"
     }
 
+    private val nativeTimeframes = setOf(
+        Timeframe.M1, Timeframe.M5, Timeframe.M15, Timeframe.M30,
+        Timeframe.H1, Timeframe.H2, Timeframe.H4, Timeframe.H8,
+        Timeframe.D1, Timeframe.W1
+    )
+
     override suspend fun fetchCandlesPage(
         symbol: String,
         timeframe: Timeframe,
         limit: Int,
         endTimeMs: Long?
     ): List<Candle> = withContext(Dispatchers.IO) {
+        if (timeframe !in nativeTimeframes) {
+            val baseTf = MarketDataRepository.resolveBaseTimeframeFor(timeframe.minutes)
+            val ratio = (timeframe.minutes / baseTf.minutes).coerceAtLeast(1)
+            val baseBars = fetchCandlesPage(
+                symbol = symbol,
+                timeframe = baseTf,
+                limit = (limit * ratio).coerceIn(limit, 5000),
+                endTimeMs = endTimeMs
+            )
+            return@withContext MarketDataRepository.resampleCandles(baseBars, timeframe.ms, baseTf.ms)
+        }
         val key = credsProvider()["apiKey"].orEmpty().trim()
         if (key.isBlank()) {
             throw IllegalStateException("Twelve Data requiere API Key gratuita en Ajustes > Brokers y APIs")
@@ -892,7 +932,9 @@ class TwelveDataAdapter(
                 val c = obj.optString("close").toDoubleOrNull() ?: continue
                 val v = obj.optString("volume").toDoubleOrNull() ?: 0.0
                 if (endTimeMs == null || ts <= endTimeMs) {
-                    out.add(Candle(ts, o, h, l, c, v, isConfirmed = ts + timeframe.ms <= nowMs))
+                    MarketDataRepository.normalizeCandle(
+                        Candle(ts, o, h, l, c, v, isConfirmed = ts + timeframe.ms <= nowMs)
+                    )?.let { out.add(it) }
                 }
             }
             out.sortBy { it.openTimeMs }
@@ -922,12 +964,28 @@ class FinnhubAdapter(
         else -> "1"
     }
 
+    private val nativeTimeframes = setOf(
+        Timeframe.M1, Timeframe.M5, Timeframe.M15, Timeframe.M30,
+        Timeframe.H1, Timeframe.H4, Timeframe.D1, Timeframe.W1
+    )
+
     override suspend fun fetchCandlesPage(
         symbol: String,
         timeframe: Timeframe,
         limit: Int,
         endTimeMs: Long?
     ): List<Candle> = withContext(Dispatchers.IO) {
+        if (timeframe !in nativeTimeframes) {
+            val baseTf = MarketDataRepository.resolveBaseTimeframeFor(timeframe.minutes)
+            val ratio = (timeframe.minutes / baseTf.minutes).coerceAtLeast(1)
+            val baseBars = fetchCandlesPage(
+                symbol = symbol,
+                timeframe = baseTf,
+                limit = (limit * ratio).coerceIn(limit, 1500),
+                endTimeMs = endTimeMs
+            )
+            return@withContext MarketDataRepository.resampleCandles(baseBars, timeframe.ms, baseTf.ms)
+        }
         val token = credsProvider()["apiKey"].orEmpty().trim()
         if (token.isBlank()) {
             throw IllegalStateException("Finnhub requiere Token gratuito en Ajustes > Brokers y APIs")
@@ -964,9 +1022,11 @@ class FinnhubAdapter(
                 val h = hArr.optDouble(i, Double.NaN)
                 val l = lArr.optDouble(i, Double.NaN)
                 val c = cArr.optDouble(i, Double.NaN)
-                val v = vArr?.optDouble(i, 0.0)?.let { if (it.isNaN()) 0.0 else it } ?: 0.0
-                if (ts > 0L && !o.isNaN() && !h.isNaN() && !l.isNaN() && !c.isNaN()) {
-                    out.add(Candle(ts, o, h, l, c, v, isConfirmed = ts + timeframe.ms <= nowMs))
+                val v = vArr?.optDouble(i, 0.0)?.let { if (it.isFinite() && it >= 0.0) it else 0.0 } ?: 0.0
+                if (ts > 0L) {
+                    MarketDataRepository.normalizeCandle(
+                        Candle(ts, o, h, l, c, v, isConfirmed = ts + timeframe.ms <= nowMs)
+                    )?.let { out.add(it) }
                 }
             }
             out.sortBy { it.openTimeMs }
@@ -984,12 +1044,33 @@ class AlphaVantageAdapter(
     override val exchangeId: ExchangeId = ExchangeId.INDICES
     override val providerId: String = "ALPHA_VANTAGE"
 
+    private val nativeTimeframes = setOf(
+        Timeframe.M1, Timeframe.M5, Timeframe.M15, Timeframe.H1, Timeframe.D1
+    )
+
     override suspend fun fetchCandlesPage(
         symbol: String,
         timeframe: Timeframe,
         limit: Int,
         endTimeMs: Long?
     ): List<Candle> = withContext(Dispatchers.IO) {
+        if (timeframe !in nativeTimeframes) {
+            val baseTf = when {
+                timeframe.minutes >= Timeframe.D1.minutes -> Timeframe.D1
+                timeframe.minutes >= Timeframe.H1.minutes -> Timeframe.H1
+                timeframe.minutes >= Timeframe.M15.minutes && timeframe.minutes % 15 == 0 -> Timeframe.M15
+                timeframe.minutes >= Timeframe.M5.minutes && timeframe.minutes % 5 == 0 -> Timeframe.M5
+                else -> Timeframe.M1
+            }
+            val ratio = (timeframe.minutes / baseTf.minutes).coerceAtLeast(1)
+            val baseBars = fetchCandlesPage(
+                symbol = symbol,
+                timeframe = baseTf,
+                limit = (limit * ratio).coerceIn(limit, 5000),
+                endTimeMs = endTimeMs
+            )
+            return@withContext MarketDataRepository.resampleCandles(baseBars, timeframe.ms, baseTf.ms)
+        }
         val key = credsProvider()["apiKey"].orEmpty().trim()
         if (key.isBlank()) {
             throw IllegalStateException("Alpha Vantage requiere API Key gratuita en Ajustes > Brokers y APIs")
@@ -1049,7 +1130,9 @@ class AlphaVantageAdapter(
                 val c = row.optString("4. close", row.optString("4a. close (USD)")).toDoubleOrNull() ?: continue
                 val v = row.optString("5. volume", row.optString("6. volume")).toDoubleOrNull() ?: 0.0
                 if (endTimeMs == null || ts <= endTimeMs) {
-                    out.add(Candle(ts, o, h, l, c, v, isConfirmed = ts + timeframe.ms <= nowMs))
+                    MarketDataRepository.normalizeCandle(
+                        Candle(ts, o, h, l, c, v, isConfirmed = ts + timeframe.ms <= nowMs)
+                    )?.let { out.add(it) }
                 }
             }
             out.sortBy { it.openTimeMs }

@@ -199,6 +199,8 @@ object FirestoreSyncModels {
             "watchlistShowLogos" to prefs.watchlistShowLogos,
             "watchlistShowFlags" to prefs.watchlistShowFlags,
             "watchlistCompactChange" to prefs.watchlistCompactChange,
+            "appFontScale" to prefs.appFontScale.coerceIn(0.85f, 1.45f).toDouble(),
+            "chartFontScale" to prefs.chartFontScale.coerceIn(0.85f, 1.55f).toDouble(),
             "updatedAtMs" to updatedAtMs.coerceAtLeast(0L),
             "updatedAt" to FieldValue.serverTimestamp()
         )
@@ -291,7 +293,9 @@ object FirestoreSyncModels {
             watchlistShowDescriptions = doc.getBoolean("watchlistShowDescriptions") ?: fallback.watchlistShowDescriptions,
             watchlistShowLogos = doc.getBoolean("watchlistShowLogos") ?: fallback.watchlistShowLogos,
             watchlistShowFlags = doc.getBoolean("watchlistShowFlags") ?: fallback.watchlistShowFlags,
-            watchlistCompactChange = doc.getBoolean("watchlistCompactChange") ?: fallback.watchlistCompactChange
+            watchlistCompactChange = doc.getBoolean("watchlistCompactChange") ?: fallback.watchlistCompactChange,
+            appFontScale = (doc.getDouble("appFontScale")?.toFloat() ?: fallback.appFontScale).coerceIn(0.85f, 1.45f),
+            chartFontScale = (doc.getDouble("chartFontScale")?.toFloat() ?: fallback.chartFontScale).coerceIn(0.85f, 1.55f)
         )
         return restored to updatedAtMs
     }

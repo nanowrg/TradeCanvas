@@ -10,6 +10,8 @@ import com.example.model.allKnownTimeframeSpecs
 import com.example.model.parseCustomTimeframe
 import com.example.model.resolveTimeframeSpec
 import com.example.ui.components.buildWatchlistCarouselItems
+import com.example.util.CompatTime
+import java.util.TimeZone
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -131,5 +133,106 @@ class TerminalOverhaulVerificationTest {
         // Empty active group returns empty list (no fallback leakage from global favorites)
         val emptyResult = buildWatchlistCarouselItems(watchlist, groups + WatchlistGroupEntity("empty", "Vacia", 0L, 2, 3L), items, "empty")
         assertTrue(emptyResult.isEmpty())
+    }
+
+    @Test
+    fun alignBucketStartMs_alignsWeeklyCandlesToMondayUtc() {
+        val dayMs = 86_400_000L
+        val weekMs = 7L * dayMs
+        // 1970-01-05T00:00:00Z was the first Monday after epoch (day 4).
+        val firstMondayMs = 4L * dayMs
+        val wednesdayMs = firstMondayMs + 2L * dayMs + 12L * 3_600_000L
+        assertEquals(firstMondayMs, MarketDataRepository.alignBucketStartMs(wednesdayMs, weekMs))
+        assertEquals(firstMondayMs, MarketDataRepository.alignBucketStartMs(firstMondayMs, weekMs))
+        assertEquals(firstMondayMs - weekMs, MarketDataRepository.alignBucketStartMs(firstMondayMs - 1L, weekMs))
+    }
+
+    @Test
+    fun resampleCandles_15mTo30mDeduplicatesAndFiltersInvalidBars() {
+        val m15 = Timeframe.M15.ms
+        val m30 = Timeframe.M30.ms
+        val t0 = 1_700_000_000_000L - (1_700_000_000_000L % m30)
+        val input = listOf(
+            Candle(t0, 100.0, 108.0, 99.0, 105.0, 10.0, true),
+            // Duplicate openTimeMs should replace, NOT double-count volume
+            Candle(t0, 100.0, 110.0, 98.0, 106.0, 12.0, true),
+            // Invalid NaN / non-positive bar must be dropped
+            Candle(t0 + m15, Double.NaN, 120.0, 90.0, 115.0, 50.0, true),
+            Candle(t0 + m15, -5.0, 120.0, 90.0, 115.0, 50.0, true),
+            Candle(t0 + m15, 106.0, 112.0, 104.0, 111.0, 8.0, true)
+        )
+        val out = MarketDataRepository.resampleCandles(input, m30, m15, nowMs = t0 + m30 + 1000L)
+        assertEquals(1, out.size)
+        val bar = out.first()
+        assertEquals(t0, bar.openTimeMs)
+        assertEquals(100.0, bar.open, 1e-6)
+        assertEquals(112.0, bar.high, 1e-6)
+        assertEquals(98.0, bar.low, 1e-6)
+        assertEquals(111.0, bar.close, 1e-6)
+        assertEquals(20.0, bar.volume, 1e-6)
+        assertTrue(bar.isConfirmed)
+    }
+
+    @Test
+    fun isSeriesConsistentWithTimeframe_detectsPoisonedCachesAndHealsOnMerge() {
+        val m15 = Timeframe.M15.ms
+        val m30 = Timeframe.M30.ms
+        val h1 = Timeframe.H1.ms
+        val t0 = 1_700_000_000_000L - (1_700_000_000_000L % h1)
+
+        val bars15m = (0 until 10).map { i ->
+            Candle(t0 + i * m15, 100.0, 101.0, 99.0, 100.5, 5.0, true)
+        }
+        val bars30m = (0 until 10).map { i ->
+            Candle(t0 + (i + 5) * m30, 100.0, 102.0, 98.0, 101.0, 9.0, true)
+        }
+        val bars1h = (0 until 10).map { i ->
+            Candle(t0 + i * h1, 100.0, 103.0, 97.0, 102.0, 15.0, true)
+        }
+
+        assertFalse(MarketDataRepository.isSeriesConsistentWithTimeframe(bars15m, m30))
+        assertFalse(MarketDataRepository.isSeriesConsistentWithTimeframe(bars1h, m30))
+        assertTrue(MarketDataRepository.isSeriesConsistentWithTimeframe(bars30m, m30))
+
+        // Merging poisoned 15m cache with fresh 30m must drop the poisoned cache completely
+        val healed = MarketDataRepository.mergeWithValidOlderCache(bars15m, bars30m, m30)
+        assertEquals(bars30m.map { it.openTimeMs }, healed.map { it.openTimeMs })
+
+        // Merging valid older 30m bars with newer 30m bars preserves strictly older bars
+        val older30m = (0 until 5).map { i ->
+            Candle(t0 + i * m30, 99.0, 100.0, 98.0, 99.5, 4.0, true)
+        }
+        val combined = MarketDataRepository.mergeWithValidOlderCache(older30m, bars30m, m30)
+        assertEquals(15, combined.size)
+    }
+
+    @Test
+    fun formatTimeZoneLabels_formatsOffsetsAndReadableDisplay() {
+        val sampleWinterMs = 1_736_942_400_000L // 2025-01-15T12:00:00Z (no DST)
+
+        val utc = TimeZone.getTimeZone("UTC")
+        assertEquals("UTC", CompatTime.formatUtcOffsetLabel(utc, sampleWinterMs))
+        assertEquals("UTC", CompatTime.formatDeviceTimeZoneDisplay(utc, sampleWinterMs))
+
+        val la = TimeZone.getTimeZone("America/Los_Angeles")
+        assertEquals("UTC-8", CompatTime.formatUtcOffsetLabel(la, sampleWinterMs))
+        assertEquals(
+            "UTC-8 · America/Los Angeles",
+            CompatTime.formatDeviceTimeZoneDisplay(la, sampleWinterMs)
+        )
+
+        val madrid = TimeZone.getTimeZone("Europe/Madrid")
+        assertEquals("UTC+1", CompatTime.formatUtcOffsetLabel(madrid, sampleWinterMs))
+        assertEquals(
+            "UTC+1 · Europe/Madrid",
+            CompatTime.formatDeviceTimeZoneDisplay(madrid, sampleWinterMs)
+        )
+
+        val india = TimeZone.getTimeZone("Asia/Kolkata")
+        assertEquals("UTC+5:30", CompatTime.formatUtcOffsetLabel(india, sampleWinterMs))
+        assertEquals(
+            "UTC+5:30 · Asia/Kolkata",
+            CompatTime.formatDeviceTimeZoneDisplay(india, sampleWinterMs)
+        )
     }
 }

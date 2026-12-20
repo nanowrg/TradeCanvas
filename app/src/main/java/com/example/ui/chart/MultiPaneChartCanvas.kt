@@ -122,9 +122,14 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.input.pointer.positionChanged
 import androidx.compose.ui.input.pointer.util.VelocityTracker
 import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalFontFamilyResolver
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLayoutDirection
 import androidx.compose.ui.platform.testTag
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -135,11 +140,16 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.content.BroadcastReceiver
+import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import com.example.data.local.AlertRuleEntity
 import com.example.data.local.ChartDrawingEntity
 import com.example.data.repository.AlertDispatcher
@@ -162,6 +172,7 @@ import com.example.ui.components.ColorSwatchesWithManualPicker
 import com.example.ui.theme.BearRed
 import com.example.ui.theme.BullGreen
 import com.example.ui.theme.JetBrainsMonoFamily
+import com.example.ui.theme.LocalBaseSystemFontScale
 import com.example.ui.theme.LocalDegenColors
 import com.example.util.CompatTime
 import kotlinx.coroutines.Job
@@ -172,6 +183,7 @@ import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
@@ -336,11 +348,47 @@ fun MultiPaneChartCanvas(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
-    val textMeasurer = rememberTextMeasurer()
-    val density = LocalDensity.current
-    val isImeVisible = WindowInsets.ime.getBottom(density) > 0
+    val context = LocalContext.current
+    val baseSystemFontScale = LocalBaseSystemFontScale.current
+    val currentDensity = LocalDensity.current
+    val safeChartFontScale = appearance.chartFontScale.coerceIn(0.85f, 1.55f)
+    val chartDensity = remember(currentDensity.density, baseSystemFontScale, safeChartFontScale) {
+        Density(
+            density = currentDensity.density,
+            fontScale = baseSystemFontScale * safeChartFontScale
+        )
+    }
+    val density = chartDensity
+    val fontFamilyResolver = LocalFontFamilyResolver.current
+    val layoutDirection = LocalLayoutDirection.current
+    val textMeasurer = remember(fontFamilyResolver, chartDensity, layoutDirection) {
+        TextMeasurer(
+            defaultFontFamilyResolver = fontFamilyResolver,
+            defaultDensity = chartDensity,
+            defaultLayoutDirection = layoutDirection
+        )
+    }
+    val isImeVisible = WindowInsets.ime.getBottom(currentDensity) > 0
     val haptic = LocalHapticFeedback.current
     val coroutineScope = rememberCoroutineScope()
+
+    var deviceTimeZoneId by remember { mutableStateOf(TimeZone.getDefault().id) }
+    DisposableEffect(context) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(ctx: Context?, intent: Intent?) {
+                val nextId = TimeZone.getDefault().id
+                if (nextId != deviceTimeZoneId) {
+                    deviceTimeZoneId = nextId
+                }
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_TIMEZONE_CHANGED)
+        runCatching { context.registerReceiver(receiver, filter) }
+        onDispose {
+            runCatching { context.unregisterReceiver(receiver) }
+        }
+    }
+    val deviceTimeZone = remember(deviceTimeZoneId) { TimeZone.getTimeZone(deviceTimeZoneId) }
 
     val bullColor = remember(appearance.bullColorHex) { Color(appearance.bullColorHex) }
     val bearColor = remember(appearance.bearColorHex) { Color(appearance.bearColorHex) }
@@ -352,13 +400,14 @@ fun MultiPaneChartCanvas(
     val textPrimaryColor = remember(appearance.textPrimaryHex) { Color(appearance.textPrimaryHex) }
     val textSecondaryColor = remember(appearance.textSecondaryHex) { Color(appearance.textSecondaryHex) }
 
-    val priceAxisWidthPx = with(density) { 66.dp.toPx() }
-    val timeAxisHeightPx = with(density) { 22.dp.toPx() }
-    val subpaneDividerHeightPx = with(density) { 24.dp.toPx() }
-    val subpaneSlotGapPx = with(density) { 6.dp.toPx() }
-    val minTimeTickGapPx = with(density) { 72.dp.toPx() }
-    val loupeRadiusPx = with(density) { 54.dp.toPx() }
-    val drawingThumbOffsetPx = with(density) { 60.dp.toPx() }
+    val effectiveAxisScale = (baseSystemFontScale * safeChartFontScale).coerceIn(1f, 1.48f)
+    val priceAxisWidthPx = with(currentDensity) { (66f * effectiveAxisScale).dp.toPx() }
+    val timeAxisHeightPx = with(currentDensity) { (22f * effectiveAxisScale.coerceAtMost(1.45f)).dp.toPx() }
+    val subpaneDividerHeightPx = with(currentDensity) { (24f * effectiveAxisScale.coerceAtMost(1.30f)).dp.toPx() }
+    val subpaneSlotGapPx = with(currentDensity) { 6.dp.toPx() }
+    val minTimeTickGapPx = with(currentDensity) { (72f * effectiveAxisScale.coerceAtMost(1.42f)).dp.toPx() }
+    val loupeRadiusPx = with(currentDensity) { 54.dp.toPx() }
+    val drawingThumbOffsetPx = with(currentDensity) { 60.dp.toPx() }
 
     // Pre-allocated drawing primitives for 60/120fps zero-GC Canvas rendering
     val reusableChannelPath = remember { Path() }
@@ -372,14 +421,22 @@ fun MultiPaneChartCanvas(
     val bearBodyPath = remember { Path() }
     val bullVolPath = remember { Path() }
     val bearVolPath = remember { Path() }
-    val renderCache = remember(density.density) { ChartRenderCache() }
+    val renderCache = remember(chartDensity.density, chartDensity.fontScale, deviceTimeZoneId) { ChartRenderCache() }
     val crosshairDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(6f, 6f)) }
     val subgridDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(4f, 4f)) }
     val alertDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(8f, 6f)) }
-    val sdfCrosshair = remember { SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()) }
-    val sdf1d = remember { SimpleDateFormat("dd MMM", Locale.getDefault()) }
-    val sdfHours = remember { SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()) }
-    val sdfIntraday = remember { SimpleDateFormat("HH:mm", Locale.getDefault()) }
+    val sdfCrosshair = remember(deviceTimeZoneId) {
+        SimpleDateFormat("dd MMM HH:mm", Locale.getDefault()).apply { timeZone = deviceTimeZone }
+    }
+    val sdf1d = remember(deviceTimeZoneId) {
+        SimpleDateFormat("dd MMM", Locale.getDefault()).apply { timeZone = deviceTimeZone }
+    }
+    val sdfHours = remember(deviceTimeZoneId) {
+        SimpleDateFormat("dd/MM HH:mm", Locale.getDefault()).apply { timeZone = deviceTimeZone }
+    }
+    val sdfIntraday = remember(deviceTimeZoneId) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).apply { timeZone = deviceTimeZone }
+    }
 
     var crosshairBarIndex by remember { mutableStateOf<Int?>(null) }
     var crosshairY by remember { mutableStateOf<Float?>(null) }
@@ -951,6 +1008,25 @@ fun MultiPaneChartCanvas(
         visibleIndicators.any { m -> m.tables.any { it.position == PineTablePosition.TOP_LEFT } }
     }
 
+    val currentMinuteBucket = nowMsState.longValue / 60_000L
+    val deviceTimeZoneLabel = remember(deviceTimeZoneId, currentMinuteBucket) {
+        val currentSystemId = TimeZone.getDefault().id
+        val activeZone = if (currentSystemId != deviceTimeZoneId) {
+            deviceTimeZoneId = currentSystemId
+            TimeZone.getTimeZone(currentSystemId)
+        } else {
+            deviceTimeZone
+        }
+        CompatTime.formatUtcOffsetLabel(activeZone, nowMsState.longValue)
+    }
+
+    LaunchedEffect(canvasSizePx.width, priceAxisWidthPx) {
+        if (canvasSizePx.width > 0) {
+            plotWidthPx = (canvasSizePx.width - priceAxisWidthPx).coerceAtLeast(100f)
+        }
+    }
+
+    CompositionLocalProvider(LocalDensity provides chartDensity) {
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -3373,7 +3449,8 @@ fun MultiPaneChartCanvas(
                 borderColor = borderColor,
                 sdf1d = sdf1d,
                 sdfHours = sdfHours,
-                sdfIntraday = sdfIntraday
+                sdfIntraday = sdfIntraday,
+                tzLabel = deviceTimeZoneLabel
             )
 
             // 5. Right Axis Separator Line
@@ -5612,6 +5689,7 @@ fun MultiPaneChartCanvas(
             )
         }
     }
+    }
 }
 
 private fun formatCompactVolume(volume: Double): String {
@@ -7039,7 +7117,8 @@ private fun DrawScope.drawTimeAxis(
     borderColor: Color,
     sdf1d: SimpleDateFormat,
     sdfHours: SimpleDateFormat,
-    sdfIntraday: SimpleDateFormat
+    sdfIntraday: SimpleDateFormat,
+    tzLabel: String = "UTC"
 ) {
     val yBase = if (showSubpane) subBottom else mainBottom
     drawLine(
@@ -7048,16 +7127,31 @@ private fun DrawScope.drawTimeAxis(
         end = Offset(totalW, yBase),
         strokeWidth = 1f
     )
-    // Draw UTC label centered in bottom-right price-axis gutter
-    val utcMeasured = renderCache.measure(textMeasurer, "UTC", axisStyle)
-    val gutterCenterX = (geo.plotRight + totalW) * 0.5f
-    drawText(
-        utcMeasured,
-        topLeft = Offset(
-            (gutterCenterX - utcMeasured.size.width * 0.5f).coerceAtLeast(geo.plotRight + 4f),
-            yBase + 4f
+    // Draw automatic phone timezone label centered in bottom-right price-axis gutter
+    val gutterWidth = (totalW - geo.plotRight).coerceAtLeast(24f)
+    var tzMeasured = renderCache.measure(textMeasurer, tzLabel, axisStyle)
+    if (tzMeasured.size.width > gutterWidth - 4f) {
+        val shrinkFactor = ((gutterWidth - 4f) / tzMeasured.size.width.coerceAtLeast(1)).coerceIn(0.68f, 1f)
+        tzMeasured = renderCache.measure(
+            textMeasurer = textMeasurer,
+            text = tzLabel,
+            baseStyle = axisStyle,
+            fontSizeSpOverride = axisStyle.fontSize.value * shrinkFactor
         )
-    )
+    }
+    val gutterCenterX = (geo.plotRight + totalW) * 0.5f
+    clipRect(geo.plotRight + 1f, yBase, totalW, yBase + tzMeasured.size.height + 10f) {
+        drawText(
+            tzMeasured,
+            topLeft = Offset(
+                (gutterCenterX - tzMeasured.size.width * 0.5f).coerceIn(
+                    geo.plotRight + 2f,
+                    (totalW - tzMeasured.size.width - 2f).coerceAtLeast(geo.plotRight + 2f)
+                ),
+                yBase + 4f
+            )
+        )
+    }
     if (candles.isEmpty()) return
     val range = geo.visibleRange()
     val maxTicks = max(2, (geo.plotWidth / minTickGapPx).toInt())
@@ -7605,8 +7699,13 @@ private fun GoToDateDialog(
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
-    val fmtFull = remember { SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US) }
-    val fmtDay = remember { SimpleDateFormat("yyyy-MM-dd", Locale.US) }
+    val tz = remember { TimeZone.getDefault() }
+    val fmtFull = remember(tz.id) {
+        SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.US).apply { timeZone = tz }
+    }
+    val fmtDay = remember(tz.id) {
+        SimpleDateFormat("yyyy-MM-dd", Locale.US).apply { timeZone = tz }
+    }
 
     val startMs = candles.firstOrNull()?.openTimeMs
     val midMs = candles.getOrNull(candles.size / 2)?.openTimeMs

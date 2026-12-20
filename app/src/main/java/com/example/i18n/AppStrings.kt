@@ -794,6 +794,13 @@ sealed interface AppStrings {
     val iconPackSub: String
     val fontSelectorTitle: String
     val fontSelectorSub: String
+    val textSizeTitle: String
+    val textSizeSub: String
+    val appFontSizeLabel: String
+    val chartFontSizeLabel: String
+    val fontSizeResetBtn: String
+    val timezoneAutoLabel: String
+    val timezoneAutoSub: String
     val autosaveTitle: String
     // Price Scale Contextual Menu & Enhanced Ruler
     val scaleMenuTitle: String
@@ -1637,6 +1644,13 @@ object SpanishStrings : AppStrings {
     override val iconPackSub = "Cambia la iconografía de toda la app en tiempo real"
     override val fontSelectorTitle = "Tipografía (Google Fonts)"
     override val fontSelectorSub = "13 fuentes locales seleccionables en tiempo real"
+    override val textSizeTitle = "Tamaño de letra"
+    override val textSizeSub = "Ajusta de forma independiente el texto del gráfico y de la app"
+    override val appFontSizeLabel = "Texto de la app"
+    override val chartFontSizeLabel = "Texto del gráfico"
+    override val fontSizeResetBtn = "Restablecer 100%"
+    override val timezoneAutoLabel = "Zona horaria (automática)"
+    override val timezoneAutoSub = "Sincronizada con la hora de tu teléfono"
     override val autosaveTitle = "Autoguardado Local"
     override val autosaveSub = "Guarda dibujos, indicadores, paletas y listas en segundo plano"
     override val autosaveOffLabel = "Desactivado"
@@ -2471,6 +2485,13 @@ object EnglishStrings : AppStrings {
     override val iconPackSub = "Switch app-wide iconography in real time"
     override val fontSelectorTitle = "Typography (Google Fonts)"
     override val fontSelectorSub = "13 selectable fonts applied in real time"
+    override val textSizeTitle = "Text Size"
+    override val textSizeSub = "Independently adjust chart and app text sizes"
+    override val appFontSizeLabel = "App text"
+    override val chartFontSizeLabel = "Chart text"
+    override val fontSizeResetBtn = "Reset 100%"
+    override val timezoneAutoLabel = "Time Zone (automatic)"
+    override val timezoneAutoSub = "Synced with your phone's clock"
     override val autosaveTitle = "Local Autosave"
     override val autosaveSub = "Automatically saves drawings, indicators, palettes & watchlists"
     override val autosaveOffLabel = "Off"

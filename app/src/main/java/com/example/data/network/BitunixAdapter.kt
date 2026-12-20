@@ -43,12 +43,29 @@ class BitunixAdapter : ExchangeAdapter {
     private fun normalizeTs(rawTs: Long): Long =
         if (rawTs in 1L..9_999_999_999L) rawTs * 1000L else rawTs
 
+    private val nativeTimeframes = setOf(
+        Timeframe.M1, Timeframe.M3, Timeframe.M5, Timeframe.M15, Timeframe.M30,
+        Timeframe.H1, Timeframe.H2, Timeframe.H4, Timeframe.H6, Timeframe.H8,
+        Timeframe.H12, Timeframe.D1, Timeframe.D3, Timeframe.W1
+    )
+
     override suspend fun fetchCandlesPage(
         symbol: String,
         timeframe: Timeframe,
         limit: Int,
         endTimeMs: Long?
     ): List<Candle> = withContext(Dispatchers.IO) {
+        if (timeframe !in nativeTimeframes) {
+            val baseTf = MarketDataRepository.resolveBaseTimeframeFor(timeframe.minutes)
+            val ratio = (timeframe.minutes / baseTf.minutes).coerceAtLeast(1)
+            val baseBars = fetchCandlesPage(
+                symbol = symbol,
+                timeframe = baseTf,
+                limit = (limit * ratio).coerceIn(limit, 200),
+                endTimeMs = endTimeMs
+            )
+            return@withContext MarketDataRepository.resampleCandles(baseBars, timeframe.ms, baseTf.ms)
+        }
         val cleanSymbol = symbol.uppercase().trim()
         val iv = intervalStr(timeframe)
         val clampedLimit = limit.coerceIn(1, 200)
@@ -83,7 +100,9 @@ class BitunixAdapter : ExchangeAdapter {
                 val c = obj.optString("close").toDoubleOrNull() ?: continue
                 val v = obj.optString("baseVol").toDoubleOrNull() ?: 0.0
                 val confirmed = (endTimeMs != null) || (ts + timeframe.ms <= nowMs)
-                out.add(Candle(ts, o, h, l, c, v, isConfirmed = confirmed))
+                MarketDataRepository.normalizeCandle(
+                    Candle(ts, o, h, l, c, v, isConfirmed = confirmed)
+                )?.let { out.add(it) }
             }
             out.sortBy { it.openTimeMs }
             out
@@ -117,7 +136,7 @@ class BitunixAdapter : ExchangeAdapter {
             val c = data.optString("c", data.optString("close")).toDoubleOrNull() ?: return null
             val v = data.optString("b", data.optString("baseVol")).toDoubleOrNull() ?: 0.0
             val confirmed = (ts + timeframe.ms) <= System.currentTimeMillis()
-            return Candle(ts, o, h, l, c, v, isConfirmed = confirmed)
+            return MarketDataRepository.normalizeCandle(Candle(ts, o, h, l, c, v, isConfirmed = confirmed))
         }
 
         webSocket = NetworkClient.httpClient.newWebSocket(request, object : WebSocketListener() {

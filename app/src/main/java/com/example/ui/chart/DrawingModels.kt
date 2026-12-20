@@ -760,7 +760,8 @@ data class ChartAppearanceConfig(
     val magnetMode: MagnetMode = if (crosshairMagnet) MagnetMode.STRONG else MagnetMode.OFF,
     val posProfitColorHex: Long = 0L,
     val posLossColorHex: Long = 0L,
-    val posEntryColorHex: Long = 0L
+    val posEntryColorHex: Long = 0L,
+    val chartFontScale: Float = 1.0f
 )
 
 object DrawingColors {

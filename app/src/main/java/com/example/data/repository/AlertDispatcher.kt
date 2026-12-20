@@ -163,7 +163,7 @@ class AlertDispatcher(
         telegramChatId: String = "",
         telegramApiBaseUrl: String = TELEGRAM_API_BASE
     ): AlertEventEntity? = withContext(Dispatchers.IO) {
-        if (prevPrice == null || prevPrice <= 0.0 || currentPrice <= 0.0) return@withContext null
+        if (prevPrice == null || !prevPrice.isFinite() || !currentPrice.isFinite() || prevPrice <= 0.0 || currentPrice <= 0.0) return@withContext null
         evalMutex.withLock {
             val enabled = alertDao.getEnabledRules()
                 .filter {

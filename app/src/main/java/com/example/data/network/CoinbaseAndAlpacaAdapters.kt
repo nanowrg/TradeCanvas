@@ -37,10 +37,10 @@ class CoinbaseAdapter : ExchangeAdapter {
     ): List<Candle> = withContext(Dispatchers.IO) {
         val productId = normalizeProductId(symbol)
         val encodedProduct = URLEncoder.encode(productId, "UTF-8")
-        val isH4 = timeframe == Timeframe.H4
-        val requestTf = if (isH4) Timeframe.H1 else timeframe
+        val requestTf = resolveCoinbaseBaseTimeframe(timeframe)
+        val ratio = (timeframe.minutes / requestTf.minutes).coerceAtLeast(1)
         val granularitySec = requestTf.ms / 1000L
-        val maxBars = if (isH4) (limit * 4).coerceIn(40, 300) else limit.coerceIn(10, 300)
+        val maxBars = if (requestTf == timeframe) limit.coerceIn(10, 300) else (limit * ratio).coerceIn(40, 300)
 
         val endMs = endTimeMs ?: System.currentTimeMillis()
         val startMs = (endMs - granularitySec * 1000L * maxBars).coerceAtLeast(0L)
@@ -68,7 +68,11 @@ class CoinbaseAdapter : ExchangeAdapter {
             }
             val raw = resp.body?.string().orEmpty()
             val baseBars = parseCandlesJson(raw, requestTf.ms)
-            if (isH4) aggregateTo4hCandles(baseBars) else baseBars
+            when {
+                requestTf == timeframe -> baseBars
+                timeframe == Timeframe.H4 && requestTf == Timeframe.H1 -> aggregateTo4hCandles(baseBars)
+                else -> MarketDataRepository.resampleCandles(baseBars, timeframe.ms, requestTf.ms)
+            }
         }
     }
 
@@ -99,14 +103,17 @@ class CoinbaseAdapter : ExchangeAdapter {
                     val msg = JSONObject(text)
                     val type = msg.optString("type")
                     if (type != "ticker") return@runCatching
-                    val price = msg.optString("price").toDoubleOrNull() ?: return@runCatching
-                    val lastSize = msg.optString("last_size").toDoubleOrNull() ?: 0.0
+                    val price = msg.optString("price").toDoubleOrNull()?.takeIf { it.isFinite() && it > 0.0 }
+                        ?: return@runCatching
+                    val lastSize = msg.optString("last_size").toDoubleOrNull()?.takeIf { it.isFinite() && it >= 0.0 } ?: 0.0
                     val eventMs = msg.optString("time").takeIf { it.isNotBlank() }?.let { ts ->
                         CompatTime.parseIsoToEpochMs(ts)
                     } ?: System.currentTimeMillis()
-                    val alignedBucket = (eventMs / timeframe.ms) * timeframe.ms
+                    val alignedBucket = MarketDataRepository.alignBucketStartMs(eventMs, timeframe.ms)
 
-                    if (alignedBucket > bucketStartMs) {
+                    if (alignedBucket < bucketStartMs) {
+                        return@runCatching
+                    } else if (alignedBucket > bucketStartMs) {
                         bucketStartMs = alignedBucket
                         bucketOpen = price
                         bucketHigh = price
@@ -143,6 +150,22 @@ class CoinbaseAdapter : ExchangeAdapter {
     }
 
     companion object {
+        private val COINBASE_NATIVE_DESC = listOf(
+            Timeframe.D1,
+            Timeframe.H6,
+            Timeframe.H1,
+            Timeframe.M15,
+            Timeframe.M5,
+            Timeframe.M1
+        )
+
+        fun resolveCoinbaseBaseTimeframe(timeframe: Timeframe): Timeframe {
+            val mins = timeframe.minutes.coerceAtLeast(1)
+            return COINBASE_NATIVE_DESC.firstOrNull { base ->
+                mins >= base.minutes && mins % base.minutes == 0
+            } ?: Timeframe.M1
+        }
+
         fun normalizeProductId(raw: String): String {
             val clean = raw.uppercase().trim().replace('_', '-').replace('/', '-')
             if ('-' in clean) return clean
@@ -170,9 +193,9 @@ class CoinbaseAdapter : ExchangeAdapter {
                 val high = row.optDouble(2, Double.NaN)
                 val open = row.optDouble(3, Double.NaN)
                 val close = row.optDouble(4, Double.NaN)
-                val vol = if (row.length() > 5) row.optDouble(5, 0.0).let { if (it.isNaN()) 0.0 else it } else 0.0
-                if (!open.isNaN() && !high.isNaN() && !low.isNaN() && !close.isNaN()) {
-                    map[tsMs] = Candle(
+                val vol = if (row.length() > 5) row.optDouble(5, 0.0).let { if (it.isFinite() && it >= 0.0) it else 0.0 } else 0.0
+                val normalized = MarketDataRepository.normalizeCandle(
+                    Candle(
                         openTimeMs = tsMs,
                         open = open,
                         high = high,
@@ -181,7 +204,8 @@ class CoinbaseAdapter : ExchangeAdapter {
                         volume = vol,
                         isConfirmed = tsMs + timeframeMs <= nowMs
                     )
-                }
+                ) ?: continue
+                map[tsMs] = normalized
             }
             return map.values.toList()
         }
@@ -189,9 +213,14 @@ class CoinbaseAdapter : ExchangeAdapter {
         fun aggregateTo4hCandles(h1Bars: List<Candle>, nowMs: Long = System.currentTimeMillis()): List<Candle> {
             if (h1Bars.isEmpty()) return emptyList()
             val h4Ms = Timeframe.H4.ms
+            val deduped = TreeMap<Long, Candle>()
+            for (raw in h1Bars) {
+                val normalized = MarketDataRepository.normalizeCandle(raw) ?: continue
+                deduped[normalized.openTimeMs] = normalized
+            }
             val buckets = TreeMap<Long, Candle>()
-            for (bar in h1Bars) {
-                val bucketMs = (bar.openTimeMs / h4Ms) * h4Ms
+            for (bar in deduped.values) {
+                val bucketMs = MarketDataRepository.alignBucketStartMs(bar.openTimeMs, h4Ms)
                 val existing = buckets[bucketMs]
                 buckets[bucketMs] = if (existing == null) {
                     bar.copy(openTimeMs = bucketMs, isConfirmed = bucketMs + h4Ms <= nowMs)
@@ -236,12 +265,14 @@ class AlpacaAdapter(
 
         val cleanSym = symbol.trim().uppercase()
         val isCrypto = cleanSym.contains("/")
-        val tfParam = alpacaTimeframeParam(timeframe)
+        val requestTf = resolveAlpacaBaseTimeframe(timeframe)
+        val ratio = (timeframe.minutes / requestTf.minutes).coerceAtLeast(1)
+        val tfParam = alpacaTimeframeParam(requestTf)
         val endMs = endTimeMs ?: System.currentTimeMillis()
         // US Equities trade ~6.5h/day + closed weekends: use a generous lookback window so limits fill reliably.
         val lookbackMultiplier = if (isCrypto) 2L else 6L
-        val safeBars = limit.coerceIn(20, 1000)
-        val startMs = (endMs - safeBars.toLong() * timeframe.ms * lookbackMultiplier).coerceAtLeast(0L)
+        val safeBars = (limit * ratio).coerceIn(20, 1000)
+        val startMs = (endMs - safeBars.toLong() * requestTf.ms * lookbackMultiplier).coerceAtLeast(0L)
         val startIso = URLEncoder.encode(CompatTime.formatIsoUtc(startMs), "UTF-8")
         val endIso = URLEncoder.encode(CompatTime.formatIsoUtc(endMs), "UTF-8")
 
@@ -268,7 +299,9 @@ class AlpacaAdapter(
                 throw IllegalStateException("Alpaca Data HTTP ${resp.code}")
             }
             val raw = resp.body?.string().orEmpty()
-            parseBarsJson(raw, cleanSym, timeframe.ms)
+            val baseBars = parseBarsJson(raw, cleanSym, requestTf.ms)
+            if (requestTf == timeframe) baseBars
+            else MarketDataRepository.resampleCandles(baseBars, timeframe.ms, requestTf.ms)
         }
     }
 
@@ -279,6 +312,24 @@ class AlpacaAdapter(
     }
 
     companion object {
+        private val ALPACA_NATIVE_DESC = listOf(
+            Timeframe.W1,
+            Timeframe.D1,
+            Timeframe.H4,
+            Timeframe.H1,
+            Timeframe.M30,
+            Timeframe.M15,
+            Timeframe.M5,
+            Timeframe.M1
+        )
+
+        fun resolveAlpacaBaseTimeframe(tf: Timeframe): Timeframe {
+            val mins = tf.minutes.coerceAtLeast(1)
+            return ALPACA_NATIVE_DESC.firstOrNull { base ->
+                mins >= base.minutes && mins % base.minutes == 0
+            } ?: Timeframe.M1
+        }
+
         fun alpacaTimeframeParam(tf: Timeframe): String = when (tf) {
             Timeframe.M1 -> "1Min"
             Timeframe.M5 -> "5Min"
@@ -314,9 +365,9 @@ class AlpacaAdapter(
                 val h = bar.optDouble("h", Double.NaN)
                 val l = bar.optDouble("l", Double.NaN)
                 val c = bar.optDouble("c", Double.NaN)
-                val v = bar.optDouble("v", 0.0).let { if (it.isNaN()) 0.0 else it }
-                if (!o.isNaN() && !h.isNaN() && !l.isNaN() && !c.isNaN()) {
-                    map[tsMs] = Candle(
+                val v = bar.optDouble("v", 0.0).let { if (it.isFinite() && it >= 0.0) it else 0.0 }
+                val normalized = MarketDataRepository.normalizeCandle(
+                    Candle(
                         openTimeMs = tsMs,
                         open = o,
                         high = h,
@@ -325,7 +376,8 @@ class AlpacaAdapter(
                         volume = v,
                         isConfirmed = tsMs + timeframeMs <= nowMs
                     )
-                }
+                ) ?: continue
+                map[tsMs] = normalized
             }
             return map.values.toList()
         }

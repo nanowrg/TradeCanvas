@@ -159,7 +159,9 @@ data class AppPrefs(
     val watchlistShowLogos: Boolean = true,
     val watchlistShowFlags: Boolean = true,
     val watchlistCompactChange: Boolean = true,
-    val watchlistCollapsedSections: Set<String> = emptySet()
+    val watchlistCollapsedSections: Set<String> = emptySet(),
+    val appFontScale: Float = 1.0f,
+    val chartFontScale: Float = 1.0f
 ) {
     val effectiveTimeframeSpec: TimeframeSpec
         get() = resolveTimeframeSpec(activeCustomTimeframeCode ?: activeTimeframe.code)
@@ -266,6 +268,8 @@ class PreferencesStore(private val context: Context) {
         val WATCHLIST_SHOW_FLAGS = booleanPreferencesKey("watchlist_show_flags")
         val WATCHLIST_COMPACT_CHANGE = booleanPreferencesKey("watchlist_compact_change")
         val WATCHLIST_COLLAPSED_SECTIONS = stringSetPreferencesKey("watchlist_collapsed_sections")
+        val APP_FONT_SCALE = floatPreferencesKey("app_font_scale")
+        val CHART_FONT_SCALE = floatPreferencesKey("chart_font_scale")
         // Local-only cloud sync bookkeeping (never included in Firestore preferences doc)
         val CLOUD_PREFS_UPDATED_AT_MS = longPreferencesKey("cloud_prefs_updated_at_ms")
         val CLOUD_AUTO_SYNC_ENABLED = booleanPreferencesKey("cloud_auto_sync_enabled")
@@ -395,7 +399,9 @@ class PreferencesStore(private val context: Context) {
             watchlistShowLogos = p[Keys.WATCHLIST_SHOW_LOGOS] ?: true,
             watchlistShowFlags = p[Keys.WATCHLIST_SHOW_FLAGS] ?: true,
             watchlistCompactChange = p[Keys.WATCHLIST_COMPACT_CHANGE] ?: true,
-            watchlistCollapsedSections = p[Keys.WATCHLIST_COLLAPSED_SECTIONS] ?: emptySet()
+            watchlistCollapsedSections = p[Keys.WATCHLIST_COLLAPSED_SECTIONS] ?: emptySet(),
+            appFontScale = (p[Keys.APP_FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.45f),
+            chartFontScale = (p[Keys.CHART_FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.55f)
         )
     }
 
@@ -707,6 +713,8 @@ class PreferencesStore(private val context: Context) {
             it[Keys.WATCHLIST_SHOW_FLAGS] = currentPrefs.watchlistShowFlags
             it[Keys.WATCHLIST_COMPACT_CHANGE] = currentPrefs.watchlistCompactChange
             it[Keys.WATCHLIST_COLLAPSED_SECTIONS] = currentPrefs.watchlistCollapsedSections
+            it[Keys.APP_FONT_SCALE] = currentPrefs.appFontScale.coerceIn(0.85f, 1.45f)
+            it[Keys.CHART_FONT_SCALE] = currentPrefs.chartFontScale.coerceIn(0.85f, 1.55f)
         }
     }
 
@@ -792,6 +800,14 @@ class PreferencesStore(private val context: Context) {
         editSynced { it[Keys.FONT_FAMILY_ID] = fontId }
     }
 
+    suspend fun setAppFontScale(scale: Float) {
+        editSynced { it[Keys.APP_FONT_SCALE] = scale.coerceIn(0.85f, 1.45f) }
+    }
+
+    suspend fun setChartFontScale(scale: Float) {
+        editSynced { it[Keys.CHART_FONT_SCALE] = scale.coerceIn(0.85f, 1.55f) }
+    }
+
     suspend fun setIconPackId(packId: String) {
         editSynced { it[Keys.ICON_PACK_ID] = packId }
     }
@@ -832,6 +848,7 @@ class PreferencesStore(private val context: Context) {
             it[Keys.SHOW_WATERMARK] = true
             it[Keys.CROSSHAIR_MAGNET] = true
             it[Keys.MAGNET_MODE] = MagnetMode.STRONG.code
+            it[Keys.CHART_FONT_SCALE] = 1.0f
         }
     }
 
@@ -1002,6 +1019,8 @@ class PreferencesStore(private val context: Context) {
             it[Keys.WATCHLIST_SHOW_FLAGS] = restored.watchlistShowFlags
             it[Keys.WATCHLIST_COMPACT_CHANGE] = restored.watchlistCompactChange
             it[Keys.WATCHLIST_COLLAPSED_SECTIONS] = restored.watchlistCollapsedSections
+            it[Keys.APP_FONT_SCALE] = restored.appFontScale.coerceIn(0.85f, 1.45f)
+            it[Keys.CHART_FONT_SCALE] = restored.chartFontScale.coerceIn(0.85f, 1.55f)
         }
     }
 
@@ -1081,6 +1100,8 @@ class PreferencesStore(private val context: Context) {
             it[Keys.WATCHLIST_SHOW_FLAGS] = restored.watchlistShowFlags
             it[Keys.WATCHLIST_COMPACT_CHANGE] = restored.watchlistCompactChange
             it[Keys.WATCHLIST_COLLAPSED_SECTIONS] = restored.watchlistCollapsedSections
+            it[Keys.APP_FONT_SCALE] = restored.appFontScale.coerceIn(0.85f, 1.45f)
+            it[Keys.CHART_FONT_SCALE] = restored.chartFontScale.coerceIn(0.85f, 1.55f)
             it[Keys.CLOUD_PREFS_UPDATED_AT_MS] = cloudUpdatedAtMs.coerceAtLeast(0L)
         }
     }

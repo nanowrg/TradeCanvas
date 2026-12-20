@@ -26,6 +26,15 @@ class DynamicRestExchangeAdapter(
     override val exchangeId: ExchangeId = ExchangeId.INDICES
     override val providerId: String = spec.providerId
 
+    private val nativeTimeframes = setOf(
+        Timeframe.M1,
+        Timeframe.M5,
+        Timeframe.M15,
+        Timeframe.H1,
+        Timeframe.H4,
+        Timeframe.D1
+    )
+
     private fun intervalValue(tf: Timeframe): String = when (tf) {
         Timeframe.M1 -> spec.tf1m.ifBlank { "1m" }
         Timeframe.M5 -> spec.tf5m.ifBlank { "5m" }
@@ -42,6 +51,17 @@ class DynamicRestExchangeAdapter(
         limit: Int,
         endTimeMs: Long?
     ): List<Candle> = withContext(Dispatchers.IO) {
+        if (timeframe !in nativeTimeframes) {
+            val baseTf = MarketDataRepository.resolveBaseTimeframeFor(timeframe.minutes)
+            val ratio = (timeframe.minutes / baseTf.minutes).coerceAtLeast(1)
+            val baseBars = fetchCandlesPage(
+                symbol = symbol,
+                timeframe = baseTf,
+                limit = (limit * ratio).coerceIn(limit, 2000),
+                endTimeMs = endTimeMs
+            )
+            return@withContext MarketDataRepository.resampleCandles(baseBars, timeframe.ms, baseTf.ms)
+        }
         val baseCheck = UrlSecurityValidator.validateHttpsEndpoint(spec.baseUrl)
         if (!baseCheck.isValid) {
             throw ApiRequestException(
@@ -365,7 +385,9 @@ class DynamicRestExchangeAdapter(
                         val l = extractField(item, spec.lowField)?.toString()?.toDoubleOrNull() ?: continue
                         val c = extractField(item, spec.closeField)?.toString()?.toDoubleOrNull() ?: continue
                         val v = extractField(item, spec.volumeField)?.toString()?.toDoubleOrNull() ?: 0.0
-                        out.add(Candle(tsMs, o, h, l, c, v, isConfirmed = tsMs + timeframeMs <= nowMs))
+                        MarketDataRepository.normalizeCandle(
+                            Candle(tsMs, o, h, l, c, v, isConfirmed = tsMs + timeframeMs <= nowMs)
+                        )?.let { out.add(it) }
                     }
                     is JSONArray -> {
                         val tIdx = spec.timestampField.toIntOrNull() ?: 0
@@ -383,7 +405,9 @@ class DynamicRestExchangeAdapter(
                         val l = item.opt(lIdx)?.toString()?.toDoubleOrNull() ?: continue
                         val c = item.opt(cIdx)?.toString()?.toDoubleOrNull() ?: continue
                         val v = if (vIdx in 0 until item.length()) item.opt(vIdx)?.toString()?.toDoubleOrNull() ?: 0.0 else 0.0
-                        out.add(Candle(tsMs, o, h, l, c, v, isConfirmed = tsMs + timeframeMs <= nowMs))
+                        MarketDataRepository.normalizeCandle(
+                            Candle(tsMs, o, h, l, c, v, isConfirmed = tsMs + timeframeMs <= nowMs)
+                        )?.let { out.add(it) }
                     }
                 }
             }
@@ -411,7 +435,9 @@ class DynamicRestExchangeAdapter(
                 val l = extractField(item, spec.lowField)?.toString()?.toDoubleOrNull() ?: continue
                 val c = extractField(item, spec.closeField)?.toString()?.toDoubleOrNull() ?: continue
                 val v = extractField(item, spec.volumeField)?.toString()?.toDoubleOrNull() ?: 0.0
-                out.add(Candle(tsMs, o, h, l, c, v, isConfirmed = tsMs + timeframeMs <= nowMs))
+                MarketDataRepository.normalizeCandle(
+                    Candle(tsMs, o, h, l, c, v, isConfirmed = tsMs + timeframeMs <= nowMs)
+                )?.let { out.add(it) }
             }
             out.sortBy { it.openTimeMs }
             return out
@@ -446,7 +472,9 @@ class DynamicRestExchangeAdapter(
                     va.optDouble(i, Double.NaN).takeIf { !it.isNaN() }
                         ?: va.opt(i)?.toString()?.toDoubleOrNull()
                 } ?: 0.0
-                out.add(Candle(tsMs, o, h, l, c, v, isConfirmed = tsMs + timeframeMs <= nowMs))
+                MarketDataRepository.normalizeCandle(
+                    Candle(tsMs, o, h, l, c, v, isConfirmed = tsMs + timeframeMs <= nowMs)
+                )?.let { out.add(it) }
             }
             out.sortBy { it.openTimeMs }
             return out

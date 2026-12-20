@@ -1,7 +1,10 @@
 package com.example.ui.components
 
 import android.Manifest
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.PowerManager
@@ -84,8 +87,15 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material.icons.rounded.FormatSize
+import androidx.compose.material.icons.rounded.Schedule
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -103,6 +113,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.example.data.local.AlertEventEntity
@@ -153,13 +165,18 @@ import com.example.ui.theme.AppIconPack
 import com.example.ui.theme.DegenPalette
 import com.example.ui.theme.DegenThemePresets
 import com.example.ui.theme.IconPackStyle
+import com.example.ui.theme.LocalBaseSystemFontScale
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.LocalIconPack
 import com.example.ui.theme.ThemePresetCategory
 import com.example.ui.theme.ThemePresetSpec
+import com.example.util.CompatTime
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
+import kotlin.math.abs
+import kotlin.math.roundToInt
 
 private data class IndicatorAlertTarget(
     val scriptId: String,
@@ -1271,6 +1288,8 @@ fun SettingsSheet(
         textHex: Long
     ) -> Unit = { _, _, _, _, _, _ -> },
     onSetFontFamily: (String) -> Unit = {},
+    onSetAppFontScale: (Float) -> Unit = {},
+    onSetChartFontScale: (Float) -> Unit = {},
     onSetIconPack: (String) -> Unit = {},
     onSetAutoSaveIntervalMinutes: (Int) -> Unit = {},
     onManualSaveSession: () -> Unit = {},
@@ -1308,6 +1327,7 @@ fun SettingsSheet(
     var customPaletteExpanded by remember { mutableStateOf(false) }
     var iconPackExpanded by remember { mutableStateOf(false) }
     var fontsExpanded by remember { mutableStateOf(false) }
+    var textSizeExpanded by remember { mutableStateOf(false) }
 
     var languageExpanded by remember { mutableStateOf(false) }
     var streamHistoryExpanded by remember { mutableStateOf(false) }
@@ -1325,6 +1345,33 @@ fun SettingsSheet(
     var licenseExpanded by remember { mutableStateOf(false) }
     var creditsExpanded by remember { mutableStateOf(false) }
 
+    val settingsContext = LocalContext.current
+    var deviceTimeZoneId by remember { mutableStateOf(TimeZone.getDefault().id) }
+    DisposableEffect(settingsContext) {
+        val receiver = object : BroadcastReceiver() {
+            override fun onReceive(context: Context?, intent: Intent?) {
+                deviceTimeZoneId = TimeZone.getDefault().id
+            }
+        }
+        val filter = IntentFilter(Intent.ACTION_TIMEZONE_CHANGED)
+        ContextCompat.registerReceiver(
+            settingsContext,
+            receiver,
+            filter,
+            ContextCompat.RECEIVER_NOT_EXPORTED
+        )
+        onDispose {
+            runCatching { settingsContext.unregisterReceiver(receiver) }
+        }
+    }
+    val deviceTimeZone = remember(deviceTimeZoneId) { TimeZone.getDefault() }
+    val deviceTimeZoneDisplay = remember(deviceTimeZoneId) {
+        CompatTime.formatDeviceTimeZoneDisplay(deviceTimeZone)
+    }
+    val deviceTimeZoneOffset = remember(deviceTimeZoneId) {
+        CompatTime.formatUtcOffsetLabel(deviceTimeZone)
+    }
+
     val allProviders = remember(customProviders) {
         ProviderCatalog.builtInProviders + customProviders.mapNotNull {
             ProviderCatalog.findSpec(it.providerId, customProviders)
@@ -1340,7 +1387,11 @@ fun SettingsSheet(
     val activeFontOption = remember(prefs.fontFamilyId) { AppFontOption.fromId(prefs.fontFamilyId) }
     val activeIconPackStyle = remember(prefs.iconPackId) { IconPackStyle.fromId(prefs.iconPackId) }
     val activeIconPackLabel = if (strings.language == AppLanguage.ES) activeIconPackStyle.labelEs else activeIconPackStyle.labelEn
-    val saveTimeFmt = remember { SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()) }
+    val saveTimeFmt = remember(deviceTimeZoneId) {
+        SimpleDateFormat("dd/MM HH:mm:ss", Locale.getDefault()).apply {
+            timeZone = deviceTimeZone
+        }
+    }
 
     val settingsTabs = listOf(
         Triple(0, strings.settingsTabGeneral, iconPack.navMenuSelected),
@@ -1901,6 +1952,81 @@ fun SettingsSheet(
                         }
                     }
 
+                    val showAutoTimeZone = matches(
+                        strings.timezoneAutoLabel,
+                        strings.timezoneAutoSub,
+                        deviceTimeZoneDisplay,
+                        "zona",
+                        "horaria",
+                        "hora",
+                        "timezone",
+                        "time zone",
+                        "utc",
+                        "reloj"
+                    )
+                    if (showAutoTimeZone) {
+                        renderedCount++
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(palette.card)
+                                .border(1.dp, palette.border, RoundedCornerShape(12.dp))
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
+                                .testTag("settings_auto_timezone_row"),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(34.dp)
+                                    .clip(RoundedCornerShape(9.dp))
+                                    .background(palette.accentDim),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Schedule,
+                                    contentDescription = strings.timezoneAutoLabel,
+                                    tint = palette.accent,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = strings.timezoneAutoLabel,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Text(
+                                    text = strings.timezoneAutoSub,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.textSecondary,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                                Spacer(Modifier.height(4.dp))
+                                Surface(
+                                    color = palette.bgVoid,
+                                    shape = RoundedCornerShape(6.dp),
+                                    border = androidx.compose.foundation.BorderStroke(1.dp, palette.border)
+                                ) {
+                                    Text(
+                                        text = deviceTimeZoneDisplay,
+                                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = activeFontOption.monoFamily),
+                                        color = palette.accent,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
+
                     val showMagnet = matches(strings.magnetModeLabel, strings.crosshairMagnetLabel, "magnet", "imán", "ohlc", strings.settingsSecChartMagnet)
                     if (showMagnet) {
                         renderedCount++
@@ -2348,7 +2474,26 @@ fun SettingsSheet(
 
                     val showIconPacks = matches(strings.iconPackTitle, strings.iconPackSub, "icon", "icono", "material", "ios", "hyperos", "xiaomi", "pastel", "chic")
                     val showFontSelector = matches(strings.fontSelectorTitle, strings.fontSelectorSub, "font", "fuente", "tipografía", "inter", "nothing", "pixel", "jetbrains", "space", "outfit", "poppins", "montserrat", "roboto", "jakarta")
-                    if (showIconPacks || showFontSelector) {
+                    val showTextSize = matches(
+                        strings.textSizeTitle,
+                        strings.textSizeSub,
+                        strings.appFontSizeLabel,
+                        strings.chartFontSizeLabel,
+                        "tamaño",
+                        "letra",
+                        "size",
+                        "font",
+                        "escala",
+                        "scale",
+                        "gráfico",
+                        "chart",
+                        "app",
+                        "grande",
+                        "pequeña",
+                        "texto",
+                        "text"
+                    )
+                    if (showIconPacks || showFontSelector || showTextSize) {
                         SettingsGroupCaption(
                             if (strings.language == AppLanguage.ES) "ÍCONOS Y TIPOGRAFÍA" else "ICONS & TYPOGRAPHY"
                         )
@@ -2504,6 +2649,279 @@ fun SettingsSheet(
                                                 overflow = TextOverflow.Ellipsis
                                             )
                                         }
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    if (showTextSize) {
+                        renderedCount++
+                        val appScalePct = (prefs.appFontScale * 100f).roundToInt()
+                        val chartScalePct = (prefs.chartFontScale * 100f).roundToInt()
+                        val textSizeBadge = if (appScalePct == 100 && chartScalePct == 100) {
+                            "100%"
+                        } else {
+                            "${appScalePct}% · ${chartScalePct}%"
+                        }
+                        var appScaleDraft by remember(prefs.appFontScale) {
+                            mutableFloatStateOf(prefs.appFontScale.coerceIn(0.85f, 1.45f))
+                        }
+                        var chartScaleDraft by remember(prefs.chartFontScale) {
+                            mutableFloatStateOf(prefs.chartFontScale.coerceIn(0.85f, 1.55f))
+                        }
+                        val currentDensity = LocalDensity.current
+                        val baseSystemFontScale = LocalBaseSystemFontScale.current
+                        val appPreviewDensity = remember(currentDensity.density, baseSystemFontScale, appScaleDraft) {
+                            Density(currentDensity.density, baseSystemFontScale * appScaleDraft.coerceIn(0.85f, 1.45f))
+                        }
+                        val chartPreviewDensity = remember(currentDensity.density, baseSystemFontScale, chartScaleDraft) {
+                            Density(currentDensity.density, baseSystemFontScale * chartScaleDraft.coerceIn(0.85f, 1.55f))
+                        }
+                        val appDraftPct = (appScaleDraft * 100f).roundToInt()
+                        val chartDraftPct = (chartScaleDraft * 100f).roundToInt()
+                        val hasCustomScale = abs(prefs.appFontScale - 1.0f) > 0.01f || abs(prefs.chartFontScale - 1.0f) > 0.01f
+
+                        CollapsibleSettingsSection(
+                            title = strings.textSizeTitle,
+                            icon = Icons.Rounded.FormatSize,
+                            expanded = isSearching || textSizeExpanded,
+                            onToggle = { textSizeExpanded = !textSizeExpanded },
+                            sectionId = "typography_text_size",
+                            summaryBadge = textSizeBadge
+                        ) {
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("text_size_settings_section")
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(12.dp)
+                            ) {
+                                Text(
+                                    text = strings.textSizeSub,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary
+                                )
+
+                                // App text size control
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = strings.appFontSizeLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = palette.textPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Surface(
+                                            color = palette.accentDim,
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "$appDraftPct%",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = activeFontOption.monoFamily),
+                                                color = palette.accent,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                    Slider(
+                                        value = appScaleDraft,
+                                        onValueChange = { raw ->
+                                            appScaleDraft = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.45f)
+                                        },
+                                        onValueChangeFinished = {
+                                            onSetAppFontScale(appScaleDraft)
+                                        },
+                                        valueRange = 0.85f..1.45f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = palette.accent,
+                                            activeTrackColor = palette.accent,
+                                            inactiveTrackColor = palette.border
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("app_font_scale_slider")
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(0.85f, 1.0f, 1.15f, 1.30f).forEach { preset ->
+                                            val pct = (preset * 100f).roundToInt()
+                                            val sel = abs(appScaleDraft - preset) < 0.025f
+                                            FilterChip(
+                                                selected = sel,
+                                                onClick = {
+                                                    appScaleDraft = preset
+                                                    onSetAppFontScale(preset)
+                                                },
+                                                label = { Text("$pct%", style = MaterialTheme.typography.labelSmall) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = palette.accentDim,
+                                                    selectedLabelColor = palette.accent
+                                                ),
+                                                modifier = Modifier.testTag("app_font_preset_$pct")
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        color = palette.bgVoid,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        CompositionLocalProvider(LocalDensity provides appPreviewDensity) {
+                                            Text(
+                                                text = if (strings.language == AppLanguage.ES) {
+                                                    "Vista previa · Listas, alertas y ajustes"
+                                                } else {
+                                                    "Preview · Watchlists, alerts & settings"
+                                                },
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.textPrimary,
+                                                maxLines = 2,
+                                                overflow = TextOverflow.Ellipsis,
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
+                                            )
+                                        }
+                                    }
+                                }
+
+                                HorizontalDivider(color = palette.border)
+
+                                // Chart text size control
+                                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = strings.chartFontSizeLabel,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = palette.textPrimary,
+                                            fontWeight = FontWeight.SemiBold,
+                                            modifier = Modifier.weight(1f)
+                                        )
+                                        Surface(
+                                            color = palette.accentDim,
+                                            shape = RoundedCornerShape(6.dp)
+                                        ) {
+                                            Text(
+                                                text = "$chartDraftPct%",
+                                                style = MaterialTheme.typography.labelSmall.copy(fontFamily = activeFontOption.monoFamily),
+                                                color = palette.accent,
+                                                fontWeight = FontWeight.Bold,
+                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                                            )
+                                        }
+                                    }
+                                    Slider(
+                                        value = chartScaleDraft,
+                                        onValueChange = { raw ->
+                                            chartScaleDraft = ((raw * 20f).roundToInt() / 20f).coerceIn(0.85f, 1.55f)
+                                        },
+                                        onValueChangeFinished = {
+                                            onSetChartFontScale(chartScaleDraft)
+                                        },
+                                        valueRange = 0.85f..1.55f,
+                                        colors = SliderDefaults.colors(
+                                            thumbColor = palette.accent,
+                                            activeTrackColor = palette.accent,
+                                            inactiveTrackColor = palette.border
+                                        ),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .testTag("chart_font_scale_slider")
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        listOf(0.85f, 1.0f, 1.15f, 1.30f, 1.45f).forEach { preset ->
+                                            val pct = (preset * 100f).roundToInt()
+                                            val sel = abs(chartScaleDraft - preset) < 0.025f
+                                            FilterChip(
+                                                selected = sel,
+                                                onClick = {
+                                                    chartScaleDraft = preset
+                                                    onSetChartFontScale(preset)
+                                                },
+                                                label = { Text("$pct%", style = MaterialTheme.typography.labelSmall) },
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = palette.accentDim,
+                                                    selectedLabelColor = palette.accent
+                                                ),
+                                                modifier = Modifier.testTag("chart_font_preset_$pct")
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        color = palette.bgVoid,
+                                        shape = RoundedCornerShape(8.dp),
+                                        border = androidx.compose.foundation.BorderStroke(1.dp, palette.border),
+                                        modifier = Modifier.fillMaxWidth()
+                                    ) {
+                                        CompositionLocalProvider(LocalDensity provides chartPreviewDensity) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 10.dp, vertical = 8.dp),
+                                                horizontalArrangement = Arrangement.SpaceBetween,
+                                                verticalAlignment = Alignment.CenterVertically
+                                            ) {
+                                                Text(
+                                                    text = "BTC 98,420.50",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = activeFontOption.monoFamily),
+                                                    color = palette.bull,
+                                                    fontWeight = FontWeight.Bold,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                Text(
+                                                    text = "14:30  $deviceTimeZoneOffset",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = activeFontOption.monoFamily),
+                                                    color = palette.textSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                if (hasCustomScale) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            appScaleDraft = 1.0f
+                                            chartScaleDraft = 1.0f
+                                            onSetAppFontScale(1.0f)
+                                            onSetChartFontScale(1.0f)
+                                        },
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
+                                            .testTag("reset_font_scales_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.RestartAlt,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(strings.fontSizeResetBtn)
                                     }
                                 }
                             }

@@ -839,7 +839,11 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
                 val currentState = _uiState.value
                 val existingFull = currentState.fullCandles
-                val mergedCandles = if (update.candles.isNotEmpty() && existingFull.isNotEmpty()) {
+                val canSplicePrefix = currentState.renderedTimeframeCode == timeframeCode &&
+                    currentState.activeSymbolMeta.providerId == providerId &&
+                    currentState.activeSymbolMeta.symbol.equals(meta.symbol, ignoreCase = true) &&
+                    MarketDataRepository.isSeriesConsistentWithTimeframe(existingFull, timeframeMs)
+                val mergedCandles = if (canSplicePrefix && update.candles.isNotEmpty() && existingFull.isNotEmpty()) {
                     val updateFirstMs = update.candles.first().openTimeMs
                     val existingFirstMs = existingFull.first().openTimeMs
                     if (updateFirstMs <= existingFirstMs) {
@@ -1225,7 +1229,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
         val first = candles.firstOrNull()
         val last = candles.lastOrNull()
-        return "${meta.providerId}_${meta.symbol.uppercase()}_${tfCode.lowercase()}_${scriptsSig.hashCode()}_${candles.size}_${first?.openTimeMs}_${last?.openTimeMs}_${last?.close}_${h1.size}"
+        return "${meta.providerId}_${meta.symbol.uppercase()}_${tfCode.lowercase()}_${scriptsSig.hashCode()}_${candles.size}_${first?.openTimeMs}_${last?.openTimeMs}_${last?.high}_${last?.low}_${last?.close}_${last?.volume}_${last?.isConfirmed}_${h1.size}"
     }
 
     private fun peekIndicatorCache(
@@ -1332,7 +1336,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     webhookUrl = prefs.webhookUrl,
                     soundEnabled = prefs.alertSoundEnabled,
                     vibrateEnabled = prefs.alertVibrateEnabled,
-                    timeframeLabel = tf.label,
+                    timeframeLabel = prefs.effectiveTimeframeSpec.label,
                     telegramBotToken = tgToken,
                     telegramChatId = tgChatId
                 )
@@ -4417,6 +4421,28 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         launchPrefsWrite { prefsStore.setFontFamilyId(fontId) }
     }
 
+    fun setAppFontScale(scale: Float) {
+        val safe = scale.coerceIn(0.85f, 1.45f)
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(appFontScale = safe),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setAppFontScale(safe) }
+    }
+
+    fun setChartFontScale(scale: Float) {
+        val safe = scale.coerceIn(0.85f, 1.55f)
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(chartFontScale = safe),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite { prefsStore.setChartFontScale(safe) }
+    }
+
     fun setIconPack(packId: String) {
         _uiState.update {
             it.copy(
@@ -4459,7 +4485,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     showLegendHud = true,
                     showWatermark = true,
                     crosshairMagnet = true,
-                    magnetMode = MagnetMode.STRONG.code
+                    magnetMode = MagnetMode.STRONG.code,
+                    chartFontScale = 1.0f
                 ),
                 hasUnsavedSessionChanges = true,
                 toastMessage = msg

@@ -7,6 +7,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
+
+val LocalBaseSystemFontScale = staticCompositionLocalOf { 1.0f }
+val LocalChartFontScale = staticCompositionLocalOf { 1.0f }
 
 val LocalDegenColors = staticCompositionLocalOf {
     DegenPalette.fromConfig(
@@ -32,6 +37,8 @@ fun DegenViewTheme(
     textPrimaryHex: Long = 0L,
     fontFamilyId: String = AppFontOption.DEFAULT.id,
     iconPackId: String = IconPackStyle.MATERIAL_EXPRESSIVE.id,
+    appFontScale: Float = 1.0f,
+    chartFontScale: Float = 1.0f,
     content: @Composable () -> Unit
 ) {
     val palette = remember(
@@ -114,7 +121,20 @@ fun DegenViewTheme(
         }
     }
 
+    val baseDensity = LocalDensity.current
+    val safeAppScale = appFontScale.coerceIn(0.85f, 1.45f)
+    val safeChartScale = chartFontScale.coerceIn(0.85f, 1.55f)
+    val scaledDensity = remember(baseDensity, safeAppScale) {
+        Density(
+            density = baseDensity.density,
+            fontScale = baseDensity.fontScale * safeAppScale
+        )
+    }
+
     CompositionLocalProvider(
+        LocalBaseSystemFontScale provides baseDensity.fontScale,
+        LocalChartFontScale provides safeChartScale,
+        LocalDensity provides scaledDensity,
         LocalDegenColors provides palette,
         LocalIconPack provides iconPack
     ) {

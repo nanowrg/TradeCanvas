@@ -40,12 +40,29 @@ class BybitAdapter : ExchangeAdapter {
         else -> "1"
     }
 
+    private val nativeTimeframes = setOf(
+        Timeframe.M1, Timeframe.M3, Timeframe.M5, Timeframe.M15, Timeframe.M30,
+        Timeframe.H1, Timeframe.H2, Timeframe.H4, Timeframe.H6, Timeframe.H12,
+        Timeframe.D1, Timeframe.W1
+    )
+
     override suspend fun fetchCandlesPage(
         symbol: String,
         timeframe: Timeframe,
         limit: Int,
         endTimeMs: Long?
     ): List<Candle> = withContext(Dispatchers.IO) {
+        if (timeframe !in nativeTimeframes) {
+            val baseTf = MarketDataRepository.resolveBaseTimeframeFor(timeframe.minutes)
+            val ratio = (timeframe.minutes / baseTf.minutes).coerceAtLeast(1)
+            val baseBars = fetchCandlesPage(
+                symbol = symbol,
+                timeframe = baseTf,
+                limit = (limit * ratio).coerceIn(limit, 1000),
+                endTimeMs = endTimeMs
+            )
+            return@withContext MarketDataRepository.resampleCandles(baseBars, timeframe.ms, baseTf.ms)
+        }
         val cleanSymbol = symbol.uppercase().trim()
         val iv = interval(timeframe)
         val clamped = limit.coerceIn(1, 1000)
@@ -99,7 +116,9 @@ class BybitAdapter : ExchangeAdapter {
                             val c = row.optString(4).toDoubleOrNull() ?: continue
                             val v = row.optString(5).toDoubleOrNull() ?: 0.0
                             val confirmed = (endTimeMs != null) || (ts + timeframe.ms <= nowMs)
-                            out.add(Candle(ts, o, h, l, c, v, isConfirmed = confirmed))
+                            MarketDataRepository.normalizeCandle(
+                                Candle(ts, o, h, l, c, v, isConfirmed = confirmed)
+                            )?.let { out.add(it) }
                         }
                         out.sortBy { it.openTimeMs }
                         return@withContext out
@@ -148,7 +167,9 @@ class BybitAdapter : ExchangeAdapter {
                         val c = row.optString("close").toDoubleOrNull() ?: continue
                         val v = row.optString("volume").toDoubleOrNull() ?: 0.0
                         val confirm = row.optBoolean("confirm", false)
-                        trySend(Candle(ts, o, h, l, c, v, isConfirmed = confirm))
+                        MarketDataRepository.normalizeCandle(
+                            Candle(ts, o, h, l, c, v, isConfirmed = confirm)
+                        )?.let { trySend(it) }
                     }
                 }
             }
@@ -216,7 +237,9 @@ class BinanceSpotAdapter : ExchangeAdapter {
                             val l = row.optString(3).toDoubleOrNull() ?: continue
                             val c = row.optString(4).toDoubleOrNull() ?: continue
                             val v = row.optString(5).toDoubleOrNull() ?: 0.0
-                            out.add(Candle(ts, o, h, l, c, v, isConfirmed = nowMs >= closeTime))
+                            MarketDataRepository.normalizeCandle(
+                                Candle(ts, o, h, l, c, v, isConfirmed = nowMs >= closeTime)
+                            )?.let { out.add(it) }
                         }
                         out.sortBy { it.openTimeMs }
                         return@withContext out
@@ -249,7 +272,9 @@ class BinanceSpotAdapter : ExchangeAdapter {
                     val c = k.optString("c").toDoubleOrNull() ?: return
                     val v = k.optString("v").toDoubleOrNull() ?: 0.0
                     val x = k.optBoolean("x", false)
-                    trySend(Candle(ts, o, h, l, c, v, isConfirmed = x))
+                    MarketDataRepository.normalizeCandle(
+                        Candle(ts, o, h, l, c, v, isConfirmed = x)
+                    )?.let { trySend(it) }
                 }
             }
 
@@ -285,12 +310,29 @@ class OkxSwapAdapter : ExchangeAdapter {
         else -> "1m"
     }
 
+    private val nativeTimeframes = setOf(
+        Timeframe.M1, Timeframe.M3, Timeframe.M5, Timeframe.M15, Timeframe.M30,
+        Timeframe.H1, Timeframe.H2, Timeframe.H4, Timeframe.H6, Timeframe.H12,
+        Timeframe.D1, Timeframe.D3, Timeframe.W1
+    )
+
     override suspend fun fetchCandlesPage(
         symbol: String,
         timeframe: Timeframe,
         limit: Int,
         endTimeMs: Long?
     ): List<Candle> = withContext(Dispatchers.IO) {
+        if (timeframe !in nativeTimeframes) {
+            val baseTf = MarketDataRepository.resolveBaseTimeframeFor(timeframe.minutes)
+            val ratio = (timeframe.minutes / baseTf.minutes).coerceAtLeast(1)
+            val baseBars = fetchCandlesPage(
+                symbol = symbol,
+                timeframe = baseTf,
+                limit = (limit * ratio).coerceIn(limit, 300),
+                endTimeMs = endTimeMs
+            )
+            return@withContext MarketDataRepository.resampleCandles(baseBars, timeframe.ms, baseTf.ms)
+        }
         val instId = if (symbol.contains("-")) symbol.uppercase().trim()
         else "${symbol.uppercase().removeSuffix("USDT")}-USDT-SWAP"
         val bar = barStr(timeframe)
@@ -324,7 +366,9 @@ class OkxSwapAdapter : ExchangeAdapter {
                 val v = row.optString(5).toDoubleOrNull() ?: 0.0
                 val confirmFlag = row.optString(8)
                 val confirmed = if (confirmFlag.isNotEmpty()) confirmFlag == "1" else (ts + timeframe.ms <= nowMs)
-                out.add(Candle(ts, o, h, l, c, v, isConfirmed = confirmed))
+                MarketDataRepository.normalizeCandle(
+                    Candle(ts, o, h, l, c, v, isConfirmed = confirmed)
+                )?.let { out.add(it) }
             }
             out.sortBy { it.openTimeMs }
             out
@@ -367,7 +411,9 @@ class OkxSwapAdapter : ExchangeAdapter {
                         val c = row.optString(4).toDoubleOrNull() ?: continue
                         val v = row.optString(5).toDoubleOrNull() ?: 0.0
                         val confirm = row.optString(8) == "1"
-                        trySend(Candle(ts, o, h, l, c, v, isConfirmed = confirm))
+                        MarketDataRepository.normalizeCandle(
+                            Candle(ts, o, h, l, c, v, isConfirmed = confirm)
+                        )?.let { trySend(it) }
                     }
                 }
             }
@@ -396,6 +442,21 @@ class IndexAdapter : ExchangeAdapter {
         limit: Int,
         endTimeMs: Long?
     ): List<Candle> = withContext(Dispatchers.IO) {
+        val nativeYahoo = setOf(
+            Timeframe.M1, Timeframe.M2, Timeframe.M5, Timeframe.M15,
+            Timeframe.M30, Timeframe.H1, Timeframe.H4, Timeframe.D1, Timeframe.W1
+        )
+        if (timeframe !in nativeYahoo) {
+            val baseTf = MarketDataRepository.resolveBaseTimeframeFor(timeframe.minutes)
+            val ratio = (timeframe.minutes / baseTf.minutes).coerceAtLeast(1)
+            val baseBars = fetchCandlesPage(
+                symbol = symbol,
+                timeframe = baseTf,
+                limit = (limit * ratio).coerceIn(limit, 1500),
+                endTimeMs = endTimeMs
+            )
+            return@withContext MarketDataRepository.resampleCandles(baseBars, timeframe.ms, baseTf.ms)
+        }
         val symbolCandidates = candidateYahooSymbols(symbol)
         val candidates = when (timeframe) {
             Timeframe.M1 -> listOf("1m" to "7d", "1m" to "5d")
@@ -533,7 +594,7 @@ class IndexAdapter : ExchangeAdapter {
             val closes = quote.optJSONArray("close")
             val vols = quote.optJSONArray("volume")
 
-            val raw = ArrayList<Candle>(timestamps.length())
+            val deduped = java.util.TreeMap<Long, Candle>()
             val stepMs = if (timeframe == Timeframe.H4) Timeframe.H1.ms else timeframe.ms
             for (i in 0 until timestamps.length()) {
                 val tsSec = timestamps.optLong(i, 0L)
@@ -542,12 +603,15 @@ class IndexAdapter : ExchangeAdapter {
                 val h = highs?.optDouble(i, Double.NaN) ?: Double.NaN
                 val l = lows?.optDouble(i, Double.NaN) ?: Double.NaN
                 val c = closes?.optDouble(i, Double.NaN) ?: Double.NaN
-                if (o.isNaN() || h.isNaN() || l.isNaN() || c.isNaN()) continue
-                val v = vols?.optDouble(i, 0.0)?.let { if (it.isNaN()) 0.0 else it } ?: 0.0
+                val v = vols?.optDouble(i, 0.0)?.let { if (it.isFinite() && it >= 0.0) it else 0.0 } ?: 0.0
                 val tsMs = tsSec * 1000L
-                raw.add(Candle(tsMs, o, h, l, c, v, isConfirmed = (tsMs + stepMs) <= nowMs))
+                val normalizedBar = MarketDataRepository.normalizeCandle(
+                    Candle(tsMs, o, h, l, c, v, isConfirmed = (tsMs + stepMs) <= nowMs)
+                ) ?: continue
+                deduped[tsMs] = normalizedBar
             }
-            val normalized = if (timeframe == Timeframe.H4) aggregate4h(raw) else raw
+            val sortedRaw = deduped.values.toList()
+            val normalized = if (timeframe == Timeframe.H4) aggregate4h(sortedRaw) else sortedRaw
             val filtered = if (endTimeMs != null) normalized.filter { it.openTimeMs <= endTimeMs } else normalized
             return if (filtered.size > limit) filtered.takeLast(limit) else filtered
         }
@@ -600,7 +664,7 @@ class IndexAdapter : ExchangeAdapter {
             var v = 0.0
             var confirmed = true
             for (bar in bars1h) {
-                val b = (bar.openTimeMs / bucketMs) * bucketMs
+                val b = MarketDataRepository.alignBucketStartMs(bar.openTimeMs, bucketMs)
                 if (b != curBucket) {
                     if (curBucket >= 0L) {
                         out.add(Candle(curBucket, o, h, l, c, v, isConfirmed = confirmed))

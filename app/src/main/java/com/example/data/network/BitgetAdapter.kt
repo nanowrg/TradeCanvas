@@ -75,12 +75,28 @@ class BitgetAdapter : ExchangeAdapter {
         else -> "candle1m"
     }
 
+    private val nativeTimeframes = setOf(
+        Timeframe.M1, Timeframe.M3, Timeframe.M5, Timeframe.M15, Timeframe.M30,
+        Timeframe.H1, Timeframe.H4, Timeframe.H6, Timeframe.H12, Timeframe.D1, Timeframe.W1
+    )
+
     override suspend fun fetchCandlesPage(
         symbol: String,
         timeframe: Timeframe,
         limit: Int,
         endTimeMs: Long?
     ): List<Candle> = withContext(Dispatchers.IO) {
+        if (timeframe !in nativeTimeframes) {
+            val baseTf = MarketDataRepository.resolveBaseTimeframeFor(timeframe.minutes)
+            val ratio = (timeframe.minutes / baseTf.minutes).coerceAtLeast(1)
+            val baseBars = fetchCandlesPage(
+                symbol = symbol,
+                timeframe = baseTf,
+                limit = (limit * ratio).coerceIn(limit, 200),
+                endTimeMs = endTimeMs
+            )
+            return@withContext MarketDataRepository.resampleCandles(baseBars, timeframe.ms, baseTf.ms)
+        }
         val cleanSymbol = symbol.uppercase().trim()
         val isHistory = endTimeMs != null
         val gran = restGranularity(timeframe, isHistory)
@@ -124,7 +140,9 @@ class BitgetAdapter : ExchangeAdapter {
                 val c = arr.optString(4).toDoubleOrNull() ?: continue
                 val v = arr.optString(5).toDoubleOrNull() ?: 0.0
                 val confirmed = isHistory || (ts + timeframe.ms <= nowMs)
-                parsed.add(Candle(ts, o, h, l, c, v, isConfirmed = confirmed))
+                MarketDataRepository.normalizeCandle(
+                    Candle(ts, o, h, l, c, v, isConfirmed = confirmed)
+                )?.let { parsed.add(it) }
             }
             parsed.sortBy { it.openTimeMs }
             parsed
@@ -180,7 +198,9 @@ class BitgetAdapter : ExchangeAdapter {
                         val c = row.optString(4).toDoubleOrNull() ?: continue
                         val v = row.optString(5).toDoubleOrNull() ?: 0.0
                         val confirmed = (ts + timeframe.ms) <= nowMs
-                        trySend(Candle(ts, o, h, l, c, v, isConfirmed = confirmed))
+                        MarketDataRepository.normalizeCandle(
+                            Candle(ts, o, h, l, c, v, isConfirmed = confirmed)
+                        )?.let { trySend(it) }
                     }
                 }
             }

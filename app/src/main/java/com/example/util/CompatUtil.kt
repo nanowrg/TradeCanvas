@@ -221,6 +221,37 @@ object CompatTime {
         }
     }
 
+    fun formatUtcOffsetLabel(
+        timeZone: TimeZone = TimeZone.getDefault(),
+        epochMs: Long = System.currentTimeMillis()
+    ): String {
+        val offsetMs = timeZone.getOffset(epochMs)
+        if (offsetMs == 0) return "UTC"
+        val sign = if (offsetMs >= 0) "+" else "-"
+        val totalMin = kotlin.math.abs(offsetMs) / 60_000
+        val hours = totalMin / 60
+        val minutes = totalMin % 60
+        return if (minutes == 0) {
+            "UTC$sign$hours"
+        } else {
+            val minStr = if (minutes < 10) "0$minutes" else "$minutes"
+            "UTC$sign$hours:$minStr"
+        }
+    }
+
+    fun formatDeviceTimeZoneDisplay(
+        timeZone: TimeZone = TimeZone.getDefault(),
+        epochMs: Long = System.currentTimeMillis()
+    ): String {
+        val offset = formatUtcOffsetLabel(timeZone, epochMs)
+        val zoneId = timeZone.id.orEmpty().trim()
+        return if (zoneId.isEmpty() || zoneId.equals(offset, ignoreCase = true) || zoneId.equals("UTC", ignoreCase = true)) {
+            offset
+        } else {
+            "$offset · ${zoneId.replace('_', ' ')}"
+        }
+    }
+
     private fun parseDigits(s: String, start: Int, count: Int): Int? {
         if (start + count > s.length) return null
         var acc = 0

@@ -98,7 +98,9 @@ object LocalBackupManager {
             "watchlistShowDescriptions" to prefs.watchlistShowDescriptions,
             "watchlistShowLogos" to prefs.watchlistShowLogos,
             "watchlistShowFlags" to prefs.watchlistShowFlags,
-            "watchlistCompactChange" to prefs.watchlistCompactChange
+            "watchlistCompactChange" to prefs.watchlistCompactChange,
+            "appFontScale" to prefs.appFontScale.coerceIn(0.85f, 1.45f).toDouble(),
+            "chartFontScale" to prefs.chartFontScale.coerceIn(0.85f, 1.55f).toDouble()
         )
 
         val scriptsList = pineScripts.map { s ->
@@ -307,7 +309,9 @@ object LocalBackupManager {
                     watchlistShowDescriptions = pObj.optBoolean("watchlistShowDescriptions", fallbackPrefs.watchlistShowDescriptions),
                     watchlistShowLogos = pObj.optBoolean("watchlistShowLogos", fallbackPrefs.watchlistShowLogos),
                     watchlistShowFlags = pObj.optBoolean("watchlistShowFlags", fallbackPrefs.watchlistShowFlags),
-                    watchlistCompactChange = pObj.optBoolean("watchlistCompactChange", fallbackPrefs.watchlistCompactChange)
+                    watchlistCompactChange = pObj.optBoolean("watchlistCompactChange", fallbackPrefs.watchlistCompactChange),
+                    appFontScale = pObj.optDouble("appFontScale", fallbackPrefs.appFontScale.toDouble()).toFloat().coerceIn(0.85f, 1.45f),
+                    chartFontScale = pObj.optDouble("chartFontScale", fallbackPrefs.chartFontScale.toDouble()).toFloat().coerceIn(0.85f, 1.55f)
                 )
             } else fallbackPrefs
 

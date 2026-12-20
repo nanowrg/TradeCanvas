@@ -212,7 +212,9 @@ class MainActivity : ComponentActivity() {
                 bearHex = uiState.prefs.bearCandleColorHex,
                 textPrimaryHex = uiState.prefs.textColorHex,
                 fontFamilyId = uiState.prefs.fontFamilyId,
-                iconPackId = uiState.prefs.iconPackId
+                iconPackId = uiState.prefs.iconPackId,
+                appFontScale = uiState.prefs.appFontScale,
+                chartFontScale = uiState.prefs.chartFontScale
             ) {
                 DegenViewApp(vm = vm, uiState = uiState)
             }
@@ -416,7 +418,8 @@ private fun DegenViewApp(
             textSecondaryHex = palette.textSecondary.toArgbLong(),
             posProfitColorHex = uiState.prefs.posProfitColorHex,
             posLossColorHex = uiState.prefs.posLossColorHex,
-            posEntryColorHex = uiState.prefs.posEntryColorHex
+            posEntryColorHex = uiState.prefs.posEntryColorHex,
+            chartFontScale = uiState.prefs.chartFontScale
         )
     }
 
@@ -684,26 +687,36 @@ private fun DegenViewApp(
 
                                 // Embedded live price pill inside top-right of chart canvas (clears right price axis)
                                 if (showChromeBars && !isCapturingSnapshot) {
-                                    EmbeddedChartPricePill(
-                                        symbolMeta = uiState.activeSymbolMeta,
-                                        candles = uiState.visibleCandles,
-                                        streamHealth = uiState.streamHealth,
-                                        isReplayActive = uiState.replay.isActive,
-                                        isLoadingOlderHistory = uiState.isLoadingOlderHistory,
-                                        activeTickerQuote = activeTickerQuote,
-                                        isActiveFavorite = isActiveFavorite,
-                                        onToggleActiveFavorite = { vm.toggleActiveSymbolFavorite() },
-                                        onOpenExplorer = {
-                                            watchlistForSecondaryPane = false
-                                            activeDrawer = ActiveDrawer.EXPLORE_SYMBOLS
-                                            vm.refreshRemoteCatalogs(false)
-                                        },
-                                        onRetryStream = { vm.retryMarketStream() },
-                                        modifier = Modifier
-                                            .align(Alignment.TopEnd)
-                                            .padding(top = 8.dp, end = 66.dp)
-                                            .testTag("embedded_chart_price_pill")
-                                    )
+                                    val baseSysScale = com.example.ui.theme.LocalBaseSystemFontScale.current
+                                    val chartAxisFactor = (baseSysScale * uiState.prefs.chartFontScale.coerceIn(0.85f, 1.55f)).coerceIn(1f, 1.48f)
+                                    val pillDensity = remember(density.density, baseSysScale, uiState.prefs.chartFontScale) {
+                                        androidx.compose.ui.unit.Density(
+                                            density = density.density,
+                                            fontScale = baseSysScale * uiState.prefs.chartFontScale.coerceIn(0.85f, 1.55f)
+                                        )
+                                    }
+                                    CompositionLocalProvider(LocalDensity provides pillDensity) {
+                                        EmbeddedChartPricePill(
+                                            symbolMeta = uiState.activeSymbolMeta,
+                                            candles = uiState.visibleCandles,
+                                            streamHealth = uiState.streamHealth,
+                                            isReplayActive = uiState.replay.isActive,
+                                            isLoadingOlderHistory = uiState.isLoadingOlderHistory,
+                                            activeTickerQuote = activeTickerQuote,
+                                            isActiveFavorite = isActiveFavorite,
+                                            onToggleActiveFavorite = { vm.toggleActiveSymbolFavorite() },
+                                            onOpenExplorer = {
+                                                watchlistForSecondaryPane = false
+                                                activeDrawer = ActiveDrawer.EXPLORE_SYMBOLS
+                                                vm.refreshRemoteCatalogs(false)
+                                            },
+                                            onRetryStream = { vm.retryMarketStream() },
+                                            modifier = Modifier
+                                                .align(Alignment.TopEnd)
+                                                .padding(top = 8.dp, end = (66f * chartAxisFactor + 2f).dp)
+                                                .testTag("embedded_chart_price_pill")
+                                        )
+                                    }
                                 }
 
                                 if (showChartAiAnalyst &&
@@ -2577,6 +2590,8 @@ private fun DrawerSheetContent(
                 vm.applyCustomPalette(accentHex, bgHex, gridHex, bullHex, bearHex, textHex)
             },
             onSetFontFamily = { vm.setFontFamily(it) },
+            onSetAppFontScale = { vm.setAppFontScale(it) },
+            onSetChartFontScale = { vm.setChartFontScale(it) },
             onSetIconPack = { vm.setIconPack(it) },
             onSetAutoSaveIntervalMinutes = { vm.setAutoSaveIntervalMinutes(it) },
             onManualSaveSession = { vm.saveLocalSession() },

@@ -119,13 +119,15 @@ class BackgroundAlertEvaluator(
         for ((marketKey, rulesForMarket) in grouped) {
             val providerId = marketKey.first
             val symbol = rulesForMarket.first().symbol
-            val tf = if (providerId == prefs.activeProviderId && symbol.equals(prefs.activeSymbol, ignoreCase = true)) {
-                prefs.activeTimeframe
+            val isActiveMarket = providerId == prefs.activeProviderId &&
+                symbol.equals(prefs.activeSymbol, ignoreCase = true)
+            val tfSpec = if (isActiveMarket) {
+                prefs.effectiveTimeframeSpec
             } else {
-                Timeframe.M5
+                Timeframe.M5.toSpec()
             }
             val candles = runCatching {
-                marketRepo.fetchLatestCandlesSnapshot(providerId, symbol, tf, limit = 120)
+                marketRepo.fetchLatestCandlesSnapshot(providerId, symbol, tfSpec.code, tfSpec.ms, limit = 120)
             }.getOrDefault(emptyList())
             if (candles.isEmpty()) continue
 
@@ -148,7 +150,7 @@ class BackgroundAlertEvaluator(
                 webhookUrl = prefs.webhookUrl,
                 soundEnabled = prefs.alertSoundEnabled,
                 vibrateEnabled = prefs.alertVibrateEnabled,
-                timeframeLabel = tf.label,
+                timeframeLabel = tfSpec.label,
                 telegramBotToken = tgToken,
                 telegramChatId = tgChatId
             )
@@ -165,7 +167,7 @@ class BackgroundAlertEvaluator(
                     webhookUrl = prefs.webhookUrl,
                     soundEnabled = prefs.alertSoundEnabled,
                     vibrateEnabled = prefs.alertVibrateEnabled,
-                    timeframeLabel = tf.label,
+                    timeframeLabel = tfSpec.label,
                     telegramBotToken = tgToken,
                     telegramChatId = tgChatId
                 )
@@ -196,7 +198,7 @@ class BackgroundAlertEvaluator(
                     scripts = allScripts,
                     candles = candles,
                     meta = meta,
-                    tf = tf
+                    tf = Timeframe.fromCode(tfSpec.code)
                 )
                 val indEvent = alertDispatcher.evaluateIndicatorAlerts(
                     providerId = providerId,
@@ -207,7 +209,7 @@ class BackgroundAlertEvaluator(
                     webhookUrl = prefs.webhookUrl,
                     soundEnabled = prefs.alertSoundEnabled,
                     vibrateEnabled = prefs.alertVibrateEnabled,
-                    timeframeLabel = tf.label,
+                    timeframeLabel = tfSpec.label,
                     telegramBotToken = tgToken,
                     telegramChatId = tgChatId
                 )

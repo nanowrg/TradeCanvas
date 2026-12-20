@@ -72,6 +72,7 @@ service cloud.firestore {
           'posProfitColorHex', 'posLossColorHex', 'posEntryColorHex',
           'customTimeframes', 'watchlistShowDescriptions', 'watchlistShowLogos',
           'watchlistShowFlags', 'watchlistCompactChange',
+          'appFontScale', 'chartFontScale',
           'updatedAtMs', 'updatedAt'
         ])
         && data.keys().hasOnly([
@@ -96,6 +97,7 @@ service cloud.firestore {
           'posProfitColorHex', 'posLossColorHex', 'posEntryColorHex',
           'customTimeframes', 'watchlistShowDescriptions', 'watchlistShowLogos',
           'watchlistShowFlags', 'watchlistCompactChange',
+          'appFontScale', 'chartFontScale',
           'updatedAtMs', 'updatedAt'
         ])
         && data.userId == userId
@@ -169,6 +171,8 @@ service cloud.firestore {
         && data.watchlistShowLogos is bool
         && data.watchlistShowFlags is bool
         && data.watchlistCompactChange is bool
+        && isNum(data.appFontScale) && data.appFontScale >= 0.8 && data.appFontScale <= 1.5
+        && isNum(data.chartFontScale) && data.chartFontScale >= 0.8 && data.chartFontScale <= 1.6
         && data.updatedAtMs is int && data.updatedAtMs >= 0
         && isServerTs(data.updatedAt);
     }

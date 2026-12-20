@@ -46,12 +46,97 @@ class MarketDataRepository(
             Timeframe.M1
         )
         private val NATIVE_BASE_CODES = setOf("1m", "5m", "15m", "1h", "4h", "1d")
+        private const val DAY_MS = 86_400_000L
+        private const val WEEK_MS = 7L * DAY_MS
+        // Unix epoch 0 (1970-01-01) was Thursday; shifting +3 days aligns floorDiv(WEEK_MS) to Monday 00:00 UTC.
+        private const val WEEK_EPOCH_OFFSET_MS = 3L * DAY_MS
 
         fun resolveBaseTimeframeFor(targetMinutes: Int): Timeframe {
             val safeMin = targetMinutes.coerceAtLeast(1)
             return NATIVE_BASE_DESC.firstOrNull { base ->
                 safeMin >= base.minutes && safeMin % base.minutes == 0
             } ?: Timeframe.M1
+        }
+
+        fun alignBucketStartMs(openTimeMs: Long, targetMs: Long): Long {
+            if (targetMs <= 0L) return openTimeMs
+            return if (targetMs >= WEEK_MS && targetMs % WEEK_MS == 0L) {
+                Math.floorDiv(openTimeMs + WEEK_EPOCH_OFFSET_MS, targetMs) * targetMs - WEEK_EPOCH_OFFSET_MS
+            } else {
+                Math.floorDiv(openTimeMs, targetMs) * targetMs
+            }
+        }
+
+        fun isValidCandle(c: Candle): Boolean {
+            return c.openTimeMs > 0L &&
+                c.open.isFinite() && c.high.isFinite() && c.low.isFinite() && c.close.isFinite() &&
+                c.open > 0.0 && c.high > 0.0 && c.low > 0.0 && c.close > 0.0 &&
+                c.high >= c.low &&
+                c.volume.isFinite() && c.volume >= 0.0
+        }
+
+        fun normalizeCandle(c: Candle): Candle? {
+            if (!c.openTimeMs.let { it > 0L } ||
+                !c.open.isFinite() || !c.high.isFinite() || !c.low.isFinite() || !c.close.isFinite() ||
+                c.open <= 0.0 || c.high <= 0.0 || c.low <= 0.0 || c.close <= 0.0
+            ) {
+                return null
+            }
+            val safeHigh = maxOf(c.high, c.open, c.close)
+            val safeLow = minOf(c.low, c.open, c.close)
+            val safeVol = if (c.volume.isFinite() && c.volume >= 0.0) c.volume else 0.0
+            return if (safeHigh == c.high && safeLow == c.low && safeVol == c.volume) {
+                c
+            } else {
+                c.copy(high = safeHigh, low = safeLow, volume = safeVol)
+            }
+        }
+
+        /**
+         * Verifies a cached candle series actually matches [targetMs] spacing so poisoned caches
+         * (e.g., 1m/15m/1h bars stored under "30m") are detected and self-healed automatically.
+         */
+        fun isSeriesConsistentWithTimeframe(candles: List<Candle>, targetMs: Long): Boolean {
+            if (targetMs <= 0L) return false
+            if (candles.size < 4) return true
+            val start = (candles.size - 26).coerceAtLeast(0)
+            val deltas = ArrayList<Long>(25)
+            for (i in start + 1 until candles.size) {
+                val d = candles[i].openTimeMs - candles[i - 1].openTimeMs
+                if (d > 0L) deltas.add(d)
+            }
+            if (deltas.size < 3) return true
+            deltas.sort()
+            val median = deltas[deltas.size / 2]
+            val minOk = (targetMs * 0.70).toLong().coerceAtLeast(1L)
+            val maxOk = (targetMs * 1.35).toLong()
+            return median in minOk..maxOk
+        }
+
+        fun mergeWithValidOlderCache(
+            cached: List<Candle>,
+            fresh: List<Candle>,
+            targetMs: Long
+        ): List<Candle> {
+            val validFresh = fresh.mapNotNull { normalizeCandle(it) }
+            val validCached = if (isSeriesConsistentWithTimeframe(cached, targetMs)) {
+                cached.mapNotNull { normalizeCandle(it) }
+            } else {
+                emptyList()
+            }
+            if (validFresh.isEmpty()) return validCached
+            if (validCached.isEmpty()) return validFresh
+            val freshFirstMs = validFresh.first().openTimeMs
+            val map = TreeMap<Long, Candle>()
+            for (c in validCached) {
+                if (c.openTimeMs < freshFirstMs) {
+                    map[c.openTimeMs] = c
+                }
+            }
+            for (c in validFresh) {
+                map[c.openTimeMs] = c
+            }
+            return map.values.toList()
         }
 
         fun resampleCandles(
@@ -61,9 +146,15 @@ class MarketDataRepository(
             nowMs: Long = System.currentTimeMillis()
         ): List<Candle> {
             if (baseCandles.isEmpty() || targetMs <= baseMs || targetMs <= 0L) return baseCandles
+            val deduped = TreeMap<Long, Candle>()
+            for (raw in baseCandles) {
+                val c = normalizeCandle(raw) ?: continue
+                deduped[c.openTimeMs] = c
+            }
+            if (deduped.isEmpty()) return emptyList()
             val buckets = TreeMap<Long, Candle>()
-            for (c in baseCandles) {
-                val bucketMs = Math.floorDiv(c.openTimeMs, targetMs) * targetMs
+            for (c in deduped.values) {
+                val bucketMs = alignBucketStartMs(c.openTimeMs, targetMs)
                 val endMs = bucketMs + targetMs
                 val closedByClock = endMs <= nowMs
                 val closedByTailBar = c.isConfirmed && (c.openTimeMs + baseMs >= endMs)
@@ -259,15 +350,16 @@ class MarketDataRepository(
                 val basePage = resolveAdapter(providerId).fetchCandlesPage(symbol, baseTf, limit = baseLimit, endTimeMs = null)
                 if (basePage.isNotEmpty()) {
                     val resampled = resampleCandles(basePage, timeframeMs, baseTf.ms)
-                    val merged = TreeMap<Long, Candle>()
-                    cached.forEach { merged[it.openTimeMs] = it }
-                    resampled.forEach { merged[it.openTimeMs] = it }
+                    val merged = mergeWithValidOlderCache(cached, resampled, timeframeMs)
+                    if (merged.isNotEmpty()) {
+                        putMemoryCache(providerId, symbol, timeframeCode, merged)
+                    }
                     persistIncrementalCandles(providerId, symbol, timeframeCode, resampled)
-                    merged.values.toList()
+                    merged
                 } else {
-                    cached
+                    cached.takeIf { isSeriesConsistentWithTimeframe(it, timeframeMs) }.orEmpty()
                 }
-            }.getOrElse { cached }
+            }.getOrElse { cached.takeIf { isSeriesConsistentWithTimeframe(it, timeframeMs) }.orEmpty() }
         }
     }
 
@@ -314,7 +406,13 @@ class MarketDataRepository(
         val baseTargetCount = (targetCount.toLong() * ratio).coerceIn(300L, 4_500L).toInt()
         return flow {
             val needsH1 = assetClass == AssetClass.INDEX
-            val cachedDerived = getCachedCandles(providerId, symbol, canonical.code)
+            val rawCachedDerived = getCachedCandles(providerId, symbol, canonical.code)
+            val cachedDerived = if (isSeriesConsistentWithTimeframe(rawCachedDerived, canonical.ms)) {
+                rawCachedDerived
+            } else {
+                // Drop poisoned cache (e.g., wrong interval bars previously saved under this TF code)
+                emptyList()
+            }
             val cachedH1 = if (needsH1) getCachedCandles(providerId, symbol, Timeframe.H1.code) else emptyList()
             if (cachedDerived.isNotEmpty()) {
                 emit(MarketStreamUpdate(cachedDerived, cachedH1, StreamHealth.LOADING))
@@ -330,10 +428,7 @@ class MarketDataRepository(
                 targetCount = baseTargetCount
             ).collect { update ->
                 val resampled = resampleCandles(update.candles, canonical.ms, baseTf.ms)
-                val mergedMap = TreeMap<Long, Candle>()
-                cachedDerived.forEach { mergedMap[it.openTimeMs] = it }
-                resampled.forEach { mergedMap[it.openTimeMs] = it }
-                val finalSeries = mergedMap.values.toList()
+                val finalSeries = mergeWithValidOlderCache(cachedDerived, resampled, canonical.ms)
                 putMemoryCache(providerId, symbol, canonical.code, finalSeries)
                 emit(
                     MarketStreamUpdate(
@@ -368,7 +463,12 @@ class MarketDataRepository(
     ): Flow<MarketStreamUpdate> = flow {
         val adapter = resolveAdapter(providerId)
         val needsH1 = assetClass == AssetClass.INDEX
-        val cached = getCachedCandles(providerId, symbol, timeframe.code)
+        val rawCached = getCachedCandles(providerId, symbol, timeframe.code)
+        val cached = if (isSeriesConsistentWithTimeframe(rawCached, timeframe.ms)) {
+            rawCached.mapNotNull { normalizeCandle(it) }
+        } else {
+            emptyList()
+        }
         val cachedNewestMs = cached.lastOrNull()?.openTimeMs
         val cachedH1 = when {
             !needsH1 -> emptyList()
@@ -397,7 +497,8 @@ class MarketDataRepository(
         try {
             val firstPage = adapter.fetchCandlesPage(symbol, timeframe, limit = pageSize, endTimeMs = null)
             if (firstPage.isNotEmpty()) {
-                for (c in firstPage) {
+                for (raw in firstPage) {
+                    val c = normalizeCandle(raw) ?: continue
                     freshMerged[c.openTimeMs] = c
                     candlesMap[c.openTimeMs] = c
                 }
@@ -578,14 +679,20 @@ class MarketDataRepository(
         var wsFailures = 0
 
         var lastWsPersistMs = System.currentTimeMillis()
+        var lastWsCacheMs = System.currentTimeMillis()
         while (currentCoroutineContext().isActive) {
             if (!usePolling) {
                 var hadMessages = false
                 try {
-                    adapter.streamLiveCandle(symbol, timeframe).collect { liveBar ->
+                    adapter.streamLiveCandle(symbol, timeframe).collect { rawLiveBar ->
+                        val liveBar = normalizeCandle(rawLiveBar) ?: return@collect
                         hadMessages = true
                         wsFailures = 0
                         val prevLast = candlesMap.lastEntry()?.value
+                        // Ignore stale out-of-order WS frames older than the previous candle.
+                        if (prevLast != null && liveBar.openTimeMs < prevLast.openTimeMs - timeframe.ms) {
+                            return@collect
+                        }
                         val confirmedPrev = if (prevLast != null && liveBar.openTimeMs > prevLast.openTimeMs) {
                             prevLast.copy(isConfirmed = true).also {
                                 candlesMap[prevLast.openTimeMs] = it
@@ -593,11 +700,22 @@ class MarketDataRepository(
                         } else {
                             null
                         }
-                        val mergedBar = if (prevLast != null && liveBar.openTimeMs == prevLast.openTimeMs && providerId == "SIMPLEFX") {
+                        val mergedBar = if (prevLast != null &&
+                            liveBar.openTimeMs == prevLast.openTimeMs &&
+                            (providerId == "SIMPLEFX" || providerId == ExchangeId.COINBASE.id)
+                        ) {
+                            val nextHigh = maxOf(prevLast.high, liveBar.high, liveBar.close)
+                            val nextLow = minOf(prevLast.low, liveBar.low, liveBar.close)
+                            val nextVol = if (providerId == ExchangeId.COINBASE.id) {
+                                maxOf(prevLast.volume, liveBar.volume)
+                            } else {
+                                prevLast.volume
+                            }
                             prevLast.copy(
-                                high = maxOf(prevLast.high, liveBar.close),
-                                low = minOf(prevLast.low, liveBar.close),
+                                high = nextHigh,
+                                low = nextLow,
                                 close = liveBar.close,
+                                volume = nextVol,
                                 isConfirmed = false
                             )
                         } else {
@@ -616,6 +734,10 @@ class MarketDataRepository(
                                 lastWsPersistMs = nowMs
                             }
                             val snapshot = candlesMap.values.toList()
+                            if (confirmedPrev != null || nowMs - lastWsCacheMs >= 2_000L) {
+                                putMemoryCache(providerId, symbol, timeframe.code, snapshot)
+                                lastWsCacheMs = nowMs
+                            }
                             if (needsH1 && timeframe == Timeframe.H1) {
                                 h1Bars = snapshot
                             }
@@ -640,13 +762,17 @@ class MarketDataRepository(
                     ExchangeId.ALPACA.id -> 3_500L
                     else -> 2_000L
                 }
-                while (currentCoroutineContext().isActive) {
+                var pollCycles = 0
+                val maxPollCyclesBeforeWsRetry = if (!preferRestPolling && wsSupported) 10 else Int.MAX_VALUE
+                while (currentCoroutineContext().isActive && pollCycles < maxPollCyclesBeforeWsRetry) {
+                    pollCycles++
                     try {
                         val latest = adapter.fetchCandlesPage(symbol, timeframe, limit = 25, endTimeMs = null)
                         if (latest.isNotEmpty()) {
                             var changed = false
                             var closedToPersist: MutableList<Candle>? = null
-                            for (bar in latest) {
+                            for (rawBar in latest) {
+                                val bar = normalizeCandle(rawBar) ?: continue
                                 val prev = candlesMap[bar.openTimeMs]
                                 if (prev != bar) {
                                     candlesMap[bar.openTimeMs] = bar
@@ -662,6 +788,7 @@ class MarketDataRepository(
                             }
                             if (changed) {
                                 val snapshot = candlesMap.values.toList()
+                                putMemoryCache(providerId, symbol, timeframe.code, snapshot)
                                 if (needsH1 && timeframe == Timeframe.H1) {
                                     h1Bars = snapshot
                                 }
@@ -687,6 +814,10 @@ class MarketDataRepository(
                         )
                     }
                     delay(pollDelay)
+                }
+                if (!preferRestPolling && wsSupported) {
+                    usePolling = false
+                    wsFailures = 0
                 }
             }
         }
@@ -788,22 +919,36 @@ class MarketDataRepository(
         preferredCodes: Collection<String> = emptyList()
     ) = withContext(Dispatchers.IO) {
         val adapter = runCatching { resolveAdapter(providerId) }.getOrNull() ?: return@withContext
-        val preferredNative = preferredCodes
-            .mapNotNull { Timeframe.findByCodeOrNull(it) }
+        // Only prefetch native base intervals (1m, 5m, 15m, 1h, 4h, 1d).
+        // Derived intervals like 30m, 2h, 3d, 1w must NEVER be fetched directly into cache
+        // because some exchanges/adapters lack them or return fallback intervals.
+        val preferredBases = preferredCodes.mapNotNull { raw ->
+            val spec = resolveTimeframeSpec(raw)
+            if (spec.code.lowercase() in NATIVE_BASE_CODES) {
+                Timeframe.findByCodeOrNull(spec.code)
+            } else {
+                resolveBaseTimeframeFor(spec.minutes)
+            }
+        }
+        val activeBase = resolveTimeframeSpec(activeTimeframeCode).let { spec ->
+            if (spec.code.lowercase() in NATIVE_BASE_CODES) spec.code.lowercase()
+            else resolveBaseTimeframeFor(spec.minutes).code.lowercase()
+        }
         val defaults = listOf(Timeframe.M15, Timeframe.H1, Timeframe.H4, Timeframe.D1, Timeframe.M5, Timeframe.M1)
-        val companions = (preferredNative + defaults)
+        val companions = (preferredBases + defaults)
             .distinctBy { it.code.lowercase() }
-            .filter { !it.code.equals(activeTimeframeCode, ignoreCase = true) }
+            .filter { it.code.lowercase() in NATIVE_BASE_CODES && it.code.lowercase() != activeBase }
         for (tf in companions) {
             if (!currentCoroutineContext().isActive) break
             val existing = getCachedCandles(providerId, symbol, tf.code)
-            if (existing.size >= 200) {
+            if (existing.size >= 200 && isSeriesConsistentWithTimeframe(existing, tf.ms)) {
                 putMemoryCache(providerId, symbol, tf.code, existing)
                 continue
             }
             runCatching {
                 val page = adapter.fetchCandlesPage(symbol, tf, limit = 500, endTimeMs = null)
-                if (page.isNotEmpty()) {
+                    .mapNotNull { normalizeCandle(it) }
+                if (page.isNotEmpty() && isSeriesConsistentWithTimeframe(page, tf.ms)) {
                     putMemoryCache(providerId, symbol, tf.code, page)
                     persistCandles(providerId, symbol, tf.code, page)
                 }
