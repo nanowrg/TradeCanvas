@@ -1,5 +1,6 @@
 package com.example.ui.chart
 
+import androidx.compose.runtime.Immutable
 import com.example.engine.pine.PineTechnicalLib
 import com.example.model.Candle
 import java.util.Locale
@@ -25,6 +26,7 @@ enum class PriceScaleMode(val code: String) {
     }
 }
 
+@Immutable
 data class ChartViewportState(
     val rightOffsetBars: Float = 8f,    // empty space to the right of the latest bar, or pan shift
     val barSpacingPx: Float = 14f,      // pixels per candle
@@ -46,6 +48,7 @@ data class SubpaneGroupInput(
     val weight: Float = 1f
 )
 
+@Immutable
 data class SubpaneSlotGeometry(
     val scriptId: String,
     val title: String,

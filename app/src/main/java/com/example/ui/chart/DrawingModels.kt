@@ -1,5 +1,6 @@
 package com.example.ui.chart
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.geometry.Offset
 import com.example.data.local.ChartDrawingEntity
 import java.util.Locale
@@ -741,6 +742,7 @@ data class DrawingAnchorDragState(
     val timeframeVisibility: List<String> = emptyList()
 )
 
+@Immutable
 data class ChartAppearanceConfig(
     val showGrid: Boolean = true,
     val showVolume: Boolean = true,

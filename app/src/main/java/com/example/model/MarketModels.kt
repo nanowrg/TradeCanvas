@@ -1,5 +1,7 @@
 package com.example.model
 
+import androidx.compose.runtime.Immutable
+
 enum class ExchangeId(
     val id: String,
     val displayName: String,
@@ -180,6 +182,7 @@ enum class StreamHealth {
     ERROR
 }
 
+@Immutable
 data class SymbolMeta(
     val exchange: ExchangeId,
     val symbol: String,
@@ -196,6 +199,7 @@ data class SymbolMeta(
     val changeNet24h: Double? = null
 )
 
+@Immutable
 data class Candle(
     val openTimeMs: Long,
     val open: Double,

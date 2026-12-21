@@ -1,5 +1,6 @@
 package com.example.ui.chart
 
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextLayoutResult
 import androidx.compose.ui.text.TextMeasurer
@@ -33,6 +34,19 @@ class ChartRenderCache(
         val fontSizeSp: Float,
         val bold: Boolean
     )
+
+    private data class GradientKey(
+        val topColorValue: ULong,
+        val bottomColorValue: ULong,
+        val startYBits: Int,
+        val endYBits: Int
+    )
+
+    private val gradientCache = object : LinkedHashMap<GradientKey, Brush>(24, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<GradientKey, Brush>?): Boolean {
+            return size > 24
+        }
+    }
 
     private val textLayoutCache = object : LinkedHashMap<TextKey, TextLayoutResult>(256, 0.75f, true) {
         override fun removeEldestEntry(eldest: MutableMap.MutableEntry<TextKey, TextLayoutResult>?): Boolean {
@@ -139,7 +153,28 @@ class ChartRenderCache(
         return formatted
     }
 
+    fun verticalGradient(
+        topColor: Color,
+        bottomColor: Color,
+        startY: Float,
+        endY: Float
+    ): Brush {
+        val key = GradientKey(
+            topColorValue = topColor.value,
+            bottomColorValue = bottomColor.value,
+            startYBits = startY.toRawBits(),
+            endYBits = endY.toRawBits()
+        )
+        gradientCache[key]?.let { return it }
+        return Brush.verticalGradient(
+            colors = listOf(topColor, bottomColor),
+            startY = startY,
+            endY = endY
+        ).also { gradientCache[key] = it }
+    }
+
     fun clear() {
+        gradientCache.clear()
         textLayoutCache.clear()
         styleCache.clear()
         dateCache1d.clear()

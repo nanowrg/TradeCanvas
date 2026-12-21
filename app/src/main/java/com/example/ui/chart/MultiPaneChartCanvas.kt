@@ -112,6 +112,7 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.asAndroidPath
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
@@ -465,6 +466,7 @@ fun MultiPaneChartCanvas(
     val dashboardDragOffsets = remember { mutableStateMapOf<String, Offset>() }
     var canvasSizePx by remember { mutableStateOf(IntSize(800, 600)) }
     val nowMsState = remember { mutableLongStateOf(System.currentTimeMillis()) }
+    val minuteBucketState = remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
 
     // Module 2 & 8: TradingView-style 2-step Ruler (pick P1 -> trace/tap P2)
     var isRulerActive by remember { mutableStateOf(false) }
@@ -542,7 +544,12 @@ fun MultiPaneChartCanvas(
         if (!appearance.showCountdown || candles.isEmpty()) return@LaunchedEffect
         while (true) {
             delay(1000L)
-            nowMsState.longValue = System.currentTimeMillis()
+            val now = System.currentTimeMillis()
+            nowMsState.longValue = now
+            val bucket = now / 60_000L
+            if (bucket != minuteBucketState.longValue) {
+                minuteBucketState.longValue = bucket
+            }
         }
     }
 
@@ -1008,7 +1015,7 @@ fun MultiPaneChartCanvas(
         visibleIndicators.any { m -> m.tables.any { it.position == PineTablePosition.TOP_LEFT } }
     }
 
-    val currentMinuteBucket = nowMsState.longValue / 60_000L
+    val currentMinuteBucket = minuteBucketState.longValue
     val deviceTimeZoneLabel = remember(deviceTimeZoneId, currentMinuteBucket) {
         val currentSystemId = TimeZone.getDefault().id
         val activeZone = if (currentSystemId != deviceTimeZoneId) {
@@ -1017,7 +1024,7 @@ fun MultiPaneChartCanvas(
         } else {
             deviceTimeZone
         }
-        CompatTime.formatUtcOffsetLabel(activeZone, nowMsState.longValue)
+        CompatTime.formatUtcOffsetLabel(activeZone, currentMinuteBucket * 60_000L)
     }
 
     LaunchedEffect(canvasSizePx.width, priceAxisWidthPx) {
@@ -2979,7 +2986,8 @@ fun MultiPaneChartCanvas(
                     bearWickPath = bearWickPath,
                     bearBodyPath = bearBodyPath,
                     reusableLinePath = reusablePlotPath,
-                    reusableFillPath = reusableSubFillPath
+                    reusableFillPath = reusableSubFillPath,
+                    renderCache = renderCache
                 )
 
                 // Overlay PlotSeries using fast single-Path drawing when uniform color
@@ -5907,10 +5915,18 @@ private fun DrawScope.drawVolumeHistogram(
         val h = ((c.volume / maxVol) * maxBarH).toFloat()
         if (h <= 0f) continue
         val path = if (c.close >= c.open) bullVolPath else bearVolPath
-        path.addRect(Rect(x - halfBarW, bottom - h, x + halfBarW, bottom))
+        path.addRectFast(x - halfBarW, bottom - h, x + halfBarW, bottom)
     }
     drawPath(path = bullVolPath, color = bullColor.copy(alpha = 0.18f))
     drawPath(path = bearVolPath, color = bearColor.copy(alpha = 0.18f))
+}
+
+private fun Path.addRectFast(left: Float, top: Float, right: Float, bottom: Float) {
+    asAndroidPath().addRect(left, top, right, bottom, android.graphics.Path.Direction.CW)
+}
+
+private fun Path.addOvalFast(left: Float, top: Float, right: Float, bottom: Float) {
+    asAndroidPath().addOval(left, top, right, bottom, android.graphics.Path.Direction.CW)
 }
 
 private fun mapRawBarToDisplay(rawBarIndex: Int, sourceBarIndices: IntArray?): Int {
@@ -5938,7 +5954,8 @@ private fun DrawScope.drawPriceSeries(
     bearWickPath: Path,
     bearBodyPath: Path,
     reusableLinePath: Path,
-    reusableFillPath: Path
+    reusableFillPath: Path,
+    renderCache: ChartRenderCache
 ) {
     val candles = chartSeries.displayCandles
     if (candles.isEmpty()) return
@@ -5962,22 +5979,22 @@ private fun DrawScope.drawPriceSeries(
             drawColumnsChart(candles, geo, bullColor, bearColor, bullBodyPath, bearBodyPath)
         }
         ChartType.LINE -> {
-            drawCloseLineOrArea(candles, geo, accentColor, fillArea = false, withMarkers = false, linePath = reusableLinePath, fillPath = reusableFillPath)
+            drawCloseLineOrArea(candles, geo, accentColor, fillArea = false, withMarkers = false, linePath = reusableLinePath, fillPath = reusableFillPath, renderCache = renderCache)
         }
         ChartType.LINE_MARKERS -> {
-            drawCloseLineOrArea(candles, geo, accentColor, fillArea = false, withMarkers = true, linePath = reusableLinePath, fillPath = reusableFillPath)
+            drawCloseLineOrArea(candles, geo, accentColor, fillArea = false, withMarkers = true, linePath = reusableLinePath, fillPath = reusableFillPath, renderCache = renderCache)
         }
         ChartType.STEP_LINE -> {
             drawStepLine(candles, geo, accentColor, linePath = reusableLinePath)
         }
         ChartType.AREA -> {
-            drawCloseLineOrArea(candles, geo, accentColor, fillArea = true, withMarkers = false, linePath = reusableLinePath, fillPath = reusableFillPath)
+            drawCloseLineOrArea(candles, geo, accentColor, fillArea = true, withMarkers = false, linePath = reusableLinePath, fillPath = reusableFillPath, renderCache = renderCache)
         }
         ChartType.HLC_AREA -> {
             drawHlcArea(candles, geo, accentColor, bullColor, linePath = reusableLinePath, fillPath = reusableFillPath)
         }
         ChartType.BASELINE -> {
-            drawBaselineChart(candles, geo, bullColor, bearColor, borderColor, crosshairDashEffect, reusableLinePath, reusableFillPath)
+            drawBaselineChart(candles, geo, bullColor, bearColor, borderColor, crosshairDashEffect, reusableLinePath, reusableFillPath, renderCache)
         }
         ChartType.RENKO, ChartType.LINE_BREAK -> {
             drawRenkoBricks(candles, geo, bullColor, bearColor, borderColor, bullBodyPath, bearBodyPath)
@@ -6023,16 +6040,18 @@ private fun DrawScope.drawHollowCandlesticks(
         val bTop = min(yOpen, yClose)
         val bBot = max(bTop + 1.5f, max(yOpen, yClose))
         if (isBull) {
-            if (min(yHigh, yLow) < bTop) {
-                bullWickPath.addRect(Rect(cx - halfWickW, min(yHigh, yLow), cx + halfWickW, bTop))
+            val wTop = min(yHigh, yLow)
+            val wBot = max(yHigh, yLow)
+            if (wTop < bTop) {
+                bullWickPath.addRectFast(cx - halfWickW, wTop, cx + halfWickW, bTop)
             }
-            if (max(yHigh, yLow) > bBot) {
-                bullWickPath.addRect(Rect(cx - halfWickW, bBot, cx + halfWickW, max(yHigh, yLow)))
+            if (wBot > bBot) {
+                bullWickPath.addRectFast(cx - halfWickW, bBot, cx + halfWickW, wBot)
             }
-            bullBodyPath.addRect(Rect(cx - halfBodyW, bTop, cx + halfBodyW, bBot))
+            bullBodyPath.addRectFast(cx - halfBodyW, bTop, cx + halfBodyW, bBot)
         } else {
-            bearWickPath.addRect(Rect(cx - halfWickW, min(yHigh, yLow), cx + halfWickW, max(yHigh, yLow)))
-            bearBodyPath.addRect(Rect(cx - halfBodyW, bTop, cx + halfBodyW, bBot))
+            bearWickPath.addRectFast(cx - halfWickW, min(yHigh, yLow), cx + halfWickW, max(yHigh, yLow))
+            bearBodyPath.addRectFast(cx - halfBodyW, bTop, cx + halfBodyW, bBot)
         }
     }
 
@@ -6078,10 +6097,10 @@ private fun DrawScope.drawVolumeCandlesticks(
         val bodyPath = if (isBull) bullBodyPath else bearBodyPath
         val wTop = min(yHigh, yLow)
         val wBot = max(yHigh, yLow).coerceAtLeast(wTop + 1f)
-        wickPath.addRect(Rect(cx - halfWickW, wTop, cx + halfWickW, wBot))
+        wickPath.addRectFast(cx - halfWickW, wTop, cx + halfWickW, wBot)
         val bTop = min(yOpen, yClose)
         val bHeight = max(1.5f, abs(yClose - yOpen))
-        bodyPath.addRect(Rect(cx - halfBodyW, bTop, cx + halfBodyW, bTop + bHeight))
+        bodyPath.addRectFast(cx - halfBodyW, bTop, cx + halfBodyW, bTop + bHeight)
     }
     drawPath(path = bullWickPath, color = bullColor)
     drawPath(path = bullBodyPath, color = bullColor)
@@ -6142,7 +6161,7 @@ private fun DrawScope.drawHighLowBars(
         val yTop = min(geo.priceToMainY(c.high), geo.priceToMainY(c.low))
         val yBot = max(geo.priceToMainY(c.high), geo.priceToMainY(c.low)).coerceAtLeast(yTop + 2f)
         val target = if (c.close >= c.open) bullPath else bearPath
-        target.addRect(Rect(cx - halfW, yTop, cx + halfW, yBot))
+        target.addRectFast(cx - halfW, yTop, cx + halfW, yBot)
     }
     drawPath(path = bullPath, color = bullColor.copy(alpha = 0.85f))
     drawPath(path = bearPath, color = bearColor.copy(alpha = 0.85f))
@@ -6167,7 +6186,7 @@ private fun DrawScope.drawColumnsChart(
         val yClose = geo.priceToMainY(c.close).coerceIn(geo.mainTop, baseY - 2f)
         val prevClose = if (i > 0) candles[i - 1].close else c.open
         val target = if (c.close >= prevClose) bullPath else bearPath
-        target.addRect(Rect(cx - halfW, yClose, cx + halfW, baseY))
+        target.addRectFast(cx - halfW, yClose, cx + halfW, baseY)
     }
     drawPath(path = bullPath, color = bullColor.copy(alpha = 0.68f))
     drawPath(path = bearPath, color = bearColor.copy(alpha = 0.68f))
@@ -6180,7 +6199,8 @@ private fun DrawScope.drawCloseLineOrArea(
     fillArea: Boolean,
     withMarkers: Boolean,
     linePath: Path,
-    fillPath: Path
+    fillPath: Path,
+    renderCache: ChartRenderCache
 ) {
     val range = geo.visibleRange()
     val first = range.first.coerceAtLeast(0)
@@ -6210,8 +6230,9 @@ private fun DrawScope.drawCloseLineOrArea(
         fillPath.close()
         drawPath(
             path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(lineColor.copy(alpha = 0.32f), lineColor.copy(alpha = 0.02f)),
+            brush = renderCache.verticalGradient(
+                topColor = lineColor.copy(alpha = 0.32f),
+                bottomColor = lineColor.copy(alpha = 0.02f),
                 startY = geo.mainTop,
                 endY = geo.mainBottom
             )
@@ -6327,7 +6348,7 @@ private fun DrawScope.drawPointAndFigure(
                 xPath.moveTo(cx + r, cy - r)
                 xPath.lineTo(cx - r, cy + r)
             } else {
-                oPath.addOval(Rect(cx - r, cy - r, cx + r, cy + r))
+                oPath.addOvalFast(cx - r, cy - r, cx + r, cy + r)
             }
         }
     }
@@ -6343,7 +6364,8 @@ private fun DrawScope.drawBaselineChart(
     borderColor: Color,
     dashEffect: PathEffect,
     linePath: Path,
-    fillPath: Path
+    fillPath: Path,
+    renderCache: ChartRenderCache
 ) {
     val range = geo.visibleRange()
     val first = range.first.coerceAtLeast(0)
@@ -6385,8 +6407,9 @@ private fun DrawScope.drawBaselineChart(
     clipRect(geo.plotLeft, geo.mainTop, geo.plotRight, baseY) {
         drawPath(
             path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(upperColor.copy(alpha = 0.30f), upperColor.copy(alpha = 0.03f)),
+            brush = renderCache.verticalGradient(
+                topColor = upperColor.copy(alpha = 0.30f),
+                bottomColor = upperColor.copy(alpha = 0.03f),
                 startY = geo.mainTop,
                 endY = baseY
             )
@@ -6396,8 +6419,9 @@ private fun DrawScope.drawBaselineChart(
     clipRect(geo.plotLeft, baseY, geo.plotRight, geo.mainBottom) {
         drawPath(
             path = fillPath,
-            brush = Brush.verticalGradient(
-                colors = listOf(lowerColor.copy(alpha = 0.03f), lowerColor.copy(alpha = 0.30f)),
+            brush = renderCache.verticalGradient(
+                topColor = lowerColor.copy(alpha = 0.03f),
+                bottomColor = lowerColor.copy(alpha = 0.30f),
                 startY = baseY,
                 endY = geo.mainBottom
             )
@@ -6427,7 +6451,7 @@ private fun DrawScope.drawRenkoBricks(
         val top = min(yOpen, yClose)
         val bot = max(top + 2f, max(yOpen, yClose))
         val target = if (c.close >= c.open) bullBodyPath else bearBodyPath
-        target.addRect(Rect(cx - halfBrickW, top, cx + halfBrickW, bot))
+        target.addRectFast(cx - halfBrickW, top, cx + halfBrickW, bot)
     }
     drawPath(path = bullBodyPath, color = bullColor)
     drawPath(path = bearBodyPath, color = bearColor)
@@ -6507,11 +6531,11 @@ private fun DrawScope.drawCandlesticks(
 
         val wTop = min(yHigh, yLow)
         val wBot = max(yHigh, yLow).coerceAtLeast(wTop + 1f)
-        wickPath.addRect(Rect(cx - halfWickW, wTop, cx + halfWickW, wBot))
+        wickPath.addRectFast(cx - halfWickW, wTop, cx + halfWickW, wBot)
 
         val bTop = min(yOpen, yClose)
         val bHeight = max(1.5f, abs(yClose - yOpen))
-        bodyPath.addRect(Rect(cx - halfBodyW, bTop, cx + halfBodyW, bTop + bHeight))
+        bodyPath.addRectFast(cx - halfBodyW, bTop, cx + halfBodyW, bTop + bHeight)
     }
 
     drawPath(path = bullWickPath, color = bullColor)
@@ -6838,8 +6862,9 @@ private fun DrawScope.drawMultiSubpanes(
                         }
                         drawPath(
                             path = reusableFillPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(fill.topColor, fill.bottomColor),
+                            brush = renderCache.verticalGradient(
+                                topColor = fill.topColor,
+                                bottomColor = fill.bottomColor,
                                 startY = yTop,
                                 endY = yThresh
                             )
@@ -6874,8 +6899,9 @@ private fun DrawScope.drawMultiSubpanes(
                         }
                         drawPath(
                             path = reusableFillPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(fill.topColor, fill.bottomColor),
+                            brush = renderCache.verticalGradient(
+                                topColor = fill.topColor,
+                                bottomColor = fill.bottomColor,
                                 startY = yThresh,
                                 endY = yBot
                             )
@@ -7038,9 +7064,17 @@ private fun DrawScope.drawOverlayLabelsWithCollisionAvoidance(
     // Track placed rectangles in screen space for labels sharing an X zone so tight TP1/TP2/ENTRY/SL don't overlap
     val placedRects = mutableListOf<Triple<Float, Float, Float>>() // (leftX, topY, bottomY)
 
-    val sorted = labels.sortedBy { geo.priceToMainY(it.price) }
+    // labels is already sorted descending by price outside the draw loop.
+    // When !isInverted, priceToMainY is descending in price -> forward order is ascending Y.
+    // When isInverted, priceToMainY is ascending in price -> reverse order is ascending Y.
     val borderTint = Color.White.copy(alpha = 0.22f)
-    for (lbl in sorted) {
+    val startIdx = if (geo.isInverted) labels.lastIndex else 0
+    val endIdx = if (geo.isInverted) 0 else labels.lastIndex
+    val step = if (geo.isInverted) -1 else 1
+    var li = startIdx
+    while (if (step > 0) li <= endIdx else li >= endIdx) {
+        val lbl = labels[li]
+        li += step
         val x = geo.barToX(mapRawBarToDisplay(lbl.barIndex, sourceBarIndices).toFloat())
         if (x < geo.plotLeft - 140f || x > geo.plotRight + 140f) continue
         val y = geo.priceToMainY(lbl.price)
@@ -7207,7 +7241,7 @@ private fun DrawScope.drawPrecisionLoupe(
     val pxPerPrice = (1.0 / max(1e-12, geo.pricePerPx())) * zoomFactor.toDouble()
 
     reusableLoupePath.reset()
-    reusableLoupePath.addOval(Rect(cx - radiusPx, cy - radiusPx, cx + radiusPx, cy + radiusPx))
+    reusableLoupePath.addOvalFast(cx - radiusPx, cy - radiusPx, cx + radiusPx, cy + radiusPx)
 
     drawCircle(color = surfaceColor.copy(alpha = 0.96f), radius = radiusPx, center = Offset(cx, cy))
 

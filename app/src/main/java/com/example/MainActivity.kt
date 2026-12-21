@@ -166,6 +166,7 @@ import com.example.service.AlertBackgroundScheduler
 import com.example.ui.theme.DegenViewTheme
 import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.LocalIconPack
+import com.example.viewmodel.LiveMarketState
 import com.example.viewmodel.TerminalUiState
 import com.example.viewmodel.TerminalViewModel
 import kotlinx.coroutines.launch
@@ -193,30 +194,30 @@ class MainActivity : ComponentActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
             val vm: TerminalViewModel = viewModel()
-            val uiState by vm.uiState.collectAsStateWithLifecycle()
+            val themeShell by vm.themeShellState.collectAsStateWithLifecycle()
 
-            LaunchedEffect(uiState.prefs.fullScreenImmersive, uiState.isZenMode, uiState.prefs.isDarkMode) {
+            LaunchedEffect(themeShell.fullScreenImmersive, themeShell.isZenMode, themeShell.isDarkMode) {
                 applySystemBarMode(
-                    fullScreenImmersive = uiState.prefs.fullScreenImmersive || uiState.isZenMode,
-                    isDarkMode = uiState.prefs.isDarkMode
+                    fullScreenImmersive = themeShell.fullScreenImmersive || themeShell.isZenMode,
+                    isDarkMode = themeShell.isDarkMode
                 )
             }
 
             DegenViewTheme(
-                isDarkMode = uiState.prefs.isDarkMode,
-                accentHex = uiState.prefs.accentColorHex,
-                chartBgHex = uiState.prefs.chartBgColorHex,
-                chartSurfaceHex = uiState.prefs.chartSurfaceColorHex,
-                gridHex = uiState.prefs.gridColorHex,
-                bullHex = uiState.prefs.bullCandleColorHex,
-                bearHex = uiState.prefs.bearCandleColorHex,
-                textPrimaryHex = uiState.prefs.textColorHex,
-                fontFamilyId = uiState.prefs.fontFamilyId,
-                iconPackId = uiState.prefs.iconPackId,
-                appFontScale = uiState.prefs.appFontScale,
-                chartFontScale = uiState.prefs.chartFontScale
+                isDarkMode = themeShell.isDarkMode,
+                accentHex = themeShell.accentColorHex,
+                chartBgHex = themeShell.chartBgColorHex,
+                chartSurfaceHex = themeShell.chartSurfaceColorHex,
+                gridHex = themeShell.gridColorHex,
+                bullHex = themeShell.bullCandleColorHex,
+                bearHex = themeShell.bearCandleColorHex,
+                textPrimaryHex = themeShell.textColorHex,
+                fontFamilyId = themeShell.fontFamilyId,
+                iconPackId = themeShell.iconPackId,
+                appFontScale = themeShell.appFontScale,
+                chartFontScale = themeShell.chartFontScale
             ) {
-                DegenViewApp(vm = vm, uiState = uiState)
+                DegenViewApp(vm = vm)
             }
         }
     }
@@ -245,9 +246,10 @@ class MainActivity : ComponentActivity() {
 
 @Composable
 private fun DegenViewApp(
-    vm: TerminalViewModel,
-    uiState: TerminalUiState
+    vm: TerminalViewModel
 ) {
+    val uiState by vm.chromeUiState.collectAsStateWithLifecycle()
+    val chromeBadges by vm.chromeBadgesState.collectAsStateWithLifecycle()
     val watchlist by vm.watchlist.collectAsStateWithLifecycle()
     val watchlistGroups by vm.watchlistGroups.collectAsStateWithLifecycle()
     val watchlistGroupItems by vm.watchlistGroupItems.collectAsStateWithLifecycle()
@@ -365,10 +367,7 @@ private fun DegenViewApp(
         }
     }
 
-    val lastPrice = uiState.visibleCandles.lastOrNull()?.close
-    val hasSubpaneModel = remember(uiState.indicatorModels, uiState.hiddenIndicatorIds) {
-        uiState.indicatorModels.any { it.hasSubpane && it.scriptId !in uiState.hiddenIndicatorIds }
-    }
+    val hasSubpaneModel = chromeBadges.hasSubpaneModel
     val activeMarketAlerts = remember(alertRules, uiState.prefs.activeProviderId, uiState.activeSymbolMeta.symbol) {
         alertRules.filter {
             it.enabled &&
@@ -443,15 +442,8 @@ private fun DegenViewApp(
                 activeDrawer != ActiveDrawer.MARKETS &&
                 activeDrawer != ActiveDrawer.PINE_STUDIO &&
                 activeDrawer != ActiveDrawer.SETTINGS
-            val activeIndicatorCount = remember(uiState.indicatorModels, uiState.hiddenIndicatorIds) {
-                uiState.indicatorModels.count { it.scriptId !in uiState.hiddenIndicatorIds }
-            }
-            val logBadgeCount = remember(uiState.indicatorModels, alertEvents) {
-                uiState.indicatorModels.sumOf { it.diagnostics.size + it.logs.size } + alertEvents.size
-            }
-            val activeTickerQuote = uiState.watchlistTickers[
-                SymbolCatalogService.tickerKey(uiState.activeSymbolMeta.providerId, uiState.activeSymbolMeta.symbol)
-            ]
+            val activeIndicatorCount = chromeBadges.activeIndicatorCount
+            val logBadgeCount = chromeBadges.diagAndLogCount + alertEvents.size
             val isActiveFavorite = remember(watchlist, uiState.activeSymbolMeta.providerId, uiState.activeSymbolMeta.symbol) {
                 watchlist.any {
                     it.exchange == uiState.activeSymbolMeta.providerId &&
@@ -590,13 +582,14 @@ private fun DegenViewApp(
                             .fillMaxHeight()
                     ) {
                         if (activeDrawer == ActiveDrawer.MARKETS) {
+                            val marketLive by vm.liveMarketState.collectAsStateWithLifecycle()
                             WatchlistSheet(
                                 watchlist = watchlist,
                                 watchlistGroups = watchlistGroups,
                                 watchlistGroupItems = watchlistGroupItems,
                                 activeGroupId = uiState.prefs.activeWatchlistGroupId,
                                 customProviders = customProviders,
-                                tickerQuotes = uiState.watchlistTickers,
+                                tickerQuotes = marketLive.watchlistTickers,
                                 isLoadingTickers = uiState.isLoadingTickers,
                                 activeProviderId = uiState.activeSymbolMeta.providerId,
                                 activeSymbol = uiState.activeSymbolMeta.symbol,
@@ -696,13 +689,11 @@ private fun DegenViewApp(
                                         )
                                     }
                                     CompositionLocalProvider(LocalDensity provides pillDensity) {
-                                        EmbeddedChartPricePill(
+                                        LiveEmbeddedPricePillHost(
+                                            vm = vm,
                                             symbolMeta = uiState.activeSymbolMeta,
-                                            candles = uiState.visibleCandles,
-                                            streamHealth = uiState.streamHealth,
                                             isReplayActive = uiState.replay.isActive,
                                             isLoadingOlderHistory = uiState.isLoadingOlderHistory,
-                                            activeTickerQuote = activeTickerQuote,
                                             isActiveFavorite = isActiveFavorite,
                                             onToggleActiveFavorite = { vm.toggleActiveSymbolFavorite() },
                                             onOpenExplorer = {
@@ -772,13 +763,14 @@ private fun DegenViewApp(
                                             }
                                         }
                                 ) {
+                                    val aiLive by vm.liveMarketState.collectAsStateWithLifecycle()
                                     val contextSummary = remember(
                                         uiState.activeSymbolMeta,
                                         uiState.prefs.activeTimeframe,
-                                        uiState.visibleCandles,
-                                        uiState.visibleScreenBarRange,
-                                        uiState.visibleScreenPriceRange,
-                                        uiState.indicatorModels,
+                                        aiLive.visibleCandles,
+                                        aiLive.visibleScreenBarRange,
+                                        aiLive.visibleScreenPriceRange,
+                                        aiLive.indicatorModels,
                                         uiState.hiddenIndicatorIds,
                                         drawings,
                                         uiState.prefs.hideAllDrawings,
@@ -787,14 +779,14 @@ private fun DegenViewApp(
                                         ChartContextSerializer.summarize(
                                             symbolMeta = uiState.activeSymbolMeta,
                                             timeframe = uiState.prefs.activeTimeframe,
-                                            candles = uiState.visibleCandles,
-                                            indicatorModels = uiState.indicatorModels,
+                                            candles = aiLive.visibleCandles,
+                                            indicatorModels = aiLive.indicatorModels,
                                             hiddenIndicatorIds = uiState.hiddenIndicatorIds,
                                             drawings = drawings,
                                             hideAllDrawings = uiState.prefs.hideAllDrawings,
                                             pineScripts = pineScripts,
-                                            visibleBarRange = uiState.visibleScreenBarRange,
-                                            visiblePriceRange = uiState.visibleScreenPriceRange,
+                                            visibleBarRange = aiLive.visibleScreenBarRange,
+                                            visiblePriceRange = aiLive.visibleScreenPriceRange,
                                             strictScreenOnly = true
                                         )
                                     }
@@ -967,7 +959,6 @@ private fun DegenViewApp(
                                 alertEvents = alertEvents,
                                 apiConnections = apiConnections,
                                 customProviders = customProviders,
-                                lastPrice = lastPrice,
                                 onOpenBrokersHub = {
                                     vm.clearAuthTestResult()
                                     activeDrawer = ActiveDrawer.BROKERS_HUB
@@ -1047,7 +1038,6 @@ private fun DegenViewApp(
                         alertEvents = alertEvents,
                         apiConnections = apiConnections,
                         customProviders = customProviders,
-                        lastPrice = lastPrice,
                         onOpenBrokersHub = {
                             vm.clearAuthTestResult()
                             activeDrawer = ActiveDrawer.BROKERS_HUB
@@ -1107,7 +1097,6 @@ private fun DegenViewApp(
                         alertEvents = alertEvents,
                         apiConnections = apiConnections,
                         customProviders = customProviders,
-                        lastPrice = lastPrice,
                         onOpenBrokersHub = {
                             vm.clearAuthTestResult()
                             activeDrawer = ActiveDrawer.BROKERS_HUB
@@ -1155,7 +1144,6 @@ private fun DegenViewApp(
                         alertEvents = alertEvents,
                         apiConnections = apiConnections,
                         customProviders = customProviders,
-                        lastPrice = lastPrice,
                         onOpenBrokersHub = {
                             vm.clearAuthTestResult()
                             activeDrawer = ActiveDrawer.BROKERS_HUB
@@ -1214,10 +1202,11 @@ private fun DegenViewApp(
                     onDismiss = { vm.dismissEditDrawingNote() }
                 )
             } else if (editingCoordsDrawing != null) {
+                val coordsLive by vm.liveMarketState.collectAsStateWithLifecycle()
                 DrawingCoordinatesDialog(
                     drawing = editingCoordsDrawing,
                     minTick = uiState.activeSymbolMeta.minTick,
-                    candles = uiState.visibleCandles,
+                    candles = coordsLive.visibleCandles,
                     timeframeMs = uiState.prefs.effectiveTimeframeSpec.ms,
                     maxZOrder = drawings.maxOfOrNull { it.zOrder } ?: 0,
                     onConfirm = { p1, p2, p3 -> vm.confirmEditDrawingCoords(p1, p2, p3) },
@@ -1227,6 +1216,7 @@ private fun DegenViewApp(
                     onDismiss = { vm.dismissEditDrawingCoords() }
                 )
             } else if (showDrawingObjectsDialog) {
+                val objLive by vm.liveMarketState.collectAsStateWithLifecycle()
                 DrawingObjectsListDialog(
                     drawings = drawings,
                     selectedDrawingId = uiState.selectedDrawingId,
@@ -1241,7 +1231,7 @@ private fun DegenViewApp(
                     onToggleLock = { id -> vm.toggleDrawingLockById(id) },
                     onDelete = { id -> vm.deleteDrawingById(id) },
                     onMoveZOrder = { id, delta -> vm.updateDrawingZOrder(id, delta) },
-                    indicators = uiState.indicatorModels,
+                    indicators = objLive.indicatorModels,
                     hiddenIndicatorIds = uiState.hiddenIndicatorIds,
                     subpaneOrder = uiState.subpaneOrder,
                     onToggleDrawingVisibility = { id -> vm.toggleDrawingVisibilityById(id) },
@@ -1273,8 +1263,9 @@ private fun DegenViewApp(
             }
 
             if (showTerminalLogDialog) {
+                val logLive by vm.liveMarketState.collectAsStateWithLifecycle()
                 TerminalLogDialog(
-                    indicatorModels = uiState.indicatorModels,
+                    indicatorModels = logLive.indicatorModels,
                     alertEvents = alertEvents,
                     onClearAlertEvents = { vm.clearAlertEvents() },
                     onNotifyMessage = { vm.showToast(it) },
@@ -1336,9 +1327,10 @@ private fun ChartViewportSection(
     val iconPack = LocalIconPack.current
     val clipboardManager = LocalClipboardManager.current
     val viewportSnapshotState = vm.viewportState.collectAsStateWithLifecycle()
+    val liveState by vm.liveMarketState.collectAsStateWithLifecycle()
 
-    val pineErrorPairs = remember(uiState.indicatorModels) {
-        uiState.indicatorModels.flatMap { model ->
+    val pineErrorPairs = remember(liveState.indicatorModels) {
+        liveState.indicatorModels.flatMap { model ->
             model.diagnostics
                 .filter { it.severity == DiagnosticSeverity.ERROR }
                 .map { diag -> "${model.scriptTitle} [L${diag.line}]: ${diag.message}" }
@@ -1496,15 +1488,15 @@ private fun ChartViewportSection(
             showReplayControlBar
 
         PrimaryChartCanvasSlot(
-            candles = uiState.visibleCandles,
-            indicators = uiState.indicatorModels,
+            candles = liveState.visibleCandles,
+            indicators = liveState.indicatorModels,
             minTick = uiState.activeSymbolMeta.minTick,
-            renderedTimeframe = uiState.renderedTimeframe,
+            renderedTimeframe = liveState.renderedTimeframe,
             targetTimeframe = uiState.prefs.activeTimeframe,
-            renderedTimeframeMs = uiState.renderedTimeframeMs,
-            renderedTimeframeLabel = uiState.renderedTimeframeCode,
+            renderedTimeframeMs = liveState.renderedTimeframeMs,
+            renderedTimeframeLabel = liveState.renderedTimeframeCode,
             targetTimeframeLabel = uiState.prefs.effectiveTimeframeSpec.label,
-            isSwitchingTimeframe = uiState.isSwitchingTimeframe,
+            isSwitchingTimeframe = liveState.isSwitchingTimeframe,
             viewportSnapshotState = viewportSnapshotState,
             onViewportChange = onViewportChangeCb,
             onSubpaneFractionCommitted = onSubpaneFractionCommittedCb,
@@ -1956,7 +1948,7 @@ private fun ChartViewportSection(
         )
 
         if (uiState.isZenMode) {
-            val zenPrice = uiState.visibleCandles.lastOrNull()?.close?.let {
+            val zenPrice = liveState.visibleCandles.lastOrNull()?.close?.let {
                 PineTechnicalLib.formatPrice(it, uiState.activeSymbolMeta.minTick)
             }
             Surface(
@@ -1996,7 +1988,7 @@ private fun ChartViewportSection(
             }
         }
 
-        if (uiState.visibleCandles.isEmpty() && uiState.streamHealth == StreamHealth.LOADING) {
+        if (liveState.visibleCandles.isEmpty() && liveState.streamHealth == StreamHealth.LOADING) {
             Column(
                 modifier = Modifier.align(Alignment.Center),
                 horizontalAlignment = Alignment.CenterHorizontally
@@ -2008,7 +2000,7 @@ private fun ChartViewportSection(
         }
 
         if (uiState.replay.isActive && !uiState.replay.isPickingCut) {
-            val currentReplayBar = uiState.visibleCandles.lastOrNull()
+            val currentReplayBar = liveState.visibleCandles.lastOrNull()
             ReplayControlBar(
                 replay = uiState.replay,
                 onStepForward = { vm.stepReplayForward() },
@@ -2178,8 +2170,8 @@ private fun ChartViewportSection(
                 .testTag("secondary_multi_chart_container")
         ) {
             MultiPaneChartCanvas(
-                candles = uiState.secondaryCandles,
-                indicators = uiState.secondaryIndicatorModels,
+                candles = liveState.secondaryCandles,
+                indicators = liveState.secondaryIndicatorModels,
                 minTick = uiState.secondarySymbolMeta.minTick,
                 timeframe = uiState.prefs.secondaryTimeframe,
                 viewportSnapshotState = secondaryViewportSnapshotState,
@@ -2219,7 +2211,7 @@ private fun ChartViewportSection(
                     .fillMaxSize()
                     .testTag("secondary_multi_chart_canvas")
             )
-            if (uiState.secondaryCandles.isEmpty() && uiState.secondaryStreamHealth == StreamHealth.LOADING) {
+            if (liveState.secondaryCandles.isEmpty() && liveState.secondaryStreamHealth == StreamHealth.LOADING) {
                 CircularProgressIndicator(
                     color = palette.accent,
                     modifier = Modifier
@@ -2406,6 +2398,37 @@ private fun PrimaryChartCanvasSlot(
 }
 
 @Composable
+private fun LiveEmbeddedPricePillHost(
+    vm: TerminalViewModel,
+    symbolMeta: com.example.model.SymbolMeta,
+    isReplayActive: Boolean,
+    isLoadingOlderHistory: Boolean,
+    isActiveFavorite: Boolean,
+    onToggleActiveFavorite: () -> Unit,
+    onOpenExplorer: () -> Unit,
+    onRetryStream: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val liveState by vm.liveMarketState.collectAsStateWithLifecycle()
+    val activeTickerQuote = liveState.watchlistTickers[
+        SymbolCatalogService.tickerKey(symbolMeta.providerId, symbolMeta.symbol)
+    ]
+    EmbeddedChartPricePill(
+        symbolMeta = symbolMeta,
+        candles = liveState.visibleCandles,
+        streamHealth = liveState.streamHealth,
+        isReplayActive = isReplayActive,
+        isLoadingOlderHistory = isLoadingOlderHistory,
+        activeTickerQuote = activeTickerQuote,
+        isActiveFavorite = isActiveFavorite,
+        onToggleActiveFavorite = onToggleActiveFavorite,
+        onOpenExplorer = onOpenExplorer,
+        onRetryStream = onRetryStream,
+        modifier = modifier
+    )
+}
+
+@Composable
 private fun DrawerSheetContent(
     activeDrawer: ActiveDrawer,
     settingsInitialTab: Int = 0,
@@ -2420,7 +2443,6 @@ private fun DrawerSheetContent(
     alertEvents: List<AlertEventEntity>,
     apiConnections: List<ApiConnectionEntity>,
     customProviders: List<CustomProviderEntity>,
-    lastPrice: Double?,
     onOpenBrokersHub: () -> Unit,
     onOpenPineManager: () -> Unit,
     onOpenAlertChannelsSettings: () -> Unit = {},
@@ -2432,6 +2454,8 @@ private fun DrawerSheetContent(
     onSelectWatchlistTargetPane: (isSecondary: Boolean) -> Unit = {}
 ) {
     val context = LocalContext.current
+    val liveState: LiveMarketState by vm.liveMarketState.collectAsStateWithLifecycle()
+    val lastPrice = liveState.visibleCandles.lastOrNull()?.close
     when (activeDrawer) {
         ActiveDrawer.EXPLORE_SYMBOLS -> {
             val targetSecondary = watchlistForSecondaryPane && uiState.prefs.multiChartEnabled
@@ -2441,7 +2465,7 @@ private fun DrawerSheetContent(
                 customProviders = customProviders,
                 apiConnections = apiConnections,
                 remoteCatalog = uiState.remoteCatalogSymbols,
-                tickerQuotes = uiState.watchlistTickers,
+                tickerQuotes = liveState.watchlistTickers,
                 isLoadingCatalog = uiState.isLoadingCatalog,
                 isLoadingTickers = uiState.isLoadingTickers,
                 hiddenProviderIds = uiState.prefs.hiddenProviderIds,
@@ -2493,10 +2517,10 @@ private fun DrawerSheetContent(
             onDeleteCustomScript = { vm.deleteCustomScript(it) },
             onNotifyMessage = { msg -> vm.showToast(msg) },
             onDismiss = onDismiss,
-            indicatorModels = uiState.indicatorModels,
+            indicatorModels = liveState.indicatorModels,
             onUpdatePlotStyle = { script, idx, c, w, v -> vm.updateIndicatorPlotStyle(script, idx, c, w, v) },
-            candles = uiState.visibleCandles,
-            h1Candles = uiState.h1Candles,
+            candles = liveState.visibleCandles,
+            h1Candles = liveState.h1Candles,
             symbolMeta = uiState.activeSymbolMeta,
             timeframe = uiState.prefs.activeTimeframe,
             onCreateUserPineScriptWithId = { name, code, explicitId ->
@@ -2509,7 +2533,7 @@ private fun DrawerSheetContent(
             webhookUrl = uiState.prefs.webhookUrl,
             rules = alertRules,
             events = alertEvents,
-            indicatorModels = uiState.indicatorModels,
+            indicatorModels = liveState.indicatorModels,
             onAddPriceAlert = { cond, p -> vm.addPriceAlert(cond, p) },
             onAddIndicatorAlert = { sid, title, cond, thresh -> vm.addIndicatorAlert(sid, title, cond, thresh) },
             onToggleRule = { vm.toggleAlertRule(it) },

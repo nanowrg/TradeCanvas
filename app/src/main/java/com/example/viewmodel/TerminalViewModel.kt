@@ -2,6 +2,7 @@ package com.example.viewmodel
 
 import android.app.Application
 import android.content.Context
+import androidx.compose.runtime.Immutable
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.cloud.CloudSyncUiState
@@ -139,6 +140,52 @@ private data class SecondaryStreamKey(
     val historyTargetBars: Int
 )
 
+@Immutable
+data class ThemeShellState(
+    val isDarkMode: Boolean = true,
+    val fullScreenImmersive: Boolean = false,
+    val isZenMode: Boolean = false,
+    val accentColorHex: Long = 0xFFCCFF00L,
+    val chartBgColorHex: Long = 0xFF0A0A0CL,
+    val chartSurfaceColorHex: Long = 0xFF131317L,
+    val gridColorHex: Long = 0xFF1D1D24L,
+    val bullCandleColorHex: Long = 0xFFF4F4F6L,
+    val bearCandleColorHex: Long = 0xFF7D818EL,
+    val textColorHex: Long = 0xFFF4F4F6L,
+    val fontFamilyId: String = "inter",
+    val iconPackId: String = "material",
+    val appFontScale: Float = 1.0f,
+    val chartFontScale: Float = 1.0f
+)
+
+@Immutable
+data class LiveMarketState(
+    val fullCandles: List<Candle> = emptyList(),
+    val visibleCandles: List<Candle> = emptyList(),
+    val h1Candles: List<Candle> = emptyList(),
+    val streamHealth: StreamHealth = StreamHealth.LOADING,
+    val streamError: String? = null,
+    val isSwitchingTimeframe: Boolean = false,
+    val renderedTimeframe: Timeframe = Timeframe.M15,
+    val renderedTimeframeCode: String = Timeframe.M15.code,
+    val renderedTimeframeMs: Long = Timeframe.M15.ms,
+    val indicatorModels: List<IndicatorRenderModel> = emptyList(),
+    val watchlistTickers: Map<String, MarketTickerQuote> = emptyMap(),
+    val secondaryCandles: List<Candle> = emptyList(),
+    val secondaryH1Candles: List<Candle> = emptyList(),
+    val secondaryStreamHealth: StreamHealth = StreamHealth.LOADING,
+    val secondaryIndicatorModels: List<IndicatorRenderModel> = emptyList(),
+    val visibleScreenBarRange: IntRange? = null,
+    val visibleScreenPriceRange: Pair<Double, Double>? = null
+)
+
+@Immutable
+data class ChromeBadgesState(
+    val hasSubpaneModel: Boolean = false,
+    val activeIndicatorCount: Int = 0,
+    val diagAndLogCount: Int = 0
+)
+
 data class TerminalUiState(
     val prefs: AppPrefs = AppPrefs(),
     val activeSymbolMeta: SymbolMeta = SymbolMeta(
@@ -261,6 +308,130 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         )
     )
     val uiState: StateFlow<TerminalUiState> = _uiState.asStateFlow()
+
+    val themeShellState: StateFlow<ThemeShellState> = _uiState
+        .map { st ->
+            val p = st.prefs
+            ThemeShellState(
+                isDarkMode = p.isDarkMode,
+                fullScreenImmersive = p.fullScreenImmersive,
+                isZenMode = st.isZenMode,
+                accentColorHex = p.accentColorHex,
+                chartBgColorHex = p.chartBgColorHex,
+                chartSurfaceColorHex = p.chartSurfaceColorHex,
+                gridColorHex = p.gridColorHex,
+                bullCandleColorHex = p.bullCandleColorHex,
+                bearCandleColorHex = p.bearCandleColorHex,
+                textColorHex = p.textColorHex,
+                fontFamilyId = p.fontFamilyId,
+                iconPackId = p.iconPackId,
+                appFontScale = p.appFontScale,
+                chartFontScale = p.chartFontScale
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(
+            viewModelScope,
+            SharingStarted.Eagerly,
+            _uiState.value.let { st ->
+                val p = st.prefs
+                ThemeShellState(
+                    isDarkMode = p.isDarkMode,
+                    fullScreenImmersive = p.fullScreenImmersive,
+                    isZenMode = st.isZenMode,
+                    accentColorHex = p.accentColorHex,
+                    chartBgColorHex = p.chartBgColorHex,
+                    chartSurfaceColorHex = p.chartSurfaceColorHex,
+                    gridColorHex = p.gridColorHex,
+                    bullCandleColorHex = p.bullCandleColorHex,
+                    bearCandleColorHex = p.bearCandleColorHex,
+                    textColorHex = p.textColorHex,
+                    fontFamilyId = p.fontFamilyId,
+                    iconPackId = p.iconPackId,
+                    appFontScale = p.appFontScale,
+                    chartFontScale = p.chartFontScale
+                )
+            }
+        )
+
+    val liveMarketState: StateFlow<LiveMarketState> = _uiState
+        .map { st ->
+            LiveMarketState(
+                fullCandles = st.fullCandles,
+                visibleCandles = st.visibleCandles,
+                h1Candles = st.h1Candles,
+                streamHealth = st.streamHealth,
+                streamError = st.streamError,
+                isSwitchingTimeframe = st.isSwitchingTimeframe,
+                renderedTimeframe = st.renderedTimeframe,
+                renderedTimeframeCode = st.renderedTimeframeCode,
+                renderedTimeframeMs = st.renderedTimeframeMs,
+                indicatorModels = st.indicatorModels,
+                watchlistTickers = st.watchlistTickers,
+                secondaryCandles = st.secondaryCandles,
+                secondaryH1Candles = st.secondaryH1Candles,
+                secondaryStreamHealth = st.secondaryStreamHealth,
+                secondaryIndicatorModels = st.secondaryIndicatorModels,
+                visibleScreenBarRange = st.visibleScreenBarRange,
+                visibleScreenPriceRange = st.visibleScreenPriceRange
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, LiveMarketState())
+
+    val chromeBadgesState: StateFlow<ChromeBadgesState> = _uiState
+        .map { st ->
+            ChromeBadgesState(
+                hasSubpaneModel = st.indicatorModels.any { it.hasSubpane && it.scriptId !in st.hiddenIndicatorIds },
+                activeIndicatorCount = st.indicatorModels.count { it.scriptId !in st.hiddenIndicatorIds },
+                diagAndLogCount = st.indicatorModels.sumOf { it.diagnostics.size + it.logs.size }
+            )
+        }
+        .distinctUntilChanged()
+        .stateIn(viewModelScope, SharingStarted.Eagerly, ChromeBadgesState())
+
+    val chromeUiState: StateFlow<TerminalUiState> = _uiState
+        .distinctUntilChanged { old, new ->
+            old.prefs === new.prefs &&
+                old.activeSymbolMeta == new.activeSymbolMeta &&
+                old.replay == new.replay &&
+                old.selectedStudioScriptId == new.selectedStudioScriptId &&
+                old.editorDiagnostics === new.editorDiagnostics &&
+                old.latestAlertBanner == new.latestAlertBanner &&
+                old.toastMessage == new.toastMessage &&
+                old.activeDrawingTool == new.activeDrawingTool &&
+                old.drawingLineStyle == new.drawingLineStyle &&
+                old.selectedDrawingId == new.selectedDrawingId &&
+                old.pendingNoteAnchor == new.pendingNoteAnchor &&
+                old.editingDrawingNoteId == new.editingDrawingNoteId &&
+                old.editingDrawingCoordsId == new.editingDrawingCoordsId &&
+                old.continuousDrawingMode == new.continuousDrawingMode &&
+                old.recentDrawingTools === new.recentDrawingTools &&
+                old.canUndoDrawing == new.canUndoDrawing &&
+                old.canRedoDrawing == new.canRedoDrawing &&
+                old.hiddenIndicatorIds == new.hiddenIndicatorIds &&
+                old.subpaneOrder == new.subpaneOrder &&
+                old.cachedCandleCount == new.cachedCandleCount &&
+                old.isLoadingOlderHistory == new.isLoadingOlderHistory &&
+                old.isTestingConnection == new.isTestingConnection &&
+                old.lastAuthTestResult == new.lastAuthTestResult &&
+                old.remoteCatalogSymbols === new.remoteCatalogSymbols &&
+                old.isLoadingCatalog == new.isLoadingCatalog &&
+                old.isLoadingTickers == new.isLoadingTickers &&
+                old.hasUnsavedSessionChanges == new.hasUnsavedSessionChanges &&
+                old.isZenMode == new.isZenMode &&
+                old.secondarySymbolMeta == new.secondarySymbolMeta &&
+                old.hasActiveGeminiKey == new.hasActiveGeminiKey &&
+                old.geminiKeyMask == new.geminiKeyMask &&
+                old.aiAnalystMessages === new.aiAnalystMessages &&
+                old.isAiAnalystLoading == new.isAiAnalystLoading &&
+                old.aiAnalystError == new.aiAnalystError &&
+                old.telegramConfig == new.telegramConfig &&
+                old.isTestingTelegram == new.isTestingTelegram &&
+                old.telegramTestResult == new.telegramTestResult &&
+                old.cloudSync == new.cloudSync
+        }
+        .stateIn(viewModelScope, SharingStarted.Eagerly, _uiState.value)
 
     private val _viewportState = MutableStateFlow(ChartViewportState())
     val viewportState: StateFlow<ChartViewportState> = _viewportState.asStateFlow()

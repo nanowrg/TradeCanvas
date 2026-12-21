@@ -1,5 +1,6 @@
 package com.example.engine.pine
 
+import androidx.compose.runtime.Immutable
 import androidx.compose.ui.graphics.Color
 
 enum class PineLineStyle {
@@ -29,6 +30,7 @@ enum class PinePlotStyle {
     LINE, CIRCLES, HISTOGRAM
 }
 
+@Immutable
 data class PlotSeries(
     val id: String,
     val title: String,
@@ -41,6 +43,7 @@ data class PlotSeries(
     val visible: Boolean = true
 )
 
+@Immutable
 data class FillBand(
     val id: String,
     val seriesIdA: String,
@@ -52,6 +55,7 @@ data class FillBand(
     val forceOverlay: Boolean = false
 )
 
+@Immutable
 data class PineLine(
     val x1BarIndex: Int,
     val y1: Double,
@@ -63,6 +67,7 @@ data class PineLine(
     val forceOverlay: Boolean = true
 )
 
+@Immutable
 data class PineBox(
     val leftBarIndex: Int,
     val topPrice: Double,
@@ -74,6 +79,7 @@ data class PineBox(
     val forceOverlay: Boolean = true
 )
 
+@Immutable
 data class PineLabel(
     val barIndex: Int,
     val price: Double,
@@ -85,6 +91,7 @@ data class PineLabel(
     val forceOverlay: Boolean = true
 )
 
+@Immutable
 data class PineTableCell(
     val row: Int,
     val col: Int,
@@ -94,6 +101,7 @@ data class PineTableCell(
     val textSize: PineTextSize = PineTextSize.SMALL
 )
 
+@Immutable
 data class PineTable(
     val position: PineTablePosition,
     val rows: Int,
@@ -122,12 +130,14 @@ data class PineInputDef(
 
 enum class DiagnosticSeverity { ERROR, WARNING, INFO }
 
+@Immutable
 data class PineDiagnostic(
     val line: Int,
     val message: String,
     val severity: DiagnosticSeverity
 )
 
+@Immutable
 data class PineAlertTrigger(
     val title: String,
     val message: String,
@@ -135,12 +145,14 @@ data class PineAlertTrigger(
     val barTimeMs: Long
 )
 
+@Immutable
 data class PineLogEntry(
     val level: String,
     val message: String,
     val barIndex: Int
 )
 
+@Immutable
 data class MewStatsSummary(
     val winCount: Int = 0,
     val loseCount: Int = 0,
@@ -168,6 +180,7 @@ data class MewStatsSummary(
         }
 }
 
+@Immutable
 data class StrategyTradeMarker(
     val barIndex: Int,
     val price: Double,
@@ -178,6 +191,7 @@ data class StrategyTradeMarker(
     val pnlPct: Double = 0.0
 )
 
+@Immutable
 data class StrategyBacktestSummary(
     val initialCapital: Double = 10_000.0,
     val netProfit: Double = 0.0,
@@ -191,6 +205,7 @@ data class StrategyBacktestSummary(
     val trades: List<StrategyTradeMarker> = emptyList()
 )
 
+@Immutable
 data class IndicatorRenderModel(
     val scriptId: String,
     val scriptTitle: String,
