@@ -670,7 +670,8 @@ internal object PineV6BlockRuntime {
         symbolMeta: SymbolMeta,
         timeframe: Timeframe,
         overridesJson: String,
-        fallbackTitle: String? = null
+        fallbackTitle: String? = null,
+        series: CandleSeriesSnapshot? = null
     ): IndicatorRenderModel {
         val program = getOrCompile(source)
         val resolvedTitle = program.title
@@ -693,7 +694,8 @@ internal object PineV6BlockRuntime {
             h1Candles = h1Candles,
             symbolMeta = symbolMeta,
             timeframe = timeframe,
-            overrides = overrides
+            overrides = overrides,
+            sharedSeries = series?.takeIf { it.size == candles.size }
         )
         return executor.run(scriptId, diagnostics, resolvedTitle)
     }
@@ -758,14 +760,17 @@ internal object PineV6BlockRuntime {
         val h1Candles: List<Candle>,
         val symbolMeta: SymbolMeta,
         val timeframe: Timeframe,
-        val overrides: Map<String, String>
+        val overrides: Map<String, String>,
+        sharedSeries: CandleSeriesSnapshot? = null
     ) {
         val n = candles.size
-        val openArr = DoubleArray(n) { candles[it].open }
-        val highArr = DoubleArray(n) { candles[it].high }
-        val lowArr = DoubleArray(n) { candles[it].low }
-        val closeArr = DoubleArray(n) { candles[it].close }
-        val volArr = DoubleArray(n) { candles[it].volume }
+        private val seriesSnap = sharedSeries ?: CandleSeriesSnapshot.fromCandles(candles)
+        val timeArr = seriesSnap.timeMs
+        val openArr = seriesSnap.open
+        val highArr = seriesSnap.high
+        val lowArr = seriesSnap.low
+        val closeArr = seriesSnap.close
+        val volArr = seriesSnap.volume
         val hl2Arr = DoubleArray(n) { (highArr[it] + lowArr[it]) / 2.0 }
         val hlc3Arr = DoubleArray(n) { (highArr[it] + lowArr[it] + closeArr[it]) / 3.0 }
         val ohlc4Arr = DoubleArray(n) { (openArr[it] + highArr[it] + lowArr[it] + closeArr[it]) / 4.0 }
@@ -2702,8 +2707,7 @@ internal object PineV6BlockRuntime {
                 }
                 "ta.vwap" -> {
                     val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
-                        val times = LongArray(n) { candles[it].openTimeMs }
-                        listOf(PineTechnicalLib.vwap(hlc3Arr, volArr, times))
+                        listOf(PineTechnicalLib.vwap(hlc3Arr, volArr, timeArr))
                     }
                     val d = res[0][currentBar]
                     if (d.isNaN()) PNa else PNum(d)

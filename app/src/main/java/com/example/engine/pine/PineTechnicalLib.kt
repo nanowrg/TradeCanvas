@@ -111,40 +111,55 @@ object PineTechnicalLib {
         val len = length.coerceAtLeast(2)
         val half = wma(series, (len / 2).coerceAtLeast(1))
         val full = wma(series, len)
-        val diff = DoubleArray(series.size) { i ->
-            if (half[i].isNaN() || full[i].isNaN()) Double.NaN else 2.0 * half[i] - full[i]
+        for (i in series.indices) {
+            val h = half[i]
+            val f = full[i]
+            half[i] = if (h.isNaN() || f.isNaN()) Double.NaN else 2.0 * h - f
         }
-        return wma(diff, sqrt(len.toDouble()).roundToInt().coerceAtLeast(1))
+        return wma(half, sqrt(len.toDouble()).roundToInt().coerceAtLeast(1))
+    }
+
+    private fun computeRsiValue(g: Double, l: Double): Double = when {
+        l == 0.0 -> 100.0
+        g == 0.0 -> 0.0
+        else -> {
+            val rs = g / l
+            100.0 - (100.0 / (1.0 + rs))
+        }
     }
 
     fun rsi(close: DoubleArray, length: Int): DoubleArray {
         val n = close.size
-        val out = DoubleArray(n) { Double.NaN }
+        val out = DoubleArray(n)
+        out.fill(Double.NaN)
         if (length <= 0 || n <= length) return out
 
-        val gains = DoubleArray(n) { Double.NaN }
-        val losses = DoubleArray(n) { Double.NaN }
+        val alpha = 1.0 / length.toDouble()
+        val oneMinusAlpha = 1.0 - alpha
+        var gainSum = 0.0
+        var lossSum = 0.0
+        var count = 0
+        var avgGain = Double.NaN
+        var avgLoss = Double.NaN
+
         for (i in 1 until n) {
             val diff = close[i] - close[i - 1]
-            if (!diff.isNaN()) {
-                gains[i] = max(diff, 0.0)
-                losses[i] = max(-diff, 0.0)
-            }
-        }
-        val avgGain = rma(gains, length)
-        val avgLoss = rma(losses, length)
-        for (i in 0 until n) {
-            val g = avgGain[i]
-            val l = avgLoss[i]
-            if (!g.isNaN() && !l.isNaN()) {
-                out[i] = when {
-                    l == 0.0 -> 100.0
-                    g == 0.0 -> 0.0
-                    else -> {
-                        val rs = g / l
-                        100.0 - (100.0 / (1.0 + rs))
-                    }
+            if (diff.isNaN()) continue
+            val g = if (diff > 0.0) diff else 0.0
+            val l = if (diff < 0.0) -diff else 0.0
+            if (avgGain.isNaN()) {
+                gainSum += g
+                lossSum += l
+                count++
+                if (count == length) {
+                    avgGain = gainSum / length
+                    avgLoss = lossSum / length
+                    out[i] = computeRsiValue(avgGain, avgLoss)
                 }
+            } else {
+                avgGain = alpha * g + oneMinusAlpha * avgGain
+                avgLoss = alpha * l + oneMinusAlpha * avgLoss
+                out[i] = computeRsiValue(avgGain, avgLoss)
             }
         }
         return out
@@ -152,9 +167,17 @@ object PineTechnicalLib {
 
     fun atr(high: DoubleArray, low: DoubleArray, close: DoubleArray, length: Int): DoubleArray {
         val n = close.size
-        val tr = DoubleArray(n) { Double.NaN }
+        val out = DoubleArray(n)
+        out.fill(Double.NaN)
+        if (length <= 0 || n == 0) return out
+
+        val alpha = 1.0 / length.toDouble()
+        val oneMinusAlpha = 1.0 - alpha
+        var sum = 0.0
+        var count = 0
+        var prev = Double.NaN
         for (i in 0 until n) {
-            tr[i] = if (i == 0) {
+            val tr = if (i == 0) {
                 high[i] - low[i]
             } else {
                 val hl = high[i] - low[i]
@@ -162,8 +185,20 @@ object PineTechnicalLib {
                 val lc = abs(low[i] - close[i - 1])
                 max(hl, max(hc, lc))
             }
+            if (tr.isNaN()) continue
+            if (prev.isNaN()) {
+                sum += tr
+                count++
+                if (count == length) {
+                    prev = sum / length
+                    out[i] = prev
+                }
+            } else {
+                prev = alpha * tr + oneMinusAlpha * prev
+                out[i] = prev
+            }
         }
-        return rma(tr, length)
+        return out
     }
 
     fun macd(
@@ -173,14 +208,19 @@ object PineTechnicalLib {
         signalLen: Int = 9
     ): Triple<DoubleArray, DoubleArray, DoubleArray> {
         val n = series.size
-        val fast = ema(series, fastLen)
+        val macdLine = ema(series, fastLen)
         val slow = ema(series, slowLen)
-        val macdLine = DoubleArray(n) { i ->
-            if (fast[i].isNaN() || slow[i].isNaN()) Double.NaN else fast[i] - slow[i]
+        for (i in 0 until n) {
+            val f = macdLine[i]
+            val s = slow[i]
+            macdLine[i] = if (f.isNaN() || s.isNaN()) Double.NaN else f - s
         }
         val signalLine = ema(macdLine, signalLen)
-        val hist = DoubleArray(n) { i ->
-            if (macdLine[i].isNaN() || signalLine[i].isNaN()) Double.NaN else macdLine[i] - signalLine[i]
+        val hist = DoubleArray(n)
+        for (i in 0 until n) {
+            val m = macdLine[i]
+            val sig = signalLine[i]
+            hist[i] = if (m.isNaN() || sig.isNaN()) Double.NaN else m - sig
         }
         return Triple(macdLine, signalLine, hist)
     }
@@ -193,11 +233,19 @@ object PineTechnicalLib {
         val n = series.size
         val basis = sma(series, length)
         val dev = stdev(series, length)
-        val upper = DoubleArray(n) { i ->
-            if (basis[i].isNaN() || dev[i].isNaN()) Double.NaN else basis[i] + mult * dev[i]
-        }
-        val lower = DoubleArray(n) { i ->
-            if (basis[i].isNaN() || dev[i].isNaN()) Double.NaN else basis[i] - mult * dev[i]
+        val upper = DoubleArray(n)
+        val lower = DoubleArray(n)
+        for (i in 0 until n) {
+            val b = basis[i]
+            val d = dev[i]
+            if (b.isNaN() || d.isNaN()) {
+                upper[i] = Double.NaN
+                lower[i] = Double.NaN
+            } else {
+                val offset = mult * d
+                upper[i] = b + offset
+                lower[i] = b - offset
+            }
         }
         return Triple(basis, upper, lower)
     }
@@ -655,39 +703,65 @@ object PineTechnicalLib {
     }
 
     fun highest(source: DoubleArray, length: Int): DoubleArray {
-        val out = DoubleArray(source.size) { Double.NaN }
-        if (length <= 0) return out
-        for (i in source.indices) {
-            if (i < length - 1) continue
-            var m = Double.NEGATIVE_INFINITY
-            var valid = true
-            for (k in (i - length + 1)..i) {
-                if (source[k].isNaN()) {
-                    valid = false
-                    break
+        val n = source.size
+        val out = DoubleArray(n)
+        out.fill(Double.NaN)
+        if (length <= 0 || n < length) return out
+        if (length == 1) {
+            source.copyInto(out)
+            return out
+        }
+        val deque = IntArray(n)
+        var head = 0
+        var tail = 0
+        var lastNaN = -1
+        for (i in 0 until n) {
+            val v = source[i]
+            if (v.isNaN()) {
+                lastNaN = i
+                head = 0
+                tail = 0
+            } else {
+                val windowStart = i - length + 1
+                while (head < tail && deque[head] < windowStart) head++
+                while (head < tail && source[deque[tail - 1]] <= v) tail--
+                deque[tail++] = i
+                if (i >= length - 1 && lastNaN < windowStart) {
+                    out[i] = source[deque[head]]
                 }
-                m = max(m, source[k])
             }
-            if (valid) out[i] = m
         }
         return out
     }
 
     fun lowest(source: DoubleArray, length: Int): DoubleArray {
-        val out = DoubleArray(source.size) { Double.NaN }
-        if (length <= 0) return out
-        for (i in source.indices) {
-            if (i < length - 1) continue
-            var m = Double.POSITIVE_INFINITY
-            var valid = true
-            for (k in (i - length + 1)..i) {
-                if (source[k].isNaN()) {
-                    valid = false
-                    break
+        val n = source.size
+        val out = DoubleArray(n)
+        out.fill(Double.NaN)
+        if (length <= 0 || n < length) return out
+        if (length == 1) {
+            source.copyInto(out)
+            return out
+        }
+        val deque = IntArray(n)
+        var head = 0
+        var tail = 0
+        var lastNaN = -1
+        for (i in 0 until n) {
+            val v = source[i]
+            if (v.isNaN()) {
+                lastNaN = i
+                head = 0
+                tail = 0
+            } else {
+                val windowStart = i - length + 1
+                while (head < tail && deque[head] < windowStart) head++
+                while (head < tail && source[deque[tail - 1]] >= v) tail--
+                deque[tail++] = i
+                if (i >= length - 1 && lastNaN < windowStart) {
+                    out[i] = source[deque[head]]
                 }
-                m = min(m, source[k])
             }
-            if (valid) out[i] = m
         }
         return out
     }
@@ -764,27 +838,30 @@ object PineTechnicalLib {
         length: Int = 20
     ): DoubleArray {
         val n = close.size
-        val out = DoubleArray(n) { Double.NaN }
+        val out = DoubleArray(n)
+        out.fill(Double.NaN)
         val len = length.coerceAtLeast(1)
         if (n < len) return out
-        val mfv = DoubleArray(n)
-        val vol = DoubleArray(n)
+        val mfvRing = DoubleArray(len)
+        val volRing = DoubleArray(len)
+        var sumMfv = 0.0
+        var sumVol = 0.0
+        var ringIdx = 0
         for (i in 0 until n) {
             val range = high[i] - low[i]
             val mfm = if (range > 1e-12) ((close[i] - low[i]) - (high[i] - close[i])) / range else 0.0
             val v = if (volume[i].isNaN() || volume[i] < 0.0) 0.0 else volume[i]
-            mfv[i] = mfm * v
-            vol[i] = v
-        }
-        var sumMfv = 0.0
-        var sumVol = 0.0
-        for (i in 0 until n) {
-            sumMfv += mfv[i]
-            sumVol += vol[i]
+            val mfv = mfm * v
             if (i >= len) {
-                sumMfv -= mfv[i - len]
-                sumVol -= vol[i - len]
+                sumMfv -= mfvRing[ringIdx]
+                sumVol -= volRing[ringIdx]
             }
+            mfvRing[ringIdx] = mfv
+            volRing[ringIdx] = v
+            ringIdx++
+            if (ringIdx == len) ringIdx = 0
+            sumMfv += mfv
+            sumVol += v
             if (i >= len - 1) {
                 out[i] = if (sumVol > 1e-12) (sumMfv / sumVol).coerceIn(-1.0, 1.0) else 0.0
             }
@@ -799,7 +876,8 @@ object PineTechnicalLib {
         volume: DoubleArray
     ): DoubleArray {
         val n = close.size
-        val out = DoubleArray(n) { Double.NaN }
+        val out = DoubleArray(n)
+        out.fill(Double.NaN)
         if (n == 0) return out
         var acc = 0.0
         for (i in 0 until n) {
@@ -822,9 +900,12 @@ object PineTechnicalLib {
         val hl2 = DoubleArray(n) { i -> (high[i] + low[i]) / 2.0 }
         val smaFast = sma(hl2, fast.coerceAtLeast(1))
         val smaSlow = sma(hl2, slow.coerceAtLeast(2))
-        return DoubleArray(n) { i ->
-            if (smaFast[i].isNaN() || smaSlow[i].isNaN()) Double.NaN else smaFast[i] - smaSlow[i]
+        for (i in 0 until n) {
+            val f = smaFast[i]
+            val s = smaSlow[i]
+            smaFast[i] = if (f.isNaN() || s.isNaN()) Double.NaN else f - s
         }
+        return smaFast
     }
 
     fun camarillaPivotPoints(

@@ -60,7 +60,8 @@ class MewEvoEvaluator {
         h1Candles: List<Candle>,
         symbolMeta: SymbolMeta,
         timeframe: Timeframe,
-        overridesJson: String
+        overridesJson: String,
+        series: CandleSeriesSnapshot? = null
     ): IndicatorRenderModel {
         if (candles.isEmpty()) {
             return IndicatorRenderModel(scriptId = scriptId, scriptTitle = scriptTitle)
@@ -179,18 +180,19 @@ class MewEvoEvaluator {
         }
 
         val n = candles.size
-        val openArr = DoubleArray(n) { candles[it].open }
-        val highArr = DoubleArray(n) { candles[it].high }
-        val lowArr = DoubleArray(n) { candles[it].low }
-        val closeArr = DoubleArray(n) { candles[it].close }
-        val timeArr = LongArray(n) { candles[it].openTimeMs }
+        val seriesSnap = series?.takeIf { it.size == n } ?: CandleSeriesSnapshot.fromCandles(candles)
+        val openArr = seriesSnap.open
+        val highArr = seriesSnap.high
+        val lowArr = seriesSnap.low
+        val closeArr = seriesSnap.close
+        val timeArr = seriesSnap.timeMs
 
         val emaValue: DoubleArray = when {
-            !isSupported -> DoubleArray(n) { Double.NaN }
+            !isSupported -> DoubleArray(n).also { it.fill(Double.NaN) }
             is1m -> PineTechnicalLib.ema(closeArr, emaLength1m)
             is5m -> PineTechnicalLib.ema(closeArr, emaLength5m)
             is15m -> PineTechnicalLib.ema(closeArr, emaLength15m)
-            else -> DoubleArray(n) { Double.NaN }
+            else -> DoubleArray(n).also { it.fill(Double.NaN) }
         }
 
         val rsiValue = PineTechnicalLib.rsi(closeArr, rsiLength)
@@ -1334,7 +1336,7 @@ class MewEvoEvaluator {
                 PlotSeries(
                     id = "rsi_ob",
                     title = "RSI OB",
-                    values = DoubleArray(n) { rsiOB },
+                    values = DoubleArray(n).also { it.fill(rsiOB) },
                     defaultColor = Color(0xFF6B7488),
                     lineWidth = 1,
                     forceOverlay = false,
@@ -1345,7 +1347,7 @@ class MewEvoEvaluator {
                 PlotSeries(
                     id = "rsi_mid",
                     title = "RSI MID",
-                    values = DoubleArray(n) { rsiMid },
+                    values = DoubleArray(n).also { it.fill(rsiMid) },
                     defaultColor = Color(0xFF6B7488),
                     lineWidth = 1,
                     forceOverlay = false,
@@ -1356,7 +1358,7 @@ class MewEvoEvaluator {
                 PlotSeries(
                     id = "rsi_os",
                     title = "RSI OS",
-                    values = DoubleArray(n) { rsiOS },
+                    values = DoubleArray(n).also { it.fill(rsiOS) },
                     defaultColor = Color(0xFF6B7488),
                     lineWidth = 1,
                     forceOverlay = false,

@@ -95,7 +95,8 @@ object NativeIndicatorEvaluator {
         scriptTitle: String,
         candles: List<Candle>,
         timeframe: Timeframe,
-        overridesJson: String
+        overridesJson: String,
+        series: CandleSeriesSnapshot? = null
     ): IndicatorRenderModel? {
         if (!isNativeIndicator(scriptId)) return null
         if (candles.isEmpty()) {
@@ -105,19 +106,20 @@ object NativeIndicatorEvaluator {
                 hasSubpane = scriptId in setOf(ID_VOL_TURNOVER, ID_VOL_SPIKE, ID_BB_SQUEEZE)
             )
         }
+        val s = series?.takeIf { it.size == candles.size } ?: CandleSeriesSnapshot.fromCandles(candles)
         val overrides = parseOverrides(overridesJson)
         return when (scriptId) {
-            ID_VOL_TURNOVER -> evalVolumeTurnover(scriptId, scriptTitle, candles, overrides)
-            ID_TREND_FLIPS -> evalTrendFlips(scriptId, scriptTitle, candles, overrides)
-            ID_VPVR -> evalVpvr(scriptId, scriptTitle, candles, overrides)
-            ID_VOL_SPIKE -> evalVolumeSpike(scriptId, scriptTitle, candles, overrides)
-            ID_WILLIAMS_FRACTALS -> evalWilliamsFractals(scriptId, scriptTitle, candles, overrides)
-            ID_FVG -> evalFairValueGaps(scriptId, scriptTitle, candles, overrides)
-            ID_SMC_OB -> evalSmcOrderBlocks(scriptId, scriptTitle, candles, overrides)
-            ID_LIQ_SWEEP -> evalLiquiditySweeps(scriptId, scriptTitle, candles, overrides)
-            ID_BB_SQUEEZE -> evalBollingerSqueeze(scriptId, scriptTitle, candles, overrides)
-            ID_HTF_EMA -> evalHtfEma(scriptId, scriptTitle, candles, timeframe, overrides)
-            ID_STATS_TABLE -> evalStatsTable(scriptId, scriptTitle, candles, timeframe, overrides)
+            ID_VOL_TURNOVER -> evalVolumeTurnover(scriptId, scriptTitle, s, overrides)
+            ID_TREND_FLIPS -> evalTrendFlips(scriptId, scriptTitle, s, overrides)
+            ID_VPVR -> evalVpvr(scriptId, scriptTitle, s, overrides)
+            ID_VOL_SPIKE -> evalVolumeSpike(scriptId, scriptTitle, s, overrides)
+            ID_WILLIAMS_FRACTALS -> evalWilliamsFractals(scriptId, scriptTitle, s, overrides)
+            ID_FVG -> evalFairValueGaps(scriptId, scriptTitle, s, overrides)
+            ID_SMC_OB -> evalSmcOrderBlocks(scriptId, scriptTitle, s, overrides)
+            ID_LIQ_SWEEP -> evalLiquiditySweeps(scriptId, scriptTitle, s, overrides)
+            ID_BB_SQUEEZE -> evalBollingerSqueeze(scriptId, scriptTitle, s, overrides)
+            ID_HTF_EMA -> evalHtfEma(scriptId, scriptTitle, s, timeframe, overrides)
+            ID_STATS_TABLE -> evalStatsTable(scriptId, scriptTitle, s, timeframe, overrides)
             else -> null
         }
     }
@@ -125,23 +127,26 @@ object NativeIndicatorEvaluator {
     private fun evalVolumeTurnover(
         scriptId: String,
         scriptTitle: String,
-        candles: List<Candle>,
+        s: CandleSeriesSnapshot,
         overrides: Map<String, String>
     ): IndicatorRenderModel {
-        val n = candles.size
+        val n = s.size
+        val open = s.open
+        val close = s.close
+        val volume = s.volume
         val unitMode = overrides["unitMode"] ?: "Volumen"
         val maLen = (overrides["maLength"]?.toIntOrNull() ?: 20).coerceIn(2, 200)
         val useTurnover = unitMode.contains("Turnover", ignoreCase = true)
 
-        val baseVol = DoubleArray(n) { candles[it].volume.coerceAtLeast(0.0) }
-        val turnoverArr = DoubleArray(n) { candles[it].volume.coerceAtLeast(0.0) * candles[it].close.coerceAtLeast(0.0) }
-        val primary = if (useTurnover) turnoverArr else baseVol
+        val baseVol = if (useTurnover) null else DoubleArray(n) { volume[it].coerceAtLeast(0.0) }
+        val turnoverArr = DoubleArray(n) { volume[it].coerceAtLeast(0.0) * close[it].coerceAtLeast(0.0) }
+        val primary = if (useTurnover) turnoverArr else baseVol!!
         val primaryMa = PineTechnicalLib.sma(primary, maLen)
 
         val bullCol = Color(0xFF00E676).copy(alpha = 0.78f)
         val bearCol = Color(0xFFFF3B69).copy(alpha = 0.78f)
         val barColors = Array<Color?>(n) { i ->
-            if (candles[i].close >= candles[i].open) bullCol else bearCol
+            if (close[i] >= open[i]) bullCol else bearCol
         }
         val latestTurnover = turnoverArr.lastOrNull() ?: 0.0
         val titleWithTurnover = "$scriptTitle · ${formatCompactUsd(latestTurnover)}"
@@ -188,15 +193,16 @@ object NativeIndicatorEvaluator {
     private fun evalTrendFlips(
         scriptId: String,
         scriptTitle: String,
-        candles: List<Candle>,
+        s: CandleSeriesSnapshot,
         overrides: Map<String, String>
     ): IndicatorRenderModel {
-        val n = candles.size
+        val n = s.size
         val atrLen = (overrides["atrLength"]?.toIntOrNull() ?: 10).coerceIn(2, 100)
         val factor = (overrides["factor"]?.toDoubleOrNull() ?: 3.0).coerceIn(0.5, 10.0)
-        val high = DoubleArray(n) { candles[it].high }
-        val low = DoubleArray(n) { candles[it].low }
-        val close = DoubleArray(n) { candles[it].close }
+        val high = s.high
+        val low = s.low
+        val close = s.close
+        val timeMs = s.timeMs
         val (st, dir) = PineTechnicalLib.supertrend(high, low, close, factor, atrLen)
 
         val bullCol = Color(0xFF00E676)
@@ -221,7 +227,7 @@ object NativeIndicatorEvaluator {
                     )
                 )
                 if (i == n - 1) {
-                    alerts.add(PineAlertTrigger("Trend Flip Bullish", "ATR(${atrLen}x${factor}) flipped Bullish", i, candles[i].openTimeMs))
+                    alerts.add(PineAlertTrigger("Trend Flip Bullish", "ATR(${atrLen}x${factor}) flipped Bullish", i, timeMs[i]))
                 }
             } else if (dir[i] > 0.0 && dir[i - 1] < 0.0) {
                 labels.add(
@@ -237,7 +243,7 @@ object NativeIndicatorEvaluator {
                     )
                 )
                 if (i == n - 1) {
-                    alerts.add(PineAlertTrigger("Trend Flip Bearish", "ATR(${atrLen}x${factor}) flipped Bearish", i, candles[i].openTimeMs))
+                    alerts.add(PineAlertTrigger("Trend Flip Bearish", "ATR(${atrLen}x${factor}) flipped Bearish", i, timeMs[i]))
                 }
             }
         }
@@ -266,10 +272,15 @@ object NativeIndicatorEvaluator {
     private fun evalVpvr(
         scriptId: String,
         scriptTitle: String,
-        candles: List<Candle>,
+        s: CandleSeriesSnapshot,
         overrides: Map<String, String>
     ): IndicatorRenderModel {
-        val n = candles.size
+        val n = s.size
+        val open = s.open
+        val high = s.high
+        val low = s.low
+        val close = s.close
+        val volume = s.volume
         val bins = (overrides["bins"]?.toIntOrNull() ?: 24).coerceIn(8, 48)
         val lookback = (overrides["lookbackBars"]?.toIntOrNull() ?: 140).coerceIn(20, 500)
         val vaPct = (overrides["valueAreaPct"]?.toIntOrNull() ?: 70).coerceIn(50, 95) / 100.0
@@ -279,8 +290,8 @@ object NativeIndicatorEvaluator {
         var minLow = Double.POSITIVE_INFINITY
         var maxHigh = Double.NEGATIVE_INFINITY
         for (i in startIdx..endIdx) {
-            if (candles[i].low < minLow) minLow = candles[i].low
-            if (candles[i].high > maxHigh) maxHigh = candles[i].high
+            if (low[i] < minLow) minLow = low[i]
+            if (high[i] > maxHigh) maxHigh = high[i]
         }
         if (!minLow.isFinite() || !maxHigh.isFinite() || maxHigh - minLow <= 1e-12) {
             return IndicatorRenderModel(scriptId = scriptId, scriptTitle = scriptTitle)
@@ -290,11 +301,10 @@ object NativeIndicatorEvaluator {
         val bullVols = DoubleArray(bins)
         val bearVols = DoubleArray(bins)
         for (i in startIdx..endIdx) {
-            val c = candles[i]
-            val typical = (c.high + c.low + c.close) / 3.0
+            val typical = (high[i] + low[i] + close[i]) / 3.0
             val binIdx = ((typical - minLow) / step).toInt().coerceIn(0, bins - 1)
-            val v = c.volume.coerceAtLeast(1.0)
-            if (c.close >= c.open) bullVols[binIdx] += v else bearVols[binIdx] += v
+            val v = volume[i].coerceAtLeast(1.0)
+            if (close[i] >= open[i]) bullVols[binIdx] += v else bearVols[binIdx] += v
         }
 
         val totalVols = DoubleArray(bins) { bullVols[it] + bearVols[it] }
@@ -389,13 +399,19 @@ object NativeIndicatorEvaluator {
     private fun evalVolumeSpike(
         scriptId: String,
         scriptTitle: String,
-        candles: List<Candle>,
+        s: CandleSeriesSnapshot,
         overrides: Map<String, String>
     ): IndicatorRenderModel {
-        val n = candles.size
+        val n = s.size
+        val open = s.open
+        val high = s.high
+        val low = s.low
+        val close = s.close
+        val rawVol = s.volume
+        val timeMs = s.timeMs
         val maLen = (overrides["maLength"]?.toIntOrNull() ?: 20).coerceIn(5, 200)
         val spikeMult = (overrides["spikeMult"]?.toDoubleOrNull() ?: 2.0).coerceIn(1.2, 6.0)
-        val vol = DoubleArray(n) { candles[it].volume.coerceAtLeast(0.0) }
+        val vol = DoubleArray(n) { rawVol[it].coerceAtLeast(0.0) }
         val volMa = PineTechnicalLib.sma(vol, maLen)
         val rVol = DoubleArray(n) { i ->
             val ma = volMa[i]
@@ -403,7 +419,7 @@ object NativeIndicatorEvaluator {
         }
         val colors = Array<Color?>(n) { i ->
             when {
-                rVol[i] >= spikeMult && candles[i].close >= candles[i].open -> Color(0xFFCCFF00)
+                rVol[i] >= spikeMult && close[i] >= open[i] -> Color(0xFFCCFF00)
                 rVol[i] >= spikeMult -> Color(0xFFFF3B69)
                 else -> Color(0xFF64748B).copy(alpha = 0.55f)
             }
@@ -412,11 +428,11 @@ object NativeIndicatorEvaluator {
         val alerts = mutableListOf<PineAlertTrigger>()
         for (i in maLen until n) {
             if (rVol[i] >= spikeMult) {
-                val bull = candles[i].close >= candles[i].open
+                val bull = close[i] >= open[i]
                 labels.add(
                     PineLabel(
                         barIndex = i,
-                        price = if (bull) candles[i].high else candles[i].low,
+                        price = if (bull) high[i] else low[i],
                         text = "VOL ${String.format(Locale.US, "%.1f", rVol[i])}x",
                         style = if (bull) PineLabelStyle.LABEL_DOWN else PineLabelStyle.LABEL_UP,
                         bgColor = if (bull) Color(0xFFCCFF00) else Color(0xFFFF3B69),
@@ -431,7 +447,7 @@ object NativeIndicatorEvaluator {
                             title = "Volume Spike",
                             message = "Relative volume ${String.format(Locale.US, "%.2f", rVol[i])}x >= ${spikeMult}x",
                             barIndex = i,
-                            barTimeMs = candles[i].openTimeMs
+                            barTimeMs = timeMs[i]
                         )
                     )
                 }
@@ -455,7 +471,7 @@ object NativeIndicatorEvaluator {
                 PlotSeries(
                     id = "vol_spike_thresh",
                     title = "Spike ${spikeMult}x",
-                    values = DoubleArray(n) { spikeMult },
+                    values = DoubleArray(n).also { it.fill(spikeMult) },
                     defaultColor = Color(0xFFFF9800),
                     lineWidth = 1,
                     forceOverlay = false,
@@ -471,15 +487,15 @@ object NativeIndicatorEvaluator {
     private fun evalWilliamsFractals(
         scriptId: String,
         scriptTitle: String,
-        candles: List<Candle>,
+        s: CandleSeriesSnapshot,
         overrides: Map<String, String>
     ): IndicatorRenderModel {
-        val n = candles.size
+        val n = s.size
         val side = (overrides["period"]?.toIntOrNull() ?: 2).coerceIn(2, 5)
-        val high = DoubleArray(n) { candles[it].high }
-        val low = DoubleArray(n) { candles[it].low }
-        val upPlot = DoubleArray(n) { Double.NaN }
-        val downPlot = DoubleArray(n) { Double.NaN }
+        val high = s.high
+        val low = s.low
+        val upPlot = DoubleArray(n).also { it.fill(Double.NaN) }
+        val downPlot = DoubleArray(n).also { it.fill(Double.NaN) }
         val labels = mutableListOf<PineLabel>()
 
         for (i in side until (n - side)) {
@@ -537,17 +553,17 @@ object NativeIndicatorEvaluator {
     private fun evalFairValueGaps(
         scriptId: String,
         scriptTitle: String,
-        candles: List<Candle>,
+        s: CandleSeriesSnapshot,
         overrides: Map<String, String>
     ): IndicatorRenderModel {
-        val n = candles.size
+        val n = s.size
         if (n < 4) return IndicatorRenderModel(scriptId = scriptId, scriptTitle = scriptTitle)
         val minGapAtr = (overrides["minGapAtr"]?.toDoubleOrNull() ?: 0.15).coerceIn(0.0, 3.0)
         val maxBoxes = (overrides["maxBoxes"]?.toIntOrNull() ?: 12).coerceIn(2, 40)
 
-        val high = DoubleArray(n) { candles[it].high }
-        val low = DoubleArray(n) { candles[it].low }
-        val close = DoubleArray(n) { candles[it].close }
+        val high = s.high
+        val low = s.low
+        val close = s.close
         val atr = PineTechnicalLib.atr(high, low, close, 14)
 
         val boxes = mutableListOf<PineBox>()
@@ -646,11 +662,15 @@ object NativeIndicatorEvaluator {
     private fun evalSmcOrderBlocks(
         scriptId: String,
         scriptTitle: String,
-        candles: List<Candle>,
+        s: CandleSeriesSnapshot,
         overrides: Map<String, String>
     ): IndicatorRenderModel {
-        val n = candles.size
+        val n = s.size
         if (n < 15) return IndicatorRenderModel(scriptId = scriptId, scriptTitle = scriptTitle)
+        val open = s.open
+        val high = s.high
+        val low = s.low
+        val close = s.close
         val swingLen = (overrides["swingLen"]?.toIntOrNull() ?: 5).coerceIn(2, 20)
         val maxObs = (overrides["maxOrderBlocks"]?.toIntOrNull() ?: 8).coerceIn(2, 20)
 
@@ -671,26 +691,28 @@ object NativeIndicatorEvaluator {
             if (pivotIdx >= swingLen) {
                 var isHigh = true
                 var isLow = true
+                val pHigh = high[pivotIdx]
+                val pLow = low[pivotIdx]
                 for (k in (pivotIdx - swingLen) until pivotIdx) {
-                    if (candles[k].high >= candles[pivotIdx].high) isHigh = false
-                    if (candles[k].low <= candles[pivotIdx].low) isLow = false
+                    if (high[k] >= pHigh) isHigh = false
+                    if (low[k] <= pLow) isLow = false
                 }
                 for (k in (pivotIdx + 1)..(pivotIdx + swingLen)) {
-                    if (candles[k].high > candles[pivotIdx].high) isHigh = false
-                    if (candles[k].low < candles[pivotIdx].low) isLow = false
+                    if (high[k] > pHigh) isHigh = false
+                    if (low[k] < pLow) isLow = false
                 }
                 if (isHigh) {
-                    lastSwingHighPrice = candles[pivotIdx].high
+                    lastSwingHighPrice = pHigh
                     lastSwingHighIdx = pivotIdx
                 }
                 if (isLow) {
-                    lastSwingLowPrice = candles[pivotIdx].low
+                    lastSwingLowPrice = pLow
                     lastSwingLowIdx = pivotIdx
                 }
             }
 
             // Bullish BOS / CHoCH
-            if (!lastSwingHighPrice.isNaN() && lastSwingHighIdx >= 0 && candles[i].close > lastSwingHighPrice) {
+            if (!lastSwingHighPrice.isNaN() && lastSwingHighIdx >= 0 && close[i] > lastSwingHighPrice) {
                 val tag = if (structureBias == -1) "CHoCH ▲" else "BOS ▲"
                 structureBias = 1
                 lines.add(PineLine(lastSwingHighIdx, lastSwingHighPrice, i, lastSwingHighPrice, bullCol, 2, PineLineStyle.DASHED, true))
@@ -709,7 +731,7 @@ object NativeIndicatorEvaluator {
                 // Find last opposite (bearish) candle before displacement
                 var obIdx = -1
                 for (k in (i - 1) downTo max(0, lastSwingHighIdx - 6)) {
-                    if (candles[k].close < candles[k].open) {
+                    if (close[k] < open[k]) {
                         obIdx = k
                         break
                     }
@@ -718,9 +740,9 @@ object NativeIndicatorEvaluator {
                     boxes.add(
                         PineBox(
                             leftBarIndex = obIdx,
-                            topPrice = candles[obIdx].high,
+                            topPrice = high[obIdx],
                             rightBarIndex = n - 1,
-                            bottomPrice = candles[obIdx].low,
+                            bottomPrice = low[obIdx],
                             borderColor = bullCol.copy(alpha = 0.78f),
                             bgColor = bullCol.copy(alpha = 0.16f),
                             borderWidth = 1,
@@ -732,7 +754,7 @@ object NativeIndicatorEvaluator {
             }
 
             // Bearish BOS / CHoCH
-            if (!lastSwingLowPrice.isNaN() && lastSwingLowIdx >= 0 && candles[i].close < lastSwingLowPrice) {
+            if (!lastSwingLowPrice.isNaN() && lastSwingLowIdx >= 0 && close[i] < lastSwingLowPrice) {
                 val tag = if (structureBias == 1) "CHoCH ▼" else "BOS ▼"
                 structureBias = -1
                 lines.add(PineLine(lastSwingLowIdx, lastSwingLowPrice, i, lastSwingLowPrice, bearCol, 2, PineLineStyle.DASHED, true))
@@ -750,7 +772,7 @@ object NativeIndicatorEvaluator {
                 )
                 var obIdx = -1
                 for (k in (i - 1) downTo max(0, lastSwingLowIdx - 6)) {
-                    if (candles[k].close > candles[k].open) {
+                    if (close[k] > open[k]) {
                         obIdx = k
                         break
                     }
@@ -759,9 +781,9 @@ object NativeIndicatorEvaluator {
                     boxes.add(
                         PineBox(
                             leftBarIndex = obIdx,
-                            topPrice = candles[obIdx].high,
+                            topPrice = high[obIdx],
                             rightBarIndex = n - 1,
-                            bottomPrice = candles[obIdx].low,
+                            bottomPrice = low[obIdx],
                             borderColor = bearCol.copy(alpha = 0.78f),
                             bgColor = bearCol.copy(alpha = 0.16f),
                             borderWidth = 1,
@@ -817,11 +839,15 @@ object NativeIndicatorEvaluator {
     private fun evalLiquiditySweeps(
         scriptId: String,
         scriptTitle: String,
-        candles: List<Candle>,
+        s: CandleSeriesSnapshot,
         overrides: Map<String, String>
     ): IndicatorRenderModel {
-        val n = candles.size
+        val n = s.size
         if (n < 15) return IndicatorRenderModel(scriptId = scriptId, scriptTitle = scriptTitle)
+        val high = s.high
+        val low = s.low
+        val close = s.close
+        val timeMs = s.timeMs
         val swingLen = (overrides["swingLen"]?.toIntOrNull() ?: 6).coerceIn(2, 25)
         val maxSweeps = (overrides["maxSweeps"]?.toIntOrNull() ?: 10).coerceIn(2, 25)
 
@@ -841,31 +867,33 @@ object NativeIndicatorEvaluator {
             if (pivotIdx >= swingLen) {
                 var isHigh = true
                 var isLow = true
+                val pHigh = high[pivotIdx]
+                val pLow = low[pivotIdx]
                 for (k in (pivotIdx - swingLen) until pivotIdx) {
-                    if (candles[k].high >= candles[pivotIdx].high) isHigh = false
-                    if (candles[k].low <= candles[pivotIdx].low) isLow = false
+                    if (high[k] >= pHigh) isHigh = false
+                    if (low[k] <= pLow) isLow = false
                 }
                 for (k in (pivotIdx + 1)..(pivotIdx + swingLen)) {
-                    if (candles[k].high > candles[pivotIdx].high) isHigh = false
-                    if (candles[k].low < candles[pivotIdx].low) isLow = false
+                    if (high[k] > pHigh) isHigh = false
+                    if (low[k] < pLow) isLow = false
                 }
                 if (isHigh) {
-                    swingHigh = candles[pivotIdx].high
+                    swingHigh = pHigh
                     swingHighIdx = pivotIdx
                 }
                 if (isLow) {
-                    swingLow = candles[pivotIdx].low
+                    swingLow = pLow
                     swingLowIdx = pivotIdx
                 }
             }
 
             // Bearish liquidity sweep (BSL): wick above swingHigh, close back below
-            if (!swingHigh.isNaN() && swingHighIdx >= 0 && candles[i].high > swingHigh && candles[i].close < swingHigh) {
+            if (!swingHigh.isNaN() && swingHighIdx >= 0 && high[i] > swingHigh && close[i] < swingHigh) {
                 lines.add(PineLine(swingHighIdx, swingHigh, i, swingHigh, bearCol, 1, PineLineStyle.DOTTED, true))
                 labels.add(
                     PineLabel(
                         barIndex = i,
-                        price = candles[i].high,
+                        price = high[i],
                         text = "BSL SWEEP",
                         style = PineLabelStyle.LABEL_DOWN,
                         bgColor = bearCol.copy(alpha = 0.88f),
@@ -875,18 +903,18 @@ object NativeIndicatorEvaluator {
                     )
                 )
                 if (i == n - 1) {
-                    alerts.add(PineAlertTrigger("BSL Liquidity Sweep", "Buy-side liquidity swept & rejected", i, candles[i].openTimeMs))
+                    alerts.add(PineAlertTrigger("BSL Liquidity Sweep", "Buy-side liquidity swept & rejected", i, timeMs[i]))
                 }
                 swingHigh = Double.NaN
             }
 
             // Bullish liquidity sweep (SSL): wick below swingLow, close back above
-            if (!swingLow.isNaN() && swingLowIdx >= 0 && candles[i].low < swingLow && candles[i].close > swingLow) {
+            if (!swingLow.isNaN() && swingLowIdx >= 0 && low[i] < swingLow && close[i] > swingLow) {
                 lines.add(PineLine(swingLowIdx, swingLow, i, swingLow, bullCol, 1, PineLineStyle.DOTTED, true))
                 labels.add(
                     PineLabel(
                         barIndex = i,
-                        price = candles[i].low,
+                        price = low[i],
                         text = "SSL SWEEP",
                         style = PineLabelStyle.LABEL_UP,
                         bgColor = bullCol.copy(alpha = 0.88f),
@@ -896,7 +924,7 @@ object NativeIndicatorEvaluator {
                     )
                 )
                 if (i == n - 1) {
-                    alerts.add(PineAlertTrigger("SSL Liquidity Sweep", "Sell-side liquidity swept & reclaimed", i, candles[i].openTimeMs))
+                    alerts.add(PineAlertTrigger("SSL Liquidity Sweep", "Sell-side liquidity swept & reclaimed", i, timeMs[i]))
                 }
                 swingLow = Double.NaN
             }
@@ -915,19 +943,16 @@ object NativeIndicatorEvaluator {
     private fun evalBollingerSqueeze(
         scriptId: String,
         scriptTitle: String,
-        candles: List<Candle>,
+        s: CandleSeriesSnapshot,
         overrides: Map<String, String>
     ): IndicatorRenderModel {
-        val n = candles.size
+        val n = s.size
         val bbLen = (overrides["bbLength"]?.toIntOrNull() ?: 20).coerceIn(5, 100)
         val bbMult = (overrides["bbMult"]?.toDoubleOrNull() ?: 2.0).coerceIn(0.5, 5.0)
         val kcLen = (overrides["kcLength"]?.toIntOrNull() ?: 20).coerceIn(5, 100)
         val kcMult = (overrides["kcMult"]?.toDoubleOrNull() ?: 1.5).coerceIn(0.5, 5.0)
 
-        val high = DoubleArray(n) { candles[it].high }
-        val low = DoubleArray(n) { candles[it].low }
-        val close = DoubleArray(n) { candles[it].close }
-        val (mom, squeezeOn) = PineTechnicalLib.bollingerSqueeze(high, low, close, bbLen, bbMult, kcLen, kcMult)
+        val (mom, squeezeOn) = PineTechnicalLib.bollingerSqueeze(s.high, s.low, s.close, bbLen, bbMult, kcLen, kcMult)
 
         val momColors = Array<Color?>(n) { i ->
             val v = mom[i]
@@ -976,11 +1001,13 @@ object NativeIndicatorEvaluator {
     private fun evalHtfEma(
         scriptId: String,
         scriptTitle: String,
-        candles: List<Candle>,
+        s: CandleSeriesSnapshot,
         currentTimeframe: Timeframe,
         overrides: Map<String, String>
     ): IndicatorRenderModel {
-        val n = candles.size
+        val n = s.size
+        val timeMs = s.timeMs
+        val close = s.close
         val htfCode = overrides["htf"] ?: "4h"
         val htf = Timeframe.fromCode(htfCode).let {
             if (it.ms <= currentTimeframe.ms) Timeframe.H4 else it
@@ -988,43 +1015,37 @@ object NativeIndicatorEvaluator {
         val fastLen = (overrides["fastLen"]?.toIntOrNull() ?: 21).coerceIn(2, 200)
         val slowLen = (overrides["slowLen"]?.toIntOrNull() ?: 50).coerceIn(5, 400)
 
-        val htfBuckets = ArrayList<Candle>()
         val barToBucket = IntArray(n)
+        var bucketCount = 0
         var curBucketKey = Long.MIN_VALUE
-        var bOpen = 0.0
-        var bHigh = 0.0
-        var bLow = 0.0
-        var bClose = 0.0
-        var bVol = 0.0
-        var bTime = 0L
+        var htfCap = max(16, n / 4 + 2)
+        var htfClosesBuf = DoubleArray(htfCap)
+        var lastClose = 0.0
 
         for (i in 0 until n) {
-            val c = candles[i]
-            val key = c.openTimeMs / htf.ms
+            val key = timeMs[i] / htf.ms
+            val c = close[i]
             if (key != curBucketKey) {
                 if (curBucketKey != Long.MIN_VALUE) {
-                    htfBuckets.add(Candle(bTime, bOpen, bHigh, bLow, bClose, bVol, true))
+                    if (bucketCount >= htfCap) {
+                        htfCap *= 2
+                        htfClosesBuf = htfClosesBuf.copyOf(htfCap)
+                    }
+                    htfClosesBuf[bucketCount++] = lastClose
                 }
                 curBucketKey = key
-                bTime = key * htf.ms
-                bOpen = c.open
-                bHigh = c.high
-                bLow = c.low
-                bClose = c.close
-                bVol = c.volume
-            } else {
-                bHigh = max(bHigh, c.high)
-                bLow = min(bLow, c.low)
-                bClose = c.close
-                bVol += c.volume
             }
-            barToBucket[i] = htfBuckets.size
+            lastClose = c
+            barToBucket[i] = bucketCount
         }
         if (curBucketKey != Long.MIN_VALUE) {
-            htfBuckets.add(Candle(bTime, bOpen, bHigh, bLow, bClose, bVol, false))
+            if (bucketCount >= htfCap) {
+                htfClosesBuf = htfClosesBuf.copyOf(bucketCount + 1)
+            }
+            htfClosesBuf[bucketCount++] = lastClose
         }
 
-        val htfCloses = DoubleArray(htfBuckets.size) { htfBuckets[it].close }
+        val htfCloses = if (bucketCount == htfClosesBuf.size) htfClosesBuf else htfClosesBuf.copyOf(bucketCount)
         val htfFast = PineTechnicalLib.ema(htfCloses, min(fastLen, max(2, htfCloses.size / 2)))
         val htfSlow = PineTechnicalLib.ema(htfCloses, min(slowLen, max(3, htfCloses.size)))
 
@@ -1051,11 +1072,11 @@ object NativeIndicatorEvaluator {
     private fun evalStatsTable(
         scriptId: String,
         scriptTitle: String,
-        candles: List<Candle>,
+        s: CandleSeriesSnapshot,
         timeframe: Timeframe,
         overrides: Map<String, String>
     ): IndicatorRenderModel {
-        val n = candles.size
+        val n = s.size
         val rsiLen = (overrides["rsiLength"]?.toIntOrNull() ?: 14).coerceIn(2, 50)
         val atrLen = (overrides["atrLength"]?.toIntOrNull() ?: 14).coerceIn(2, 50)
         val posStr = overrides["position"] ?: "Inferior izquierda"
@@ -1066,9 +1087,10 @@ object NativeIndicatorEvaluator {
             else -> PineTablePosition.BOTTOM_LEFT
         }
 
-        val high = DoubleArray(n) { candles[it].high }
-        val low = DoubleArray(n) { candles[it].low }
-        val close = DoubleArray(n) { candles[it].close }
+        val high = s.high
+        val low = s.low
+        val close = s.close
+        val timeMs = s.timeMs
         val ema21 = PineTechnicalLib.ema(close, min(21, max(2, n / 3)))
         val rsiArr = PineTechnicalLib.rsi(close, min(rsiLen, max(2, n / 3)))
         val atrArr = PineTechnicalLib.atr(high, low, close, min(atrLen, max(2, n / 3)))
@@ -1080,13 +1102,34 @@ object NativeIndicatorEvaluator {
         val curBiasBull = (ema21.lastOrNull { !it.isNaN() } ?: lastClose) <= lastClose
 
         fun resampleBias(tf: Timeframe): Boolean {
-            val map = LinkedHashMap<Long, MutableList<Candle>>()
-            candles.forEach { c ->
-                val bucket = c.openTimeMs / tf.ms
-                map.getOrPut(bucket) { mutableListOf() }.add(c)
+            val tfMs = tf.ms
+            var cap = max(16, n / 4 + 2)
+            var closesBuf = DoubleArray(cap)
+            var count = 0
+            var curBucket = Long.MIN_VALUE
+            var curClose = 0.0
+            for (i in 0 until n) {
+                val bucket = timeMs[i] / tfMs
+                if (bucket != curBucket) {
+                    if (curBucket != Long.MIN_VALUE) {
+                        if (count >= cap) {
+                            cap *= 2
+                            closesBuf = closesBuf.copyOf(cap)
+                        }
+                        closesBuf[count++] = curClose
+                    }
+                    curBucket = bucket
+                }
+                curClose = close[i]
             }
-            val closes = map.values.map { it.last().close }.toDoubleArray()
-            if (closes.size < 3) return curBiasBull
+            if (curBucket != Long.MIN_VALUE) {
+                if (count >= cap) {
+                    closesBuf = closesBuf.copyOf(count + 1)
+                }
+                closesBuf[count++] = curClose
+            }
+            if (count < 3) return curBiasBull
+            val closes = if (count == closesBuf.size) closesBuf else closesBuf.copyOf(count)
             val e = PineTechnicalLib.ema(closes, min(9, closes.size))
             val lastE = e.lastOrNull { !it.isNaN() } ?: closes.last()
             return closes.last() >= lastE

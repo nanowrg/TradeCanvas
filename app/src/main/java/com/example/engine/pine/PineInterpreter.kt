@@ -151,8 +151,12 @@ class PineInterpreter {
         timeframe: Timeframe,
         overridesJson: String,
         h1Candles: List<Candle> = emptyList(),
-        fallbackTitle: String? = null
+        fallbackTitle: String? = null,
+        series: CandleSeriesSnapshot? = null
     ): IndicatorRenderModel {
+        val seriesSnap = if (candles.isNotEmpty()) {
+            series?.takeIf { it.size == candles.size } ?: CandleSeriesSnapshot.fromCandles(candles)
+        } else null
         if (PineV6BlockRuntime.requiresBlockRuntime(source)) {
             return PineV6BlockRuntime.evaluate(
                 scriptId = scriptId,
@@ -162,7 +166,8 @@ class PineInterpreter {
                 symbolMeta = symbolMeta,
                 timeframe = timeframe,
                 overridesJson = overridesJson,
-                fallbackTitle = fallbackTitle
+                fallbackTitle = fallbackTitle,
+                series = seriesSnap
             )
         }
         val prepared = getOrPrepareScript(source)
@@ -182,11 +187,13 @@ class PineInterpreter {
 
         val overrides = parseOverrides(overridesJson)
         val n = candles.size
-        val openArr = DoubleArray(n) { candles[it].open }
-        val highArr = DoubleArray(n) { candles[it].high }
-        val lowArr = DoubleArray(n) { candles[it].low }
-        val closeArr = DoubleArray(n) { candles[it].close }
-        val volArr = DoubleArray(n) { candles[it].volume }
+        val snap = seriesSnap!!
+        val openArr = snap.open
+        val highArr = snap.high
+        val lowArr = snap.low
+        val closeArr = snap.close
+        val volArr = snap.volume
+        val timeArr = snap.timeMs
 
         // Series environment: variable name -> DoubleArray(n)
         val seriesEnv = mutableMapOf<String, DoubleArray>()
@@ -201,7 +208,7 @@ class PineInterpreter {
         seriesEnv["close"] = closeArr
         seriesEnv["volume"] = volArr
         if (prepared.usesTime) {
-            seriesEnv["time"] = DoubleArray(n) { candles[it].openTimeMs.toDouble() }
+            seriesEnv["time"] = DoubleArray(n) { timeArr[it].toDouble() }
         }
         if (prepared.usesHl2) {
             seriesEnv["hl2"] = DoubleArray(n) { (highArr[it] + lowArr[it]) / 2.0 }
@@ -217,7 +224,7 @@ class PineInterpreter {
         }
         if (prepared.usesTfMultiplier) {
             val tfMin = timeframe.minutes.toDouble()
-            seriesEnv["timeframe.multiplier"] = DoubleArray(n) { tfMin }
+            seriesEnv["timeframe.multiplier"] = DoubleArray(n).also { it.fill(tfMin) }
         }
         scalarEnv["syminfo.ticker"] = symbolMeta.symbol
         scalarEnv["syminfo.mintick"] = symbolMeta.minTick.toString()
@@ -235,7 +242,7 @@ class PineInterpreter {
                     line.startsWith("plot(") -> {
                         val args = extractParenArgs(line)
                         if (args.isNotEmpty()) {
-                            val series = evalSeriesExpr(args[0], n, seriesEnv, boolSeriesEnv, scalarEnv, candles)
+                            val series = evalSeriesExpr(args[0], n, seriesEnv, boolSeriesEnv, scalarEnv, candles, timeArr)
                             var title = "Plot ${overlayPlots.size + subpanePlots.size + 1}"
                             var color = Color(0xFFCCFF00)
                             var width = 2
@@ -329,7 +336,7 @@ class PineInterpreter {
                         if (lhsRaw.startsWith("[") && lhsRaw.endsWith("]")) {
                             val vars = splitTopLevel(lhsRaw.removePrefix("[").removeSuffix("]"))
                                 .map { it.trim().split(" ").last() }
-                            val tupleSeries = evalTupleExpr(rhs, n, seriesEnv, boolSeriesEnv, scalarEnv, candles)
+                            val tupleSeries = evalTupleExpr(rhs, n, seriesEnv, boolSeriesEnv, scalarEnv, candles, timeArr)
                             vars.forEachIndexed { vIdx, name ->
                                 if (name.isNotBlank() && name != "_") {
                                     val arr = tupleSeries.getOrNull(vIdx) ?: DoubleArray(n) { Double.NaN }
@@ -371,7 +378,7 @@ class PineInterpreter {
                             } else if (isBooleanExpr(rhs)) {
                                 boolSeriesEnv[varName] = evalBoolExpr(rhs, n, seriesEnv, boolSeriesEnv, scalarEnv, candles)
                             } else {
-                                val evaluated = evalSeriesExpr(rhs, n, seriesEnv, boolSeriesEnv, scalarEnv, candles)
+                                val evaluated = evalSeriesExpr(rhs, n, seriesEnv, boolSeriesEnv, scalarEnv, candles, timeArr)
                                 seriesEnv[varName] = evaluated
                                 evaluated.lastOrNull()?.takeIf { !it.isNaN() }?.let { lastVal ->
                                     scalarEnv[varName] = lastVal.toString()
@@ -531,13 +538,14 @@ class PineInterpreter {
         seriesEnv: Map<String, DoubleArray>,
         boolEnv: Map<String, BooleanArray>,
         scalarEnv: Map<String, String>,
-        candles: List<Candle>
+        candles: List<Candle>,
+        timeMs: LongArray? = null
     ): DoubleArray {
         val t = unwrapParens(expr.trim())
-        if (t == "na") return DoubleArray(n) { Double.NaN }
-        t.toDoubleOrNull()?.let { d -> return DoubleArray(n) { d } }
+        if (t == "na") return DoubleArray(n).also { it.fill(Double.NaN) }
+        t.toDoubleOrNull()?.let { d -> return DoubleArray(n).also { it.fill(d) } }
         seriesEnv[t]?.let { return it }
-        scalarEnv[t]?.toDoubleOrNull()?.let { d -> return DoubleArray(n) { d } }
+        scalarEnv[t]?.toDoubleOrNull()?.let { d -> return DoubleArray(n).also { it.fill(d) } }
 
         // Ternary operator: cond ? a : b
         val qIdx = findTopLevelOp(t, "?")
@@ -612,9 +620,9 @@ class PineInterpreter {
                     PineTechnicalLib.stdev(src, len)
                 }
                 "ta.vwap" -> {
-                    val src = if (args.isNotEmpty()) evalSeriesExpr(args[0], n, seriesEnv, boolEnv, scalarEnv, candles) else (seriesEnv["hlc3"] ?: DoubleArray(n))
+                    val src = if (args.isNotEmpty()) evalSeriesExpr(args[0], n, seriesEnv, boolEnv, scalarEnv, candles, timeMs) else (seriesEnv["hlc3"] ?: DoubleArray(n))
                     val vol = seriesEnv["volume"] ?: DoubleArray(n)
-                    val times = LongArray(n) { candles[it].openTimeMs }
+                    val times = timeMs ?: LongArray(n) { candles[it].openTimeMs }
                     PineTechnicalLib.vwap(src, vol, times)
                 }
                 "ta.change" -> {
@@ -783,7 +791,8 @@ class PineInterpreter {
         seriesEnv: Map<String, DoubleArray>,
         boolEnv: Map<String, BooleanArray>,
         scalarEnv: Map<String, String>,
-        candles: List<Candle>
+        candles: List<Candle>,
+        timeMs: LongArray? = null
     ): List<DoubleArray> {
         val t = expr.trim()
         if (!t.contains("(") || !t.endsWith(")")) return emptyList()
@@ -849,11 +858,11 @@ class PineInterpreter {
                 PineTechnicalLib.ichimoku(high, low, close, tLen, kLen, bLen, disp)
             }
             "ta.pivots" -> {
-                val times = LongArray(n) { candles[it].openTimeMs }
+                val times = timeMs ?: LongArray(n) { candles[it].openTimeMs }
                 PineTechnicalLib.dailyPivotPoints(high, low, close, times)
             }
             "ta.camarilla" -> {
-                val times = LongArray(n) { candles[it].openTimeMs }
+                val times = timeMs ?: LongArray(n) { candles[it].openTimeMs }
                 PineTechnicalLib.camarillaPivotPoints(high, low, close, times)
             }
             "ta.squeeze" -> {

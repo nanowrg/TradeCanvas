@@ -535,6 +535,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             }
         }
     )
+    private val primarySeriesCache = java.util.concurrent.atomic.AtomicReference<com.example.engine.pine.CandleSeriesSnapshot?>(null)
+    private val secondarySeriesCache = java.util.concurrent.atomic.AtomicReference<com.example.engine.pine.CandleSeriesSnapshot?>(null)
 
     private fun requestIndicatorEval(immediate: Boolean = true) {
         if (immediate) pendingImmediateEval.set(true)
@@ -1395,7 +1397,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         candles = candles,
                         h1 = update.h1Candles,
                         meta = meta,
-                        tf = timeframe
+                        tf = timeframe,
+                        isSecondary = true
                     )
                 } else {
                     emptyList()
@@ -1499,12 +1502,20 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         h1: List<Candle>,
         meta: SymbolMeta,
         tf: Timeframe,
-        tfCode: String = tf.code
+        tfCode: String = tf.code,
+        isSecondary: Boolean = false
     ): List<IndicatorRenderModel> = withContext(Dispatchers.Default) {
         val activeScripts = scripts.filter { it.isActive }
         if (activeScripts.isEmpty() || candles.isEmpty()) return@withContext emptyList()
         val cacheKey = indicatorCacheKey(activeScripts, candles, h1, meta, tfCode)
         indicatorModelCache[cacheKey]?.let { return@withContext it }
+
+        val seriesRef = if (isSecondary) secondarySeriesCache else primarySeriesCache
+        val sharedSeries = com.example.engine.pine.CandleSeriesSnapshot.fromCandles(
+            candles = candles,
+            previous = seriesRef.get()
+        )
+        seriesRef.set(sharedSeries)
 
         val evaluated = coroutineScope {
             activeScripts.map { script ->
@@ -1517,7 +1528,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                             h1Candles = h1,
                             symbolMeta = meta,
                             timeframe = tf,
-                            overridesJson = script.inputOverridesJson
+                            overridesJson = script.inputOverridesJson,
+                            series = sharedSeries
                         )
                     } else {
                         val nativeModel = NativeIndicatorEvaluator.evaluate(
@@ -1525,7 +1537,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                             scriptTitle = script.title,
                             candles = candles,
                             timeframe = tf,
-                            overridesJson = script.inputOverridesJson
+                            overridesJson = script.inputOverridesJson,
+                            series = sharedSeries
                         )
                         nativeModel ?: run {
                             val result = pineInterpreter.evaluate(
@@ -1536,7 +1549,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                                 timeframe = tf,
                                 overridesJson = script.inputOverridesJson,
                                 h1Candles = h1,
-                                fallbackTitle = script.title
+                                fallbackTitle = script.title,
+                                series = sharedSeries
                             )
                             if (!script.isBuiltIn && script.title.isNotBlank()) {
                                 result.copy(scriptTitle = script.title)
