@@ -9,6 +9,7 @@ import com.example.model.Timeframe
 import com.example.model.allKnownTimeframeSpecs
 import com.example.model.parseCustomTimeframe
 import com.example.model.resolveTimeframeSpec
+import com.example.ui.components.buildWatchlistCarouselGroups
 import com.example.ui.components.buildWatchlistCarouselItems
 import com.example.util.CompatTime
 import java.util.TimeZone
@@ -234,5 +235,33 @@ class TerminalOverhaulVerificationTest {
             "UTC+5:30 · Asia/Kolkata",
             CompatTime.formatDeviceTimeZoneDisplay(india, sampleWinterMs)
         )
+    }
+
+    @Test
+    fun buildWatchlistCarouselGroups_sortsGroupsCountsItemsAndBuildsPreviews() {
+        val groups = listOf(
+            WatchlistGroupEntity("g2", "Indices", 0xFF2962FFL, 2, 2L),
+            WatchlistGroupEntity("g1", "Cripto", 0xFF00E676L, 0, 1L),
+            WatchlistGroupEntity("g3", "Vacia", 0xFFFF9800L, 1, 3L)
+        )
+        val watchlist = listOf(
+            WatchlistEntity("BITGET_FUTURES", "BTCUSDT", "BTC/USDT", "BTC", "CRYPTO", "UTC", 0.1, true, 0),
+            WatchlistEntity("BITGET_FUTURES", "ETHUSDT", "ETH/USDT", "ETH", "CRYPTO", "UTC", 0.01, true, 1),
+            WatchlistEntity("INDICES", "^GSPC", "SPX500", "SPX", "INDEX", "America/New_York", 0.25, false, 2)
+        )
+        val items = listOf(
+            WatchlistGroupItemEntity("g1", "BITGET_FUTURES", "ETHUSDT", 1, sectionName = "FUT"),
+            WatchlistGroupItemEntity("g1", "BITGET_FUTURES", "BTCUSDT", 0, sectionName = "FUT"),
+            WatchlistGroupItemEntity("g2", "INDICES", "^GSPC", 0, sectionName = "IDX")
+        )
+
+        val previews = buildWatchlistCarouselGroups(watchlist, groups, items)
+        assertEquals(listOf("g1", "g3", "g2"), previews.map { it.group.id })
+        assertEquals(2, previews[0].itemCount)
+        assertEquals("BTC · ETH", previews[0].previewSymbols)
+        assertEquals(0, previews[1].itemCount)
+        assertEquals("", previews[1].previewSymbols)
+        assertEquals(1, previews[2].itemCount)
+        assertEquals("SPX500", previews[2].previewSymbols)
     }
 }

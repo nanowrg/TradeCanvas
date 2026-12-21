@@ -14,8 +14,6 @@ import com.example.data.local.ChartDrawingEntity
 import com.example.data.local.CustomProviderEntity
 import com.example.data.local.DegenDatabase
 import com.example.data.local.LocalBackupManager
-import com.example.data.local.PineCopilotDraftState
-import com.example.data.local.PineCopilotDraftStore
 import com.example.data.local.PineScriptEntity
 import com.example.data.local.PreferencesStore
 import com.example.data.local.WatchlistEntity
@@ -34,7 +32,6 @@ import com.example.data.repository.GeminiChatTurn
 import com.example.data.repository.GeminiRepository
 import com.example.data.repository.GeminiResult
 import com.example.data.repository.GeminiRole
-import com.example.data.repository.PineCopilotEngine
 import com.example.data.repository.TelegramTestResult
 import com.example.data.security.GeminiKeyStore
 import com.example.data.security.LocalCredentialCrypto
@@ -220,15 +217,6 @@ data class TerminalUiState(
     val aiAnalystMessages: List<GeminiChatTurn> = emptyList(),
     val isAiAnalystLoading: Boolean = false,
     val aiAnalystError: String? = null,
-    // AI Assistant (Gemini) - Module 2 (Pine Script Copilot)
-    val activeCopilotScriptId: String? = null,
-    val copilotMessages: List<GeminiChatTurn> = emptyList(),
-    val copilotGeneratedCode: String? = null,
-    val copilotPendingErrors: List<String> = emptyList(),
-    val isCopilotLoading: Boolean = false,
-    val copilotErrorMessage: String? = null,
-    val copilotShowSaveDraftOption: Boolean = false,
-    val copilotDraftWithErrorsIds: Set<String> = emptySet(),
     // Telegram Alerts Integration
     val telegramConfig: TelegramConfigState = TelegramConfigState(),
     val isTestingTelegram: Boolean = false,
@@ -262,14 +250,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private val geminiKeyStore = GeminiKeyStore(application)
     private val telegramConfigStore = TelegramConfigStore(application)
     internal var geminiRepository: GeminiRepository = GeminiRepository()
-    private val pineCopilotDraftStore = PineCopilotDraftStore(application)
     private val cloudCoordinator = TerminalCloudCoordinator(application, db, prefsStore)
 
     private val _uiState = MutableStateFlow(
         TerminalUiState(
             hasActiveGeminiKey = geminiKeyStore.hasActiveGeminiKey.value,
             geminiKeyMask = geminiKeyStore.maskedKeyPreview.value,
-            copilotDraftWithErrorsIds = pineCopilotDraftStore.draftWithErrorIds.value,
             telegramConfig = telegramConfigStore.state.value
         )
     )
@@ -334,7 +320,6 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private var prefetchJob: Job? = null
     private var replayPlayJob: Job? = null
     private var aiAnalystJob: Job? = null
-    private var copilotJob: Job? = null
     private var lastAiAnalystPrompt: String? = null
     private var pendingNoteFromSecondaryPane: Boolean = false
     private var lastTickPrice: Double? = null
@@ -378,20 +363,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         state.copy(hasActiveGeminiKey = true)
                     } else {
                         aiAnalystJob?.cancel()
-                        copilotJob?.cancel()
                         lastAiAnalystPrompt = null
                         state.copy(
                             hasActiveGeminiKey = false,
                             aiAnalystMessages = emptyList(),
                             isAiAnalystLoading = false,
-                            aiAnalystError = null,
-                            activeCopilotScriptId = null,
-                            copilotMessages = emptyList(),
-                            copilotGeneratedCode = null,
-                            copilotPendingErrors = emptyList(),
-                            isCopilotLoading = false,
-                            copilotErrorMessage = null,
-                            copilotShowSaveDraftOption = false
+                            aiAnalystError = null
                         )
                     }
                 }
@@ -401,12 +378,6 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch {
             geminiKeyStore.maskedKeyPreview.collectLatest { mask ->
                 _uiState.update { it.copy(geminiKeyMask = mask) }
-            }
-        }
-
-        viewModelScope.launch {
-            pineCopilotDraftStore.draftWithErrorIds.collectLatest { ids ->
-                _uiState.update { it.copy(copilotDraftWithErrorsIds = ids) }
             }
         }
 
@@ -3483,7 +3454,6 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             val existing = db.pineScriptDao().getAll().firstOrNull { it.id == id && !it.isBuiltIn }
             db.pineScriptDao().deleteCustomScript(id)
-            pineCopilotDraftStore.delete(id)
             existing?.let { cloudCoordinator.onPineScriptDeleted(it) }
             _uiState.update { it.copy(selectedStudioScriptId = MewEvoSource.MEW_EVO_ID) }
         }
@@ -5017,486 +4987,6 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         it.copy(
                             isAiAnalystLoading = false,
                             aiAnalystError = result.message.ifBlank { strings.aiErrorNetworkMsg }
-                        )
-                    }
-                }
-            }
-        }
-    }
-
-    // ── Gemini AI Assistant (Module 2: Pine Script Copilot) ──────────────
-
-    fun openScriptCopilot(scriptId: String, scriptTitle: String, currentCode: String) {
-        val state = _uiState.value
-        if (!state.hasActiveGeminiKey || scriptId.isBlank()) return
-        val saved = pineCopilotDraftStore.load(scriptId)
-        val effectiveCode = if (currentCode.isNotBlank()) currentCode else saved?.codeDraft.orEmpty()
-        val liveErrors = if (effectiveCode.isNotBlank()) {
-            PineCopilotEngine.validatePineScript(
-                scriptId = scriptId,
-                title = scriptTitle.ifBlank { saved?.scriptTitle ?: "Custom Pine v6" },
-                sourceCode = effectiveCode,
-                candles = state.visibleCandles.takeLast(160),
-                h1Candles = state.h1Candles.takeLast(80),
-                symbolMeta = state.activeSymbolMeta,
-                timeframe = state.prefs.activeTimeframe,
-                interpreter = pineInterpreter
-            ).formattedErrors
-        } else {
-            saved?.pendingErrors ?: emptyList()
-        }
-        val hasDraftBlock = saved?.hasQuotaOrNetworkBlock == true && liveErrors.isNotEmpty()
-        _uiState.update {
-            it.copy(
-                activeCopilotScriptId = scriptId,
-                copilotMessages = saved?.messages ?: emptyList(),
-                copilotGeneratedCode = effectiveCode.takeIf { c -> c.isNotBlank() },
-                copilotPendingErrors = liveErrors,
-                isCopilotLoading = false,
-                copilotErrorMessage = null,
-                copilotShowSaveDraftOption = hasDraftBlock
-            )
-        }
-    }
-
-    fun closeScriptCopilot(scriptId: String, scriptTitle: String, currentCode: String) {
-        val state = _uiState.value
-        if (scriptId.isNotBlank() && state.activeCopilotScriptId == scriptId) {
-            persistCopilotDraft(
-                scriptId = scriptId,
-                scriptTitle = scriptTitle,
-                codeDraft = currentCode.ifBlank { state.copilotGeneratedCode.orEmpty() },
-                pendingErrors = state.copilotPendingErrors,
-                hasQuotaOrNetworkBlock = state.copilotShowSaveDraftOption,
-                messages = state.copilotMessages
-            )
-        }
-        _uiState.update { it.copy(isCopilotLoading = false) }
-    }
-
-    fun syncCopilotManualCode(scriptId: String, scriptTitle: String, manualCode: String) {
-        val state = _uiState.value
-        if (scriptId.isBlank() || state.activeCopilotScriptId != scriptId) return
-        _uiState.update {
-            it.copy(copilotGeneratedCode = manualCode.takeIf { c -> c.isNotBlank() })
-        }
-        if (state.copilotMessages.isNotEmpty() || state.copilotPendingErrors.isNotEmpty()) {
-            persistCopilotDraft(
-                scriptId = scriptId,
-                scriptTitle = scriptTitle,
-                codeDraft = manualCode,
-                pendingErrors = state.copilotPendingErrors,
-                hasQuotaOrNetworkBlock = state.copilotShowSaveDraftOption,
-                messages = state.copilotMessages
-            )
-        }
-    }
-
-    fun sendCopilotPrompt(
-        scriptId: String,
-        scriptTitle: String,
-        currentCode: String,
-        rawPrompt: String
-    ) {
-        val cleanPrompt = rawPrompt.trim()
-        val state = _uiState.value
-        if (cleanPrompt.isEmpty() || !state.hasActiveGeminiKey || state.isCopilotLoading || scriptId.isBlank()) return
-
-        val userTurn = GeminiChatTurn(role = GeminiRole.USER, text = cleanPrompt)
-        val nextConversation = (state.copilotMessages + userTurn).takeLast(30)
-        _uiState.update {
-            it.copy(
-                activeCopilotScriptId = scriptId,
-                copilotMessages = nextConversation,
-                isCopilotLoading = true,
-                copilotErrorMessage = null,
-                copilotShowSaveDraftOption = false
-            )
-        }
-        persistCopilotDraft(
-            scriptId = scriptId,
-            scriptTitle = scriptTitle,
-            codeDraft = currentCode.ifBlank { state.copilotGeneratedCode.orEmpty() },
-            pendingErrors = state.copilotPendingErrors,
-            hasQuotaOrNetworkBlock = false,
-            messages = nextConversation
-        )
-        executeCopilotRequest(
-            scriptId = scriptId,
-            scriptTitle = scriptTitle,
-            currentCode = currentCode,
-            conversationSnapshot = nextConversation
-        )
-    }
-
-    fun requestCopilotAutoFix(
-        scriptId: String,
-        scriptTitle: String,
-        currentCode: String,
-        explicitErrors: List<String> = emptyList()
-    ) {
-        val state = _uiState.value
-        if (!state.hasActiveGeminiKey || state.isCopilotLoading || scriptId.isBlank()) return
-        val resolvedErrors = explicitErrors.ifEmpty { state.copilotPendingErrors }.ifEmpty {
-            if (currentCode.isNotBlank()) {
-                PineCopilotEngine.validatePineScript(
-                    scriptId = scriptId,
-                    title = scriptTitle,
-                    sourceCode = currentCode,
-                    candles = state.visibleCandles.takeLast(160),
-                    h1Candles = state.h1Candles.takeLast(80),
-                    symbolMeta = state.activeSymbolMeta,
-                    timeframe = state.prefs.activeTimeframe,
-                    interpreter = pineInterpreter
-                ).formattedErrors
-            } else {
-                emptyList()
-            }
-        }
-        if (resolvedErrors.isEmpty()) return
-
-        _uiState.update {
-            it.copy(
-                activeCopilotScriptId = scriptId,
-                copilotPendingErrors = resolvedErrors,
-                copilotGeneratedCode = currentCode.takeIf { c -> c.isNotBlank() }
-            )
-        }
-        val fixPrompt = PineCopilotEngine.buildAutoFixUserPrompt(
-            language = state.prefs.language,
-            scriptTitle = scriptTitle,
-            brokenCode = currentCode,
-            errors = resolvedErrors
-        )
-        sendCopilotPrompt(
-            scriptId = scriptId,
-            scriptTitle = scriptTitle,
-            currentCode = currentCode,
-            rawPrompt = fixPrompt
-        )
-    }
-
-    fun publishCopilotScript(
-        scriptId: String,
-        scriptTitle: String,
-        candidateCode: String,
-        existingScript: PineScriptEntity?,
-        onSuccessOpenPreview: (PineScriptEntity) -> Unit
-    ) {
-        val state = _uiState.value
-        val strings = stringsFor(state.prefs.language)
-        val cleanTitle = scriptTitle.trim().ifBlank { existingScript?.title ?: "Mi Script Pine" }
-        val effectiveCode = candidateCode.ifBlank { state.copilotGeneratedCode.orEmpty() }
-
-        viewModelScope.launch(Dispatchers.Default) {
-            val report = PineCopilotEngine.validatePineScript(
-                scriptId = scriptId,
-                title = cleanTitle,
-                sourceCode = effectiveCode,
-                candles = state.visibleCandles,
-                h1Candles = state.h1Candles,
-                symbolMeta = state.activeSymbolMeta,
-                timeframe = state.prefs.activeTimeframe,
-                interpreter = pineInterpreter
-            )
-
-            if (report.isValid) {
-                val finalSource = report.normalizedCode
-                val savedEntity = withContext(Dispatchers.IO) {
-                    val entity = (existingScript ?: PineScriptEntity(
-                        id = scriptId,
-                        title = cleanTitle,
-                        sourceCode = finalSource,
-                        isBuiltIn = false,
-                        isActive = true,
-                        inputOverridesJson = "{}",
-                        updatedAtMs = System.currentTimeMillis()
-                    )).copy(
-                        id = existingScript?.id ?: scriptId,
-                        title = cleanTitle,
-                        sourceCode = if (existingScript?.isBuiltIn == true) existingScript.sourceCode else finalSource,
-                        isActive = true,
-                        updatedAtMs = System.currentTimeMillis()
-                    )
-                    db.pineScriptDao().upsert(entity)
-                    val latest = _uiState.value
-                    val prevDraft = pineCopilotDraftStore.load(entity.id)
-                    pineCopilotDraftStore.save(
-                        PineCopilotDraftState(
-                            scriptId = entity.id,
-                            scriptTitle = cleanTitle,
-                            codeDraft = finalSource,
-                            lastPublishedCode = finalSource,
-                            pendingErrors = emptyList(),
-                            isDraftWithErrors = false,
-                            hasQuotaOrNetworkBlock = false,
-                            messages = latest.copilotMessages.ifEmpty { prevDraft?.messages ?: emptyList() },
-                            updatedAtMs = System.currentTimeMillis()
-                        )
-                    )
-                    entity
-                }
-
-                _uiState.update { cur ->
-                    cur.copy(
-                        selectedStudioScriptId = savedEntity.id,
-                        editorDiagnostics = emptyList(),
-                        copilotGeneratedCode = savedEntity.sourceCode,
-                        copilotPendingErrors = emptyList(),
-                        copilotErrorMessage = null,
-                        copilotShowSaveDraftOption = false,
-                        toastMessage = strings.copilotPublishSuccessMsg,
-                        hasUnsavedSessionChanges = true
-                    )
-                }
-                evalRequests.trySend(Unit)
-                withContext(Dispatchers.Main) {
-                    onSuccessOpenPreview(savedEntity)
-                }
-            } else {
-                val errors = report.formattedErrors
-                val latest = _uiState.value
-                _uiState.update { cur ->
-                    cur.copy(
-                        copilotGeneratedCode = effectiveCode,
-                        copilotPendingErrors = errors,
-                        copilotErrorMessage = null,
-                        editorDiagnostics = report.diagnostics
-                    )
-                }
-                persistCopilotDraft(
-                    scriptId = scriptId,
-                    scriptTitle = cleanTitle,
-                    codeDraft = effectiveCode,
-                    pendingErrors = errors,
-                    hasQuotaOrNetworkBlock = latest.copilotShowSaveDraftOption,
-                    messages = latest.copilotMessages
-                )
-            }
-        }
-    }
-
-    fun saveCopilotDraftWithErrors(
-        scriptId: String,
-        scriptTitle: String,
-        currentCode: String,
-        existingScript: PineScriptEntity?,
-        onSaved: (() -> Unit)? = null
-    ) {
-        val state = _uiState.value
-        val strings = stringsFor(state.prefs.language)
-        val cleanTitle = scriptTitle.trim().ifBlank { existingScript?.title ?: "Borrador Pine v6" }
-        val draftCode = currentCode.ifBlank { state.copilotGeneratedCode.orEmpty() }
-        val finalId = existingScript?.id ?: scriptId
-
-        viewModelScope.launch(Dispatchers.IO) {
-            val draftEntity = (existingScript ?: PineScriptEntity(
-                id = finalId,
-                title = cleanTitle,
-                sourceCode = draftCode,
-                isBuiltIn = false,
-                isActive = false,
-                inputOverridesJson = "{}",
-                updatedAtMs = System.currentTimeMillis()
-            )).copy(
-                id = finalId,
-                title = cleanTitle,
-                sourceCode = if (existingScript?.isBuiltIn == true) existingScript.sourceCode else draftCode,
-                isActive = false,
-                updatedAtMs = System.currentTimeMillis()
-            )
-            db.pineScriptDao().upsert(draftEntity)
-            val prevDraft = pineCopilotDraftStore.load(finalId)
-            pineCopilotDraftStore.save(
-                PineCopilotDraftState(
-                    scriptId = finalId,
-                    scriptTitle = cleanTitle,
-                    codeDraft = draftCode,
-                    lastPublishedCode = prevDraft?.lastPublishedCode.orEmpty(),
-                    pendingErrors = state.copilotPendingErrors,
-                    isDraftWithErrors = true,
-                    hasQuotaOrNetworkBlock = true,
-                    messages = state.copilotMessages,
-                    updatedAtMs = System.currentTimeMillis()
-                )
-            )
-            _uiState.update { cur ->
-                cur.copy(
-                    selectedStudioScriptId = finalId,
-                    copilotShowSaveDraftOption = true,
-                    toastMessage = strings.copilotDraftSavedMsg,
-                    hasUnsavedSessionChanges = true
-                )
-            }
-            if (onSaved != null) {
-                withContext(Dispatchers.Main) { onSaved() }
-            }
-        }
-    }
-
-    fun clearCopilotSession(scriptId: String) {
-        copilotJob?.cancel()
-        if (scriptId.isNotBlank()) {
-            pineCopilotDraftStore.delete(scriptId)
-        }
-        _uiState.update {
-            it.copy(
-                copilotMessages = emptyList(),
-                copilotPendingErrors = emptyList(),
-                isCopilotLoading = false,
-                copilotErrorMessage = null,
-                copilotShowSaveDraftOption = false
-            )
-        }
-    }
-
-    private fun persistCopilotDraft(
-        scriptId: String,
-        scriptTitle: String,
-        codeDraft: String,
-        pendingErrors: List<String>,
-        hasQuotaOrNetworkBlock: Boolean,
-        messages: List<GeminiChatTurn>
-    ) {
-        if (scriptId.isBlank()) return
-        val existing = pineCopilotDraftStore.load(scriptId)
-        pineCopilotDraftStore.save(
-            PineCopilotDraftState(
-                scriptId = scriptId,
-                scriptTitle = scriptTitle,
-                codeDraft = codeDraft,
-                lastPublishedCode = existing?.lastPublishedCode.orEmpty(),
-                pendingErrors = pendingErrors,
-                isDraftWithErrors = (existing?.isDraftWithErrors == true && pendingErrors.isNotEmpty()) ||
-                    (hasQuotaOrNetworkBlock && pendingErrors.isNotEmpty()),
-                hasQuotaOrNetworkBlock = hasQuotaOrNetworkBlock,
-                messages = messages,
-                updatedAtMs = System.currentTimeMillis()
-            )
-        )
-    }
-
-    private fun executeCopilotRequest(
-        scriptId: String,
-        scriptTitle: String,
-        currentCode: String,
-        conversationSnapshot: List<GeminiChatTurn>
-    ) {
-        copilotJob?.cancel()
-        copilotJob = viewModelScope.launch {
-            val state = _uiState.value
-            val strings = stringsFor(state.prefs.language)
-            val apiKey = geminiKeyStore.getApiKey()
-            if (apiKey.isBlank()) {
-                _uiState.update {
-                    it.copy(
-                        isCopilotLoading = false,
-                        copilotErrorMessage = strings.aiErrorInvalidKeyMsg
-                    )
-                }
-                return@launch
-            }
-
-            val systemPrompt = PineCopilotEngine.buildCopilotSystemPrompt(
-                language = state.prefs.language,
-                scriptTitle = scriptTitle,
-                currentCode = currentCode
-            )
-
-            when (val result = geminiRepository.generateContent(
-                apiKey = apiKey,
-                systemPrompt = systemPrompt,
-                conversation = conversationSnapshot,
-                temperature = 0.25,
-                maxOutputTokens = 2048
-            )) {
-                is GeminiResult.Success -> {
-                    val replyTurn = GeminiChatTurn(role = GeminiRole.MODEL, text = result.text)
-                    val extracted = PineCopilotEngine.extractPineCode(result.text)
-                    val latest = _uiState.value
-                    val nextMsgs = (latest.copilotMessages + replyTurn).takeLast(36)
-                    val nextCode = extracted?.takeIf { it.isNotBlank() } ?: latest.copilotGeneratedCode ?: currentCode
-                    val nextErrors = if (!extracted.isNullOrBlank()) emptyList() else latest.copilotPendingErrors
-                    _uiState.update { cur ->
-                        cur.copy(
-                            copilotMessages = nextMsgs,
-                            copilotGeneratedCode = nextCode.takeIf { it.isNotBlank() },
-                            copilotPendingErrors = nextErrors,
-                            isCopilotLoading = false,
-                            copilotErrorMessage = null,
-                            copilotShowSaveDraftOption = false
-                        )
-                    }
-                    persistCopilotDraft(
-                        scriptId = scriptId,
-                        scriptTitle = scriptTitle,
-                        codeDraft = nextCode,
-                        pendingErrors = nextErrors,
-                        hasQuotaOrNetworkBlock = false,
-                        messages = nextMsgs
-                    )
-                }
-
-                is GeminiResult.QuotaExceeded -> {
-                    val latest = _uiState.value
-                    val hasPending = latest.copilotPendingErrors.isNotEmpty()
-                    val msg = if (hasPending) strings.copilotQuotaDraftNotice else strings.aiErrorQuotaMsg
-                    _uiState.update { cur ->
-                        cur.copy(
-                            isCopilotLoading = false,
-                            copilotErrorMessage = msg,
-                            copilotShowSaveDraftOption = hasPending
-                        )
-                    }
-                    persistCopilotDraft(
-                        scriptId = scriptId,
-                        scriptTitle = scriptTitle,
-                        codeDraft = currentCode.ifBlank { latest.copilotGeneratedCode.orEmpty() },
-                        pendingErrors = latest.copilotPendingErrors,
-                        hasQuotaOrNetworkBlock = hasPending,
-                        messages = latest.copilotMessages
-                    )
-                }
-
-                is GeminiResult.NetworkError -> {
-                    val latest = _uiState.value
-                    val hasPending = latest.copilotPendingErrors.isNotEmpty()
-                    val msg = if (hasPending) strings.copilotNetworkDraftNotice else strings.aiErrorNetworkMsg
-                    _uiState.update { cur ->
-                        cur.copy(
-                            isCopilotLoading = false,
-                            copilotErrorMessage = msg,
-                            copilotShowSaveDraftOption = hasPending
-                        )
-                    }
-                    persistCopilotDraft(
-                        scriptId = scriptId,
-                        scriptTitle = scriptTitle,
-                        codeDraft = currentCode.ifBlank { latest.copilotGeneratedCode.orEmpty() },
-                        pendingErrors = latest.copilotPendingErrors,
-                        hasQuotaOrNetworkBlock = hasPending,
-                        messages = latest.copilotMessages
-                    )
-                }
-
-                is GeminiResult.InvalidApiKey -> {
-                    _uiState.update {
-                        it.copy(
-                            isCopilotLoading = false,
-                            copilotErrorMessage = strings.aiErrorInvalidKeyMsg,
-                            copilotShowSaveDraftOption = false
-                        )
-                    }
-                }
-
-                is GeminiResult.ApiError -> {
-                    val latest = _uiState.value
-                    val hasPending = latest.copilotPendingErrors.isNotEmpty()
-                    _uiState.update {
-                        it.copy(
-                            isCopilotLoading = false,
-                            copilotErrorMessage = result.message.ifBlank { strings.aiErrorNetworkMsg },
-                            copilotShowSaveDraftOption = hasPending
                         )
                     }
                 }

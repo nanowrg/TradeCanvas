@@ -189,8 +189,6 @@ fun PineStudioSheet(
     h1Candles: List<Candle> = emptyList(),
     symbolMeta: SymbolMeta? = null,
     timeframe: Timeframe = Timeframe.M5,
-    copilotState: PineCopilotUiState = PineCopilotUiState(),
-    copilotCallbacks: PineCopilotCallbacks = PineCopilotCallbacks(),
     onCreateUserPineScriptWithId: ((name: String, code: String, explicitId: String) -> Unit)? = null
 ) {
     val strings = LocalStrings.current
@@ -399,8 +397,6 @@ fun PineStudioSheet(
                         h1Candles = h1Candles,
                         symbolMeta = symbolMeta,
                         timeframe = timeframe,
-                        copilotState = copilotState,
-                        copilotCallbacks = copilotCallbacks,
                         onSelectOtherScript = { id ->
                             previewStarter = null
                             pendingCreatedScript = null
@@ -741,8 +737,6 @@ private fun PineAddWizardStep2Code(
     h1Candles: List<Candle> = emptyList(),
     symbolMeta: SymbolMeta? = null,
     timeframe: Timeframe = Timeframe.M5,
-    copilotState: PineCopilotUiState = PineCopilotUiState(),
-    copilotCallbacks: PineCopilotCallbacks = PineCopilotCallbacks(),
     onCodeChange: (String) -> Unit,
     onBack: () -> Unit,
     onSaveAndFinish: () -> Unit,
@@ -1283,8 +1277,6 @@ private fun PineFullscreenEditorScreen(
     h1Candles: List<Candle> = emptyList(),
     symbolMeta: SymbolMeta? = null,
     timeframe: Timeframe = Timeframe.M5,
-    copilotState: PineCopilotUiState = PineCopilotUiState(),
-    copilotCallbacks: PineCopilotCallbacks = PineCopilotCallbacks(),
     onSelectOtherScript: (String) -> Unit,
     onUpdateAndExit: (title: String, code: String) -> Unit,
     onDuplicateToCustom: () -> Unit,

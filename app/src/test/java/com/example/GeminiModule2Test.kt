@@ -14,15 +14,8 @@ import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ApplicationProvider
-import com.example.data.local.PineCopilotDraftState
-import com.example.data.local.PineCopilotDraftStore
-import com.example.data.repository.GeminiChatTurn
-import com.example.data.repository.GeminiRepository
-import com.example.data.repository.GeminiRole
 import com.example.data.repository.PineCopilotEngine
-import com.example.data.security.GeminiKeyStore
 import com.example.engine.pine.PineStarterLibrary
-import com.example.i18n.AppLanguage
 import com.example.viewmodel.TerminalViewModel
 import okhttp3.Interceptor
 import okhttp3.MediaType.Companion.toMediaType
@@ -63,51 +56,8 @@ class GeminiModule2Test {
     }
 
     @Test
-    fun pineCopilotDraftStore_persistsChatCodeAndErrorsPerScriptId() {
-        val context = ApplicationProvider.getApplicationContext<Context>()
-        val store = PineCopilotDraftStore(context)
-        val alphaId = "custom_alpha_test_1"
-        val betaId = "custom_beta_test_2"
-        store.delete(alphaId)
-        store.delete(betaId)
-
-        val alphaState = PineCopilotDraftState(
-            scriptId = alphaId,
-            scriptTitle = "Alpha EMA",
-            codeDraft = "//@version=6\nindicator(\"Alpha\")\nplot(ta.bogus(close, 9))",
-            lastPublishedCode = "",
-            pendingErrors = listOf("L3: Unsupported function 'ta.bogus' in TradeCanvas Pine v6"),
-            isDraftWithErrors = true,
-            hasQuotaOrNetworkBlock = true,
-            messages = listOf(
-                GeminiChatTurn(id = "u1", role = GeminiRole.USER, text = "Crea un indicador EMA"),
-                GeminiChatTurn(id = "m1", role = GeminiRole.MODEL, text = "Aquí tienes el código")
-            )
-        )
-        store.save(alphaState)
-
-        assertTrue(store.draftWithErrorIds.value.contains(alphaId))
-        assertFalse(store.draftWithErrorIds.value.contains(betaId))
-
-        // Reload in fresh instance
-        val reloadedStore = PineCopilotDraftStore(context)
-        assertTrue(reloadedStore.draftWithErrorIds.value.contains(alphaId))
-        val loaded = reloadedStore.load(alphaId)
-        assertNotNull(loaded)
-        assertEquals("Alpha EMA", loaded!!.scriptTitle)
-        assertEquals(2, loaded.messages.size)
-        assertEquals("Crea un indicador EMA", loaded.messages[0].text)
-        assertEquals(1, loaded.pendingErrors.size)
-        assertTrue(loaded.isDraftWithErrors)
-        assertTrue(loaded.hasQuotaOrNetworkBlock)
-
-        reloadedStore.delete(alphaId)
-        assertFalse(reloadedStore.draftWithErrorIds.value.contains(alphaId))
-    }
-
-    @Test
-    fun pineCopilotEngine_validatesStarters_catchesErrors_andExtractsFencedCode() {
-        // 1. All 9 built-in TradeCanvas Pine v6 starter templates must pass validation cleanly
+    fun pineCopilotEngine_validatesStarters_andCatchesErrors() {
+        // 1. All built-in TradeCanvas Pine v6 starter templates must pass offline validation cleanly
         PineStarterLibrary.examples.forEach { starter ->
             val report = PineCopilotEngine.validatePineScript(
                 scriptId = starter.id,
@@ -132,29 +82,6 @@ class GeminiModule2Test {
         assertTrue(brokenMissingDecl.formattedErrors.any { it.contains("ta.unknown_func") })
         assertTrue(brokenMissingDecl.formattedErrors.any { it.contains("Unclosed '('") })
         assertTrue(brokenMissingDecl.formattedErrors.any { it.contains("Missing indicator") })
-
-        // 3. Fenced Pine extraction & System Prompt spec coverage
-        val reply = """
-            Claro, aquí tienes tu script:
-            ```pine
-            //@version=5
-            indicator("EMA 21", overlay=true)
-            plot(ta.ema(close, 21), title="EMA 21", color=#00E676)
-            ```
-        """.trimIndent()
-        val extracted = PineCopilotEngine.extractPineCode(reply)
-        assertNotNull(extracted)
-        assertTrue(extracted!!.startsWith("//@version=6"))
-        assertTrue(extracted.contains("ta.ema(close, 21)"))
-
-        val sysPrompt = PineCopilotEngine.buildCopilotSystemPrompt(
-            language = AppLanguage.ES,
-            scriptTitle = "Test Script",
-            currentCode = ""
-        )
-        assertTrue(sysPrompt.contains("ta.ema"))
-        assertTrue(sysPrompt.contains("strategy.entry"))
-        assertTrue(sysPrompt.contains("input.int"))
     }
 
     @Test

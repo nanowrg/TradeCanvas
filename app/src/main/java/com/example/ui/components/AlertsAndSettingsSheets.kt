@@ -1717,10 +1717,12 @@ fun SettingsSheet(
                             isConnected -> strings.cloudSyncStatusConnected
                             else -> strings.cloudSyncStatusOffline
                         }
-                        val statusSubtitle = when {
-                            isConnected -> cloudSync.user?.email?.ifBlank { cloudSync.user?.displayName.orEmpty() }
-                                ?.ifBlank { strings.cloudSyncStatusConnected }.orEmpty()
-                            else -> strings.cloudSyncSignInBtn
+                        val user = cloudSync.user
+                        val statusSubtitle = if (user != null) {
+                            user.email.ifBlank { user.displayName }
+                                .ifBlank { strings.cloudSyncStatusConnected }
+                        } else {
+                            strings.cloudSyncSignInBtn
                         }
                         Row(
                             modifier = Modifier

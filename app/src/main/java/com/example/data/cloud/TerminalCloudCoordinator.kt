@@ -180,7 +180,7 @@ class TerminalCloudCoordinator(
                 }
                 val changed = cur.values.filter { oldOrNew ->
                     val old = prev[oldOrNew.id]
-                    old != oldOrNew && (!oldOrNew.isBuiltIn || old?.isActive != oldOrNew.isActive || old?.inputOverridesJson != oldOrNew.inputOverridesJson)
+                    old != oldOrNew && (!oldOrNew.isBuiltIn || old?.isActive != oldOrNew.isActive || old.inputOverridesJson != oldOrNew.inputOverridesJson)
                 }
                 prev = cur
                 for (item in changed) {

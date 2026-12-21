@@ -6534,7 +6534,7 @@ private fun DrawScope.drawPriceAlertLines(
     if (alerts.isEmpty()) return
     for (rule in alerts) {
         val isDragging = liveMovedAlert?.first == rule.id
-        val price = if (isDragging) liveMovedAlert!!.second else (rule.thresholdPrice ?: continue)
+        val price = if (isDragging) liveMovedAlert.second else (rule.thresholdPrice ?: continue)
         val y = geo.priceToMainY(price)
         if (y < geo.mainTop - 16f || y > geo.mainBottom + 16f) continue
         drawLine(

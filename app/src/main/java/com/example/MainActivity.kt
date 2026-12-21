@@ -818,6 +818,10 @@ private fun DegenViewApp(
                             ) {
                                 BottomChartWheelBar(
                                     watchlist = watchlist,
+                                    watchlistGroups = watchlistGroups,
+                                    watchlistGroupItems = watchlistGroupItems,
+                                    activeWatchlistGroupId = uiState.prefs.activeWatchlistGroupId,
+                                    onSelectWatchlistGroup = { groupId -> vm.selectWatchlistGroup(groupId) },
                                     favoriteCarouselItems = favoriteCarouselItems,
                                     activeProviderId = uiState.activeSymbolMeta.providerId,
                                     activeSymbol = uiState.activeSymbolMeta.symbol,

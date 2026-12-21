@@ -19,12 +19,17 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Bookmark
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.SwapVert
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -61,12 +66,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntRect
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Popup
+import androidx.compose.ui.window.PopupPositionProvider
 import com.example.data.local.WatchlistEntity
 import com.example.data.local.WatchlistGroupEntity
 import com.example.data.local.WatchlistGroupItemEntity
+import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
 import com.example.model.AssetClass
 import com.example.model.ChartType
@@ -131,17 +141,78 @@ internal fun buildWatchlistCarouselItems(
     return ordered
 }
 
+internal data class WatchlistCarouselGroupPreview(
+    val group: WatchlistGroupEntity,
+    val itemCount: Int,
+    val previewSymbols: String
+)
+
+internal fun buildWatchlistCarouselGroups(
+    watchlist: List<WatchlistEntity>,
+    watchlistGroups: List<WatchlistGroupEntity>,
+    watchlistGroupItems: List<WatchlistGroupItemEntity>
+): List<WatchlistCarouselGroupPreview> {
+    if (watchlistGroups.isEmpty()) return emptyList()
+    return watchlistGroups
+        .sortedBy { it.sortOrder }
+        .map { group ->
+            val orderedItems = buildWatchlistCarouselItems(
+                watchlist = watchlist,
+                watchlistGroups = watchlistGroups,
+                watchlistGroupItems = watchlistGroupItems,
+                activeWatchlistGroupId = group.id
+            )
+            val preview = orderedItems
+                .take(4)
+                .joinToString(" · ") { item ->
+                    item.displayName.ifBlank { item.symbol }
+                        .removeSuffix("PERP")
+                        .removeSuffix("/USDT")
+                        .take(8)
+                }
+            WatchlistCarouselGroupPreview(
+                group = group,
+                itemCount = orderedItems.size,
+                previewSymbols = preview
+            )
+        }
+}
+
+private enum class PairPillDragAxis { NONE, HORIZONTAL, VERTICAL }
+
+private fun aboveAnchorPositionProvider(
+    marginStartPx: Int,
+    gapAbovePx: Int
+): PopupPositionProvider = object : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val maxX = (windowSize.width - popupContentSize.width - marginStartPx).coerceAtLeast(marginStartPx)
+        val x = (anchorBounds.left + marginStartPx).coerceIn(marginStartPx, maxX)
+        val y = (anchorBounds.top - popupContentSize.height - gapAbovePx).coerceAtLeast(marginStartPx)
+        return IntOffset(x, y)
+    }
+}
+
 /**
  * Clean TradingView-inspired bottom chart action toolbar:
- *  - Left cluster: unified [Icon + Pair | TF] pill (pair tap -> Explorer, pair hold/slide ->
- *    floating carousel of the active Markets list in category order; TF tap -> all built-in +
- *    custom TFs, TF hold/slide -> floating carousel of favorite TFs), Chart Type icon, simple `fx`.
+ *  - Left cluster: unified [Icon + Pair | TF] pill (pair tap -> Explorer, pair slide horizontally ->
+ *    floating carousel of the active Markets list in category order, pair slide vertically ->
+ *    floating switcher of watchlist groups; TF tap -> all built-in + custom TFs, TF slide horizontally ->
+ *    floating carousel of favorite TFs), Chart Type icon, simple `fx`.
  *  - Right cluster: Draw toggle, Undo only, Fullscreen toggle, and `•••`
  *    secondary tools menu (including Chart AI Analyst when Gemini API key is active).
  */
 @Composable
 fun BottomChartWheelBar(
     watchlist: List<WatchlistEntity>,
+    watchlistGroups: List<WatchlistGroupEntity> = emptyList(),
+    watchlistGroupItems: List<WatchlistGroupItemEntity> = emptyList(),
+    activeWatchlistGroupId: String = "",
+    onSelectWatchlistGroup: (groupId: String) -> Unit = {},
     favoriteCarouselItems: List<WatchlistEntity> = watchlist.filter { it.isFavorite },
     activeProviderId: String,
     activeSymbol: String,
@@ -266,9 +337,31 @@ fun BottomChartWheelBar(
     var isScrubbingPair by remember { mutableStateOf(false) }
     var scrubPairPreviewIdx by remember { mutableIntStateOf(activePairIdx) }
 
+    // Watchlist groups switcher (vertical slide on the pair pill).
+    val carouselGroups = remember(watchlist, watchlistGroups, watchlistGroupItems) {
+        buildWatchlistCarouselGroups(watchlist, watchlistGroups, watchlistGroupItems)
+    }
+    val activeGroupIdx = remember(carouselGroups, activeWatchlistGroupId) {
+        carouselGroups.indexOfFirst { it.group.id == activeWatchlistGroupId }
+            .coerceAtLeast(0)
+    }
+    val activeGroupPreview = carouselGroups.getOrNull(activeGroupIdx)
+    val latestGroupIdx by rememberUpdatedState(activeGroupIdx)
+    val latestGroups by rememberUpdatedState(carouselGroups)
+    val latestActiveGroupId by rememberUpdatedState(activeWatchlistGroupId)
+    val latestOnSelectWatchlistGroup by rememberUpdatedState(onSelectWatchlistGroup)
+
+    var isScrubbingGroup by remember { mutableStateOf(false) }
+    var scrubGroupPreviewIdx by remember { mutableIntStateOf(activeGroupIdx) }
+
     val pairStepPx = with(density) { 42.dp.toPx() }.coerceAtLeast(24f)
+    val groupStepPx = with(density) { 36.dp.toPx() }.coerceAtLeast(24f)
     val tfStepPx = with(density) { 30.dp.toPx() }.coerceAtLeast(20f)
-    val popupOffsetPx = with(density) { 58.dp.roundToPx() }
+    val popupMarginPx = with(density) { 8.dp.roundToPx() }
+    val popupGapPx = with(density) { 8.dp.roundToPx() }
+    val popupPositionProvider = remember(popupMarginPx, popupGapPx) {
+        aboveAnchorPositionProvider(marginStartPx = popupMarginPx, gapAbovePx = popupGapPx)
+    }
     val iconCorner = iconPack.style.cornerRadius
     val activeChipBg = iconPack.style.softTint?.copy(alpha = 0.22f) ?: palette.accentDim
 
@@ -304,64 +397,250 @@ fun BottomChartWheelBar(
                     else -> 98.dp
                 }
 
-                // Floating horizontal pair carousel (appears directly above the bottom bar while scrubbing)
+                // Floating horizontal pair carousel (appears directly above the bottom bar while scrubbing horizontally)
                 if (isScrubbingPair && carouselPairs.isNotEmpty()) {
                     val safeIdx = scrubPairPreviewIdx.coerceIn(carouselPairs.indices)
                     val listState = rememberLazyListState()
                     LaunchedEffect(safeIdx) {
                         listState.animateScrollToItem((safeIdx - 1).coerceAtLeast(0))
                     }
-                    Popup(
-                        alignment = Alignment.TopStart,
-                        offset = IntOffset(with(density) { 8.dp.roundToPx() }, -popupOffsetPx)
-                    ) {
+                    Popup(popupPositionProvider = popupPositionProvider) {
                         Surface(
                             color = palette.bgVoid.copy(alpha = 0.96f),
-                            shape = RoundedCornerShape(24.dp),
+                            shape = RoundedCornerShape(20.dp),
                             tonalElevation = 8.dp,
                             modifier = Modifier
                                 .widthIn(max = maxWidth - 16.dp)
-                                .border(1.dp, palette.border.copy(alpha = 0.9f), RoundedCornerShape(24.dp))
+                                .border(1.dp, palette.border.copy(alpha = 0.9f), RoundedCornerShape(20.dp))
                                 .testTag("pair_swipe_carousel_popup")
                         ) {
-                            LazyRow(
-                                state = listState,
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
-                                itemsIndexed(carouselPairs, key = { idx, item -> "car_${item.exchange}_${item.symbol}_$idx" }) { idx, item ->
-                                    val highlighted = idx == safeIdx
-                                    val assetCls = runCatching { AssetClass.valueOf(item.assetClass) }.getOrDefault(AssetClass.CRYPTO)
-                                    val label = item.displayName.ifBlank { item.symbol }.removeSuffix("PERP").take(10)
+                                if (activeGroupPreview != null || carouselGroups.size > 1) {
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(horizontal = 4.dp),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(7.dp)
+                                                    .clip(CircleShape)
+                                                    .background(
+                                                        activeGroupPreview?.let { Color(it.group.colorHex) } ?: palette.accent
+                                                    )
+                                            )
+                                            Text(
+                                                text = activeGroupPreview?.group?.name
+                                                    ?: if (strings.language == AppLanguage.ES) "Favoritos" else "Favorites",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = palette.textSecondary,
+                                                fontWeight = FontWeight.SemiBold,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                        if (carouselGroups.size > 1) {
+                                            Spacer(Modifier.width(8.dp))
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                                            ) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.SwapVert,
+                                                    contentDescription = null,
+                                                    tint = palette.textMuted,
+                                                    modifier = Modifier.size(12.dp)
+                                                )
+                                                Text(
+                                                    text = if (strings.language == AppLanguage.ES) "lista" else "list",
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                    color = palette.textMuted,
+                                                    maxLines = 1
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                                LazyRow(
+                                    state = listState,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    itemsIndexed(carouselPairs, key = { idx, item -> "car_${item.exchange}_${item.symbol}_$idx" }) { idx, item ->
+                                        val highlighted = idx == safeIdx
+                                        val assetCls = runCatching { AssetClass.valueOf(item.assetClass) }.getOrDefault(AssetClass.CRYPTO)
+                                        val label = item.displayName.ifBlank { item.symbol }.removeSuffix("PERP").take(10)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(18.dp))
+                                                .background(if (highlighted) palette.card else Color.Transparent)
+                                                .border(
+                                                    width = if (highlighted) 1.dp else 0.dp,
+                                                    color = if (highlighted) palette.accent.copy(alpha = 0.85f) else Color.Transparent,
+                                                    shape = RoundedCornerShape(18.dp)
+                                                )
+                                                .padding(horizontal = 8.dp, vertical = 5.dp)
+                                        ) {
+                                            SymbolIconBadge(
+                                                symbol = item.symbol,
+                                                assetClass = assetCls,
+                                                size = if (highlighted) 24.dp else 20.dp,
+                                                accentFallback = palette.accent
+                                            )
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontSize = if (highlighted) 12.sp else 11.sp,
+                                                    fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.Medium
+                                                ),
+                                                color = if (highlighted) palette.textPrimary else palette.textMuted,
+                                                maxLines = 1
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // Floating vertical watchlist-groups switcher (appears while scrubbing vertically on the pair pill)
+                if (isScrubbingGroup && carouselGroups.isNotEmpty()) {
+                    val safeIdx = scrubGroupPreviewIdx.coerceIn(carouselGroups.indices)
+                    val listState = rememberLazyListState()
+                    LaunchedEffect(safeIdx) {
+                        listState.animateScrollToItem((safeIdx - 1).coerceAtLeast(0))
+                    }
+                    Popup(popupPositionProvider = popupPositionProvider) {
+                        Surface(
+                            color = palette.bgVoid.copy(alpha = 0.97f),
+                            shape = RoundedCornerShape(18.dp),
+                            tonalElevation = 8.dp,
+                            modifier = Modifier
+                                .widthIn(min = 210.dp, max = (maxWidth - 24.dp).coerceAtLeast(210.dp))
+                                .border(1.dp, palette.accent.copy(alpha = 0.65f), RoundedCornerShape(18.dp))
+                                .testTag("watchlist_swipe_carousel_popup")
+                        ) {
+                            Column(
+                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
+                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 4.dp, vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(18.dp))
-                                            .background(if (highlighted) palette.card else Color.Transparent)
-                                            .border(
-                                                width = if (highlighted) 1.dp else 0.dp,
-                                                color = if (highlighted) palette.accent.copy(alpha = 0.85f) else Color.Transparent,
-                                                shape = RoundedCornerShape(18.dp)
-                                            )
-                                            .padding(horizontal = 8.dp, vertical = 5.dp)
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp)
                                     ) {
-                                        SymbolIconBadge(
-                                            symbol = item.symbol,
-                                            assetClass = assetCls,
-                                            size = if (highlighted) 24.dp else 20.dp,
-                                            accentFallback = palette.accent
+                                        Icon(
+                                            imageVector = Icons.Rounded.Bookmark,
+                                            contentDescription = null,
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(14.dp)
                                         )
                                         Text(
-                                            text = label,
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontSize = if (highlighted) 12.sp else 11.sp,
-                                                fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.Medium
-                                            ),
-                                            color = if (highlighted) palette.textPrimary else palette.textMuted,
+                                            text = if (strings.language == AppLanguage.ES) "Listas de favoritos" else "Watchlists",
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = palette.textSecondary,
+                                            fontWeight = FontWeight.Bold,
                                             maxLines = 1
                                         )
+                                    }
+                                    Text(
+                                        text = "${safeIdx + 1}/${carouselGroups.size}",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textMuted,
+                                        maxLines = 1
+                                    )
+                                }
+                                LazyColumn(
+                                    state = listState,
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                    modifier = Modifier.heightIn(max = 260.dp)
+                                ) {
+                                    itemsIndexed(
+                                        carouselGroups,
+                                        key = { _, entry -> "car_grp_${entry.group.id}" }
+                                    ) { idx, entry ->
+                                        val highlighted = idx == safeIdx
+                                        val isCurrent = entry.group.id == activeWatchlistGroupId
+                                        val dotColor = Color(entry.group.colorHex)
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .clip(RoundedCornerShape(12.dp))
+                                                .background(if (highlighted) palette.card else Color.Transparent)
+                                                .border(
+                                                    width = if (highlighted) 1.dp else 0.dp,
+                                                    color = if (highlighted) palette.accent.copy(alpha = 0.85f) else Color.Transparent,
+                                                    shape = RoundedCornerShape(12.dp)
+                                                )
+                                                .padding(horizontal = 10.dp, vertical = 7.dp)
+                                        ) {
+                                            Box(
+                                                modifier = Modifier
+                                                    .size(9.dp)
+                                                    .clip(CircleShape)
+                                                    .background(dotColor)
+                                            )
+                                            Column(modifier = Modifier.weight(1f)) {
+                                                Text(
+                                                    text = entry.group.name,
+                                                    style = MaterialTheme.typography.labelMedium.copy(
+                                                        fontWeight = if (highlighted) FontWeight.ExtraBold else FontWeight.SemiBold
+                                                    ),
+                                                    color = if (highlighted) palette.textPrimary else palette.textSecondary,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis
+                                                )
+                                                if (entry.previewSymbols.isNotBlank()) {
+                                                    Text(
+                                                        text = entry.previewSymbols,
+                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                                        color = palette.textMuted,
+                                                        maxLines = 1,
+                                                        overflow = TextOverflow.Ellipsis
+                                                    )
+                                                }
+                                            }
+                                            if (isCurrent) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Check,
+                                                    contentDescription = null,
+                                                    tint = palette.accent,
+                                                    modifier = Modifier.size(14.dp)
+                                                )
+                                            }
+                                            Surface(
+                                                color = if (highlighted) palette.accentDim else palette.surface,
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = entry.itemCount.toString(),
+                                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                                    color = if (highlighted) palette.accent else palette.textMuted,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                             }
@@ -376,10 +655,7 @@ fun BottomChartWheelBar(
                     LaunchedEffect(safeIdx) {
                         listState.animateScrollToItem((safeIdx - 2).coerceAtLeast(0))
                     }
-                    Popup(
-                        alignment = Alignment.TopStart,
-                        offset = IntOffset(with(density) { 8.dp.roundToPx() }, -popupOffsetPx)
-                    ) {
+                    Popup(popupPositionProvider = popupPositionProvider) {
                         Surface(
                             color = palette.bgVoid.copy(alpha = 0.96f),
                             shape = RoundedCornerShape(22.dp),
@@ -461,7 +737,7 @@ fun BottomChartWheelBar(
                                     .background(palette.card)
                                     .border(
                                         width = 1.dp,
-                                        color = if (isScrubbingPair || isScrubbingTf) {
+                                        color = if (isScrubbingPair || isScrubbingTf || isScrubbingGroup) {
                                             palette.accent
                                         } else {
                                             palette.border.copy(alpha = 0.85f)
@@ -474,7 +750,7 @@ fun BottomChartWheelBar(
                                 verticalAlignment = Alignment.CenterVertically,
                                 modifier = Modifier.height(48.dp)
                             ) {
-                                // Left segment: Pair selector (tap -> Explorer, slide horizontally -> active Markets list carousel)
+                                // Left segment: Pair selector (tap -> Explorer, slide horizontally -> active list pairs, slide vertically -> watchlist groups)
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(5.dp),
@@ -482,14 +758,14 @@ fun BottomChartWheelBar(
                                         .testTag("ticker_selector_button")
                                         .minimumInteractiveComponentSize()
                                         .height(48.dp)
-                                        .pointerInput(carouselPairs.size, pairStepPx) {
+                                        .pointerInput(carouselPairs.size, carouselGroups.size, pairStepPx, groupStepPx) {
                                             awaitEachGesture {
                                                 val down = awaitFirstDown(requireUnconsumed = false)
-                                                val startIdx = latestPairIdx
-                                                var currentIdx = startIdx
-                                                var totalDx = 0f
-                                                var totalDy = 0f
-                                                var dragging = false
+                                                val startPairIdx = latestPairIdx
+                                                var currentPairIdx = startPairIdx
+                                                val startGroupIdx = latestGroupIdx
+                                                var currentGroupIdx = startGroupIdx
+                                                var axis = PairPillDragAxis.NONE
                                                 val slop = viewConfiguration.touchSlop * 0.45f
                                                 while (true) {
                                                     val event = awaitPointerEvent()
@@ -497,40 +773,78 @@ fun BottomChartWheelBar(
                                                         ?: event.changes.firstOrNull()
                                                         ?: break
                                                     if (!change.pressed) {
-                                                        if (dragging) {
-                                                            val items = latestPairs
-                                                            val target = items.getOrNull(currentIdx)
-                                                            if (target != null) {
-                                                                latestOnSelectMarket(target.exchange, target.symbol)
+                                                        when (axis) {
+                                                            PairPillDragAxis.HORIZONTAL -> {
+                                                                change.consume()
+                                                                val items = latestPairs
+                                                                val target = items.getOrNull(currentPairIdx)
+                                                                if (target != null) {
+                                                                    latestOnSelectMarket(target.exchange, target.symbol)
+                                                                }
+                                                                isScrubbingPair = false
                                                             }
-                                                            isScrubbingPair = false
+                                                            PairPillDragAxis.VERTICAL -> {
+                                                                change.consume()
+                                                                val groups = latestGroups
+                                                                val target = groups.getOrNull(currentGroupIdx)
+                                                                if (target != null && target.group.id != latestActiveGroupId) {
+                                                                    latestOnSelectWatchlistGroup(target.group.id)
+                                                                }
+                                                                isScrubbingGroup = false
+                                                            }
+                                                            PairPillDragAxis.NONE -> Unit
                                                         }
                                                         break
                                                     }
                                                     val dx = change.position.x - down.position.x
                                                     val dy = change.position.y - down.position.y
-                                                    totalDx = dx
-                                                    totalDy = dy
-                                                    if (!dragging && abs(totalDx) > slop && abs(totalDx) >= abs(totalDy) * 0.75f) {
-                                                        dragging = true
-                                                        closeAnyMenu()
-                                                        isScrubbingTf = false
-                                                        scrubPairPreviewIdx = startIdx
-                                                        isScrubbingPair = true
-                                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    if (axis == PairPillDragAxis.NONE) {
+                                                        if (abs(dy) > slop && abs(dy) > abs(dx) * 1.1f && latestGroups.isNotEmpty()) {
+                                                            axis = PairPillDragAxis.VERTICAL
+                                                            closeAnyMenu()
+                                                            isScrubbingTf = false
+                                                            isScrubbingPair = false
+                                                            scrubGroupPreviewIdx = startGroupIdx
+                                                            isScrubbingGroup = true
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        } else if (abs(dx) > slop && abs(dx) >= abs(dy) * 0.75f) {
+                                                            axis = PairPillDragAxis.HORIZONTAL
+                                                            closeAnyMenu()
+                                                            isScrubbingTf = false
+                                                            isScrubbingGroup = false
+                                                            scrubPairPreviewIdx = startPairIdx
+                                                            isScrubbingPair = true
+                                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                        }
                                                     }
-                                                    if (dragging) {
-                                                        change.consume()
-                                                        val items = latestPairs
-                                                        if (items.isNotEmpty()) {
-                                                            val deltaSteps = (totalDx / pairStepPx).toInt()
-                                                            val nextIdx = (startIdx + deltaSteps).coerceIn(0, items.lastIndex)
-                                                            if (nextIdx != currentIdx) {
-                                                                currentIdx = nextIdx
-                                                                scrubPairPreviewIdx = nextIdx
-                                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                    when (axis) {
+                                                        PairPillDragAxis.HORIZONTAL -> {
+                                                            change.consume()
+                                                            val items = latestPairs
+                                                            if (items.isNotEmpty()) {
+                                                                val deltaSteps = (dx / pairStepPx).toInt()
+                                                                val nextIdx = (startPairIdx + deltaSteps).coerceIn(0, items.lastIndex)
+                                                                if (nextIdx != currentPairIdx) {
+                                                                    currentPairIdx = nextIdx
+                                                                    scrubPairPreviewIdx = nextIdx
+                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                }
                                                             }
                                                         }
+                                                        PairPillDragAxis.VERTICAL -> {
+                                                            change.consume()
+                                                            val groups = latestGroups
+                                                            if (groups.isNotEmpty()) {
+                                                                val deltaSteps = (dy / groupStepPx).toInt()
+                                                                val nextIdx = (startGroupIdx + deltaSteps).coerceIn(0, groups.lastIndex)
+                                                                if (nextIdx != currentGroupIdx) {
+                                                                    currentGroupIdx = nextIdx
+                                                                    scrubGroupPreviewIdx = nextIdx
+                                                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                                                }
+                                                            }
+                                                        }
+                                                        PairPillDragAxis.NONE -> Unit
                                                     }
                                                 }
                                             }
@@ -541,7 +855,7 @@ fun BottomChartWheelBar(
                                         }
                                         .padding(vertical = 6.dp)
                                         .clip(RoundedCornerShape(topStart = 18.dp, bottomStart = 18.dp))
-                                        .background(if (isScrubbingPair) palette.accentDim else Color.Transparent)
+                                        .background(if (isScrubbingPair || isScrubbingGroup) palette.accentDim else Color.Transparent)
                                         .padding(start = 6.dp, end = 8.dp)
                                 ) {
                                     SymbolIconBadge(
@@ -556,7 +870,7 @@ fun BottomChartWheelBar(
                                             fontSize = 11.5.sp,
                                             fontWeight = FontWeight.Bold
                                         ),
-                                        color = if (isScrubbingPair) palette.accent else palette.textPrimary,
+                                        color = if (isScrubbingPair || isScrubbingGroup) palette.accent else palette.textPrimary,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis,
                                         modifier = Modifier.widthIn(max = maxPairTextWidth)
@@ -613,6 +927,7 @@ fun BottomChartWheelBar(
                                                             dragging = true
                                                             closeAnyMenu()
                                                             isScrubbingPair = false
+                                                            isScrubbingGroup = false
                                                             scrubTfPreviewIdx = startIdx
                                                             isScrubbingTf = true
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
