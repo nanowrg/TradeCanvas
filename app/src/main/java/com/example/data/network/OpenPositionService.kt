@@ -8,12 +8,18 @@ import com.example.model.PROVIDER_SIMPLEFX
 import com.example.model.TradeActionResult
 import com.example.model.computeEstimatedBreakEvenPrice
 import com.example.model.estimatePnlAtPrice
+import com.example.model.formatPriceForTick
 import com.example.model.formatTradePricePlain
 import com.example.model.inferContractUnitValue
 import com.example.model.isSymbolMatchingPosition
+import com.example.model.roundCloseSize
+import com.example.model.roundToTick
 import com.example.model.validateCloseSize
 import com.example.model.validateStopLossPrice
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.withContext
 import okhttp3.MediaType.Companion.toMediaType
 import okhttp3.Request
@@ -23,6 +29,7 @@ import org.json.JSONObject
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.net.URLEncoder
+import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /**
@@ -44,6 +51,9 @@ object OpenPositionService {
 
     private val JSON_MEDIA = "application/json; charset=utf-8".toMediaType()
 
+    private val sfxLock = Any()
+    private val unsupportedBitgetPlanTypes = ConcurrentHashMap.newKeySet<String>()
+
     @Volatile
     private var sfxToken: String? = null
 
@@ -60,7 +70,8 @@ object OpenPositionService {
         providerId: String,
         chartSymbol: String,
         creds: Map<String, String>,
-        isDemo: Boolean
+        isDemo: Boolean,
+        liveMarkPrice: Double? = null
     ): Result<List<OpenTradePosition>> = withContext(Dispatchers.IO) {
         runCatching {
             when {
@@ -68,7 +79,7 @@ object OpenPositionService {
                     fetchBitgetPositions(chartSymbol, creds, isDemo)
                 }
                 providerId.equals(PROVIDER_SIMPLEFX, ignoreCase = true) -> {
-                    fetchSimpleFxPositions(chartSymbol, creds, isDemo)
+                    fetchSimpleFxPositions(chartSymbol, creds, isDemo, liveMarkPrice)
                 }
                 else -> emptyList()
             }
@@ -85,7 +96,7 @@ object OpenPositionService {
         creds: Map<String, String>,
         isDemo: Boolean
     ): TradeActionResult = withContext(Dispatchers.IO) {
-        val effectiveSize = if (isFullClose) pos.size else closeSize
+        val effectiveSize = if (isFullClose) pos.size else roundCloseSize(closeSize).coerceAtMost(pos.size)
         validateCloseSize(effectiveSize, pos.size)?.let { return@withContext TradeActionResult.Error(it) }
 
         try {
@@ -107,19 +118,23 @@ object OpenPositionService {
         pos: OpenTradePosition,
         newSlPrice: Double,
         creds: Map<String, String>,
-        isDemo: Boolean
+        isDemo: Boolean,
+        minTick: Double = 0.0
     ): TradeActionResult = withContext(Dispatchers.IO) {
-        validateStopLossPrice(newSlPrice)?.let { return@withContext TradeActionResult.Error(it) }
+        val roundedPrice = roundToTick(newSlPrice, minTick)
+        validateStopLossPrice(roundedPrice)?.let { return@withContext TradeActionResult.Error(it) }
         try {
             when {
                 pos.providerId.equals(ExchangeId.BITGET_FUTURES.id, ignoreCase = true) -> {
-                    updateBitgetStopLoss(pos, newSlPrice, creds, isDemo)
+                    updateBitgetStopLoss(pos, roundedPrice, minTick, creds, isDemo)
                 }
                 pos.providerId.equals(PROVIDER_SIMPLEFX, ignoreCase = true) -> {
+                    val existingTp = pos.takeProfits.firstOrNull()?.triggerPrice?.let { roundToTick(it, minTick) }
                     updateSimpleFxSlTp(
                         pos = pos,
-                        newStopLoss = newSlPrice,
-                        newTakeProfit = pos.takeProfits.firstOrNull()?.triggerPrice,
+                        newStopLoss = roundedPrice,
+                        newTakeProfit = existingTp,
+                        minTick = minTick,
                         creds = creds,
                         isDemo = isDemo
                     )
@@ -136,21 +151,25 @@ object OpenPositionService {
         tpOrderId: String,
         newTpPrice: Double,
         creds: Map<String, String>,
-        isDemo: Boolean
+        isDemo: Boolean,
+        minTick: Double = 0.0
     ): TradeActionResult = withContext(Dispatchers.IO) {
-        if (!newTpPrice.isFinite() || newTpPrice <= 0.0) {
+        val roundedPrice = roundToTick(newTpPrice, minTick)
+        if (!roundedPrice.isFinite() || roundedPrice <= 0.0) {
             return@withContext TradeActionResult.Error("El precio de Take Profit debe ser mayor que 0.")
         }
         try {
             when {
                 pos.providerId.equals(ExchangeId.BITGET_FUTURES.id, ignoreCase = true) -> {
-                    updateBitgetTakeProfit(pos, tpOrderId, newTpPrice, creds, isDemo)
+                    updateBitgetTakeProfit(pos, tpOrderId, roundedPrice, minTick, creds, isDemo)
                 }
                 pos.providerId.equals(PROVIDER_SIMPLEFX, ignoreCase = true) -> {
+                    val existingSl = pos.stopLoss?.triggerPrice?.let { roundToTick(it, minTick) }
                     updateSimpleFxSlTp(
                         pos = pos,
-                        newStopLoss = pos.stopLoss?.triggerPrice,
-                        newTakeProfit = newTpPrice,
+                        newStopLoss = existingSl,
+                        newTakeProfit = roundedPrice,
+                        minTick = minTick,
                         creds = creds,
                         isDemo = isDemo
                     )
@@ -211,7 +230,7 @@ object OpenPositionService {
         }
     }
 
-    private fun fetchBitgetPositions(
+    private suspend fun fetchBitgetPositions(
         chartSymbol: String,
         creds: Map<String, String>,
         isDemo: Boolean
@@ -227,26 +246,52 @@ object OpenPositionService {
         val matchingSymbol = findFirstBitgetMatchingSymbol(posRaw, chartSymbol) ?: return emptyList()
         val encodedSym = URLEncoder.encode(matchingSymbol, "UTF-8")
 
-        // Fetch both position-level and partial TP/SL pending plan orders
-        val planPayloads = mutableListOf<String>()
-        for (planType in listOf("profit_loss", "pos_profit", "pos_loss", "profit_plan", "loss_plan")) {
-            val planPath = "/api/v2/mix/order/orders-plan-pending?productType=$BITGET_PRODUCT_TYPE&planType=$planType&symbol=$encodedSym"
-            val (pCode, pRaw) = runCatching { executeBitgetSigned("GET", planPath, "", creds, isDemo) }.getOrNull() ?: continue
-            if (pCode in 200..299 && pRaw.isNotBlank()) {
-                planPayloads.add(pRaw)
-            }
-            // Bitget's profit_loss returns all TP/SL plans on most accounts; avoid redundant calls if data is populated
-            if (planType == "profit_loss" && hasEntrustedOrders(pRaw)) break
+        // Fetch position-level and partial TP/SL pending plan orders in parallel (~1 RTT instead of 5 sequential)
+        val activePlanTypes = listOf("profit_loss", "pos_profit", "pos_loss", "profit_plan", "loss_plan")
+            .filterNot { unsupportedBitgetPlanTypes.contains(it) }
+        val planPayloads = coroutineScope {
+            activePlanTypes.map { planType ->
+                async(Dispatchers.IO) {
+                    val planPath = "/api/v2/mix/order/orders-plan-pending?productType=$BITGET_PRODUCT_TYPE&planType=$planType&symbol=$encodedSym"
+                    val res = runCatching { executeBitgetSigned("GET", planPath, "", creds, isDemo) }.getOrNull()
+                        ?: return@async null
+                    val (pCode, pRaw) = res
+                    if (pCode in 200..299 && pRaw.isNotBlank()) {
+                        if (pRaw.contains("\"400172\"")) {
+                            unsupportedBitgetPlanTypes.add(planType)
+                            return@async null
+                        }
+                        pRaw
+                    } else {
+                        null
+                    }
+                }
+            }.awaitAll().filterNotNull()
         }
 
-        return parseBitgetPositionsJson(posRaw, planPayloads, chartSymbol)
+        val parsed = parseBitgetPositionsJson(posRaw, planPayloads, chartSymbol)
+        // If any returned row omitted posMode, resolve account-level posMode once from Bitget
+        if (parsed.any { it.positionMode.isBlank() }) {
+            val accountPosMode = fetchBitgetAccountPosMode(matchingSymbol, creds, isDemo)
+            if (accountPosMode != null) {
+                return parsed.map { if (it.positionMode.isBlank()) it.copy(positionMode = accountPosMode) else it }
+            }
+            return parsed.map { if (it.positionMode.isBlank()) it.copy(positionMode = "one_way_mode") else it }
+        }
+        return parsed
     }
 
-    private fun hasEntrustedOrders(raw: String): Boolean = runCatching {
-        val data = JSONObject(raw).optJSONObject("data") ?: return@runCatching false
-        val list = data.optJSONArray("entrustedList") ?: return@runCatching false
-        list.length() > 0
-    }.getOrDefault(false)
+    private fun fetchBitgetAccountPosMode(
+        symbol: String,
+        creds: Map<String, String>,
+        isDemo: Boolean
+    ): String? = runCatching {
+        val encoded = URLEncoder.encode(symbol, "UTF-8")
+        val path = "/api/v2/mix/account/account?productType=$BITGET_PRODUCT_TYPE&marginCoin=USDT&symbol=$encoded"
+        val (code, raw) = executeBitgetSigned("GET", path, "", creds, isDemo)
+        if (code !in 200..299 || !isBitgetOk(raw)) return@runCatching null
+        JSONObject(raw).optJSONObject("data")?.optString("posMode")?.takeIf { it.isNotBlank() }
+    }.getOrNull()
 
     private fun findFirstBitgetMatchingSymbol(posRaw: String, chartSymbol: String): String? = runCatching {
         val arr = JSONObject(posRaw).optJSONArray("data") ?: return@runCatching null
@@ -270,11 +315,7 @@ object OpenPositionService {
         isDemo: Boolean
     ): TradeActionResult {
         return if (isFullClose) {
-            val body = JSONObject()
-                .put("symbol", pos.symbol)
-                .put("productType", BITGET_PRODUCT_TYPE)
-                .put("holdSide", if (pos.isLong) "long" else "short")
-                .toString()
+            val body = buildBitgetFullCloseBody(pos).toString()
             val (code, raw) = executeBitgetSigned("POST", "/api/v2/mix/order/close-positions", body, creds, isDemo)
             if (code in 200..299 && isBitgetOk(raw)) {
                 TradeActionResult.Success("Posición ${pos.symbol} cerrada correctamente.")
@@ -295,27 +336,33 @@ object OpenPositionService {
     private fun updateBitgetStopLoss(
         pos: OpenTradePosition,
         newSlPrice: Double,
+        minTick: Double,
         creds: Map<String, String>,
         isDemo: Boolean
     ): TradeActionResult {
-        val priceStr = formatTradePricePlain(newSlPrice)
+        val priceStr = formatPriceForTick(newSlPrice, minTick)
         val existingSl = pos.stopLoss
         val path: String
         val body: String
 
-        if (existingSl?.orderId != null) {
+        if (!existingSl?.orderId.isNullOrBlank()) {
+            val triggerType = existingSl.triggerType.ifBlank { "mark_price" }
+            val sizeParam = if (existingSl.isFullPosition || existingSl.size <= 0.0) {
+                "0"
+            } else {
+                formatTradePricePlain(roundCloseSize(existingSl.size))
+            }
             path = "/api/v2/mix/order/modify-tpsl-order"
-            val json = JSONObject()
+            body = JSONObject()
                 .put("symbol", pos.symbol)
                 .put("productType", BITGET_PRODUCT_TYPE)
                 .put("marginCoin", pos.marginCoin.ifBlank { "USDT" })
                 .put("orderId", existingSl.orderId)
+                .put("planType", existingSl.planType.ifBlank { "pos_loss" })
                 .put("triggerPrice", priceStr)
-                .put("triggerType", "mark_price")
-            if (!existingSl.isFullPosition && existingSl.size > 0.0) {
-                json.put("size", formatTradePricePlain(existingSl.size))
-            }
-            body = json.toString()
+                .put("triggerType", triggerType)
+                .put("size", sizeParam)
+                .toString()
         } else {
             path = "/api/v2/mix/order/place-tpsl-order"
             body = JSONObject()
@@ -341,23 +388,49 @@ object OpenPositionService {
         pos: OpenTradePosition,
         tpOrderId: String,
         newTpPrice: Double,
+        minTick: Double,
         creds: Map<String, String>,
         isDemo: Boolean
     ): TradeActionResult {
         val existingTp = pos.takeProfits.firstOrNull { it.orderId == tpOrderId }
             ?: return TradeActionResult.Error("No se encontró la orden de Take Profit.")
-        val priceStr = formatTradePricePlain(newTpPrice)
-        val json = JSONObject()
-            .put("symbol", pos.symbol)
-            .put("productType", BITGET_PRODUCT_TYPE)
-            .put("marginCoin", pos.marginCoin.ifBlank { "USDT" })
-            .put("orderId", existingTp.orderId)
-            .put("triggerPrice", priceStr)
-            .put("triggerType", "mark_price")
-        if (!existingTp.isFullPosition && existingTp.size > 0.0) {
-            json.put("size", formatTradePricePlain(existingTp.size))
+        val priceStr = formatPriceForTick(newTpPrice, minTick)
+        val path: String
+        val body: String
+
+        if (existingTp.orderId.isNotBlank()) {
+            val triggerType = existingTp.triggerType.ifBlank { "mark_price" }
+            val sizeParam = if (existingTp.isFullPosition || existingTp.size <= 0.0) {
+                "0"
+            } else {
+                formatTradePricePlain(roundCloseSize(existingTp.size))
+            }
+            path = "/api/v2/mix/order/modify-tpsl-order"
+            body = JSONObject()
+                .put("symbol", pos.symbol)
+                .put("productType", BITGET_PRODUCT_TYPE)
+                .put("marginCoin", pos.marginCoin.ifBlank { "USDT" })
+                .put("orderId", existingTp.orderId)
+                .put("planType", existingTp.planType.ifBlank { "pos_profit" })
+                .put("triggerPrice", priceStr)
+                .put("triggerType", triggerType)
+                .put("size", sizeParam)
+                .toString()
+        } else {
+            // Preset TP fallback without an entrusted orderId -> place position-level TP order
+            path = "/api/v2/mix/order/place-tpsl-order"
+            body = JSONObject()
+                .put("symbol", pos.symbol)
+                .put("productType", BITGET_PRODUCT_TYPE)
+                .put("marginCoin", pos.marginCoin.ifBlank { "USDT" })
+                .put("planType", "pos_profit")
+                .put("triggerPrice", priceStr)
+                .put("triggerType", "mark_price")
+                .put("holdSide", if (pos.isLong) "long" else "short")
+                .toString()
         }
-        val (code, raw) = executeBitgetSigned("POST", "/api/v2/mix/order/modify-tpsl-order", json.toString(), creds, isDemo)
+
+        val (code, raw) = executeBitgetSigned("POST", path, body, creds, isDemo)
         return if (code in 200..299 && isBitgetOk(raw)) {
             TradeActionResult.Success("Take Profit actualizado a $priceStr.")
         } else {
@@ -378,6 +451,18 @@ object OpenPositionService {
             if (msg.isNotBlank()) "Bitget ($code): $msg" else null
         }.getOrNull()
         return parsed ?: ApiErrorClassifier.fromHttp("Bitget", httpCode, raw).message
+    }
+
+    internal fun buildBitgetFullCloseBody(pos: OpenTradePosition): JSONObject {
+        val isHedge = pos.positionMode.equals("hedge_mode", ignoreCase = true) ||
+            pos.positionMode.equals("double_hold", ignoreCase = true)
+        val json = JSONObject()
+            .put("symbol", pos.symbol)
+            .put("productType", BITGET_PRODUCT_TYPE)
+        if (isHedge) {
+            json.put("holdSide", if (pos.isLong) "long" else "short")
+        }
+        return json
     }
 
     /**
@@ -477,7 +562,25 @@ object OpenPositionService {
             )
             val marginCoin = obj.optString("marginCoin").ifBlank { "USDT" }
             val marginMode = obj.optString("marginMode").ifBlank { "crossed" }
-            val posMode = obj.optString("posMode").ifBlank { "one_way_mode" }
+            // Keep blank when omitted so fetchBitgetPositions can infer from dual sides or account API
+            val rawPosMode = obj.optString("posMode").trim()
+            val hasBothSidesForSym = run {
+                var sawLong = false
+                var sawShort = false
+                for (k in 0 until dataArr.length()) {
+                    val other = dataArr.optJSONObject(k) ?: continue
+                    val oTot = other.optString("total").toDoubleOrNull() ?: 0.0
+                    if (oTot <= 0.0) continue
+                    if (!isSymbolMatchingPosition(ExchangeId.BITGET_FUTURES.id, sym, other.optString("symbol"))) continue
+                    if (other.optString("holdSide").equals("short", ignoreCase = true)) sawShort = true else sawLong = true
+                }
+                sawLong && sawShort
+            }
+            val posMode = when {
+                rawPosMode.isNotBlank() -> rawPosMode
+                hasBothSidesForSym -> "hedge_mode"
+                else -> ""
+            }
 
             // Attach matching SL/TP plan orders
             var slOrder: OpenTradeSlOrder? = null
@@ -492,6 +595,7 @@ object OpenPositionService {
                 val triggerPrice = pObj.optString("triggerPrice").toDoubleOrNull() ?: continue
                 if (triggerPrice <= 0.0 || !triggerPrice.isFinite()) continue
                 val planType = pObj.optString("planType").lowercase()
+                val triggerType = pObj.optString("triggerType").ifBlank { "mark_price" }
                 val orderId = pObj.optString("orderId")
                 val rawPlanSize = pObj.optString("size").toDoubleOrNull() ?: 0.0
                 val isFull = planType == "pos_loss" || planType == "pos_profit" ||
@@ -508,6 +612,7 @@ object OpenPositionService {
                                 size = effectiveSize,
                                 isFullPosition = isFull,
                                 planType = planType.ifBlank { "pos_loss" },
+                                triggerType = triggerType,
                                 estimatedPnl = estPnl
                             )
                         }
@@ -521,6 +626,7 @@ object OpenPositionService {
                                 size = effectiveSize,
                                 isFullPosition = isFull,
                                 planType = planType.ifBlank { "pos_profit" },
+                                triggerType = triggerType,
                                 sizePctOfPosition = pct,
                                 estimatedPnl = estPnl
                             )
@@ -580,6 +686,7 @@ object OpenPositionService {
                     markPrice = mark,
                     unrealizedPnl = unrealized,
                     roePct = roePct,
+                    marginSize = marginSize,
                     leverage = leverage,
                     liquidationPrice = liq,
                     stopLoss = slOrder,
@@ -613,33 +720,35 @@ object OpenPositionService {
         val clientSecret = creds["clientSecret"].orEmpty().trim()
         if (clientId.isEmpty() || clientSecret.isEmpty()) return null
         val digest = simpleFxDigest(clientId, clientSecret, isDemo)
-        val now = System.currentTimeMillis()
-        if (!forceRefresh && sfxToken != null && sfxTokenDigest == digest && (now - sfxTokenAtMs) < SIMPLEFX_TOKEN_TTL_MS) {
-            return sfxToken
-        }
-        val body = JSONObject()
-            .put("clientId", clientId)
-            .put("clientSecret", clientSecret)
-            .toString()
-            .toRequestBody(JSON_MEDIA)
-        val req = Request.Builder()
-            .url("$SIMPLEFX_BASE/api/v3/auth/key")
-            .post(body)
-            .build()
-        val token = NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) {
-                throw IllegalStateException("Error de autenticación en SimpleFX (HTTP ${resp.code}).")
+        synchronized(sfxLock) {
+            val now = System.currentTimeMillis()
+            if (!forceRefresh && sfxToken != null && sfxTokenDigest == digest && (now - sfxTokenAtMs) < SIMPLEFX_TOKEN_TTL_MS) {
+                return sfxToken
             }
-            val root = JSONObject(resp.body?.string().orEmpty())
-            root.optJSONObject("data")?.optString("token")?.takeIf { it.isNotBlank() }
-                ?: root.optString("token").takeIf { it.isNotBlank() }
+            val body = JSONObject()
+                .put("clientId", clientId)
+                .put("clientSecret", clientSecret)
+                .toString()
+                .toRequestBody(JSON_MEDIA)
+            val req = Request.Builder()
+                .url("$SIMPLEFX_BASE/api/v3/auth/key")
+                .post(body)
+                .build()
+            val token = NetworkClient.httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) {
+                    throw IllegalStateException("Error de autenticación en SimpleFX (HTTP ${resp.code}).")
+                }
+                val root = JSONObject(resp.body?.string().orEmpty())
+                root.optJSONObject("data")?.optString("token")?.takeIf { it.isNotBlank() }
+                    ?: root.optString("token").takeIf { it.isNotBlank() }
+            }
+            if (token != null) {
+                sfxToken = token
+                sfxTokenDigest = digest
+                sfxTokenAtMs = System.currentTimeMillis()
+            }
+            return token
         }
-        if (token != null) {
-            sfxToken = token
-            sfxTokenDigest = digest
-            sfxTokenAtMs = now
-        }
-        return token
     }
 
     private fun resolveSimpleFxAccount(
@@ -647,49 +756,52 @@ object OpenPositionService {
         digest: String,
         isDemo: Boolean
     ): Pair<Long, String> {
-        val cached = sfxAccountCache
-        if (cached != null && cached.first == digest) {
-            return cached.second to cached.third
-        }
-        val req = Request.Builder()
-            .url("$SIMPLEFX_BASE/api/v3/accounts")
-            .header("Authorization", "Bearer $token")
-            .header("Accept", "application/json")
-            .get()
-            .build()
-        val raw = NetworkClient.httpClient.newCall(req).execute().use { resp ->
-            if (!resp.isSuccessful) throw IllegalStateException("No se pudieron cargar las cuentas de SimpleFX (HTTP ${resp.code}).")
-            resp.body?.string().orEmpty()
-        }
-        val arr = runCatching {
-            val root = JSONObject(raw)
-            root.optJSONArray("data") ?: JSONArray()
-        }.getOrElse { JSONArray(raw) }
+        synchronized(sfxLock) {
+            val cached = sfxAccountCache
+            if (cached != null && cached.first == digest) {
+                return cached.second to cached.third
+            }
+            val req = Request.Builder()
+                .url("$SIMPLEFX_BASE/api/v3/accounts")
+                .header("Authorization", "Bearer $token")
+                .header("Accept", "application/json")
+                .get()
+                .build()
+            val raw = NetworkClient.httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) throw IllegalStateException("No se pudieron cargar las cuentas de SimpleFX (HTTP ${resp.code}).")
+                resp.body?.string().orEmpty()
+            }
+            val arr = runCatching {
+                val root = JSONObject(raw)
+                root.optJSONArray("data") ?: JSONArray()
+            }.getOrElse { JSONArray(raw) }
 
-        val targetReality = if (isDemo) "DEMO" else "LIVE"
-        var chosen: Pair<Long, String>? = null
-        for (i in 0 until arr.length()) {
-            val acc = arr.optJSONObject(i) ?: continue
-            val reality = acc.optString("reality").ifBlank { targetReality }
-            val login = acc.optLong("login", -1L)
-            if (login <= 0L) continue
-            if (reality.equals(targetReality, ignoreCase = true)) {
-                chosen = login to reality
-                break
+            val targetReality = if (isDemo) "DEMO" else "LIVE"
+            var chosen: Pair<Long, String>? = null
+            for (i in 0 until arr.length()) {
+                val acc = arr.optJSONObject(i) ?: continue
+                val reality = acc.optString("reality").ifBlank { targetReality }
+                val login = acc.optLong("login", -1L)
+                if (login <= 0L) continue
+                if (reality.equals(targetReality, ignoreCase = true)) {
+                    chosen = login to reality
+                    break
+                }
+                if (chosen == null) {
+                    chosen = login to reality
+                }
             }
-            if (chosen == null) {
-                chosen = login to reality
-            }
+            val resolved = chosen ?: throw IllegalStateException("No se encontró ninguna cuenta $targetReality en SimpleFX.")
+            sfxAccountCache = Triple(digest, resolved.first, resolved.second)
+            return resolved
         }
-        val resolved = chosen ?: throw IllegalStateException("No se encontró ninguna cuenta ${targetReality} en SimpleFX.")
-        sfxAccountCache = Triple(digest, resolved.first, resolved.second)
-        return resolved
     }
 
     private fun fetchSimpleFxPositions(
         chartSymbol: String,
         creds: Map<String, String>,
-        isDemo: Boolean
+        isDemo: Boolean,
+        liveMarkPrice: Double? = null
     ): List<OpenTradePosition> {
         val clientId = creds["clientId"].orEmpty().trim()
         val clientSecret = creds["clientSecret"].orEmpty().trim()
@@ -727,13 +839,14 @@ object OpenPositionService {
             throw IllegalStateException(ApiErrorClassifier.fromHttp("SimpleFX", code, raw).message)
         }
         val acc = sfxAccountCache ?: return emptyList()
-        return parseSimpleFxActiveOrdersJson(raw, acc.second, acc.third, chartSymbol)
+        return parseSimpleFxActiveOrdersJson(raw, acc.second, acc.third, chartSymbol, liveMarkPrice)
     }
 
     private fun updateSimpleFxSlTp(
         pos: OpenTradePosition,
         newStopLoss: Double?,
         newTakeProfit: Double?,
+        minTick: Double,
         creds: Map<String, String>,
         isDemo: Boolean
     ): TradeActionResult {
@@ -747,10 +860,10 @@ object OpenPositionService {
             .put("Reality", reality)
             .put("Id", orderId)
         if (newStopLoss != null && newStopLoss > 0.0 && newStopLoss.isFinite()) {
-            payload.put("StopLoss", newStopLoss)
+            payload.put("StopLoss", roundToTick(newStopLoss, minTick))
         }
         if (newTakeProfit != null && newTakeProfit > 0.0 && newTakeProfit.isFinite()) {
-            payload.put("TakeProfit", newTakeProfit)
+            payload.put("TakeProfit", roundToTick(newTakeProfit, minTick))
         }
 
         fun executeOnce(token: String): Pair<Int, String> {
@@ -843,7 +956,8 @@ object OpenPositionService {
         rawJson: String,
         accountLogin: Long,
         reality: String,
-        chartSymbol: String
+        chartSymbol: String,
+        liveMarkPrice: Double? = null
     ): List<OpenTradePosition> {
         val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList()
         val data = root.optJSONObject("data") ?: root
@@ -870,6 +984,7 @@ object OpenPositionService {
             val totalFees = swaps + commission
             val markPrice = obj.optDouble("closePrice", Double.NaN)
                 .takeIf { it.isFinite() && it > 0.0 }
+                ?: liveMarkPrice?.takeIf { it.isFinite() && it > 0.0 }
                 ?: openPrice
             val unitMult = inferContractUnitValue(
                 isLong = isLong,

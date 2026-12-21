@@ -5,9 +5,13 @@ import com.example.model.ExchangeId
 import com.example.model.OpenTradePosition
 import com.example.model.PROVIDER_SIMPLEFX
 import com.example.model.computeEstimatedBreakEvenPrice
+import com.example.model.estimateLiveRoePct
 import com.example.model.estimatePnlAtPrice
+import com.example.model.formatPriceForTick
 import com.example.model.isPositionManagementSupported
 import com.example.model.isSymbolMatchingPosition
+import com.example.model.roundCloseSize
+import com.example.model.roundToTick
 import com.example.model.validateBreakEvenSlMove
 import com.example.model.validateCloseSize
 import com.example.model.validateStopLossPrice
@@ -41,6 +45,10 @@ class OpenPositionManagementTest {
         assertTrue(isSymbolMatchingPosition(ExchangeId.BITGET_FUTURES.id, "BTC/USDT", "BTCUSDT"))
         assertTrue(isSymbolMatchingPosition(ExchangeId.BITGET_FUTURES.id, "ETHUSDT-PERP", "ETHUSDT"))
         assertTrue(isSymbolMatchingPosition(PROVIDER_SIMPLEFX, "EURUSD", "EURUSD.r"))
+        assertTrue(isSymbolMatchingPosition(PROVIDER_SIMPLEFX, "EURUSD", "EURUSDm"))
+        assertFalse(isSymbolMatchingPosition(PROVIDER_SIMPLEFX, "US30", "US300"))
+        assertFalse(isSymbolMatchingPosition(PROVIDER_SIMPLEFX, "ES", "ES1"))
+        assertFalse(isSymbolMatchingPosition(PROVIDER_SIMPLEFX, "BTCUSD", "BTCUSDT"))
         assertFalse(isSymbolMatchingPosition(ExchangeId.BITGET_FUTURES.id, "BTCUSDT", "ETHUSDT"))
     }
 
@@ -244,5 +252,159 @@ class OpenPositionManagementTest {
         )
         assertNotNull(validateBreakEvenSlMove(longInLoss))
         assertNull(validateBreakEvenSlMove(longInLoss.copy(markPrice = 61_000.0)))
+    }
+
+    @Test
+    fun tickAndSizeRounding_eliminatesFloatingPointDust() {
+        assertEquals(60123.5, roundToTick(60123.456789, 0.1), 1e-9)
+        assertEquals("60123.5", formatPriceForTick(60123.456789, 0.1))
+        assertEquals(1.0843, roundToTick(1.084273, 0.0001), 1e-9)
+        assertEquals("1.0843", formatPriceForTick(1.084273, 0.0001))
+        assertEquals(0.333333, roundCloseSize(1.0 / 3.0, 6), 1e-9)
+        assertEquals(0.1234, roundCloseSize(0.123499, 4), 1e-9)
+    }
+
+    @Test
+    fun parseBitget_deduplicatesMultiPlanTypeAndInfersHedgeMode() {
+        val posJson = """
+            {
+              "code": "00000",
+              "data": [
+                {"symbol": "BTCUSDT", "holdSide": "long", "total": "1.0", "openPriceAvg": "60000", "markPrice": "61000"},
+                {"symbol": "BTCUSDT", "holdSide": "short", "total": "0.5", "openPriceAvg": "62000", "markPrice": "61000"}
+              ]
+            }
+        """.trimIndent()
+        val planA = """{"code":"00000","data":{"entrustedList":[{"orderId":"sl1","symbol":"BTCUSDT","holdSide":"long","planType":"pos_loss","triggerPrice":"58000","size":"1.0"}]}}"""
+        val planB = """{"code":"00000","data":{"entrustedList":[{"orderId":"tp1","symbol":"BTCUSDT","holdSide":"long","planType":"profit_plan","triggerPrice":"63000","size":"0.5"},{"orderId":"sl1","symbol":"BTCUSDT","holdSide":"long","planType":"pos_loss","triggerPrice":"58000","size":"1.0"}]}}"""
+
+        val list = OpenPositionService.parseBitgetPositionsJson(posJson, listOf(planA, planB), "BTCUSDT")
+        assertEquals(2, list.size)
+        val longPos = list.first { it.isLong }
+        assertEquals("hedge_mode", longPos.positionMode)
+        assertEquals("sl1", longPos.stopLoss?.orderId)
+        assertEquals(1, longPos.takeProfits.size)
+        assertEquals("tp1", longPos.takeProfits.first().orderId)
+
+        val hedgeFull = OpenPositionService.buildBitgetFullCloseBody(longPos)
+        assertEquals("long", hedgeFull.getString("holdSide"))
+        val oneWayFull = OpenPositionService.buildBitgetFullCloseBody(longPos.copy(positionMode = "one_way_mode"))
+        assertFalse(oneWayFull.has("holdSide"))
+    }
+
+    @Test
+    fun parseSimpleFx_usesLiveMarkPriceToInferForexContractMultiplier() {
+        val raw = """
+            {
+              "data": {
+                "marketOrders": [
+                  {
+                    "id": 555,
+                    "symbol": "EURUSD",
+                    "side": "BUY",
+                    "volume": 0.1,
+                    "openPrice": 1.0800,
+                    "profit": 50.0,
+                    "swaps": 0.0,
+                    "commission": 0.0
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+        val list = OpenPositionService.parseSimpleFxActiveOrdersJson(raw, 10L, "DEMO", "EURUSD", liveMarkPrice = 1.0850)
+        assertEquals(1, list.size)
+        val pos = list.first()
+        // 0.1 lot * 0.0050 move * 100_000 = 50.0
+        assertEquals(100_000.0, pos.contractUnitValue, 1.0)
+        assertEquals(100.0, estimatePnlAtPrice(pos, 1.0900), 1.0)
+    }
+
+    @Test
+    fun estimateLiveRoePct_staysSyncedWithLivePnl() {
+        val withMargin = OpenTradePosition(
+            id = "m1",
+            providerId = ExchangeId.BITGET_FUTURES.id,
+            symbol = "BTCUSDT",
+            isLong = true,
+            size = 1.0,
+            entryPrice = 60_000.0,
+            breakEvenPrice = 60_060.0,
+            markPrice = 59_000.0,
+            unrealizedPnl = -1_000.0,
+            roePct = 15.0, // stale positive ROE from previous poll
+            marginSize = 6_000.0,
+            leverage = 10.0
+        )
+        val roeMargin = estimateLiveRoePct(withMargin, -600.0)!!
+        assertEquals(-10.0, roeMargin, 1e-6)
+
+        val levOnly = withMargin.copy(marginSize = null, leverage = 20.0)
+        // notional = 60_000, margin = 3_000 -> +300 / 3_000 = +10%
+        val roeLev = estimateLiveRoePct(levOnly, 300.0)!!
+        assertEquals(10.0, roeLev, 1e-6)
+    }
+
+    @Test
+    fun validateBreakEvenSlMove_prefersLiveMarkPriceOverStaleMark() {
+        val longStaleLoss = OpenTradePosition(
+            id = "be1",
+            providerId = ExchangeId.BITGET_FUTURES.id,
+            symbol = "BTCUSDT",
+            isLong = true,
+            size = 1.0,
+            entryPrice = 60_000.0,
+            breakEvenPrice = 60_060.0,
+            markPrice = 59_500.0, // stale below BE
+            unrealizedPnl = -500.0
+        )
+        assertNotNull(validateBreakEvenSlMove(longStaleLoss))
+        assertNull(validateBreakEvenSlMove(longStaleLoss, liveMarkPrice = 60_500.0))
+
+        val shortStaleWin = longStaleLoss.copy(
+            isLong = false,
+            breakEvenPrice = 59_940.0,
+            markPrice = 59_000.0 // stale below BE (in profit)
+        )
+        assertNull(validateBreakEvenSlMove(shortStaleWin))
+        assertNotNull(validateBreakEvenSlMove(shortStaleWin, liveMarkPrice = 60_100.0))
+    }
+
+    @Test
+    fun parseBitget_preservesTriggerTypeAndMarginSize() {
+        val posJson = """
+            {
+              "code": "00000",
+              "data": [
+                {
+                  "symbol": "BTCUSDT",
+                  "holdSide": "long",
+                  "total": "1.0",
+                  "openPriceAvg": "60000",
+                  "markPrice": "61500",
+                  "unrealizedPL": "1500",
+                  "marginSize": "3000",
+                  "leverage": "20"
+                }
+              ]
+            }
+        """.trimIndent()
+        val planJson = """
+            {
+              "code": "00000",
+              "data": {
+                "entrustedList": [
+                  {"orderId": "sl_fp", "symbol": "BTCUSDT", "holdSide": "long", "planType": "pos_loss", "triggerType": "fill_price", "triggerPrice": "59000", "size": "1.0"},
+                  {"orderId": "tp_fp", "symbol": "BTCUSDT", "holdSide": "long", "planType": "pos_profit", "triggerType": "fill_price", "triggerPrice": "65000", "size": "1.0"}
+                ]
+              }
+            }
+        """.trimIndent()
+        val list = OpenPositionService.parseBitgetPositionsJson(posJson, listOf(planJson), "BTCUSDT")
+        assertEquals(1, list.size)
+        val pos = list.first()
+        assertEquals(3000.0, pos.marginSize ?: 0.0, 1e-6)
+        assertEquals("fill_price", pos.stopLoss?.triggerType)
+        assertEquals("fill_price", pos.takeProfits.first().triggerType)
     }
 }

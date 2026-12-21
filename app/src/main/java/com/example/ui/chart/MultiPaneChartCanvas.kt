@@ -458,6 +458,16 @@ fun MultiPaneChartCanvas(
     var liveEditedDrawing by remember { mutableStateOf<ChartDrawingEntity?>(null) }
     var liveMovedAlert by remember { mutableStateOf<Pair<Long, Double>?>(null) }
     var liveOpenTradeDrag by remember { mutableStateOf<OpenTradeLiveDrag?>(null) }
+    LaunchedEffect(showOpenPositions, openPositions.isEmpty(), symbolLabel) {
+        if (!showOpenPositions || openPositions.isEmpty()) {
+            liveOpenTradeDrag = null
+        } else {
+            val dragPosId = liveOpenTradeDrag?.target?.positionId
+            if (dragPosId != null && openPositions.none { it.id == dragPosId }) {
+                liveOpenTradeDrag = null
+            }
+        }
+    }
     var aimTargetPos by remember { mutableStateOf<Offset?>(null) }
     var aimMagnetTag by remember { mutableStateOf("") }
     var activeAimPaneId by remember { mutableStateOf("main") }

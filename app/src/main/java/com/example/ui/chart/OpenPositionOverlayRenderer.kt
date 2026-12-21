@@ -22,7 +22,10 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -35,6 +38,7 @@ import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -47,9 +51,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.pine.PineTechnicalLib
 import com.example.model.OpenTradePosition
+import com.example.model.estimateLiveRoePct
 import com.example.model.estimatePnlAtPrice
 import com.example.model.formatSignedPnl
 import com.example.model.formatTradeSize
+import com.example.model.roundToTick
 import kotlin.math.roundToInt
 
 enum class OpenTradeLineKind {
@@ -292,19 +298,56 @@ fun OpenPositionInteractivePills(
     if (positions.isEmpty()) return
     val density = LocalDensity.current
     val haptic = LocalHapticFeedback.current
-    val currentGeo by rememberUpdatedState(geo)
-    val currentMainTop by rememberUpdatedState(mainTop)
-    val currentMainBottom by rememberUpdatedState(mainBottom)
-    val currentLiveDrag by rememberUpdatedState(liveDrag)
 
     val halfTouchPx = with(density) { 24.dp.toPx() }
+    val minPillSpacingPx = with(density) { 30.dp.toPx() }
     val rightInsetPx = with(density) { 6.dp.toPx() }
     val leftInsetPx = with(density) { 6.dp.toPx() }
+
+    val minPillCenterY = mainTop + halfTouchPx
+    val maxPillCenterY = (mainBottom - halfTouchPx).coerceAtLeast(minPillCenterY)
+
+    // Precompute vertical positions for all visible right-side SL/TP pills to avoid visual overlap
+    val rawRightPillYs = mutableListOf<Pair<String, Float>>()
+    var activeDragKey: String? = null
+    for (pos in positions) {
+        val sl = pos.stopLoss
+        if (sl != null && sl.triggerPrice > 0.0) {
+            val isDraggingSl = liveDrag?.target?.positionId == pos.id &&
+                liveDrag.target.kind == OpenTradeLineKind.STOP_LOSS
+            val displayPrice = if (isDraggingSl) liveDrag.price else sl.triggerPrice
+            val slY = geo.priceToMainY(displayPrice)
+            if (slY in (mainTop + 2f)..(mainBottom - 2f)) {
+                val key = "sl_${pos.id}"
+                rawRightPillYs.add(key to slY)
+                if (isDraggingSl) activeDragKey = key
+            }
+        }
+        pos.takeProfits.forEachIndexed { idx, tp ->
+            if (tp.triggerPrice <= 0.0) return@forEachIndexed
+            val isDraggingTp = liveDrag?.target?.positionId == pos.id &&
+                liveDrag.target.kind == OpenTradeLineKind.TAKE_PROFIT &&
+                liveDrag.target.orderId == tp.orderId
+            val displayPrice = if (isDraggingTp) liveDrag.price else tp.triggerPrice
+            val tpY = geo.priceToMainY(displayPrice)
+            if (tpY in (mainTop + 2f)..(mainBottom - 2f)) {
+                val key = "tp_${pos.id}_$idx"
+                rawRightPillYs.add(key to tpY)
+                if (isDraggingTp) activeDragKey = key
+            }
+        }
+    }
+    val resolvedPillYs = resolveVerticalPillPositions(
+        items = rawRightPillYs,
+        minSpacingPx = minPillSpacingPx,
+        minY = minPillCenterY,
+        maxY = maxPillCenterY,
+        pinnedKey = activeDragKey
+    )
 
     Box(modifier = modifier) {
         for (pos in positions) {
             val sideColor = if (pos.isLong) bullColor else bearColor
-            val effectiveMark = liveMarkPrice?.takeIf { it.isFinite() && it > 0.0 } ?: pos.markPrice
             val livePnl = if (liveMarkPrice != null && liveMarkPrice > 0.0 && liveMarkPrice.isFinite()) {
                 estimatePnlAtPrice(pos, liveMarkPrice, pos.size) + pos.swapAndFees
             } else {
@@ -317,7 +360,7 @@ fun OpenPositionInteractivePills(
                 val sideLabel = if (pos.isLong) "L" else "S"
                 val sizeLabel = formatTradeSize(pos.size)
                 val pnlLabel = formatSignedPnl(livePnl, pos.quoteCurrency)
-                val roePart = pos.roePct?.let {
+                val roePart = estimateLiveRoePct(pos, livePnl)?.let {
                     val sign = if (it > 0) "+" else ""
                     " ($sign${String.format(java.util.Locale.US, "%.1f", it)}%)"
                 }.orEmpty()
@@ -395,13 +438,14 @@ fun OpenPositionInteractivePills(
             // 2. Draggable Stop Loss Pill (right side inside plot)
             val sl = pos.stopLoss
             if (sl != null && sl.triggerPrice > 0.0) {
-                val isDraggingSl = liveDrag?.target?.positionId == pos.id &&
-                    liveDrag.target.kind == OpenTradeLineKind.STOP_LOSS
-                val displayPrice = if (isDraggingSl) liveDrag.price else sl.triggerPrice
-                val displayPnl = if (isDraggingSl) liveDrag.estimatedPnl else (sl.estimatedPnl ?: estimatePnlAtPrice(pos, displayPrice, sl.size))
-                val slY = geo.priceToMainY(displayPrice)
+                val slKey = "sl_${pos.id}"
+                val slY = resolvedPillYs[slKey]
+                if (slY != null) {
+                    val isDraggingSl = liveDrag?.target?.positionId == pos.id &&
+                        liveDrag.target.kind == OpenTradeLineKind.STOP_LOSS
+                    val displayPrice = if (isDraggingSl) liveDrag.price else sl.triggerPrice
+                    val displayPnl = if (isDraggingSl) liveDrag.estimatedPnl else (sl.estimatedPnl ?: estimatePnlAtPrice(pos, displayPrice, sl.size))
 
-                if (slY in (mainTop + 2f)..(mainBottom - 2f)) {
                     DraggableLevelPill(
                         label = if (isDraggingSl) {
                             "SL ${PineTechnicalLib.formatPrice(displayPrice, minTick)} (${formatSignedPnl(displayPnl, pos.quoteCurrency)})"
@@ -411,6 +455,9 @@ fun OpenPositionInteractivePills(
                         accentColor = bearColor,
                         isDragging = isDraggingSl,
                         yPx = slY,
+                        initialDragPrice = sl.triggerPrice,
+                        geo = geo,
+                        minTick = minTick,
                         plotLeft = plotLeft,
                         plotRight = plotRight,
                         mainTop = mainTop,
@@ -430,22 +477,21 @@ fun OpenPositionInteractivePills(
                                 )
                             )
                         },
-                        onDragDeltaY = { dy ->
-                            val curDrag = currentLiveDrag ?: return@DraggableLevelPill
-                            val curY = currentGeo.priceToMainY(curDrag.price)
-                            val clampedY = (curY + dy).coerceIn(currentMainTop + 4f, currentMainBottom - 4f)
-                            val newPrice = currentGeo.mainYToPrice(clampedY)
-                            if (newPrice.isFinite() && newPrice > 0.0) {
-                                onLiveDragChange(
-                                    curDrag.copy(
-                                        price = newPrice,
-                                        estimatedPnl = estimatePnlAtPrice(pos, newPrice, sl.size)
-                                    )
+                        onDragToPrice = { newPrice ->
+                            val curDrag = liveDrag ?: OpenTradeLiveDrag(
+                                target = OpenTradeDragTarget(pos.id, OpenTradeLineKind.STOP_LOSS, sl.orderId),
+                                price = sl.triggerPrice,
+                                estimatedPnl = estimatePnlAtPrice(pos, sl.triggerPrice, sl.size),
+                                quoteCurrency = pos.quoteCurrency
+                            )
+                            onLiveDragChange(
+                                curDrag.copy(
+                                    price = newPrice,
+                                    estimatedPnl = estimatePnlAtPrice(pos, newPrice, sl.size)
                                 )
-                            }
+                            )
                         },
-                        onDragEnd = {
-                            val finalPrice = currentLiveDrag?.price
+                        onDragEnd = { finalPrice ->
                             onLiveDragChange(null)
                             if (finalPrice != null && finalPrice.isFinite() && finalPrice > 0.0) {
                                 haptic.performHapticFeedback(HapticFeedbackType.LongPress)
@@ -460,12 +506,13 @@ fun OpenPositionInteractivePills(
             // 3. Draggable Take Profit Pill(s) — full or multiple partial TPs
             pos.takeProfits.forEachIndexed { idx, tp ->
                 if (tp.triggerPrice <= 0.0) return@forEachIndexed
+                val tpKey = "tp_${pos.id}_$idx"
+                val tpY = resolvedPillYs[tpKey] ?: return@forEachIndexed
                 val isDraggingTp = liveDrag?.target?.positionId == pos.id &&
                     liveDrag.target.kind == OpenTradeLineKind.TAKE_PROFIT &&
                     liveDrag.target.orderId == tp.orderId
                 val displayPrice = if (isDraggingTp) liveDrag.price else tp.triggerPrice
                 val displayPnl = if (isDraggingTp) liveDrag.estimatedPnl else (tp.estimatedPnl ?: estimatePnlAtPrice(pos, displayPrice, tp.size))
-                val tpY = geo.priceToMainY(displayPrice)
                 val prefix = if (pos.takeProfits.size > 1) {
                     val pct = tp.sizePctOfPosition?.roundToInt()
                     if (pct != null && !tp.isFullPosition) "TP${idx + 1} $pct%" else "TP${idx + 1}"
@@ -474,66 +521,96 @@ fun OpenPositionInteractivePills(
                     if (pct != null && !tp.isFullPosition) "TP $pct%" else "TP"
                 }
 
-                if (tpY in (mainTop + 2f)..(mainBottom - 2f)) {
-                    DraggableLevelPill(
-                        label = if (isDraggingTp) {
-                            "$prefix ${PineTechnicalLib.formatPrice(displayPrice, minTick)} (${formatSignedPnl(displayPnl, pos.quoteCurrency)})"
-                        } else {
-                            "$prefix ${formatSignedPnl(displayPnl, pos.quoteCurrency)}"
-                        },
-                        accentColor = bullColor,
-                        isDragging = isDraggingTp,
-                        yPx = tpY,
-                        plotLeft = plotLeft,
-                        plotRight = plotRight,
-                        mainTop = mainTop,
-                        mainBottom = mainBottom,
-                        halfTouchPx = halfTouchPx,
-                        rightInsetPx = rightInsetPx,
-                        contentDescription = "Arrastrar $prefix de ${pos.symbol}",
-                        testTag = "open_pos_tp_pill_${pos.id}_$idx",
-                        onDragStart = {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onLiveDragChange(
-                                OpenTradeLiveDrag(
-                                    target = OpenTradeDragTarget(pos.id, OpenTradeLineKind.TAKE_PROFIT, tp.orderId),
-                                    price = tp.triggerPrice,
-                                    estimatedPnl = estimatePnlAtPrice(pos, tp.triggerPrice, tp.size),
-                                    quoteCurrency = pos.quoteCurrency
-                                )
+                DraggableLevelPill(
+                    label = if (isDraggingTp) {
+                        "$prefix ${PineTechnicalLib.formatPrice(displayPrice, minTick)} (${formatSignedPnl(displayPnl, pos.quoteCurrency)})"
+                    } else {
+                        "$prefix ${formatSignedPnl(displayPnl, pos.quoteCurrency)}"
+                    },
+                    accentColor = bullColor,
+                    isDragging = isDraggingTp,
+                    yPx = tpY,
+                    initialDragPrice = tp.triggerPrice,
+                    geo = geo,
+                    minTick = minTick,
+                    plotLeft = plotLeft,
+                    plotRight = plotRight,
+                    mainTop = mainTop,
+                    mainBottom = mainBottom,
+                    halfTouchPx = halfTouchPx,
+                    rightInsetPx = rightInsetPx,
+                    contentDescription = "Arrastrar $prefix de ${pos.symbol}",
+                    testTag = "open_pos_tp_pill_${pos.id}_$idx",
+                    onDragStart = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onLiveDragChange(
+                            OpenTradeLiveDrag(
+                                target = OpenTradeDragTarget(pos.id, OpenTradeLineKind.TAKE_PROFIT, tp.orderId),
+                                price = tp.triggerPrice,
+                                estimatedPnl = estimatePnlAtPrice(pos, tp.triggerPrice, tp.size),
+                                quoteCurrency = pos.quoteCurrency
                             )
-                        },
-                        onDragDeltaY = { dy ->
-                            val curDrag = currentLiveDrag ?: return@DraggableLevelPill
-                            val curY = currentGeo.priceToMainY(curDrag.price)
-                            val clampedY = (curY + dy).coerceIn(currentMainTop + 4f, currentMainBottom - 4f)
-                            val newPrice = currentGeo.mainYToPrice(clampedY)
-                            if (newPrice.isFinite() && newPrice > 0.0) {
-                                onLiveDragChange(
-                                    curDrag.copy(
-                                        price = newPrice,
-                                        estimatedPnl = estimatePnlAtPrice(pos, newPrice, tp.size)
-                                    )
-                                )
-                            }
-                        },
-                        onDragEnd = {
-                            val finalPrice = currentLiveDrag?.price
-                            onLiveDragChange(null)
-                            if (finalPrice != null && finalPrice.isFinite() && finalPrice > 0.0) {
-                                haptic.performHapticFeedback(HapticFeedbackType.LongPress)
-                                onCommitTakeProfit(pos, tp.orderId, finalPrice)
-                            }
-                        },
-                        onDragCancel = { onLiveDragChange(null) }
-                    )
-                }
+                        )
+                    },
+                    onDragToPrice = { newPrice ->
+                        val curDrag = liveDrag ?: OpenTradeLiveDrag(
+                            target = OpenTradeDragTarget(pos.id, OpenTradeLineKind.TAKE_PROFIT, tp.orderId),
+                            price = tp.triggerPrice,
+                            estimatedPnl = estimatePnlAtPrice(pos, tp.triggerPrice, tp.size),
+                            quoteCurrency = pos.quoteCurrency
+                        )
+                        onLiveDragChange(
+                            curDrag.copy(
+                                price = newPrice,
+                                estimatedPnl = estimatePnlAtPrice(pos, newPrice, tp.size)
+                            )
+                        )
+                    },
+                    onDragEnd = { finalPrice ->
+                        onLiveDragChange(null)
+                        if (finalPrice != null && finalPrice.isFinite() && finalPrice > 0.0) {
+                            haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                            onCommitTakeProfit(pos, tp.orderId, finalPrice)
+                        }
+                    },
+                    onDragCancel = { onLiveDragChange(null) }
+                )
             }
-
-            // Touch unused ref safely
-            if (effectiveMark < 0.0) return@Box
         }
     }
+}
+
+private fun resolveVerticalPillPositions(
+    items: List<Pair<String, Float>>,
+    minSpacingPx: Float,
+    minY: Float,
+    maxY: Float,
+    pinnedKey: String? = null
+): Map<String, Float> {
+    if (items.size <= 1) return items.toMap()
+    val safeMax = maxY.coerceAtLeast(minY)
+    val sorted = items.sortedBy { it.second }
+    val ys = FloatArray(sorted.size) { sorted[it].second.coerceIn(minY, safeMax) }
+
+    // Forward pass: push overlapping lower pills down
+    for (i in 1 until ys.size) {
+        if (ys[i] - ys[i - 1] < minSpacingPx) {
+            ys[i] = (ys[i - 1] + minSpacingPx).coerceAtMost(safeMax)
+        }
+    }
+    // Backward pass: push overlapping upper pills up if clamped at bottom
+    for (i in ys.size - 2 downTo 0) {
+        if (ys[i + 1] - ys[i] < minSpacingPx) {
+            ys[i] = (ys[i + 1] - minSpacingPx).coerceAtLeast(minY)
+        }
+    }
+
+    val result = HashMap<String, Float>(sorted.size)
+    for (i in sorted.indices) {
+        val (key, rawY) = sorted[i]
+        result[key] = if (key == pinnedKey) rawY.coerceIn(minY, safeMax) else ys[i]
+    }
+    return result
 }
 
 @Composable
@@ -542,6 +619,9 @@ private fun DraggableLevelPill(
     accentColor: Color,
     isDragging: Boolean,
     yPx: Float,
+    initialDragPrice: Double,
+    geo: ChartGeometry,
+    minTick: Double,
     plotLeft: Float,
     plotRight: Float,
     mainTop: Float,
@@ -551,17 +631,29 @@ private fun DraggableLevelPill(
     contentDescription: String,
     testTag: String,
     onDragStart: () -> Unit,
-    onDragDeltaY: (Float) -> Unit,
-    onDragEnd: () -> Unit,
+    onDragToPrice: (Double) -> Unit,
+    onDragEnd: (Double?) -> Unit,
     onDragCancel: () -> Unit
 ) {
-    val widthPxApprox = with(LocalDensity.current) { (if (isDragging) 190.dp else 120.dp).toPx() }
+    val latestOnDragStart by rememberUpdatedState(onDragStart)
+    val latestOnDragToPrice by rememberUpdatedState(onDragToPrice)
+    val latestOnDragEnd by rememberUpdatedState(onDragEnd)
+    val latestOnDragCancel by rememberUpdatedState(onDragCancel)
+    val latestGeo by rememberUpdatedState(geo)
+    val latestMainTop by rememberUpdatedState(mainTop)
+    val latestMainBottom by rememberUpdatedState(mainBottom)
+    val latestMinTick by rememberUpdatedState(minTick)
+    val latestInitialPrice by rememberUpdatedState(initialDragPrice)
+    val fallbackWidthPx = with(LocalDensity.current) { (if (isDragging) 180.dp else 112.dp).toPx().roundToInt() }
+    var measuredWidthPx by remember { mutableIntStateOf(0) }
 
     Box(
         contentAlignment = Alignment.CenterEnd,
         modifier = Modifier
+            .onSizeChanged { measuredWidthPx = it.width }
             .offset {
-                val x = (plotRight - rightInsetPx - widthPxApprox)
+                val activeW = if (measuredWidthPx > 0) measuredWidthPx else fallbackWidthPx
+                val x = (plotRight - rightInsetPx - activeW)
                     .coerceAtLeast(plotLeft + 4f)
                     .roundToInt()
                 val y = (yPx - halfTouchPx).roundToInt()
@@ -573,13 +665,39 @@ private fun DraggableLevelPill(
             }
             .height(48.dp)
             .pointerInput(testTag) {
+                var dragCursorY = Float.NaN
+                var lastSnappedPrice: Double? = null
                 detectVerticalDragGestures(
-                    onDragStart = { onDragStart() },
-                    onDragEnd = { onDragEnd() },
-                    onDragCancel = { onDragCancel() },
+                    onDragStart = {
+                        dragCursorY = latestGeo.priceToMainY(latestInitialPrice)
+                            .coerceIn(latestMainTop + 4f, latestMainBottom - 4f)
+                        lastSnappedPrice = roundToTick(latestInitialPrice, latestMinTick)
+                        latestOnDragStart()
+                    },
+                    onDragEnd = {
+                        val committed = lastSnappedPrice
+                        dragCursorY = Float.NaN
+                        lastSnappedPrice = null
+                        latestOnDragEnd(committed)
+                    },
+                    onDragCancel = {
+                        dragCursorY = Float.NaN
+                        lastSnappedPrice = null
+                        latestOnDragCancel()
+                    },
                     onVerticalDrag = { change, dragAmount ->
                         change.consume()
-                        onDragDeltaY(dragAmount)
+                        if (!dragCursorY.isFinite()) {
+                            dragCursorY = latestGeo.priceToMainY(latestInitialPrice)
+                        }
+                        dragCursorY = (dragCursorY + dragAmount)
+                            .coerceIn(latestMainTop + 4f, latestMainBottom - 4f)
+                        val rawPrice = latestGeo.mainYToPrice(dragCursorY)
+                        val snapped = roundToTick(rawPrice, latestMinTick)
+                        if (snapped.isFinite() && snapped > 0.0) {
+                            lastSnappedPrice = snapped
+                            latestOnDragToPrice(snapped)
+                        }
                     }
                 )
             }

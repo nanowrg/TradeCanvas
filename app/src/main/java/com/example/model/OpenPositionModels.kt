@@ -23,6 +23,7 @@ data class OpenTradeSlOrder(
     val size: Double,
     val isFullPosition: Boolean,
     val planType: String = "pos_loss",
+    val triggerType: String = "mark_price",
     val estimatedPnl: Double? = null
 )
 
@@ -33,6 +34,7 @@ data class OpenTradeTpOrder(
     val size: Double,
     val isFullPosition: Boolean,
     val planType: String = "pos_profit",
+    val triggerType: String = "mark_price",
     val sizePctOfPosition: Double? = null,
     val estimatedPnl: Double? = null
 )
@@ -49,6 +51,7 @@ data class OpenTradePosition(
     val markPrice: Double,
     val unrealizedPnl: Double,
     val roePct: Double? = null,
+    val marginSize: Double? = null,
     val leverage: Double? = null,
     val liquidationPrice: Double? = null,
     val stopLoss: OpenTradeSlOrder? = null,
@@ -95,6 +98,20 @@ fun estimatePnlAtPrice(
     val priceDiff = if (pos.isLong) (targetPrice - pos.entryPrice) else (pos.entryPrice - targetPrice)
     val unitMult = if (pos.contractUnitValue.isFinite() && pos.contractUnitValue > 0.0) pos.contractUnitValue else 1.0
     return priceDiff * safeSize * unitMult
+}
+
+/**
+ * Computes live ROE% strictly synchronized with [livePnl] when margin size is known
+ * (or can be inferred from leverage), preventing stale sign mismatches between PnL and ROE%.
+ */
+fun estimateLiveRoePct(pos: OpenTradePosition, livePnl: Double): Double? {
+    if (!livePnl.isFinite()) return pos.roePct
+    val margin = pos.marginSize?.takeIf { it.isFinite() && it > 0.0 }
+        ?: pos.leverage?.takeIf { it.isFinite() && it > 0.0 && pos.entryPrice > 0.0 && pos.size > 0.0 }?.let { lev ->
+            val unitMult = if (pos.contractUnitValue.isFinite() && pos.contractUnitValue > 0.0) pos.contractUnitValue else 1.0
+            (pos.entryPrice * pos.size * unitMult) / lev
+        }
+    return if (margin != null && margin > 0.0) (livePnl / margin) * 100.0 else pos.roePct
 }
 
 /**
@@ -155,6 +172,17 @@ fun normalizeTradeSymbolKey(raw: String): String {
         .substringBefore(".")
 }
 
+private val KNOWN_BROKER_SUFFIXES = listOf("MICRO", "RAW", "ECN", "PRO", "M", "I", "C")
+
+private fun stripKnownBrokerSuffix(symbolKey: String): String {
+    for (suffix in KNOWN_BROKER_SUFFIXES) {
+        if (symbolKey.length > suffix.length + 4 && symbolKey.endsWith(suffix)) {
+            return symbolKey.removeSuffix(suffix)
+        }
+    }
+    return symbolKey
+}
+
 fun isSymbolMatchingPosition(
     providerId: String,
     chartSymbol: String,
@@ -165,11 +193,8 @@ fun isSymbolMatchingPosition(
     if (a.isEmpty() || b.isEmpty()) return false
     if (a == b) return true
     if (providerId.equals(PROVIDER_SIMPLEFX, ignoreCase = true)) {
-        // SimpleFX occasionally suffixes symbols or swaps USDT/USD display naming
-        if (a.startsWith(b) || b.startsWith(a)) {
-            val diffLen = abs(a.length - b.length)
-            if (diffLen <= 2) return true
-        }
+        // Strictly allow only exact matches after stripping known non-numeric broker account suffixes
+        return stripKnownBrokerSuffix(a) == stripKnownBrokerSuffix(b)
     }
     return false
 }
@@ -181,9 +206,12 @@ fun validateStopLossPrice(newSlPrice: Double): String? {
     return null
 }
 
-fun validateBreakEvenSlMove(pos: OpenTradePosition): String? {
+fun validateBreakEvenSlMove(
+    pos: OpenTradePosition,
+    liveMarkPrice: Double? = null
+): String? {
     val be = pos.breakEvenPrice
-    val mark = pos.markPrice
+    val mark = liveMarkPrice?.takeIf { it.isFinite() && it > 0.0 } ?: pos.markPrice
     if (!be.isFinite() || be <= 0.0) {
         return "No hay un punto de equilibrio válido disponible."
     }
@@ -214,6 +242,40 @@ fun validateCloseSize(requestedSize: Double, positionSize: Double): String? {
 fun formatTradePricePlain(value: Double): String {
     if (!value.isFinite() || value <= 0.0) return "0"
     return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
+}
+
+/**
+ * Rounds [value] to the nearest valid [minTick] increment using BigDecimal
+ * to prevent floating-point dust rejected by Bitget/SimpleFX.
+ */
+fun roundToTick(value: Double, minTick: Double): Double {
+    if (!value.isFinite() || value <= 0.0) return 0.0
+    if (!minTick.isFinite() || minTick <= 0.0) return value
+    return runCatching {
+        val tickBd = BigDecimal.valueOf(minTick).stripTrailingZeros()
+        val valBd = BigDecimal.valueOf(value)
+        val steps = valBd.divide(tickBd, 0, java.math.RoundingMode.HALF_UP)
+        steps.multiply(tickBd).stripTrailingZeros().toDouble()
+    }.getOrDefault(value)
+}
+
+fun formatPriceForTick(value: Double, minTick: Double): String {
+    val rounded = roundToTick(value, minTick)
+    return formatTradePricePlain(rounded)
+}
+
+/**
+ * Rounds partial close volume DOWN so it never exceeds the open position size.
+ */
+fun roundCloseSize(value: Double, maxDecimals: Int = 6): Double {
+    if (!value.isFinite() || value <= 0.0) return 0.0
+    val safeScale = maxDecimals.coerceIn(0, 8)
+    return runCatching {
+        BigDecimal.valueOf(value)
+            .setScale(safeScale, java.math.RoundingMode.DOWN)
+            .stripTrailingZeros()
+            .toDouble()
+    }.getOrDefault(value)
 }
 
 fun formatTradeSize(value: Double): String {

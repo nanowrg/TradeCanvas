@@ -5363,7 +5363,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         return creds to isDemo
     }
 
-    private fun syncOpenPositionsPolling(providerId: String, symbol: String, forceReset: Boolean = false) {
+    private fun syncOpenPositionsPolling(
+        providerId: String,
+        symbol: String,
+        forceReset: Boolean = false,
+        preserveExisting: Boolean = false
+    ) {
         val supported = isPositionManagementSupported(providerId)
         val marketKey = providerId.uppercase() to symbol.uppercase()
         if (!supported) {
@@ -5385,13 +5390,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
         openPositionsPollJob?.cancel()
         openPositionsMarketKey = marketKey
-        _openPositionsState.update {
-            it.copy(
-                isSupportedProvider = true,
-                positions = emptyList(),
-                selectedClosePositionId = null,
-                lastError = null
-            )
+        if (!preserveExisting) {
+            _openPositionsState.update {
+                it.copy(
+                    isSupportedProvider = true,
+                    positions = emptyList(),
+                    selectedClosePositionId = null,
+                    lastError = null
+                )
+            }
         }
         openPositionsPollJob = viewModelScope.launch(Dispatchers.IO) {
             var isFirst = true
@@ -5409,14 +5416,16 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     }
                     break
                 }
-                if (isFirst) {
+                if (isFirst && !preserveExisting) {
                     _openPositionsState.update { it.copy(hasCredentials = true, isLoading = true) }
                 }
+                val liveMark = _uiState.value.fullCandles.lastOrNull()?.close
                 val result = OpenPositionService.fetchOpenPositions(
                     providerId = providerId,
                     chartSymbol = symbol,
                     creds = auth.first,
-                    isDemo = auth.second
+                    isDemo = auth.second,
+                    liveMarkPrice = liveMark
                 )
                 result.onSuccess { list ->
                     _openPositionsState.update { cur ->
@@ -5446,10 +5455,15 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun refreshOpenPositions() {
+    fun refreshOpenPositions(preserveExisting: Boolean = true) {
         val prefs = _uiState.value.prefs
         val sym = _uiState.value.activeSymbolMeta.symbol.ifBlank { prefs.activeSymbol }
-        syncOpenPositionsPolling(prefs.activeProviderId, sym, forceReset = true)
+        syncOpenPositionsPolling(
+            providerId = prefs.activeProviderId,
+            symbol = sym,
+            forceReset = true,
+            preserveExisting = preserveExisting
+        )
     }
 
     fun toggleShowOpenPositionsOnChart() {
@@ -5506,11 +5520,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
             _openPositionsState.update { it.copy(isActionInProgress = true, lastError = null) }
-            when (val res = OpenPositionService.updateStopLoss(pos, newSlPrice, auth.first, auth.second)) {
+            val minTick = _uiState.value.activeSymbolMeta.minTick
+            when (val res = OpenPositionService.updateStopLoss(pos, newSlPrice, auth.first, auth.second, minTick)) {
                 is TradeActionResult.Success -> {
                     _openPositionsState.update { it.copy(isActionInProgress = false, lastError = null) }
                     _uiState.update { it.copy(toastMessage = res.message) }
-                    refreshOpenPositions()
+                    refreshOpenPositions(preserveExisting = true)
                 }
                 is TradeActionResult.Error -> {
                     _openPositionsState.update { it.copy(isActionInProgress = false, lastError = res.message) }
@@ -5520,8 +5535,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun movePositionSlToBreakEven(pos: OpenTradePosition) {
-        val error = validateBreakEvenSlMove(pos)
+    fun movePositionSlToBreakEven(pos: OpenTradePosition, liveMarkPrice: Double? = null) {
+        val error = validateBreakEvenSlMove(pos, liveMarkPrice)
         if (error != null) {
             _openPositionsState.update { it.copy(lastError = error) }
             _uiState.update { it.copy(toastMessage = error) }
@@ -5541,11 +5556,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 return@launch
             }
             _openPositionsState.update { it.copy(isActionInProgress = true, lastError = null) }
-            when (val res = OpenPositionService.updateTakeProfit(pos, tpOrderId, newTpPrice, auth.first, auth.second)) {
+            val minTick = _uiState.value.activeSymbolMeta.minTick
+            when (val res = OpenPositionService.updateTakeProfit(pos, tpOrderId, newTpPrice, auth.first, auth.second, minTick)) {
                 is TradeActionResult.Success -> {
                     _openPositionsState.update { it.copy(isActionInProgress = false, lastError = null) }
                     _uiState.update { it.copy(toastMessage = res.message) }
-                    refreshOpenPositions()
+                    refreshOpenPositions(preserveExisting = true)
                 }
                 is TradeActionResult.Error -> {
                     _openPositionsState.update { it.copy(isActionInProgress = false, lastError = res.message) }

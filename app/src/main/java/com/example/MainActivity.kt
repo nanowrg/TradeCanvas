@@ -1306,7 +1306,7 @@ private fun DegenViewApp(
                         vm.closeOpenPosition(selectedClosePos, size, isFull)
                     },
                     onMoveSlToBreakEven = {
-                        vm.movePositionSlToBreakEven(selectedClosePos)
+                        vm.movePositionSlToBreakEven(selectedClosePos, closeLive.fullCandles.lastOrNull()?.close)
                     }
                 )
             }

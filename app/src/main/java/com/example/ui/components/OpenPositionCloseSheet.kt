@@ -49,10 +49,12 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.example.engine.pine.PineTechnicalLib
 import com.example.model.OpenTradePosition
+import com.example.model.estimateLiveRoePct
 import com.example.model.estimatePnlAtPrice
 import com.example.model.formatSignedPnl
 import com.example.model.formatTradePricePlain
 import com.example.model.formatTradeSize
+import com.example.model.roundCloseSize
 import com.example.model.validateBreakEvenSlMove
 import com.example.model.validateCloseSize
 import com.example.ui.theme.LocalDegenColors
@@ -88,7 +90,20 @@ fun OpenPositionCloseSheet(
     }
 
     var selectedPct by remember(position.id) { mutableStateOf<Int?>(100) }
-    var sizeText by remember(position.id, position.size) { mutableStateOf(formatTradePricePlain(position.size)) }
+    var sizeText by remember(position.id) { mutableStateOf(formatTradePricePlain(position.size)) }
+    androidx.compose.runtime.LaunchedEffect(position.id, position.size) {
+        val pct = selectedPct
+        if (pct != null) {
+            val target = if (pct == 100) position.size else roundCloseSize(position.size * (pct / 100.0))
+            sizeText = formatTradePricePlain(target)
+        } else {
+            val currentVal = sizeText.trim().replace(',', '.').toDoubleOrNull()
+            if (currentVal != null && currentVal > position.size) {
+                selectedPct = 100
+                sizeText = formatTradePricePlain(position.size)
+            }
+        }
+    }
     val parsedSize = sizeText.trim().replace(',', '.').toDoubleOrNull() ?: Double.NaN
     val isFullClose = parsedSize.isFinite() && abs(parsedSize - position.size) <= position.size * 0.001
     val sizeError = validateCloseSize(parsedSize, position.size)
@@ -157,7 +172,7 @@ fun OpenPositionCloseSheet(
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.ExtraBold),
                         color = if (livePnl >= 0.0) palette.bull else palette.bear
                     )
-                    position.roePct?.let { roe ->
+                    estimateLiveRoePct(position, livePnl)?.let { roe ->
                         val sign = if (roe > 0.0) "+" else ""
                         Text(
                             text = "$sign${String.format(Locale.US, "%.2f", roe)}% ROE",
@@ -222,7 +237,7 @@ fun OpenPositionCloseSheet(
                             )
                             .clickable(enabled = !isActionInProgress) {
                                 selectedPct = pct
-                                val target = if (pct == 100) position.size else position.size * (pct / 100.0)
+                                val target = if (pct == 100) position.size else roundCloseSize(position.size * (pct / 100.0))
                                 sizeText = formatTradePricePlain(target)
                             }
                             .testTag("close_pct_chip_$pct")
