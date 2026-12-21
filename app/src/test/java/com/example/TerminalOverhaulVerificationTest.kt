@@ -11,6 +11,7 @@ import com.example.model.parseCustomTimeframe
 import com.example.model.resolveTimeframeSpec
 import com.example.ui.components.buildWatchlistCarouselGroups
 import com.example.ui.components.buildWatchlistCarouselItems
+import com.example.ui.components.computeCarouselStepIndex
 import com.example.util.CompatTime
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
@@ -263,5 +264,21 @@ class TerminalOverhaulVerificationTest {
         assertEquals("", previews[1].previewSymbols)
         assertEquals(1, previews[2].itemCount)
         assertEquals("SPX500", previews[2].previewSymbols)
+    }
+
+    @Test
+    fun computeCarouselStepIndex_advancesSmoothlyWithHysteresisAndClamping() {
+        val step = 28f
+        // Small jitter doesn't accidentally jump
+        assertEquals(1, computeCarouselStepIndex(startIdx = 1, currentIdx = 1, deltaPx = 12f, stepPx = step, lastIndex = 4))
+        // Short deliberate nudge (> 0.62 * step) advances to next item
+        assertEquals(2, computeCarouselStepIndex(startIdx = 1, currentIdx = 1, deltaPx = 18f, stepPx = step, lastIndex = 4))
+        // Slight thumb wobble back toward boundary stays locked on item 2 (no flicker)
+        assertEquals(2, computeCarouselStepIndex(startIdx = 1, currentIdx = 2, deltaPx = 14f, stepPx = step, lastIndex = 4))
+        // Backward nudge moves left/up symmetrically
+        assertEquals(0, computeCarouselStepIndex(startIdx = 1, currentIdx = 1, deltaPx = -18f, stepPx = step, lastIndex = 4))
+        // Clamped cleanly to bounds
+        assertEquals(4, computeCarouselStepIndex(startIdx = 1, currentIdx = 2, deltaPx = 200f, stepPx = step, lastIndex = 4))
+        assertEquals(0, computeCarouselStepIndex(startIdx = 1, currentIdx = 1, deltaPx = -200f, stepPx = step, lastIndex = 4))
     }
 }

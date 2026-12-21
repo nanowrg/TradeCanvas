@@ -86,6 +86,7 @@ import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.LocalIconPack
 import java.util.Locale
 import kotlin.math.abs
+import kotlin.math.roundToInt
 
 /**
  * Returns ONLY the pairs belonging to the user's active Markets watchlist group,
@@ -179,6 +180,30 @@ internal fun buildWatchlistCarouselGroups(
 }
 
 private enum class PairPillDragAxis { NONE, HORIZONTAL, VERTICAL }
+
+/**
+ * Maps drag distance to a target carousel index with gentle half-step rounding
+ * and a small hysteresis band so switching requires a short, comfortable nudge
+ * without flickering at boundaries.
+ */
+internal fun computeCarouselStepIndex(
+    startIdx: Int,
+    currentIdx: Int,
+    deltaPx: Float,
+    stepPx: Float,
+    lastIndex: Int,
+    hysteresis: Float = 0.12f
+): Int {
+    if (lastIndex <= 0 || stepPx <= 0f) return 0
+    val raw = deltaPx / stepPx
+    val currentOffset = currentIdx - startIdx
+    val targetOffset = when {
+        raw > currentOffset + 0.5f + hysteresis -> (raw - hysteresis).roundToInt()
+        raw < currentOffset - 0.5f - hysteresis -> (raw + hysteresis).roundToInt()
+        else -> currentOffset
+    }
+    return (startIdx + targetOffset).coerceIn(0, lastIndex)
+}
 
 private fun aboveAnchorPositionProvider(
     marginStartPx: Int,
@@ -354,9 +379,9 @@ fun BottomChartWheelBar(
     var isScrubbingGroup by remember { mutableStateOf(false) }
     var scrubGroupPreviewIdx by remember { mutableIntStateOf(activeGroupIdx) }
 
-    val pairStepPx = with(density) { 42.dp.toPx() }.coerceAtLeast(24f)
-    val groupStepPx = with(density) { 36.dp.toPx() }.coerceAtLeast(24f)
-    val tfStepPx = with(density) { 30.dp.toPx() }.coerceAtLeast(20f)
+    val pairStepPx = with(density) { 28.dp.toPx() }.coerceAtLeast(18f)
+    val groupStepPx = with(density) { 24.dp.toPx() }.coerceAtLeast(16f)
+    val tfStepPx = with(density) { 22.dp.toPx() }.coerceAtLeast(16f)
     val popupMarginPx = with(density) { 8.dp.roundToPx() }
     val popupGapPx = with(density) { 8.dp.roundToPx() }
     val popupPositionProvider = remember(popupMarginPx, popupGapPx) {
@@ -799,7 +824,7 @@ fun BottomChartWheelBar(
                                                     val dx = change.position.x - down.position.x
                                                     val dy = change.position.y - down.position.y
                                                     if (axis == PairPillDragAxis.NONE) {
-                                                        if (abs(dy) > slop && abs(dy) > abs(dx) * 1.1f && latestGroups.isNotEmpty()) {
+                                                        if (abs(dy) > slop && abs(dy) > abs(dx) && latestGroups.isNotEmpty()) {
                                                             axis = PairPillDragAxis.VERTICAL
                                                             closeAnyMenu()
                                                             isScrubbingTf = false
@@ -807,7 +832,7 @@ fun BottomChartWheelBar(
                                                             scrubGroupPreviewIdx = startGroupIdx
                                                             isScrubbingGroup = true
                                                             haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                                        } else if (abs(dx) > slop && abs(dx) >= abs(dy) * 0.75f) {
+                                                        } else if (abs(dx) > slop && abs(dx) >= abs(dy)) {
                                                             axis = PairPillDragAxis.HORIZONTAL
                                                             closeAnyMenu()
                                                             isScrubbingTf = false
@@ -822,8 +847,13 @@ fun BottomChartWheelBar(
                                                             change.consume()
                                                             val items = latestPairs
                                                             if (items.isNotEmpty()) {
-                                                                val deltaSteps = (dx / pairStepPx).toInt()
-                                                                val nextIdx = (startPairIdx + deltaSteps).coerceIn(0, items.lastIndex)
+                                                                val nextIdx = computeCarouselStepIndex(
+                                                                    startIdx = startPairIdx,
+                                                                    currentIdx = currentPairIdx,
+                                                                    deltaPx = dx,
+                                                                    stepPx = pairStepPx,
+                                                                    lastIndex = items.lastIndex
+                                                                )
                                                                 if (nextIdx != currentPairIdx) {
                                                                     currentPairIdx = nextIdx
                                                                     scrubPairPreviewIdx = nextIdx
@@ -835,8 +865,13 @@ fun BottomChartWheelBar(
                                                             change.consume()
                                                             val groups = latestGroups
                                                             if (groups.isNotEmpty()) {
-                                                                val deltaSteps = (dy / groupStepPx).toInt()
-                                                                val nextIdx = (startGroupIdx + deltaSteps).coerceIn(0, groups.lastIndex)
+                                                                val nextIdx = computeCarouselStepIndex(
+                                                                    startIdx = startGroupIdx,
+                                                                    currentIdx = currentGroupIdx,
+                                                                    deltaPx = dy,
+                                                                    stepPx = groupStepPx,
+                                                                    lastIndex = groups.lastIndex
+                                                                )
                                                                 if (nextIdx != currentGroupIdx) {
                                                                     currentGroupIdx = nextIdx
                                                                     scrubGroupPreviewIdx = nextIdx
@@ -912,6 +947,7 @@ fun BottomChartWheelBar(
                                                             ?: break
                                                         if (!change.pressed) {
                                                             if (dragging) {
+                                                                change.consume()
                                                                 val specs = latestFavTfSpecs
                                                                 val target = specs.getOrNull(currentIdx)
                                                                 if (target != null) {
@@ -923,7 +959,7 @@ fun BottomChartWheelBar(
                                                         }
                                                         totalDx = change.position.x - down.position.x
                                                         totalDy = change.position.y - down.position.y
-                                                        if (!dragging && abs(totalDx) > slop && abs(totalDx) >= abs(totalDy) * 0.75f) {
+                                                        if (!dragging && abs(totalDx) > slop && abs(totalDx) >= abs(totalDy)) {
                                                             dragging = true
                                                             closeAnyMenu()
                                                             isScrubbingPair = false
@@ -936,8 +972,13 @@ fun BottomChartWheelBar(
                                                             change.consume()
                                                             val specs = latestFavTfSpecs
                                                             if (specs.isNotEmpty()) {
-                                                                val deltaSteps = (totalDx / tfStepPx).toInt()
-                                                                val nextIdx = (startIdx + deltaSteps).coerceIn(0, specs.lastIndex)
+                                                                val nextIdx = computeCarouselStepIndex(
+                                                                    startIdx = startIdx,
+                                                                    currentIdx = currentIdx,
+                                                                    deltaPx = totalDx,
+                                                                    stepPx = tfStepPx,
+                                                                    lastIndex = specs.lastIndex
+                                                                )
                                                                 if (nextIdx != currentIdx) {
                                                                     currentIdx = nextIdx
                                                                     scrubTfPreviewIdx = nextIdx
