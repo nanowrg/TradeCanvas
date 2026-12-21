@@ -24,6 +24,7 @@ import com.example.data.network.AuthTestResult
 import com.example.data.network.ExchangeAuthTester
 import com.example.data.network.MarketDataRepository
 import com.example.data.network.MarketTickerQuote
+import com.example.data.network.OpenPositionService
 import com.example.data.network.ProviderCatalog
 import com.example.data.network.RemoteSymbolEntry
 import com.example.data.network.SymbolCatalogService
@@ -56,8 +57,13 @@ import com.example.model.Candle
 import com.example.model.ChartBoxConfig
 import com.example.model.ChartType
 import com.example.model.ExchangeId
+import com.example.model.OpenPositionsUiState
+import com.example.model.OpenTradePosition
 import com.example.model.StreamHealth
 import com.example.model.SymbolMeta
+import com.example.model.TradeActionResult
+import com.example.model.isPositionManagementSupported
+import com.example.model.validateBreakEvenSlMove
 import com.example.model.Timeframe
 import com.example.model.TimeframeSpec
 import com.example.model.allKnownTimeframeSpecs
@@ -492,6 +498,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private var prefetchJob: Job? = null
     private var replayPlayJob: Job? = null
     private var aiAnalystJob: Job? = null
+    private var openPositionsPollJob: Job? = null
+    private var openPositionsMarketKey: Pair<String, String>? = null
+    private val _openPositionsState = MutableStateFlow(OpenPositionsUiState())
+    val openPositionsState: StateFlow<OpenPositionsUiState> = _openPositionsState.asStateFlow()
     private var lastAiAnalystPrompt: String? = null
     private var pendingNoteFromSecondaryPane: Boolean = false
     private var lastTickPrice: Double? = null
@@ -1251,6 +1261,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             curStateSnapshot.fullCandles.isNotEmpty()
         currentStreamMarketKey = nextMarketKey
         activeStreamKey = key
+        if (!isTimeframeOnlySwitch) {
+            syncOpenPositionsPolling(key.providerId, meta.symbol, forceReset = true)
+        }
 
         val ramCandles = marketRepo.peekCachedCandles(key.providerId, meta.symbol, key.timeframeCode)
         val ramH1 = if (meta.assetClass == AssetClass.INDEX) {
@@ -3489,6 +3502,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             if (prefs.activeProviderId == providerId) {
                 val tfSpec = prefs.effectiveTimeframeSpec
                 startMarketStream(providerId, _uiState.value.activeSymbolMeta, tfSpec.code, tfSpec.ms, prefs.preferRestPolling, prefs.historyTargetBars)
+                syncOpenPositionsPolling(providerId, _uiState.value.activeSymbolMeta.symbol, forceReset = true)
             }
         }
     }
@@ -3527,6 +3541,12 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             db.apiConnectionDao().deleteById(providerId)
             _uiState.update { it.copy(lastAuthTestResult = null, toastMessage = "Credenciales eliminadas") }
+            if (isPositionManagementSupported(providerId)) {
+                val prefs = _uiState.value.prefs
+                if (prefs.activeProviderId.equals(providerId, ignoreCase = true)) {
+                    syncOpenPositionsPolling(providerId, _uiState.value.activeSymbolMeta.symbol, forceReset = true)
+                }
+            }
         }
     }
 
@@ -5319,6 +5339,217 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                             aiAnalystError = result.message.ifBlank { strings.aiErrorNetworkMsg }
                         )
                     }
+                }
+            }
+        }
+    }
+
+    // =========================================================================
+    // Open Position Visualization & Management (Bitget Futures & SimpleFX ONLY)
+    // Strictly NO order-opening functionality.
+    // =========================================================================
+
+    private suspend fun loadProviderCredentialsForPositions(providerId: String): Pair<Map<String, String>, Boolean>? {
+        val conn = db.apiConnectionDao().getById(providerId) ?: return null
+        val creds = runCatching { LocalCredentialCrypto.decryptMap(conn.encryptedPayload) }.getOrNull()
+            ?: return null
+        val hasKeys = if (providerId.equals(ExchangeId.BITGET_FUTURES.id, ignoreCase = true)) {
+            !creds["apiKey"].isNullOrBlank() && !creds["apiSecret"].isNullOrBlank() && !creds["passphrase"].isNullOrBlank()
+        } else {
+            !creds["clientId"].isNullOrBlank() && !creds["clientSecret"].isNullOrBlank()
+        }
+        if (!hasKeys) return null
+        val isDemo = conn.environment.equals("DEMO", ignoreCase = true)
+        return creds to isDemo
+    }
+
+    private fun syncOpenPositionsPolling(providerId: String, symbol: String, forceReset: Boolean = false) {
+        val supported = isPositionManagementSupported(providerId)
+        val marketKey = providerId.uppercase() to symbol.uppercase()
+        if (!supported) {
+            openPositionsPollJob?.cancel()
+            openPositionsPollJob = null
+            openPositionsMarketKey = null
+            _openPositionsState.update {
+                OpenPositionsUiState(
+                    isSupportedProvider = false,
+                    hasCredentials = false,
+                    positions = emptyList(),
+                    showOnChart = it.showOnChart
+                )
+            }
+            return
+        }
+        if (!forceReset && openPositionsMarketKey == marketKey && openPositionsPollJob?.isActive == true) {
+            return
+        }
+        openPositionsPollJob?.cancel()
+        openPositionsMarketKey = marketKey
+        _openPositionsState.update {
+            it.copy(
+                isSupportedProvider = true,
+                positions = emptyList(),
+                selectedClosePositionId = null,
+                lastError = null
+            )
+        }
+        openPositionsPollJob = viewModelScope.launch(Dispatchers.IO) {
+            var isFirst = true
+            while (true) {
+                val auth = loadProviderCredentialsForPositions(providerId)
+                if (auth == null) {
+                    _openPositionsState.update {
+                        it.copy(
+                            isSupportedProvider = true,
+                            hasCredentials = false,
+                            positions = emptyList(),
+                            isLoading = false,
+                            lastError = null
+                        )
+                    }
+                    break
+                }
+                if (isFirst) {
+                    _openPositionsState.update { it.copy(hasCredentials = true, isLoading = true) }
+                }
+                val result = OpenPositionService.fetchOpenPositions(
+                    providerId = providerId,
+                    chartSymbol = symbol,
+                    creds = auth.first,
+                    isDemo = auth.second
+                )
+                result.onSuccess { list ->
+                    _openPositionsState.update { cur ->
+                        val keepSelected = cur.selectedClosePositionId?.takeIf { sel -> list.any { it.id == sel } }
+                        cur.copy(
+                            isSupportedProvider = true,
+                            hasCredentials = true,
+                            positions = list,
+                            isLoading = false,
+                            lastError = null,
+                            selectedClosePositionId = keepSelected
+                        )
+                    }
+                }.onFailure { err ->
+                    _openPositionsState.update { cur ->
+                        cur.copy(
+                            isSupportedProvider = true,
+                            hasCredentials = true,
+                            isLoading = false,
+                            lastError = err.message ?: "Error al consultar posiciones abiertas."
+                        )
+                    }
+                }
+                isFirst = false
+                delay(5_000L)
+            }
+        }
+    }
+
+    fun refreshOpenPositions() {
+        val prefs = _uiState.value.prefs
+        val sym = _uiState.value.activeSymbolMeta.symbol.ifBlank { prefs.activeSymbol }
+        syncOpenPositionsPolling(prefs.activeProviderId, sym, forceReset = true)
+    }
+
+    fun toggleShowOpenPositionsOnChart() {
+        _openPositionsState.update { it.copy(showOnChart = !it.showOnChart) }
+    }
+
+    fun requestOpenClosePositionSheet(positionId: String) {
+        _openPositionsState.update { it.copy(selectedClosePositionId = positionId, lastError = null) }
+    }
+
+    fun dismissClosePositionSheet() {
+        _openPositionsState.update { it.copy(selectedClosePositionId = null, lastError = null) }
+    }
+
+    fun closeOpenPosition(pos: OpenTradePosition, closeSize: Double, isFullClose: Boolean) {
+        if (!isPositionManagementSupported(pos.providerId)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val auth = loadProviderCredentialsForPositions(pos.providerId)
+            if (auth == null) {
+                val msg = "Configura tus credenciales API para gestionar posiciones."
+                _openPositionsState.update { it.copy(isActionInProgress = false, lastError = msg) }
+                _uiState.update { it.copy(toastMessage = msg) }
+                return@launch
+            }
+            _openPositionsState.update { it.copy(isActionInProgress = true, lastError = null) }
+            when (val res = OpenPositionService.closePosition(pos, closeSize, isFullClose, auth.first, auth.second)) {
+                is TradeActionResult.Success -> {
+                    _openPositionsState.update {
+                        it.copy(
+                            isActionInProgress = false,
+                            selectedClosePositionId = if (isFullClose) null else it.selectedClosePositionId,
+                            lastError = null
+                        )
+                    }
+                    _uiState.update { it.copy(toastMessage = res.message) }
+                    refreshOpenPositions()
+                }
+                is TradeActionResult.Error -> {
+                    _openPositionsState.update { it.copy(isActionInProgress = false, lastError = res.message) }
+                    _uiState.update { it.copy(toastMessage = res.message) }
+                }
+            }
+        }
+    }
+
+    fun updatePositionStopLoss(pos: OpenTradePosition, newSlPrice: Double) {
+        if (!isPositionManagementSupported(pos.providerId)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val auth = loadProviderCredentialsForPositions(pos.providerId)
+            if (auth == null) {
+                val msg = "Configura tus credenciales API para modificar el Stop Loss."
+                _openPositionsState.update { it.copy(isActionInProgress = false, lastError = msg) }
+                _uiState.update { it.copy(toastMessage = msg) }
+                return@launch
+            }
+            _openPositionsState.update { it.copy(isActionInProgress = true, lastError = null) }
+            when (val res = OpenPositionService.updateStopLoss(pos, newSlPrice, auth.first, auth.second)) {
+                is TradeActionResult.Success -> {
+                    _openPositionsState.update { it.copy(isActionInProgress = false, lastError = null) }
+                    _uiState.update { it.copy(toastMessage = res.message) }
+                    refreshOpenPositions()
+                }
+                is TradeActionResult.Error -> {
+                    _openPositionsState.update { it.copy(isActionInProgress = false, lastError = res.message) }
+                    _uiState.update { it.copy(toastMessage = res.message) }
+                }
+            }
+        }
+    }
+
+    fun movePositionSlToBreakEven(pos: OpenTradePosition) {
+        val error = validateBreakEvenSlMove(pos)
+        if (error != null) {
+            _openPositionsState.update { it.copy(lastError = error) }
+            _uiState.update { it.copy(toastMessage = error) }
+            return
+        }
+        updatePositionStopLoss(pos, pos.breakEvenPrice)
+    }
+
+    fun updatePositionTakeProfit(pos: OpenTradePosition, tpOrderId: String, newTpPrice: Double) {
+        if (!isPositionManagementSupported(pos.providerId)) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val auth = loadProviderCredentialsForPositions(pos.providerId)
+            if (auth == null) {
+                val msg = "Configura tus credenciales API para modificar el Take Profit."
+                _openPositionsState.update { it.copy(isActionInProgress = false, lastError = msg) }
+                _uiState.update { it.copy(toastMessage = msg) }
+                return@launch
+            }
+            _openPositionsState.update { it.copy(isActionInProgress = true, lastError = null) }
+            when (val res = OpenPositionService.updateTakeProfit(pos, tpOrderId, newTpPrice, auth.first, auth.second)) {
+                is TradeActionResult.Success -> {
+                    _openPositionsState.update { it.copy(isActionInProgress = false, lastError = null) }
+                    _uiState.update { it.copy(toastMessage = res.message) }
+                    refreshOpenPositions()
+                }
+                is TradeActionResult.Error -> {
+                    _openPositionsState.update { it.copy(isActionInProgress = false, lastError = res.message) }
+                    _uiState.update { it.copy(toastMessage = res.message) }
                 }
             }
         }

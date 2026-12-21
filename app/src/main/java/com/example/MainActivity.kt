@@ -129,6 +129,7 @@ import com.example.i18n.stringsFor
 import com.example.model.Candle
 import com.example.model.ChartBoxConfig
 import com.example.model.ChartType
+import com.example.model.OpenTradePosition
 import com.example.model.StreamHealth
 import com.example.model.Timeframe
 import com.example.ui.chart.ChartAppearanceConfig
@@ -153,6 +154,7 @@ import com.example.ui.components.DrawingQuickEditBar
 import com.example.ui.components.DrawingTemplatesDialog
 import com.example.ui.components.FloatingFavoriteDrawingRail
 import com.example.ui.components.GlobalSymbolSearchSheet
+import com.example.ui.components.OpenPositionCloseSheet
 import com.example.ui.components.PineStudioOpenMode
 import com.example.ui.components.PineStudioSheet
 import com.example.ui.components.WatchlistSheet
@@ -260,6 +262,7 @@ private fun DegenViewApp(
     val secondaryDrawings by vm.secondaryDrawings.collectAsStateWithLifecycle()
     val apiConnections by vm.apiConnections.collectAsStateWithLifecycle()
     val customProviders by vm.customProviders.collectAsStateWithLifecycle()
+    val openPositionsState by vm.openPositionsState.collectAsStateWithLifecycle()
 
     val strings = stringsFor(uiState.prefs.language)
     val palette = LocalDegenColors.current
@@ -922,7 +925,10 @@ private fun DegenViewApp(
                                     onSelectTimeframeCode = { vm.selectTimeframeCode(it) },
                                     onToggleFavoriteTimeframeCode = { vm.toggleFavoriteTimeframeCode(it) },
                                     onAddCustomTimeframe = { vm.addCustomTimeframe(it) },
-                                    onRemoveCustomTimeframe = { vm.removeCustomTimeframe(it) }
+                                    onRemoveCustomTimeframe = { vm.removeCustomTimeframe(it) },
+                                    openTradeCount = openPositionsState.positions.size,
+                                    showOpenTradesOnChart = openPositionsState.showOnChart,
+                                    onToggleOpenTrades = { vm.toggleShowOpenPositionsOnChart() }
                                 )
                             }
                         }
@@ -1283,6 +1289,27 @@ private fun DegenViewApp(
                     onDismiss = { showChartBoxConfigDialog = false }
                 )
             }
+
+            val selectedClosePos = openPositionsState.selectedClosePositionId?.let { selId ->
+                openPositionsState.positions.firstOrNull { it.id == selId }
+            }
+            if (selectedClosePos != null) {
+                val closeLive by vm.liveMarketState.collectAsStateWithLifecycle()
+                OpenPositionCloseSheet(
+                    position = selectedClosePos,
+                    liveMarkPrice = closeLive.fullCandles.lastOrNull()?.close,
+                    minTick = uiState.activeSymbolMeta.minTick,
+                    isActionInProgress = openPositionsState.isActionInProgress,
+                    lastError = openPositionsState.lastError,
+                    onDismiss = { vm.dismissClosePositionSheet() },
+                    onConfirmClose = { size, isFull ->
+                        vm.closeOpenPosition(selectedClosePos, size, isFull)
+                    },
+                    onMoveSlToBreakEven = {
+                        vm.movePositionSlToBreakEven(selectedClosePos)
+                    }
+                )
+            }
         }
     }
 }
@@ -1328,6 +1355,7 @@ private fun ChartViewportSection(
     val clipboardManager = LocalClipboardManager.current
     val viewportSnapshotState = vm.viewportState.collectAsStateWithLifecycle()
     val liveState by vm.liveMarketState.collectAsStateWithLifecycle()
+    val openPositionsState by vm.openPositionsState.collectAsStateWithLifecycle()
 
     val pineErrorPairs = remember(liveState.indicatorModels) {
         liveState.indicatorModels.flatMap { model ->
@@ -1552,6 +1580,11 @@ private fun ChartViewportSection(
             onVisibleViewportInfoChanged = { range, minP, maxP ->
                 vm.updateVisibleScreenViewport(range, minP, maxP)
             },
+            openPositions = openPositionsState.positions,
+            showOpenPositions = openPositionsState.showOnChart,
+            onOpenPositionCloseSheet = { posId -> vm.requestOpenClosePositionSheet(posId) },
+            onCommitPositionStopLoss = { pos, newPrice -> vm.updatePositionStopLoss(pos, newPrice) },
+            onCommitPositionTakeProfit = { pos, tpOrderId, newPrice -> vm.updatePositionTakeProfit(pos, tpOrderId, newPrice) },
             drawablesSnapshotLayer = drawablesSnapshotLayer
         )
 
@@ -2285,6 +2318,11 @@ private fun PrimaryChartCanvasSlot(
     externalBottomOverlayHeightDp: Dp = 0.dp,
     onTopLeftHudHeightChange: (Int) -> Unit = {},
     onVisibleViewportInfoChanged: (IntRange, Double, Double) -> Unit = { _, _, _ -> },
+    openPositions: List<OpenTradePosition> = emptyList(),
+    showOpenPositions: Boolean = false,
+    onOpenPositionCloseSheet: (String) -> Unit = {},
+    onCommitPositionStopLoss: (OpenTradePosition, Double) -> Unit = { _, _ -> },
+    onCommitPositionTakeProfit: (OpenTradePosition, String, Double) -> Unit = { _, _, _ -> },
     drawablesSnapshotLayer: GraphicsLayer,
     renderedTimeframeMs: Long = renderedTimeframe.ms,
     renderedTimeframeLabel: String = renderedTimeframe.label,
@@ -2354,6 +2392,11 @@ private fun PrimaryChartCanvasSlot(
             isSwitchingTimeframe = isSwitchingTimeframe,
             onTopLeftHudHeightChange = onTopLeftHudHeightChange,
             onVisibleViewportInfoChanged = onVisibleViewportInfoChanged,
+            openPositions = openPositions,
+            showOpenPositions = showOpenPositions,
+            onOpenPositionCloseSheet = onOpenPositionCloseSheet,
+            onCommitPositionStopLoss = onCommitPositionStopLoss,
+            onCommitPositionTakeProfit = onCommitPositionTakeProfit,
             modifier = Modifier
                 .fillMaxSize()
                 .drawWithContent {

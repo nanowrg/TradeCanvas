@@ -30,6 +30,8 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Bookmark
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.SwapVert
+import androidx.compose.material.icons.rounded.Visibility
+import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
@@ -289,6 +291,9 @@ fun BottomChartWheelBar(
     onToggleFavoriteTimeframeCode: (String) -> Unit = { Timeframe.findByCodeOrNull(it)?.let(onToggleFavoriteTimeframe) },
     onAddCustomTimeframe: (String) -> Boolean = { false },
     onRemoveCustomTimeframe: (String) -> Unit = {},
+    openTradeCount: Int = 0,
+    showOpenTradesOnChart: Boolean = true,
+    onToggleOpenTrades: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -1181,11 +1186,53 @@ fun BottomChartWheelBar(
                         }
                     }
 
-                    // Right cluster: Draw + Undo (no Redo) + Fullscreen + conditional Save + More (•••)
+                    // Right cluster: conditional Open Trades toggle + Draw + Undo (no Redo) + Fullscreen + More (•••)
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(0.dp)
                     ) {
+                        if (openTradeCount > 0) {
+                            Box(contentAlignment = Alignment.Center) {
+                                ExpressiveChartBarIcon(
+                                    icon = if (showOpenTradesOnChart) Icons.Rounded.Visibility else Icons.Rounded.VisibilityOff,
+                                    contentDescription = if (showOpenTradesOnChart) {
+                                        "Ocultar trades abiertos ($openTradeCount)"
+                                    } else {
+                                        "Mostrar trades abiertos ($openTradeCount)"
+                                    },
+                                    active = showOpenTradesOnChart,
+                                    cornerRadius = iconCorner,
+                                    activeBgColor = activeChipBg,
+                                    onClick = {
+                                        closeAnyMenu()
+                                        onToggleOpenTrades()
+                                    },
+                                    testTag = "bottom_open_trades_toggle"
+                                )
+                                if (openTradeCount > 1) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .padding(top = 6.dp, end = 4.dp)
+                                            .size(14.dp)
+                                            .clip(CircleShape)
+                                            .background(palette.accent)
+                                    ) {
+                                        Text(
+                                            text = openTradeCount.coerceAtMost(9).toString(),
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontSize = 8.5.sp,
+                                                fontWeight = FontWeight.ExtraBold
+                                            ),
+                                            color = Color.White,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
                         ExpressiveChartBarIcon(
                             icon = iconPack.drawTool,
                             contentDescription = strings.drawToolsTitle,

@@ -168,6 +168,7 @@ import com.example.i18n.LocalStrings
 import com.example.model.Candle
 import com.example.model.ChartBoxConfig
 import com.example.model.ChartType
+import com.example.model.OpenTradePosition
 import com.example.model.Timeframe
 import com.example.ui.components.ColorSwatchesWithManualPicker
 import com.example.ui.theme.BearRed
@@ -344,6 +345,11 @@ fun MultiPaneChartCanvas(
     onRulerActiveChanged: (Boolean) -> Unit = {},
     onLaserActiveChanged: (Boolean) -> Unit = {},
     onVisibleViewportInfoChanged: (visibleBarRange: IntRange, visibleMinPrice: Double, visibleMaxPrice: Double) -> Unit = { _, _, _ -> },
+    openPositions: List<OpenTradePosition> = emptyList(),
+    showOpenPositions: Boolean = false,
+    onOpenPositionCloseSheet: (String) -> Unit = {},
+    onCommitPositionStopLoss: (OpenTradePosition, Double) -> Unit = { _, _ -> },
+    onCommitPositionTakeProfit: (OpenTradePosition, String, Double) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier,
     viewportSnapshotState: State<ChartViewportState>? = null
 ) {
@@ -451,6 +457,7 @@ fun MultiPaneChartCanvas(
     var activeAngleSnapDeg by remember { mutableStateOf<Int?>(null) }
     var liveEditedDrawing by remember { mutableStateOf<ChartDrawingEntity?>(null) }
     var liveMovedAlert by remember { mutableStateOf<Pair<Long, Double>?>(null) }
+    var liveOpenTradeDrag by remember { mutableStateOf<OpenTradeLiveDrag?>(null) }
     var aimTargetPos by remember { mutableStateOf<Offset?>(null) }
     var aimMagnetTag by remember { mutableStateOf("") }
     var activeAimPaneId by remember { mutableStateOf("main") }
@@ -3157,6 +3164,21 @@ fun MultiPaneChartCanvas(
                     warningColor = palette.warning
                 )
 
+                // Open Position Lines (Bitget Futures & SimpleFX ONLY)
+                if (showOpenPositions && openPositions.isNotEmpty()) {
+                    drawOpenPositionLines(
+                        positions = openPositions,
+                        liveDrag = liveOpenTradeDrag,
+                        geo = geo,
+                        minTick = minTick,
+                        bullColor = bullColor,
+                        bearColor = bearColor,
+                        textMeasurer = textMeasurer,
+                        tagStyle = alertPillTextStyle,
+                        renderCache = renderCache
+                    )
+                }
+
                 // Live close price line (real market close)
                 candles.lastOrNull()?.let { last ->
                     val ly = geo.priceToMainY(last.close)
@@ -3308,6 +3330,25 @@ fun MultiPaneChartCanvas(
                     val ax = (totalW - axisRightPad - m.size.width).coerceAtLeast(layout.plotRight + 4f)
                     drawText(m, topLeft = Offset(ax, ay - m.size.height / 2f))
                 }
+            }
+
+            // Right-axis price pill for currently dragged SL/TP line
+            if (showOpenPositions && liveOpenTradeDrag != null) {
+                drawOpenPositionDragAxisPill(
+                    liveDrag = liveOpenTradeDrag,
+                    geo = geo,
+                    plotRight = layout.plotRight,
+                    mainTop = layout.mainTop,
+                    mainBottom = layout.mainBottom,
+                    totalW = totalW,
+                    priceAxisWidthPx = priceAxisWidthPx,
+                    minTick = minTick,
+                    bullColor = bullColor,
+                    bearColor = bearColor,
+                    textMeasurer = textMeasurer,
+                    pillStyle = alertPillTextStyle,
+                    renderCache = renderCache
+                )
             }
 
             // 3. Independent Multi-Subpane Slots (RSI / MACD / ATR / Stoch etc.)
@@ -3754,6 +3795,49 @@ fun MultiPaneChartCanvas(
                     reusableLoupePath = reusableLoupePath
                 )
             }
+        }
+
+        // Interactive open-position pills (Entry X close + draggable SL/TP handles)
+        if (!isCapturingSnapshot && showOpenPositions && openPositions.isNotEmpty() && renderCandles.isNotEmpty() && canvasSizePx.width > 0 && canvasSizePx.height > 0) {
+            val posVp = viewportSnapshotState?.value ?: viewport
+            val posLayout = computePaneLayout(
+                totalW = canvasSizePx.width.toFloat(),
+                totalH = canvasSizePx.height.toFloat(),
+                showSubpane = hasSubpane && posVp.showSubpane,
+                subpaneHeightFraction = posVp.subpaneHeightFraction,
+                priceAxisWidthPx = priceAxisWidthPx,
+                timeAxisHeightPx = timeAxisHeightPx,
+                subpaneDividerHeightPx = subpaneDividerHeightPx
+            )
+            val posGeo = ChartGeometry.compute(
+                candles = renderCandles,
+                viewport = posVp,
+                plotLeft = posLayout.plotLeft,
+                plotRight = posLayout.plotRight,
+                mainTop = posLayout.mainTop,
+                mainBottom = posLayout.mainBottom,
+                subTop = posLayout.subTop,
+                subBottom = posLayout.subBottom
+            )
+            OpenPositionInteractivePills(
+                positions = openPositions,
+                liveMarkPrice = renderCandles.lastOrNull()?.close,
+                geo = posGeo,
+                plotLeft = posLayout.plotLeft,
+                plotRight = posLayout.plotRight,
+                mainTop = posLayout.mainTop,
+                mainBottom = posLayout.mainBottom,
+                minTick = minTick,
+                bullColor = bullColor,
+                bearColor = bearColor,
+                surfaceColor = surfaceColor,
+                liveDrag = liveOpenTradeDrag,
+                onLiveDragChange = { liveOpenTradeDrag = it },
+                onOpenCloseSheet = onOpenPositionCloseSheet,
+                onCommitStopLoss = onCommitPositionStopLoss,
+                onCommitTakeProfit = onCommitPositionTakeProfit,
+                modifier = Modifier.fillMaxSize()
+            )
         }
 
         val isAimConfirmVisible = !isCapturingSnapshot &&
