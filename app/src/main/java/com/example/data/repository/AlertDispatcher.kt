@@ -35,6 +35,7 @@ import okhttp3.Request
 import okhttp3.RequestBody.Companion.toRequestBody
 import org.json.JSONObject
 import java.util.Locale
+import java.util.concurrent.atomic.AtomicLong
 
 data class TelegramTestResult(
     val ok: Boolean,
@@ -53,11 +54,73 @@ class AlertDispatcher(
     val rules: Flow<List<AlertRuleEntity>> = alertDao.observeRules()
     val events: Flow<List<AlertEventEntity>> = alertDao.observeEvents()
 
+    private class EnabledRulesSnapshot(
+        val version: Long,
+        val priceRulesByMarket: Map<String, List<AlertRuleEntity>>,
+        val indicatorRulesByMarket: Map<String, List<AlertRuleEntity>>,
+        val drawingRulesByMarket: Map<String, List<AlertRuleEntity>>
+    )
+
     private val channelId = "degenview_alerts"
     private val firedScriptSignals = mutableSetOf<String>()
+    @Volatile
+    private var rulesSnapshot: EnabledRulesSnapshot? = null
 
     init {
         ensureNotificationChannel()
+    }
+
+    private fun marketKey(providerId: String, symbol: String): String =
+        "${providerId}_${symbol.uppercase(Locale.US)}"
+
+    private fun currentFreshSnapshot(): EnabledRulesSnapshot? {
+        val snap = rulesSnapshot ?: return null
+        return if (snap.version == rulesVersion.get()) snap else null
+    }
+
+    fun hasEnabledPriceAlerts(providerId: String, symbol: String): Boolean {
+        val snap = currentFreshSnapshot() ?: return true
+        return !snap.priceRulesByMarket[marketKey(providerId, symbol)].isNullOrEmpty()
+    }
+
+    fun hasEnabledIndicatorAlerts(providerId: String, symbol: String): Boolean {
+        val snap = currentFreshSnapshot() ?: return true
+        return !snap.indicatorRulesByMarket[marketKey(providerId, symbol)].isNullOrEmpty()
+    }
+
+    fun hasEnabledDrawingAlerts(providerId: String, symbol: String): Boolean {
+        val snap = currentFreshSnapshot() ?: return true
+        return !snap.drawingRulesByMarket[marketKey(providerId, symbol)].isNullOrEmpty()
+    }
+
+    fun invalidateRulesCache() {
+        rulesSnapshot = null
+        markRulesMutated()
+    }
+
+    private suspend fun getEnabledSnapshotLocked(): EnabledRulesSnapshot {
+        val currentVer = rulesVersion.get()
+        val existing = rulesSnapshot
+        if (existing != null && existing.version == currentVer) return existing
+
+        val allEnabled = alertDao.getEnabledRules()
+        val priceMap = HashMap<String, MutableList<AlertRuleEntity>>()
+        val indMap = HashMap<String, MutableList<AlertRuleEntity>>()
+        val drawMap = HashMap<String, MutableList<AlertRuleEntity>>()
+        for (rule in allEnabled) {
+            val key = marketKey(rule.exchange, rule.symbol)
+            when {
+                isIndicatorCondition(rule.conditionType) -> indMap.getOrPut(key) { mutableListOf() }.add(rule)
+                isDrawingCondition(rule.conditionType) -> drawMap.getOrPut(key) { mutableListOf() }.add(rule)
+                else -> priceMap.getOrPut(key) { mutableListOf() }.add(rule)
+            }
+        }
+        return EnabledRulesSnapshot(
+            version = currentVer,
+            priceRulesByMarket = priceMap,
+            indicatorRulesByMarket = indMap,
+            drawingRulesByMarket = drawMap
+        ).also { rulesSnapshot = it }
     }
 
     private fun ensureNotificationChannel() {
@@ -94,6 +157,7 @@ class AlertDispatcher(
                 createdAtMs = System.currentTimeMillis()
             )
         )
+        markRulesMutated()
     }
 
     suspend fun addIndicatorRule(
@@ -115,6 +179,7 @@ class AlertDispatcher(
                 createdAtMs = System.currentTimeMillis()
             )
         )
+        markRulesMutated()
     }
 
     suspend fun addDrawingRule(
@@ -135,14 +200,17 @@ class AlertDispatcher(
                 createdAtMs = System.currentTimeMillis()
             )
         )
+        markRulesMutated()
     }
 
     suspend fun toggleRule(rule: AlertRuleEntity, enabled: Boolean) = withContext(Dispatchers.IO) {
         alertDao.upsertRule(rule.copy(enabled = enabled))
+        markRulesMutated()
     }
 
     suspend fun deleteRule(id: Long) = withContext(Dispatchers.IO) {
         alertDao.deleteRule(id)
+        markRulesMutated()
     }
 
     suspend fun clearEvents() = withContext(Dispatchers.IO) {
@@ -164,14 +232,10 @@ class AlertDispatcher(
         telegramApiBaseUrl: String = TELEGRAM_API_BASE
     ): AlertEventEntity? = withContext(Dispatchers.IO) {
         if (prevPrice == null || !prevPrice.isFinite() || !currentPrice.isFinite() || prevPrice <= 0.0 || currentPrice <= 0.0) return@withContext null
+        if (!hasEnabledPriceAlerts(providerId, symbol)) return@withContext null
         evalMutex.withLock {
-            val enabled = alertDao.getEnabledRules()
-                .filter {
-                    it.exchange == providerId &&
-                        it.symbol.equals(symbol, ignoreCase = true) &&
-                        !isIndicatorCondition(it.conditionType) &&
-                        !isDrawingCondition(it.conditionType)
-                }
+            val enabled = getEnabledSnapshotLocked().priceRulesByMarket[marketKey(providerId, symbol)].orEmpty()
+            if (enabled.isEmpty()) return@withLock null
             var latestEvent: AlertEventEntity? = null
             val now = System.currentTimeMillis()
 
@@ -197,6 +261,7 @@ class AlertDispatcher(
                         telegramApiBaseUrl = telegramApiBaseUrl
                     )
                     alertDao.upsertRule(rule.copy(enabled = false, lastTriggeredAtMs = now))
+                    markRulesMutated()
                 }
             }
             latestEvent
@@ -218,13 +283,9 @@ class AlertDispatcher(
         telegramApiBaseUrl: String = TELEGRAM_API_BASE
     ): AlertEventEntity? = withContext(Dispatchers.IO) {
         if (candles.size < 2) return@withContext null
+        if (!hasEnabledIndicatorAlerts(providerId, symbol)) return@withContext null
         evalMutex.withLock {
-            val enabled = alertDao.getEnabledRules()
-                .filter {
-                    it.exchange == providerId &&
-                        it.symbol.equals(symbol, ignoreCase = true) &&
-                        isIndicatorCondition(it.conditionType)
-                }
+            val enabled = getEnabledSnapshotLocked().indicatorRulesByMarket[marketKey(providerId, symbol)].orEmpty()
             if (enabled.isEmpty()) return@withLock null
 
             val prevClose = candles[candles.lastIndex - 1].close
@@ -266,6 +327,7 @@ class AlertDispatcher(
                         telegramApiBaseUrl = telegramApiBaseUrl
                     )
                     alertDao.upsertRule(rule.copy(enabled = false, lastTriggeredAtMs = now))
+                    markRulesMutated()
                 }
             }
             latestEvent
@@ -287,13 +349,9 @@ class AlertDispatcher(
         telegramApiBaseUrl: String = TELEGRAM_API_BASE
     ): AlertEventEntity? = withContext(Dispatchers.IO) {
         if (candles.size < 2) return@withContext null
+        if (!hasEnabledDrawingAlerts(providerId, symbol)) return@withContext null
         evalMutex.withLock {
-            val enabled = alertDao.getEnabledRules()
-                .filter {
-                    it.exchange == providerId &&
-                        it.symbol.equals(symbol, ignoreCase = true) &&
-                        isDrawingCondition(it.conditionType)
-                }
+            val enabled = getEnabledSnapshotLocked().drawingRulesByMarket[marketKey(providerId, symbol)].orEmpty()
             if (enabled.isEmpty()) return@withLock null
 
             val prevBar = candles[candles.lastIndex - 1]
@@ -348,6 +406,7 @@ class AlertDispatcher(
                             lastTriggeredAtMs = now
                         )
                     )
+                    markRulesMutated()
                 }
             }
             latestEvent
@@ -624,9 +683,14 @@ class AlertDispatcher(
 
     companion object {
         private val evalMutex = Mutex()
+        private val rulesVersion = AtomicLong(0L)
         const val TELEGRAM_API_BASE = "https://api.telegram.org"
         const val BUILTIN_RSI_SCRIPT_ID = "builtin_rsi_14"
         const val BUILTIN_RSI_PLOT_TITLE = "RSI(14)"
+
+        fun markRulesMutated() {
+            rulesVersion.incrementAndGet()
+        }
 
         fun normalizeBotToken(raw: String): String {
             val t = raw.trim()

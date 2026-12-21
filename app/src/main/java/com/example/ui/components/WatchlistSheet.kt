@@ -88,7 +88,8 @@ private data class ResolvedWatchlistRow(
     val description: String,
     val shortName: String,
     val assetClass: AssetClass,
-    val minTick: Double
+    val minTick: Double,
+    val searchKey: String
 )
 
 private val FLAG_COLOR_PALETTE = listOf(
@@ -167,8 +168,7 @@ fun WatchlistSheet(
         watchlist.associateBy { "${it.exchange}_${it.symbol.uppercase(Locale.US)}" }
     }
 
-    val rowsByGroupId = remember(watchlistGroups, watchlistGroupItems, metaByKey, customProviders, query) {
-        val q = query.trim().lowercase(Locale.US)
+    val baseRowsByGroupId = remember(watchlistGroups, watchlistGroupItems, metaByKey, customProviders) {
         val result = HashMap<String, List<ResolvedWatchlistRow>>(watchlistGroups.size)
         watchlistGroups.forEach { grp ->
             val raw = watchlistGroupItems
@@ -183,9 +183,16 @@ fun WatchlistSheet(
                     gi.symbol.endsWith("USDT") -> "${gi.symbol.removeSuffix("USDT")}/USDT"
                     else -> gi.symbol
                 }
-                val desc = meta?.description ?: ProviderCatalog.shortNameFor(gi.exchange, customProviders)
                 val short = ProviderCatalog.shortNameFor(gi.exchange, customProviders)
+                val desc = meta?.description ?: short
                 val tick = meta?.minTick ?: 0.01
+                val searchKey = buildString {
+                    append(gi.symbol.lowercase(Locale.US)).append(' ')
+                    append(disp.lowercase(Locale.US)).append(' ')
+                    append(desc.lowercase(Locale.US)).append(' ')
+                    append(short.lowercase(Locale.US)).append(' ')
+                    append(gi.sectionName.lowercase(Locale.US))
+                }
                 ResolvedWatchlistRow(
                     groupItem = gi,
                     meta = meta,
@@ -193,18 +200,23 @@ fun WatchlistSheet(
                     description = desc,
                     shortName = short,
                     assetClass = resolvedAsset,
-                    minTick = tick
+                    minTick = tick,
+                    searchKey = searchKey
                 )
-            }.filter { row ->
-                q.isEmpty() ||
-                    row.groupItem.symbol.lowercase(Locale.US).contains(q) ||
-                    row.displayName.lowercase(Locale.US).contains(q) ||
-                    row.description.lowercase(Locale.US).contains(q) ||
-                    row.shortName.lowercase(Locale.US).contains(q) ||
-                    row.groupItem.sectionName.lowercase(Locale.US).contains(q)
             }
         }
         result
+    }
+
+    val rowsByGroupId = remember(baseRowsByGroupId, query) {
+        val q = query.trim().lowercase(Locale.US)
+        if (q.isEmpty()) {
+            baseRowsByGroupId
+        } else {
+            baseRowsByGroupId.mapValues { (_, rows) ->
+                rows.filter { it.searchKey.contains(q) }
+            }
+        }
     }
 
     val activeRows = rowsByGroupId[resolvedGroupId].orEmpty()
@@ -665,7 +677,10 @@ fun WatchlistSheet(
                                 val isCollapsed = sectionName.isNotBlank() && collapseKey in collapsedSections
 
                                 if (sectionName.isNotBlank()) {
-                                    item(key = "section_header_${pageGroupId}_$sectionName") {
+                                    item(
+                                        key = "section_header_${pageGroupId}_$sectionName",
+                                        contentType = "section_header"
+                                    ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
                                             modifier = Modifier
@@ -706,7 +721,8 @@ fun WatchlistSheet(
                                 if (!isCollapsed) {
                                     itemsIndexed(
                                         items = sectionRows,
-                                        key = { _, row -> "row_${row.groupItem.groupId}_${row.groupItem.exchange}_${row.groupItem.symbol}" }
+                                        key = { _, row -> "row_${row.groupItem.groupId}_${row.groupItem.exchange}_${row.groupItem.symbol}" },
+                                        contentType = { _, _ -> "symbol_row" }
                                     ) { indexInSection, row ->
                                         val item = row.groupItem
                                         val isSelected = item.exchange == activeProviderId &&

@@ -40,10 +40,14 @@ class TelegramIntegrationUnitTest {
         private var nextId = 1L
         private val rulesFlow = MutableStateFlow<List<AlertRuleEntity>>(emptyList())
         private val eventsFlow = MutableStateFlow<List<AlertEventEntity>>(emptyList())
+        var enabledRulesQueryCount = 0
 
         override fun observeRules(): Flow<List<AlertRuleEntity>> = rulesFlow.asStateFlow()
         override fun observeEvents(): Flow<List<AlertEventEntity>> = eventsFlow.asStateFlow()
-        override suspend fun getEnabledRules(): List<AlertRuleEntity> = rulesFlow.value.filter { it.enabled }
+        override suspend fun getEnabledRules(): List<AlertRuleEntity> {
+            enabledRulesQueryCount++
+            return rulesFlow.value.filter { it.enabled }
+        }
         override suspend fun getAllRules(): List<AlertRuleEntity> = rulesFlow.value
 
         override suspend fun upsertRule(rule: AlertRuleEntity): Long {
@@ -252,5 +256,44 @@ class TelegramIntegrationUnitTest {
         assertTrue(tgIndText.contains("1h"))
         assertTrue(tgIndText.contains("2672.25"))
         assertTrue(tgIndText.contains("RSI(14)"))
+    }
+
+    @Test
+    fun alertRulesCache_avoidsRedundantDbReadsAndInvalidatesOnMutation() = runTest {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val dao = FakeAlertDao()
+        val dispatcher = AlertDispatcher(ctx, dao, mockHttpClient(200, """{"ok":true}"""))
+
+        // Cold cache: first eval hits DB once
+        dispatcher.evaluatePriceTick("BINANCE", "Binance", "BTCUSDT", 90_000.0, 90_100.0, "", soundEnabled = false, vibrateEnabled = false)
+        assertEquals(1, dao.enabledRulesQueryCount)
+        assertFalse(dispatcher.hasEnabledPriceAlerts("BINANCE", "BTCUSDT"))
+        assertFalse(dispatcher.hasEnabledIndicatorAlerts("BINANCE", "BTCUSDT"))
+        assertFalse(dispatcher.hasEnabledDrawingAlerts("BINANCE", "BTCUSDT"))
+
+        // Repeated ticks skip DB completely
+        repeat(5) {
+            dispatcher.evaluatePriceTick("BINANCE", "Binance", "BTCUSDT", 90_100.0, 90_200.0, "", soundEnabled = false, vibrateEnabled = false)
+        }
+        assertEquals(1, dao.enabledRulesQueryCount)
+
+        // Adding a price rule invalidates cache -> next tick refreshes from DB
+        dispatcher.addPriceRule("BINANCE", "BTCUSDT", "PRICE_ABOVE", 100_000.0)
+        assertTrue(dispatcher.hasEnabledPriceAlerts("BINANCE", "BTCUSDT"))
+        dispatcher.evaluatePriceTick("BINANCE", "Binance", "BTCUSDT", 90_200.0, 90_300.0, "", soundEnabled = false, vibrateEnabled = false)
+        assertEquals(2, dao.enabledRulesQueryCount)
+        assertTrue(dispatcher.hasEnabledPriceAlerts("BINANCE", "BTCUSDT"))
+        assertFalse(dispatcher.hasEnabledIndicatorAlerts("BINANCE", "BTCUSDT"))
+
+        // Subsequent non-crossing ticks hit the warm cache
+        dispatcher.evaluatePriceTick("BINANCE", "Binance", "BTCUSDT", 90_300.0, 90_400.0, "", soundEnabled = false, vibrateEnabled = false)
+        assertEquals(2, dao.enabledRulesQueryCount)
+
+        // Crossing triggers and disables rule -> invalidates cache so next tick refreshes
+        val fired = dispatcher.evaluatePriceTick("BINANCE", "Binance", "BTCUSDT", 99_900.0, 100_100.0, "", soundEnabled = false, vibrateEnabled = false)
+        assertNotNull(fired)
+        dispatcher.evaluatePriceTick("BINANCE", "Binance", "BTCUSDT", 100_100.0, 100_200.0, "", soundEnabled = false, vibrateEnabled = false)
+        assertEquals(3, dao.enabledRulesQueryCount)
+        assertFalse(dispatcher.hasEnabledPriceAlerts("BINANCE", "BTCUSDT"))
     }
 }

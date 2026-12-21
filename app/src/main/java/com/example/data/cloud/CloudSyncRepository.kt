@@ -14,6 +14,7 @@ import com.example.data.local.PreferencesStore
 import com.example.data.local.WatchlistEntity
 import com.example.data.local.WatchlistGroupEntity
 import com.example.data.local.WatchlistGroupItemEntity
+import com.example.data.repository.AlertDispatcher
 import com.google.firebase.Firebase
 import com.google.firebase.FirebaseApp
 import com.google.firebase.auth.auth
@@ -400,6 +401,7 @@ class CloudSyncRepository(
             if (remote.deleted) {
                 if (local != null && remote.updatedAtMs >= localUpdAt) {
                     applyingRemoteBlock { db.alertDao().deleteRule(local.id) }
+                    AlertDispatcher.markRulesMutated()
                     metaStore.markDeleted(CloudSyncMetadataStore.COL_ALERTS, docId, remote.updatedAtMs)
                 }
             } else if (remote.updatedAtMs > localDelAt && (local == null || remote.updatedAtMs > localUpdAt)) {
@@ -412,6 +414,7 @@ class CloudSyncRepository(
                         }
                     )
                 }
+                AlertDispatcher.markRulesMutated()
                 metaStore.setUpdatedAt(CloudSyncMetadataStore.COL_ALERTS, docId, remote.updatedAtMs)
             }
         }
@@ -664,6 +667,7 @@ class CloudSyncRepository(
                     )
                 }
             }
+            AlertDispatcher.markRulesMutated()
             if (r.deleted) metaStore.markDeleted(CloudSyncMetadataStore.COL_ALERTS, doc.id, r.updatedAtMs)
             else metaStore.setUpdatedAt(CloudSyncMetadataStore.COL_ALERTS, doc.id, r.updatedAtMs)
         }

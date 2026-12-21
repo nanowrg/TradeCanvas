@@ -107,6 +107,7 @@ import java.util.Collections
 import java.util.LinkedHashMap
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import org.json.JSONObject
 import java.util.UUID
@@ -327,7 +328,35 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private var currentSecondaryMarketKey: Pair<String, String>? = null
     private var activeStreamKey: StreamKey? = null
     private val exhaustedHistoryKeys = mutableSetOf<String>()
+    private data class CachedScriptHash(
+        val updatedAtMs: Long,
+        val sourceRef: String,
+        val overridesRef: String,
+        val sourceHash: Int,
+        val overridesHash: Int
+    )
+
+    private data class FallbackWindowAggregate(
+        val key: String,
+        val refPrice: Double,
+        val prevHigh: Double,
+        val prevLow: Double,
+        val prevVolQuote: Double
+    )
+
     private val evalRequests = Channel<Unit>(Channel.CONFLATED)
+    private val pendingImmediateEval = AtomicBoolean(true)
+    private var lastIndicatorEvalMs: Long = 0L
+    private var lastEvalProviderId: String = ""
+    private var lastEvalSymbol: String = ""
+    private var lastEvalTfCode: String = ""
+    private var lastEvalBarCount: Int = 0
+    private var lastEvalFirstOpenMs: Long = Long.MIN_VALUE
+    private var lastEvalLastOpenMs: Long = Long.MIN_VALUE
+    private var lastEvalScriptsSig: Int = 0
+    private val scriptHashCache = Collections.synchronizedMap(HashMap<String, CachedScriptHash>())
+    @Volatile
+    private var cachedFallbackWindow: FallbackWindowAggregate? = null
     private val indicatorModelCache: MutableMap<String, List<IndicatorRenderModel>> = Collections.synchronizedMap(
         object : LinkedHashMap<String, List<IndicatorRenderModel>>(28, 0.75f, true) {
             override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, List<IndicatorRenderModel>>?): Boolean {
@@ -335,6 +364,44 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             }
         }
     )
+
+    private fun requestIndicatorEval(immediate: Boolean = true) {
+        if (immediate) pendingImmediateEval.set(true)
+        evalRequests.trySend(Unit)
+    }
+
+    private fun computeActiveScriptsSignature(scripts: List<PineScriptEntity>): Int {
+        var sig = 17
+        for (s in scripts) {
+            if (!s.isActive) continue
+            val cached = scriptHashCache[s.id]
+            val sourceHash: Int
+            val overridesHash: Int
+            if (cached != null &&
+                cached.updatedAtMs == s.updatedAtMs &&
+                cached.sourceRef === s.sourceCode &&
+                cached.overridesRef === s.inputOverridesJson
+            ) {
+                sourceHash = cached.sourceHash
+                overridesHash = cached.overridesHash
+            } else {
+                sourceHash = s.sourceCode.hashCode()
+                overridesHash = s.inputOverridesJson.hashCode()
+                scriptHashCache[s.id] = CachedScriptHash(
+                    updatedAtMs = s.updatedAtMs,
+                    sourceRef = s.sourceCode,
+                    overridesRef = s.inputOverridesJson,
+                    sourceHash = sourceHash,
+                    overridesHash = overridesHash
+                )
+            }
+            sig = 31 * sig + s.id.hashCode()
+            sig = 31 * sig + (s.updatedAtMs xor (s.updatedAtMs ushr 32)).toInt()
+            sig = 31 * sig + overridesHash
+            sig = 31 * sig + sourceHash
+        }
+        return sig
+    }
     private val undoStack = ArrayDeque<DrawingUndoAction>()
     private val redoStack = ArrayDeque<DrawingUndoAction>()
 
@@ -437,9 +504,47 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
         viewModelScope.launch {
             for (trigger in evalRequests) {
-                val barCount = _uiState.value.visibleCandles.size
-                runIndicatorEvaluation(pineScripts.value)
-                delay(if (barCount > 2500) 60L else 18L)
+                val st = _uiState.value
+                val candles = st.visibleCandles
+                val curSig = computeActiveScriptsSignature(pineScripts.value)
+                val curFirstOpen = candles.firstOrNull()?.openTimeMs ?: Long.MIN_VALUE
+                val curLastOpen = candles.lastOrNull()?.openTimeMs ?: Long.MIN_VALUE
+                val immediate = pendingImmediateEval.getAndSet(false)
+                val structuralChange =
+                    immediate ||
+                        st.indicatorModels.isEmpty() ||
+                        st.activeSymbolMeta.providerId != lastEvalProviderId ||
+                        !st.activeSymbolMeta.symbol.equals(lastEvalSymbol, ignoreCase = true) ||
+                        st.prefs.effectiveTimeframeSpec.code != lastEvalTfCode ||
+                        candles.size != lastEvalBarCount ||
+                        curFirstOpen != lastEvalFirstOpenMs ||
+                        curLastOpen != lastEvalLastOpenMs ||
+                        curSig != lastEvalScriptsSig
+
+                if (!structuralChange) {
+                    val minIntervalMs = if (candles.size > 2500) 320L else 220L
+                    var remaining = minIntervalMs - (System.currentTimeMillis() - lastIndicatorEvalMs)
+                    while (remaining > 0L && !pendingImmediateEval.get()) {
+                        val step = remaining.coerceAtMost(25L)
+                        delay(step)
+                        remaining -= step
+                    }
+                    pendingImmediateEval.set(false)
+                }
+
+                val evalState = _uiState.value
+                val evalCandles = evalState.visibleCandles
+                val evalScripts = pineScripts.value
+                val evalSig = computeActiveScriptsSignature(evalScripts)
+                runIndicatorEvaluation(evalScripts)
+                lastIndicatorEvalMs = System.currentTimeMillis()
+                lastEvalProviderId = evalState.activeSymbolMeta.providerId
+                lastEvalSymbol = evalState.activeSymbolMeta.symbol
+                lastEvalTfCode = evalState.prefs.effectiveTimeframeSpec.code
+                lastEvalBarCount = evalCandles.size
+                lastEvalFirstOpenMs = evalCandles.firstOrNull()?.openTimeMs ?: Long.MIN_VALUE
+                lastEvalLastOpenMs = evalCandles.lastOrNull()?.openTimeMs ?: Long.MIN_VALUE
+                lastEvalScriptsSig = evalSig
             }
         }
 
@@ -569,7 +674,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
         viewModelScope.launch {
             pineScripts.collectLatest { scripts ->
-                evalRequests.trySend(Unit)
+                requestIndicatorEval(immediate = true)
                 val st = _uiState.value
                 if (st.prefs.multiChartEnabled && st.secondaryCandles.isNotEmpty()) {
                     val secModels = evaluateIndicatorsFor(
@@ -803,7 +908,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     prevLastBarOpenMs = freshCandles.lastOrNull()?.openTimeMs
                     lastTickPrice = freshCandles.lastOrNull()?.close
                     if (cachedModels == null) {
-                        evalRequests.trySend(Unit)
+                        requestIndicatorEval(immediate = true)
                     }
                     return@collectLatest
                 }
@@ -867,16 +972,21 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     mergedCandles.lastOrNull() != existingFull.lastOrNull() ||
                     mergedCandles.firstOrNull()?.openTimeMs != existingFull.firstOrNull()?.openTimeMs
 
+                val activeKey = SymbolCatalogService.tickerKey(providerId, meta.symbol)
+                val existingQuoteSnapshot = currentState.watchlistTickers[activeKey]
+                val precomputedQuote = if (visible.isNotEmpty() && !replay.isActive) {
+                    buildCandleFallbackQuote(providerId, meta.symbol, visible, timeframeMs, existingQuoteSnapshot)
+                } else {
+                    null
+                }
                 _uiState.update { state ->
-                    val activeKey = SymbolCatalogService.tickerKey(providerId, meta.symbol)
                     val existingQuote = state.watchlistTickers[activeKey]
-                    val derivedQuote = if (visible.isNotEmpty() && !replay.isActive) {
-                        buildCandleFallbackQuote(providerId, meta.symbol, visible, timeframeMs, existingQuote)
-                    } else {
-                        null
-                    }
-                    val updatedTickers = if (derivedQuote != null && derivedQuote !== existingQuote) {
-                        state.watchlistTickers + (activeKey to derivedQuote)
+                    val updatedTickers = if (
+                        precomputedQuote != null &&
+                        precomputedQuote !== existingQuote &&
+                        precomputedQuote != existingQuote
+                    ) {
+                        state.watchlistTickers + (activeKey to precomputedQuote)
                     } else {
                         state.watchlistTickers
                     }
@@ -897,47 +1007,53 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
                 if (!replay.isActive && mergedCandles.isNotEmpty()) {
                     val latestBar = mergedCandles.last()
-                    val prefs = _uiState.value.prefs
-                    val (tgToken, tgChatId) = activeTelegramCreds()
-                    val tfLabel = prefs.effectiveTimeframeSpec.label
-                    val alertEvent = alertDispatcher.evaluatePriceTick(
-                        providerId = providerId,
-                        providerShortName = meta.providerShortName,
-                        symbol = meta.symbol,
-                        prevPrice = lastTickPrice,
-                        currentPrice = latestBar.close,
-                        webhookUrl = prefs.webhookUrl,
-                        soundEnabled = prefs.alertSoundEnabled,
-                        vibrateEnabled = prefs.alertVibrateEnabled,
-                        timeframeLabel = tfLabel,
-                        telegramBotToken = tgToken,
-                        telegramChatId = tgChatId
-                    )
-                    if (alertEvent != null) {
-                        _uiState.update { it.copy(latestAlertBanner = alertEvent) }
-                    }
-                    if (mergedCandles.size >= 2) {
-                        val drawEvent = alertDispatcher.evaluateDrawingAlerts(
-                            providerId = providerId,
-                            providerShortName = meta.providerShortName,
-                            symbol = meta.symbol,
-                            candles = mergedCandles,
-                            drawings = currentDrawings.value,
-                            webhookUrl = prefs.webhookUrl,
-                            soundEnabled = prefs.alertSoundEnabled,
-                            vibrateEnabled = prefs.alertVibrateEnabled,
-                            timeframeLabel = tfLabel,
-                            telegramBotToken = tgToken,
-                            telegramChatId = tgChatId
-                        )
-                        if (drawEvent != null) {
-                            _uiState.update { it.copy(latestAlertBanner = drawEvent) }
+                    val hasPriceAlerts = alertDispatcher.hasEnabledPriceAlerts(providerId, meta.symbol)
+                    val hasDrawAlerts = mergedCandles.size >= 2 && alertDispatcher.hasEnabledDrawingAlerts(providerId, meta.symbol)
+                    if (hasPriceAlerts || hasDrawAlerts) {
+                        val prefs = _uiState.value.prefs
+                        val (tgToken, tgChatId) = activeTelegramCreds()
+                        val tfLabel = prefs.effectiveTimeframeSpec.label
+                        if (hasPriceAlerts) {
+                            val alertEvent = alertDispatcher.evaluatePriceTick(
+                                providerId = providerId,
+                                providerShortName = meta.providerShortName,
+                                symbol = meta.symbol,
+                                prevPrice = lastTickPrice,
+                                currentPrice = latestBar.close,
+                                webhookUrl = prefs.webhookUrl,
+                                soundEnabled = prefs.alertSoundEnabled,
+                                vibrateEnabled = prefs.alertVibrateEnabled,
+                                timeframeLabel = tfLabel,
+                                telegramBotToken = tgToken,
+                                telegramChatId = tgChatId
+                            )
+                            if (alertEvent != null) {
+                                _uiState.update { it.copy(latestAlertBanner = alertEvent) }
+                            }
+                        }
+                        if (hasDrawAlerts) {
+                            val drawEvent = alertDispatcher.evaluateDrawingAlerts(
+                                providerId = providerId,
+                                providerShortName = meta.providerShortName,
+                                symbol = meta.symbol,
+                                candles = mergedCandles,
+                                drawings = currentDrawings.value,
+                                webhookUrl = prefs.webhookUrl,
+                                soundEnabled = prefs.alertSoundEnabled,
+                                vibrateEnabled = prefs.alertVibrateEnabled,
+                                timeframeLabel = tfLabel,
+                                telegramBotToken = tgToken,
+                                telegramChatId = tgChatId
+                            )
+                            if (drawEvent != null) {
+                                _uiState.update { it.copy(latestAlertBanner = drawEvent) }
+                            }
                         }
                     }
                     lastTickPrice = latestBar.close
                 }
                 if (seriesChanged || currentState.indicatorModels.isEmpty()) {
-                    evalRequests.trySend(Unit)
+                    requestIndicatorEval(immediate = currentState.indicatorModels.isEmpty())
                 }
             }
         }
@@ -1019,7 +1135,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             if (ramModels == null) {
-                evalRequests.trySend(Unit)
+                requestIndicatorEval(immediate = true)
             }
         } else if (isTimeframeOnlySwitch) {
             _uiState.update {
@@ -1177,7 +1293,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     )
                 }
             }
-            evalRequests.trySend(Unit)
+            requestIndicatorEval(immediate = true)
             refreshCachedCandleCount()
         }
     }
@@ -1189,18 +1305,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         meta: SymbolMeta,
         tfCode: String
     ): String {
-        val scriptsSig = buildString {
-            for (s in scripts) {
-                if (s.isActive) {
-                    append(s.id).append(':').append(s.updatedAtMs).append(':')
-                        .append(s.inputOverridesJson.hashCode()).append(':')
-                        .append(s.sourceCode.hashCode()).append('|')
-                }
-            }
-        }
+        val scriptsSig = computeActiveScriptsSignature(scripts)
         val first = candles.firstOrNull()
         val last = candles.lastOrNull()
-        return "${meta.providerId}_${meta.symbol.uppercase()}_${tfCode.lowercase()}_${scriptsSig.hashCode()}_${candles.size}_${first?.openTimeMs}_${last?.openTimeMs}_${last?.high}_${last?.low}_${last?.close}_${last?.volume}_${last?.isConfirmed}_${h1.size}"
+        return "${meta.providerId}_${meta.symbol.uppercase()}_${tfCode.lowercase()}_${scriptsSig}_${candles.size}_${first?.openTimeMs}_${last?.openTimeMs}_${last?.high}_${last?.low}_${last?.close}_${last?.volume}_${last?.isConfirmed}_${h1.size}"
     }
 
     private fun peekIndicatorCache(
@@ -1294,7 +1402,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
         _uiState.update { it.copy(indicatorModels = models) }
 
-        if (!state.replay.isActive && candles.isNotEmpty()) {
+        if (!state.replay.isActive && candles.isNotEmpty() && alertDispatcher.hasEnabledIndicatorAlerts(meta.providerId, meta.symbol)) {
             val prefs = state.prefs
             val (tgToken, tgChatId) = activeTelegramCreds()
             viewModelScope.launch(Dispatchers.IO) {
@@ -2077,50 +2185,76 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
 
         val lastIdx = candles.lastIndex
-        val cutoffMs = latest.openTimeMs - 24L * 3600_000L
-        var windowStartIdx = lastIdx
-        var refPrice = latest.open
-        var high24h = latest.high
-        var low24h = latest.low
-        var volQuote = latest.volume * latest.close
+        val firstOpenMs = candles.first().openTimeMs
+        val windowKey = "${providerId}_${symbol}_${timeframeMs}_${candles.size}_${firstOpenMs}_${latest.openTimeMs}"
+        val cachedWindow = cachedFallbackWindow
+        val refPrice: Double
+        val high24h: Double
+        val low24h: Double
+        val volQuote: Double
 
-        if (timeframeMs >= 24L * 3600_000L) {
-            if (lastIdx >= 1) {
-                val prev = candles[lastIdx - 1]
-                windowStartIdx = lastIdx - 1
-                refPrice = prev.close
-                if (prev.high > high24h) high24h = prev.high
-                if (prev.low < low24h) low24h = prev.low
-                volQuote += prev.volume * prev.close
-            }
+        if (cachedWindow != null && cachedWindow.key == windowKey) {
+            refPrice = cachedWindow.refPrice
+            high24h = maxOf(cachedWindow.prevHigh, latest.high)
+            low24h = minOf(cachedWindow.prevLow, latest.low)
+            volQuote = cachedWindow.prevVolQuote + (latest.volume * latest.close)
         } else {
-            var idx = lastIdx - 1
-            var foundCutoff = false
-            while (idx >= 0) {
-                val c = candles[idx]
-                if (c.openTimeMs >= cutoffMs) {
-                    windowStartIdx = idx
-                    if (c.high > high24h) high24h = c.high
-                    if (c.low < low24h) low24h = c.low
-                    volQuote += c.volume * c.close
-                    idx--
-                } else {
-                    refPrice = c.close
-                    foundCutoff = true
-                    break
-                }
-            }
-            if (!foundCutoff) {
-                if (lastIdx >= 1 && windowStartIdx == lastIdx) {
+            val cutoffMs = latest.openTimeMs - 24L * 3600_000L
+            var windowStartIdx = lastIdx
+            var resolvedRef = latest.open
+            var prevHigh = Double.NEGATIVE_INFINITY
+            var prevLow = Double.POSITIVE_INFINITY
+            var prevVolQuote = 0.0
+
+            if (timeframeMs >= 24L * 3600_000L) {
+                if (lastIdx >= 1) {
                     val prev = candles[lastIdx - 1]
-                    if (prev.high > high24h) high24h = prev.high
-                    if (prev.low < low24h) low24h = prev.low
-                    volQuote += prev.volume * prev.close
-                    refPrice = prev.open
-                } else {
-                    refPrice = candles[windowStartIdx].open
+                    windowStartIdx = lastIdx - 1
+                    resolvedRef = prev.close
+                    prevHigh = prev.high
+                    prevLow = prev.low
+                    prevVolQuote = prev.volume * prev.close
+                }
+            } else {
+                var idx = lastIdx - 1
+                var foundCutoff = false
+                while (idx >= 0) {
+                    val c = candles[idx]
+                    if (c.openTimeMs >= cutoffMs) {
+                        windowStartIdx = idx
+                        if (c.high > prevHigh) prevHigh = c.high
+                        if (c.low < prevLow) prevLow = c.low
+                        prevVolQuote += c.volume * c.close
+                        idx--
+                    } else {
+                        resolvedRef = c.close
+                        foundCutoff = true
+                        break
+                    }
+                }
+                if (!foundCutoff) {
+                    if (lastIdx >= 1 && windowStartIdx == lastIdx) {
+                        val prev = candles[lastIdx - 1]
+                        if (prev.high > prevHigh) prevHigh = prev.high
+                        if (prev.low < prevLow) prevLow = prev.low
+                        prevVolQuote += prev.volume * prev.close
+                        resolvedRef = prev.open
+                    } else {
+                        resolvedRef = candles[windowStartIdx].open
+                    }
                 }
             }
+            cachedFallbackWindow = FallbackWindowAggregate(
+                key = windowKey,
+                refPrice = resolvedRef,
+                prevHigh = prevHigh,
+                prevLow = prevLow,
+                prevVolQuote = prevVolQuote
+            )
+            refPrice = resolvedRef
+            high24h = maxOf(prevHigh, latest.high)
+            low24h = minOf(prevLow, latest.low)
+            volQuote = prevVolQuote + (latest.volume * latest.close)
         }
 
         val candleChgPct = if (refPrice > 0.0) ((latest.close - refPrice) / refPrice) * 100.0 else 0.0
@@ -2130,7 +2264,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             existingQuote.lastPrice == latest.close &&
             existingQuote.high24h == high24h &&
             existingQuote.low24h == low24h &&
-            existingQuote.change24hPct == candleChgPct
+            existingQuote.change24hPct == candleChgPct &&
+            existingQuote.volume24hQuote == nextVol
         ) {
             return existingQuote
         }
@@ -3399,7 +3534,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     hasUnsavedSessionChanges = true
                 )
             }
-            evalRequests.trySend(Unit)
+            requestIndicatorEval(immediate = true)
         }
     }
 
@@ -3424,7 +3559,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     hasUnsavedSessionChanges = true
                 )
             }
-            evalRequests.trySend(Unit)
+            requestIndicatorEval(immediate = true)
         }
     }
 
@@ -3619,7 +3754,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     toastMessage = "$msgPrefix: ${template.name}"
                 )
             }
-            evalRequests.trySend(Unit)
+            requestIndicatorEval(immediate = true)
         }
     }
 
@@ -3677,7 +3812,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 script.copy(inputOverridesJson = obj.toString(), updatedAtMs = System.currentTimeMillis())
             )
             _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
-            evalRequests.trySend(Unit)
+            requestIndicatorEval(immediate = true)
         }
     }
 
@@ -3719,7 +3854,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 )
             )
         }
-        evalRequests.trySend(Unit)
+        requestIndicatorEval(immediate = true)
     }
 
     fun stepReplayForward() {
@@ -3738,7 +3873,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 replay = it.replay.copy(cursorIndex = next)
             )
         }
-        evalRequests.trySend(Unit)
+        requestIndicatorEval(immediate = true)
     }
 
     fun stepReplayBackward() {
@@ -3756,7 +3891,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 replay = it.replay.copy(cursorIndex = prev)
             )
         }
-        evalRequests.trySend(Unit)
+        requestIndicatorEval(immediate = true)
     }
 
     fun jumpReplayToIndex(targetIdx: Int) {
@@ -3773,7 +3908,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 replay = it.replay.copy(cursorIndex = clamped)
             )
         }
-        evalRequests.trySend(Unit)
+        requestIndicatorEval(immediate = true)
     }
 
     fun toggleReplayPlay() {
@@ -3817,7 +3952,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 replay = ReplayState()
             )
         }
-        evalRequests.trySend(Unit)
+        requestIndicatorEval(immediate = true)
     }
 
     // ── Alerts & Complete Settings Actions ──
@@ -3889,6 +4024,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     enabled = true
                 )
             )
+            AlertDispatcher.markRulesMutated()
             _uiState.update { it.copy(toastMessage = "$prefix $formatted", hasUnsavedSessionChanges = true) }
         }
     }
@@ -3930,6 +4066,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     enabled = true
                 )
             )
+            AlertDispatcher.markRulesMutated()
             _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
         }
     }
@@ -3949,6 +4086,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             rules.filter { it.enabled != enabled }.forEach { rule ->
                 db.alertDao().upsertRule(rule.copy(enabled = enabled))
             }
+            AlertDispatcher.markRulesMutated()
             _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
         }
     }
@@ -3961,6 +4099,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 cloudCoordinator.onAlertRuleDeleted(it)
             }
             if (paused.isNotEmpty()) {
+                AlertDispatcher.markRulesMutated()
                 _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
             }
         }
@@ -3976,6 +4115,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     createdAtMs = System.currentTimeMillis()
                 )
             )
+            AlertDispatcher.markRulesMutated()
             _uiState.update { it.copy(hasUnsavedSessionChanges = true) }
         }
     }
@@ -4672,6 +4812,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             }
             if (parsed.alertRules.isNotEmpty()) {
                 val existingRules = db.alertDao().getAllRules()
+                var insertedAnyAlert = false
                 parsed.alertRules.forEach { rule ->
                     val duplicate = existingRules.any {
                         it.exchange == rule.exchange &&
@@ -4682,7 +4823,11 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     }
                     if (!duplicate) {
                         db.alertDao().upsertRule(rule)
+                        insertedAnyAlert = true
                     }
+                }
+                if (insertedAnyAlert) {
+                    AlertDispatcher.markRulesMutated()
                 }
             }
 
@@ -4692,7 +4837,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 "Backup restored (${parsed.pineScripts.size} scripts, ${parsed.drawings.size} drawings)"
             }
             _uiState.update { it.copy(toastMessage = msg) }
-            evalRequests.trySend(Unit)
+            requestIndicatorEval(immediate = true)
         }
     }
 
@@ -4766,7 +4911,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     toastMessage = okMsg
                 )
             }
-            evalRequests.trySend(Unit)
+            requestIndicatorEval(immediate = true)
         }
         return true
     }
