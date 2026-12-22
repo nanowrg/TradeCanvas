@@ -5,6 +5,7 @@ import com.example.model.Candle
 import com.example.model.SymbolMeta
 import com.example.model.Timeframe
 import com.example.ui.chart.DrawingMath
+import kotlinx.coroutines.CancellationException
 import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.cos
@@ -37,11 +38,23 @@ internal object PineV6BlockRuntime {
 
     class PineRuntimeException(val lineNum: Int, message: String) : RuntimeException(message)
 
+    private val WS_REGEX = Regex("\\s+")
+
     // ── AST Definitions ──────────────────────────────────────────────────────
 
-    data class TypeField(val typeHint: String, val name: String, val defaultExpr: String?)
+    data class TypeField(
+        val typeHint: String,
+        val name: String,
+        val defaultExpr: String?,
+        val defaultPExpr: PExpr? = null
+    )
     data class TypeDecl(val lineNum: Int, val name: String, val fields: List<TypeField>)
-    data class ParamDef(val typeHint: String?, val name: String, val defaultExpr: String?)
+    data class ParamDef(
+        val typeHint: String?,
+        val name: String,
+        val defaultExpr: String?,
+        val defaultPExpr: PExpr? = null
+    )
 
     sealed interface Stmt { val lineNum: Int }
     data class FuncDecl(
@@ -59,7 +72,10 @@ internal object PineV6BlockRuntime {
         val isReassign: Boolean,
         val varName: String,
         val op: String, // "=", ":=", "+=", "-=", "*=", "/="
-        val rhs: String
+        val rhs: String,
+        val rhsPExpr: PExpr? = null,
+        val isInputCall: Boolean = false,
+        val isInputColorCall: Boolean = false
     ) : Stmt
 
     data class FieldAssignStmt(
@@ -67,16 +83,19 @@ internal object PineV6BlockRuntime {
         val objExpr: String,
         val fieldName: String,
         val op: String,
-        val rhs: String
+        val rhs: String,
+        val objPExpr: PExpr? = null,
+        val rhsPExpr: PExpr? = null
     ) : Stmt
 
     data class TupleAssignStmt(
         override val lineNum: Int,
         val targets: List<String>,
-        val rhs: String
+        val rhs: String,
+        val rhsPExpr: PExpr? = null
     ) : Stmt
 
-    data class IfBranch(val condExpr: String?, val body: List<Stmt>)
+    data class IfBranch(val condExpr: String?, val body: List<Stmt>, val condPExpr: PExpr? = null)
     data class IfStmt(override val lineNum: Int, val branches: List<IfBranch>) : Stmt
     data class ForRangeStmt(
         override val lineNum: Int,
@@ -84,7 +103,10 @@ internal object PineV6BlockRuntime {
         val startExpr: String,
         val endExpr: String,
         val stepExpr: String?,
-        val body: List<Stmt>
+        val body: List<Stmt>,
+        val startPExpr: PExpr? = null,
+        val endPExpr: PExpr? = null,
+        val stepPExpr: PExpr? = null
     ) : Stmt
 
     data class ForInStmt(
@@ -92,27 +114,31 @@ internal object PineV6BlockRuntime {
         val indexVar: String?,
         val itemVar: String,
         val collExpr: String,
-        val body: List<Stmt>
+        val body: List<Stmt>,
+        val collPExpr: PExpr? = null
     ) : Stmt
 
     data class WhileStmt(
         override val lineNum: Int,
         val condExpr: String,
-        val body: List<Stmt>
+        val body: List<Stmt>,
+        val condPExpr: PExpr? = null
     ) : Stmt
 
     data class BreakStmt(override val lineNum: Int) : Stmt
     data class ContinueStmt(override val lineNum: Int) : Stmt
-    data class ExprStmt(override val lineNum: Int, val expr: String) : Stmt
+    data class ExprStmt(override val lineNum: Int, val expr: String, val pExpr: PExpr? = null) : Stmt
 
     data class CompiledProgram(
         val title: String,
         val overlay: Boolean,
         val inputDefs: List<PineInputDef>,
+        val inputDefMap: Map<String, PineInputDef>,
         val types: Map<String, TypeDecl>,
         val functions: Map<String, FuncDecl>,
         val statements: List<Stmt>,
         val parseErrors: List<PineDiagnostic>,
+        val callSiteCount: Int = 0,
         val isStrategy: Boolean = false,
         val initialCapital: Double = 10_000.0,
         val defaultQtyValue: Double = 100.0,
@@ -203,7 +229,23 @@ internal object PineV6BlockRuntime {
 
     // ── Quick Feature Detector ───────────────────────────────────────────────
 
+    private val blockCheckLock = Any()
+    private val blockCheckCache = object : LinkedHashMap<String, Boolean>(32, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, Boolean>?): Boolean = size > 64
+    }
+
     fun requiresBlockRuntime(source: String): Boolean {
+        synchronized(blockCheckLock) {
+            blockCheckCache[source]?.let { return it }
+        }
+        val result = computeRequiresBlockRuntime(source)
+        synchronized(blockCheckLock) {
+            blockCheckCache[source] = result
+        }
+        return result
+    }
+
+    private fun computeRequiresBlockRuntime(source: String): Boolean {
         val lines = source.lines()
         for (raw in lines) {
             val line = stripCommentsPreserveStrings(raw).trim()
@@ -363,8 +405,9 @@ internal object PineV6BlockRuntime {
 
         val types = linkedMapOf<String, TypeDecl>()
         val functions = linkedMapOf<String, FuncDecl>()
+        val exprCompiler = PineExprCompiler()
         val topStmts = try {
-            parseBlock(filtered, 0, baseIndent = 0, types = types, functions = functions).first
+            parseBlock(filtered, 0, baseIndent = 0, types = types, functions = functions, exprCompiler = exprCompiler).first
         } catch (e: PineRuntimeException) {
             errors.add(PineDiagnostic(e.lineNum, e.message ?: "Syntax error", DiagnosticSeverity.ERROR))
             emptyList()
@@ -373,14 +416,19 @@ internal object PineV6BlockRuntime {
             emptyList()
         }
 
+        val inputDefMap = HashMap<String, PineInputDef>(inputs.size * 2 + 1)
+        for (def in inputs) inputDefMap[def.key] = def
+
         return CompiledProgram(
             title = title,
             overlay = overlay,
             inputDefs = inputs,
+            inputDefMap = inputDefMap,
             types = types,
             functions = functions,
             statements = topStmts,
             parseErrors = errors,
+            callSiteCount = exprCompiler.allocatedCallSites,
             isStrategy = isStrategy,
             initialCapital = initialCapital,
             defaultQtyValue = defaultQtyValue,
@@ -393,7 +441,8 @@ internal object PineV6BlockRuntime {
         startIdx: Int,
         baseIndent: Int,
         types: MutableMap<String, TypeDecl>,
-        functions: MutableMap<String, FuncDecl>
+        functions: MutableMap<String, FuncDecl>,
+        exprCompiler: PineExprCompiler
     ): Pair<List<Stmt>, Int> {
         val stmts = mutableListOf<Stmt>()
         var idx = startIdx
@@ -414,11 +463,11 @@ internal object PineV6BlockRuntime {
                             val eq = fl.text.indexOf('=')
                             val declPart = (if (eq >= 0) fl.text.substring(0, eq) else fl.text).trim()
                             val defExpr = if (eq >= 0) fl.text.substring(eq + 1).trim() else null
-                            val parts = declPart.split(Regex("\\s+")).filter { it.isNotBlank() }
+                            val parts = declPart.split(WS_REGEX).filter { it.isNotBlank() }
                             val fName = parts.lastOrNull() ?: ""
                             val fType = if (parts.size >= 2) parts.dropLast(1).joinToString(" ") else "float"
                             if (fName.isNotEmpty()) {
-                                fields.add(TypeField(fType, fName, defExpr))
+                                fields.add(TypeField(fType, fName, defExpr, defExpr?.let { exprCompiler.compile(it) }))
                             }
                         }
                         idx++
@@ -447,24 +496,24 @@ internal object PineV6BlockRuntime {
                             val eq = p.indexOf('=')
                             val head = (if (eq >= 0) p.substring(0, eq) else p).trim()
                             val def = if (eq >= 0) p.substring(eq + 1).trim() else null
-                            val tokens = head.split(Regex("\\s+")).filter { it.isNotBlank() }
+                            val tokens = head.split(WS_REGEX).filter { it.isNotBlank() }
                             val pName = tokens.last()
                             val pType = if (tokens.size >= 2) tokens.dropLast(1).joinToString(" ") else null
-                            ParamDef(pType, pName, def)
+                            ParamDef(pType, pName, def, def?.let { exprCompiler.compile(it) })
                         }
                     }
                     val receiverType = if (isMethod) params.firstOrNull()?.typeHint else null
                     val inlineBody = t.substring(arrowIdx + 2).trim()
                     val body = if (inlineBody.isNotEmpty()) {
                         idx++
-                        listOf(parseSingleLineStmt(cur.lineNum, inlineBody))
+                        listOf(parseSingleLineStmt(cur.lineNum, inlineBody, exprCompiler))
                     } else {
                         idx++
                         val childIndent = lines.getOrNull(idx)?.takeIf { it.indent > cur.indent }?.indent
                         if (childIndent == null) {
                             emptyList()
                         } else {
-                            val (bStmts, nextIdx) = parseBlock(lines, idx, childIndent, types, functions)
+                            val (bStmts, nextIdx) = parseBlock(lines, idx, childIndent, types, functions, exprCompiler)
                             idx = nextIdx
                             bStmts
                         }
@@ -483,54 +532,54 @@ internal object PineV6BlockRuntime {
                     }
                     val branches = mutableListOf<IfBranch>()
                     idx++
-                    val (firstBody, afterFirst) = readChildBlock(lines, idx, cur.indent, types, functions)
+                    val (firstBody, afterFirst) = readChildBlock(lines, idx, cur.indent, types, functions, exprCompiler)
                     idx = afterFirst
-                    branches.add(IfBranch(condStr, firstBody))
+                    branches.add(IfBranch(condStr, firstBody, exprCompiler.compile(condStr)))
 
                     while (idx < lines.size && lines[idx].indent == cur.indent) {
                         val nextText = lines[idx].text
                         if (nextText.startsWith("else if ")) {
                             val ec = nextText.removePrefix("else if ").trim()
                             idx++
-                            val (b, nextIdx) = readChildBlock(lines, idx, cur.indent, types, functions)
+                            val (b, nextIdx) = readChildBlock(lines, idx, cur.indent, types, functions, exprCompiler)
                             idx = nextIdx
-                            branches.add(IfBranch(ec, b))
+                            branches.add(IfBranch(ec, b, exprCompiler.compile(ec)))
                         } else if (nextText == "else" || nextText.startsWith("else ")) {
                             val inlineElse = nextText.removePrefix("else").trim()
                             idx++
                             if (inlineElse.isNotEmpty()) {
-                                branches.add(IfBranch(null, listOf(parseSingleLineStmt(lines[idx - 1].lineNum, inlineElse))))
+                                branches.add(IfBranch(null, listOf(parseSingleLineStmt(lines[idx - 1].lineNum, inlineElse, exprCompiler)), null))
                             } else {
-                                val (b, nextIdx) = readChildBlock(lines, idx, cur.indent, types, functions)
+                                val (b, nextIdx) = readChildBlock(lines, idx, cur.indent, types, functions, exprCompiler)
                                 idx = nextIdx
-                                branches.add(IfBranch(null, b))
+                                branches.add(IfBranch(null, b, null))
                             }
                             break
                         } else {
                             break
                         }
                     }
-                    val ifStmt = IfStmt(cur.lineNum, branches)
                     if (assignPrefix != null) {
                         val finalBranches = branches.map { br ->
-                            val rewritten = rewriteTailAsAssign(assignPrefix, br.body)
+                            val rewritten = rewriteTailAsAssign(assignPrefix, br.body, exprCompiler)
                             br.copy(body = rewritten)
                         }
                         stmts.add(IfStmt(cur.lineNum, finalBranches))
                     } else {
-                        stmts.add(ifStmt)
+                        stmts.add(IfStmt(cur.lineNum, branches))
                     }
                 }
 
                 t.startsWith("for ") -> {
                     val spec = t.removePrefix("for ").trim()
                     idx++
-                    val (body, nextIdx) = readChildBlock(lines, idx, cur.indent, types, functions)
+                    val (body, nextIdx) = readChildBlock(lines, idx, cur.indent, types, functions, exprCompiler)
                     idx = nextIdx
                     val inPos = findWord(spec, "in")
                     if (inPos > 0) {
                         val lhs = spec.substring(0, inPos).trim()
                         val coll = spec.substring(inPos + 2).trim()
+                        val collP = exprCompiler.compile(coll)
                         if (lhs.startsWith("[") && lhs.endsWith("]")) {
                             val parts = PineInterpreter.splitTopLevelStatic(lhs.removePrefix("[").removeSuffix("]"))
                             stmts.add(
@@ -539,11 +588,12 @@ internal object PineV6BlockRuntime {
                                     parts.getOrNull(0)?.trim(),
                                     parts.getOrNull(1)?.trim() ?: "_item",
                                     coll,
-                                    body
+                                    body,
+                                    collP
                                 )
                             )
                         } else {
-                            stmts.add(ForInStmt(cur.lineNum, null, lhs.split(" ").last(), coll, body))
+                            stmts.add(ForInStmt(cur.lineNum, null, lhs.split(" ").last(), coll, body, collP))
                         }
                     } else {
                         val eq = spec.indexOf('=')
@@ -557,16 +607,28 @@ internal object PineV6BlockRuntime {
                         val byPos = findWord(rest, "by")
                         val endExpr = if (byPos > 0) rest.substring(0, byPos).trim() else rest
                         val stepExpr = if (byPos > 0) rest.substring(byPos + 2).trim() else null
-                        stmts.add(ForRangeStmt(cur.lineNum, varName, startExpr, endExpr, stepExpr, body))
+                        stmts.add(
+                            ForRangeStmt(
+                                cur.lineNum,
+                                varName,
+                                startExpr,
+                                endExpr,
+                                stepExpr,
+                                body,
+                                exprCompiler.compile(startExpr),
+                                exprCompiler.compile(endExpr),
+                                stepExpr?.let { exprCompiler.compile(it) }
+                            )
+                        )
                     }
                 }
 
                 t.startsWith("while ") -> {
                     val cond = t.removePrefix("while ").trim()
                     idx++
-                    val (body, nextIdx) = readChildBlock(lines, idx, cur.indent, types, functions)
+                    val (body, nextIdx) = readChildBlock(lines, idx, cur.indent, types, functions, exprCompiler)
                     idx = nextIdx
-                    stmts.add(WhileStmt(cur.lineNum, cond, body))
+                    stmts.add(WhileStmt(cur.lineNum, cond, body, exprCompiler.compile(cond)))
                 }
 
                 t == "break" -> {
@@ -580,7 +642,7 @@ internal object PineV6BlockRuntime {
                 }
 
                 else -> {
-                    stmts.add(parseSingleLineStmt(cur.lineNum, t))
+                    stmts.add(parseSingleLineStmt(cur.lineNum, t, exprCompiler))
                     idx++
                 }
             }
@@ -593,47 +655,53 @@ internal object PineV6BlockRuntime {
         idx: Int,
         parentIndent: Int,
         types: MutableMap<String, TypeDecl>,
-        functions: MutableMap<String, FuncDecl>
+        functions: MutableMap<String, FuncDecl>,
+        exprCompiler: PineExprCompiler
     ): Pair<List<Stmt>, Int> {
         val next = lines.getOrNull(idx) ?: return emptyList<Stmt>() to idx
         if (next.indent <= parentIndent) return emptyList<Stmt>() to idx
-        return parseBlock(lines, idx, next.indent, types, functions)
+        return parseBlock(lines, idx, next.indent, types, functions, exprCompiler)
     }
 
-    private fun parseSingleLineStmt(lineNum: Int, t: String): Stmt {
+    private fun parseSingleLineStmt(lineNum: Int, t: String, exprCompiler: PineExprCompiler): Stmt {
         val assign = findTopLevelAssignOp(t)
         if (assign != null) {
             val lhsRaw = t.substring(0, assign.pos).trim()
             val rhs = t.substring(assign.pos + assign.op.length).trim()
             if (lhsRaw.startsWith("[") && lhsRaw.endsWith("]")) {
                 val vars = PineInterpreter.splitTopLevelStatic(lhsRaw.removePrefix("[").removeSuffix("]"))
-                    .map { it.trim().split(Regex("\\s+")).last() }
-                return TupleAssignStmt(lineNum, vars, rhs)
+                    .map { it.trim().split(WS_REGEX).last() }
+                return TupleAssignStmt(lineNum, vars, rhs, exprCompiler.compile(rhs))
             }
             val dotIdx = lhsRaw.lastIndexOf('.')
             if (dotIdx > 0 && assign.op != "=" && !lhsRaw.contains(" ")) {
                 val obj = lhsRaw.substring(0, dotIdx).trim()
                 val field = lhsRaw.substring(dotIdx + 1).trim()
-                return FieldAssignStmt(lineNum, obj, field, assign.op, rhs)
+                return FieldAssignStmt(lineNum, obj, field, assign.op, rhs, exprCompiler.compile(obj), exprCompiler.compile(rhs))
             }
             val isVar = lhsRaw.startsWith("var ") || lhsRaw.startsWith("varip ")
             val cleanLhs = lhsRaw.removePrefix("varip ").removePrefix("var ").trim()
-            val varName = cleanLhs.split(Regex("\\s+")).last()
+            val varName = cleanLhs.split(WS_REGEX).last()
+            val isInputCall = rhs.startsWith("input.")
+            val isInputColorCall = rhs.startsWith("input.color(")
             return AssignStmt(
                 lineNum = lineNum,
                 isVar = isVar,
                 isReassign = assign.op != "=",
                 varName = varName,
                 op = assign.op,
-                rhs = rhs
+                rhs = rhs,
+                rhsPExpr = if (isInputCall) null else exprCompiler.compile(rhs),
+                isInputCall = isInputCall,
+                isInputColorCall = isInputColorCall
             )
         }
-        return ExprStmt(lineNum, t)
+        return ExprStmt(lineNum, t, exprCompiler.compile(t))
     }
 
     private data class AssignMatch(val pos: Int, val op: String, val isVar: Boolean, val varName: String, val opLen: Int)
 
-    private fun rewriteTailAsAssign(assign: AssignMatch, body: List<Stmt>): List<Stmt> {
+    private fun rewriteTailAsAssign(assign: AssignMatch, body: List<Stmt>, exprCompiler: PineExprCompiler): List<Stmt> {
         if (body.isEmpty()) return body
         val last = body.last()
         return if (last is ExprStmt) {
@@ -643,7 +711,8 @@ internal object PineV6BlockRuntime {
                 isReassign = assign.op != "=",
                 varName = assign.varName,
                 op = assign.op,
-                rhs = last.expr
+                rhs = last.expr,
+                rhsPExpr = last.pExpr ?: exprCompiler.compile(last.expr)
             )
         } else body
     }
@@ -656,7 +725,7 @@ internal object PineV6BlockRuntime {
         if (!rhs.startsWith("if ")) return null
         val lhsRaw = t.substring(0, assign.pos).trim()
         val isVar = lhsRaw.startsWith("var ") || lhsRaw.startsWith("varip ")
-        val varName = lhsRaw.removePrefix("varip ").removePrefix("var ").trim().split(Regex("\\s+")).last()
+        val varName = lhsRaw.removePrefix("varip ").removePrefix("var ").trim().split(WS_REGEX).last()
         return AssignMatch(assign.pos, assign.op, isVar, varName, assign.op.length)
     }
 
@@ -671,7 +740,8 @@ internal object PineV6BlockRuntime {
         timeframe: Timeframe,
         overridesJson: String,
         fallbackTitle: String? = null,
-        series: CandleSeriesSnapshot? = null
+        series: CandleSeriesSnapshot? = null,
+        isCancelled: (() -> Boolean)? = null
     ): IndicatorRenderModel {
         val program = getOrCompile(source)
         val resolvedTitle = program.title
@@ -695,13 +765,14 @@ internal object PineV6BlockRuntime {
             symbolMeta = symbolMeta,
             timeframe = timeframe,
             overrides = overrides,
-            sharedSeries = series?.takeIf { it.size == candles.size }
+            sharedSeries = series?.takeIf { it.size == candles.size },
+            isCancelled = isCancelled
         )
         return executor.run(scriptId, diagnostics, resolvedTitle)
     }
 
-    private class StatefulTaTracker(val maxlen: Int = 512) {
-        val inputs = ArrayDeque<Double>()
+    private class StatefulTaTracker(initialCap: Int = 64) {
+        val inputs = DoubleRingBuffer(initialCap)
         var emaVal: Double = Double.NaN
         var rmaVal: Double = Double.NaN
         var prevA: Double = Double.NaN
@@ -719,10 +790,8 @@ internal object PineV6BlockRuntime {
         var prevHigh: Double = Double.NaN
         var prevLow: Double = Double.NaN
 
-        fun pushInput(v: Double, cap: Int = maxlen) {
-            inputs.addLast(v)
-            val lim = cap.coerceAtLeast(16)
-            while (inputs.size > lim) inputs.removeFirst()
+        fun pushInput(v: Double, cap: Int) {
+            inputs.push(v, cap)
         }
     }
 
@@ -761,7 +830,8 @@ internal object PineV6BlockRuntime {
         val symbolMeta: SymbolMeta,
         val timeframe: Timeframe,
         val overrides: Map<String, String>,
-        sharedSeries: CandleSeriesSnapshot? = null
+        sharedSeries: CandleSeriesSnapshot? = null,
+        val isCancelled: (() -> Boolean)? = null
     ) {
         val n = candles.size
         private val seriesSnap = sharedSeries ?: CandleSeriesSnapshot.fromCandles(candles)
@@ -771,9 +841,15 @@ internal object PineV6BlockRuntime {
         val lowArr = seriesSnap.low
         val closeArr = seriesSnap.close
         val volArr = seriesSnap.volume
-        val hl2Arr = DoubleArray(n) { (highArr[it] + lowArr[it]) / 2.0 }
-        val hlc3Arr = DoubleArray(n) { (highArr[it] + lowArr[it] + closeArr[it]) / 3.0 }
-        val ohlc4Arr = DoubleArray(n) { (openArr[it] + highArr[it] + lowArr[it] + closeArr[it]) / 4.0 }
+        val hl2Arr: DoubleArray by lazy(LazyThreadSafetyMode.NONE) {
+            DoubleArray(n) { (highArr[it] + lowArr[it]) * 0.5 }
+        }
+        val hlc3Arr: DoubleArray by lazy(LazyThreadSafetyMode.NONE) {
+            DoubleArray(n) { (highArr[it] + lowArr[it] + closeArr[it]) / 3.0 }
+        }
+        val ohlc4Arr: DoubleArray by lazy(LazyThreadSafetyMode.NONE) {
+            DoubleArray(n) { (openArr[it] + highArr[it] + lowArr[it] + closeArr[it]) * 0.25 }
+        }
 
         val seriesHistory = hashMapOf<String, DoubleArray>()
         val topScope = ScopeFrame()
@@ -784,8 +860,13 @@ internal object PineV6BlockRuntime {
         val plots = linkedMapOf<String, PlotCollector>()
         val alerts = mutableListOf<PineAlertTrigger>()
         val logs = mutableListOf<PineLogEntry>()
+        val taSlots = arrayOfNulls<StatefulTaTracker>(program.callSiteCount.coerceAtLeast(1))
         val taTrackers = hashMapOf<String, StatefulTaTracker>()
+        val securitySlotCache = arrayOfNulls<List<DoubleArray>>(program.callSiteCount.coerceAtLeast(1))
         val securityCache = hashMapOf<String, List<DoubleArray>>()
+        private val dynamicExprCompiler = PineExprCompiler(startCallId = program.callSiteCount)
+        private val dynamicExprCache = hashMapOf<String, PExpr>()
+        private val plotSlotCache = arrayOfNulls<PlotCollector>(program.callSiteCount.coerceAtLeast(1))
 
         var currentBar = 0
         var callDepth = 0
@@ -882,6 +963,9 @@ internal object PineV6BlockRuntime {
         ): IndicatorRenderModel {
             try {
                 for (barIdx in 0 until n) {
+                    if ((barIdx and 63) == 0 && isCancelled?.invoke() == true) {
+                        throw CancellationException("Pine indicator evaluation cancelled")
+                    }
                     currentBar = barIdx
                     checkIntraBarExits(barIdx)
                     execBlock(program.statements, topScope)
@@ -892,6 +976,8 @@ internal object PineV6BlockRuntime {
                         if (dd > maxDrawdownPct) maxDrawdownPct = dd
                     }
                 }
+            } catch (e: CancellationException) {
+                throw e
             } catch (e: PineRuntimeException) {
                 diagnostics.add(PineDiagnostic(e.lineNum, e.message ?: "Pine v6 runtime error", DiagnosticSeverity.ERROR))
             } catch (e: Exception) {
@@ -1002,20 +1088,21 @@ internal object PineV6BlockRuntime {
                         recordHistory(stmt.varName, existing, scope)
                         return existing
                     }
-                    val inputDef = program.inputDefs.firstOrNull { it.key == stmt.varName }
-                    val value = if (inputDef != null && !stmt.isReassign && stmt.rhs.startsWith("input.")) {
+                    val inputDef = program.inputDefMap[stmt.varName]
+                    val value = if (inputDef != null && !stmt.isReassign && stmt.isInputCall) {
                         val raw = overrides[stmt.varName] ?: inputDef.defaultValue
                         when (inputDef.type) {
                             is PineInputType.BoolInput -> PBool(raw.equals("true", true))
                             is PineInputType.IntInput, is PineInputType.FloatInput -> PNum(raw.toDoubleOrNull() ?: 0.0)
                             else -> PStr(raw)
                         }
-                    } else if (inputDef == null && !stmt.isReassign && stmt.rhs.startsWith("input.color(")) {
+                    } else if (inputDef == null && !stmt.isReassign && stmt.isInputColorCall) {
                         val args = PineInterpreter.extractParenArgsStatic(stmt.rhs)
                         val rawCol = overrides[stmt.varName] ?: args.firstOrNull().orEmpty()
                         PCol(resolveColor(rawCol, Color(0xFFCCFF00), scope))
                     } else {
-                        val rhsVal = evalExpr(stmt.rhs, stmt.lineNum, scope)
+                        val rhsVal = stmt.rhsPExpr?.let { evalPExpr(it, stmt.lineNum, scope) }
+                            ?: evalExpr(stmt.rhs, stmt.lineNum, scope)
                         when (stmt.op) {
                             "+=" -> binaryArith(scope.get(stmt.varName) ?: PNum(0.0), rhsVal, "+")
                             "-=" -> binaryArith(scope.get(stmt.varName) ?: PNum(0.0), rhsVal, "-")
@@ -1035,9 +1122,11 @@ internal object PineV6BlockRuntime {
                 }
 
                 is FieldAssignStmt -> {
-                    val obj = evalExpr(stmt.objExpr, stmt.lineNum, scope)
+                    val obj = stmt.objPExpr?.let { evalPExpr(it, stmt.lineNum, scope) }
+                        ?: evalExpr(stmt.objExpr, stmt.lineNum, scope)
                     if (obj is PUdt) {
-                        val rhsVal = evalExpr(stmt.rhs, stmt.lineNum, scope)
+                        val rhsVal = stmt.rhsPExpr?.let { evalPExpr(it, stmt.lineNum, scope) }
+                            ?: evalExpr(stmt.rhs, stmt.lineNum, scope)
                         val nextVal = when (stmt.op) {
                             "+=" -> binaryArith(obj.fields[stmt.fieldName] ?: PNum(0.0), rhsVal, "+")
                             "-=" -> binaryArith(obj.fields[stmt.fieldName] ?: PNum(0.0), rhsVal, "-")
@@ -1052,7 +1141,8 @@ internal object PineV6BlockRuntime {
                 }
 
                 is TupleAssignStmt -> {
-                    val res = evalExpr(stmt.rhs, stmt.lineNum, scope)
+                    val res = stmt.rhsPExpr?.let { evalPExpr(it, stmt.lineNum, scope) }
+                        ?: evalExpr(stmt.rhs, stmt.lineNum, scope)
                     val items = when (res) {
                         is PTuple -> res.items
                         else -> listOf(res)
@@ -1072,7 +1162,10 @@ internal object PineV6BlockRuntime {
                         val condMet = if (br.condExpr == null) {
                             true
                         } else {
-                            asBool(evalExpr(br.condExpr, stmt.lineNum, scope))
+                            asBool(
+                                br.condPExpr?.let { evalPExpr(it, stmt.lineNum, scope) }
+                                    ?: evalExpr(br.condExpr, stmt.lineNum, scope)
+                            )
                         }
                         if (condMet) {
                             val child = ScopeFrame(parent = scope)
@@ -1083,9 +1176,19 @@ internal object PineV6BlockRuntime {
                 }
 
                 is ForRangeStmt -> {
-                    val startV = asDouble(evalExpr(stmt.startExpr, stmt.lineNum, scope)).roundToInt()
-                    val endV = asDouble(evalExpr(stmt.endExpr, stmt.lineNum, scope)).roundToInt()
-                    val stepRaw = stmt.stepExpr?.let { asDouble(evalExpr(it, stmt.lineNum, scope)).roundToInt() }
+                    val startV = asDouble(
+                        stmt.startPExpr?.let { evalPExpr(it, stmt.lineNum, scope) }
+                            ?: evalExpr(stmt.startExpr, stmt.lineNum, scope)
+                    ).roundToInt()
+                    val endV = asDouble(
+                        stmt.endPExpr?.let { evalPExpr(it, stmt.lineNum, scope) }
+                            ?: evalExpr(stmt.endExpr, stmt.lineNum, scope)
+                    ).roundToInt()
+                    val stepRaw = when {
+                        stmt.stepPExpr != null -> asDouble(evalPExpr(stmt.stepPExpr, stmt.lineNum, scope)).roundToInt()
+                        stmt.stepExpr != null -> asDouble(evalExpr(stmt.stepExpr, stmt.lineNum, scope)).roundToInt()
+                        else -> null
+                    }
                     val step = when {
                         stepRaw != null && stepRaw != 0 -> stepRaw
                         endV >= startV -> 1
@@ -1113,7 +1216,8 @@ internal object PineV6BlockRuntime {
                 }
 
                 is ForInStmt -> {
-                    val coll = evalExpr(stmt.collExpr, stmt.lineNum, scope)
+                    val coll = stmt.collPExpr?.let { evalPExpr(it, stmt.lineNum, scope) }
+                        ?: evalExpr(stmt.collExpr, stmt.lineNum, scope)
                     val listItems: List<PVal> = when (coll) {
                         is PList -> coll.items.toList()
                         is PMap -> coll.entries.keys.map { PStr(it) }
@@ -1144,7 +1248,8 @@ internal object PineV6BlockRuntime {
                 is WhileStmt -> {
                     var iters = 0
                     val child = ScopeFrame(parent = scope)
-                    while (asBool(evalExpr(stmt.condExpr, stmt.lineNum, scope))) {
+                    val condP = stmt.condPExpr
+                    while (asBool(if (condP != null) evalPExpr(condP, stmt.lineNum, scope) else evalExpr(stmt.condExpr, stmt.lineNum, scope))) {
                         iters++
                         if (iters > MAX_LOOP_ITERS_PER_BAR) {
                             throw PineRuntimeException(stmt.lineNum, "while loop exceeded $MAX_LOOP_ITERS_PER_BAR iterations per bar")
@@ -1160,7 +1265,8 @@ internal object PineV6BlockRuntime {
                     return PNa
                 }
 
-                is ExprStmt -> return evalExpr(stmt.expr, stmt.lineNum, scope)
+                is ExprStmt -> return stmt.pExpr?.let { evalPExpr(it, stmt.lineNum, scope) }
+                    ?: evalExpr(stmt.expr, stmt.lineNum, scope)
             }
         }
 
@@ -1176,336 +1282,247 @@ internal object PineV6BlockRuntime {
             if (currentBar in arr.indices) arr[currentBar] = num
         }
 
-        // ── Expression Evaluator ─────────────────────────────────────────────
+        // ── Compiled Expression Evaluator (DegenView-style IR) ───────────────
 
         private fun evalExpr(rawExpr: String, lineNum: Int, scope: ScopeFrame): PVal {
-            val t = PineInterpreter.unwrapParensStatic(rawExpr.trim())
-            if (t.isEmpty() || t == "na") return PNa
-            if (t == "true") return PBool(true)
-            if (t == "false") return PBool(false)
-            t.toDoubleOrNull()?.let { return PNum(it) }
-            if ((t.startsWith("\"") && t.endsWith("\"")) || (t.startsWith("'") && t.endsWith("'"))) {
-                if (!hasUnquotedContent(t)) return PStr(t.substring(1, t.length - 1))
-            }
-            if (t.startsWith("#")) return PCol(PineInterpreter.parseHexColorStatic(t))
-
-            // Built-in series & environment scalars
-            builtinValue(t)?.let { return it }
-            scope.get(t)?.let { return it }
-            if (t.startsWith("color.")) return PCol(resolveColor(t, Color(0xFFCCFF00), scope))
-
-            // Ternary ?:
-            val qIdx = PineInterpreter.findTopLevelOpStatic(t, "?")
-            if (qIdx > 0) {
-                val rest = t.substring(qIdx + 1)
-                val cRel = PineInterpreter.findTopLevelOpStatic(rest, ":")
-                if (cRel > 0) {
-                    val cond = asBool(evalExpr(t.substring(0, qIdx), lineNum, scope))
-                    return if (cond) {
-                        evalExpr(rest.substring(0, cRel), lineNum, scope)
-                    } else {
-                        evalExpr(rest.substring(cRel + 1), lineNum, scope)
-                    }
-                }
-            }
-
-            // Logical OR / AND
-            val orIdx = findTopLevelWordStatic(t, "or")
-            if (orIdx > 0) {
-                val l = asBool(evalExpr(t.substring(0, orIdx), lineNum, scope))
-                return if (l) PBool(true) else PBool(asBool(evalExpr(t.substring(orIdx + 2), lineNum, scope)))
-            }
-            val andIdx = findTopLevelWordStatic(t, "and")
-            if (andIdx > 0) {
-                val l = asBool(evalExpr(t.substring(0, andIdx), lineNum, scope))
-                return if (!l) PBool(false) else PBool(asBool(evalExpr(t.substring(andIdx + 3), lineNum, scope)))
-            }
-            if (t.startsWith("not ") || t.startsWith("not(")) {
-                return PBool(!asBool(evalExpr(t.removePrefix("not").trim(), lineNum, scope)))
-            }
-
-            // Tuple literal [a, b]
-            if (t.startsWith("[") && t.endsWith("]") && !t.substring(0, t.length - 1).contains("[")) {
-                val parts = PineInterpreter.splitTopLevelStatic(t.removePrefix("[").removeSuffix("]"))
-                return PTuple(parts.map { evalExpr(it, lineNum, scope) })
-            }
-
-            // Comparisons
-            for (op in listOf("==", "!=", ">=", "<=", ">", "<")) {
-                val idx = PineInterpreter.findTopLevelOpStatic(t, op)
-                if (idx > 0) {
-                    val l = evalExpr(t.substring(0, idx), lineNum, scope)
-                    val r = evalExpr(t.substring(idx + op.length), lineNum, scope)
-                    return compareVals(l, r, op)
-                }
-            }
-
-            // Arithmetic +, -, *, /, %
-            for (op in listOf("+", "-")) {
-                val idx = PineInterpreter.findTopLevelOpReverseStatic(t, op)
-                if (idx > 0) {
-                    val prevCh = t.substring(0, idx).trimEnd().lastOrNull()
-                    if (prevCh != null && prevCh !in listOf('+', '-', '*', '/', '%', '(', ',', '?', ':')) {
-                        val l = evalExpr(t.substring(0, idx), lineNum, scope)
-                        val r = evalExpr(t.substring(idx + 1), lineNum, scope)
-                        return binaryArith(l, r, op)
-                    }
-                }
-            }
-            for (op in listOf("*", "/", "%")) {
-                val idx = PineInterpreter.findTopLevelOpReverseStatic(t, op)
-                if (idx > 0) {
-                    val l = evalExpr(t.substring(0, idx), lineNum, scope)
-                    val r = evalExpr(t.substring(idx + 1), lineNum, scope)
-                    return binaryArith(l, r, op)
-                }
-            }
-
-            // Unary minus
-            if (t.startsWith("-")) {
-                val v = asDouble(evalExpr(t.substring(1), lineNum, scope))
-                return PNum(-v)
-            }
-
-            // Function / Method call or Type.new(...)
-            if (t.contains("(") && t.endsWith(")")) {
-                val openIdx = findCallOpenParen(t)
-                if (openIdx > 0) {
-                    val target = t.substring(0, openIdx).trim()
-                    val args = PineInterpreter.splitTopLevelStatic(t.substring(openIdx + 1, t.length - 1))
-                    return evalCall(target, args, lineNum, scope, t)
-                }
-            }
-
-            // Series offset indexing x[offset]
-            if (t.endsWith("]") && t.contains("[")) {
-                val openBr = findMatchingOpenBracket(t)
-                if (openBr > 0) {
-                    val base = t.substring(0, openBr).trim()
-                    val offExpr = t.substring(openBr + 1, t.length - 1).trim()
-                    val offset = asDouble(evalExpr(offExpr, lineNum, scope)).takeIf { !it.isNaN() }?.toInt() ?: 0
-                    return getSeriesOffset(base, offset, lineNum, scope)
-                }
-            }
-
-            // UDT / builtin dot field access
-            val lastDot = t.lastIndexOf('.')
-            if (lastDot > 0) {
-                val objExpr = t.substring(0, lastDot).trim()
-                val field = t.substring(lastDot + 1).trim()
-                val obj = evalExpr(objExpr, lineNum, scope)
-                if (obj is PUdt) {
-                    return obj.fields[field] ?: PNa
-                }
-            }
-
-            // Builtin array.* single constants or plot styles / positions
-            return when (t) {
-                "line.all" -> PList(dynLines.filter { !it.deleted }.mapIndexed { idx, _ -> PNum(idx.toDouble()) }.toMutableList())
-                "box.all" -> PList(dynBoxes.filter { !it.deleted }.mapIndexed { idx, _ -> PNum(idx.toDouble()) }.toMutableList())
-                "label.all" -> PList(dynLabels.filter { !it.deleted }.mapIndexed { idx, _ -> PNum(idx.toDouble()) }.toMutableList())
-                else -> PStr(t)
-            }
+            val compiled = dynamicExprCache.getOrPut(rawExpr) { dynamicExprCompiler.compile(rawExpr) }
+            return evalPExpr(compiled, lineNum, scope)
         }
 
-        private fun builtinValue(name: String): PVal? = when (name) {
-            "open" -> PNum(openArr[currentBar])
-            "high" -> PNum(highArr[currentBar])
-            "low" -> PNum(lowArr[currentBar])
-            "close" -> PNum(closeArr[currentBar])
-            "volume" -> PNum(volArr[currentBar])
-            "hl2" -> PNum(hl2Arr[currentBar])
-            "hlc3" -> PNum(hlc3Arr[currentBar])
-            "ohlc4" -> PNum(ohlc4Arr[currentBar])
-            "time" -> PNum(candles[currentBar].openTimeMs.toDouble())
-            "bar_index" -> PNum(currentBar.toDouble())
-            "last_bar_index" -> PNum((n - 1).toDouble())
-            "barstate.isfirst" -> PBool(currentBar == 0)
-            "barstate.islast" -> PBool(currentBar == n - 1)
-            "barstate.isconfirmed" -> PBool(true)
-            "syminfo.ticker", "syminfo.tickerid" -> PStr(symbolMeta.symbol)
-            "syminfo.mintick" -> PNum(symbolMeta.minTick)
-            "timeframe.multiplier" -> PNum(timeframe.minutes.toDouble())
-            "timeframe.period" -> PStr(timeframe.code)
-            "timeframe.isintraday" -> PBool(timeframe.minutes < 1440)
-            "math.pi" -> PNum(Math.PI)
-            "math.e" -> PNum(Math.E)
-            "strategy.long" -> PStr("LONG")
-            "strategy.short" -> PStr("SHORT")
-            "strategy.cash" -> PStr("CASH")
-            "strategy.percent_of_equity" -> PStr("PERCENT")
-            "strategy.position_size" -> PNum(posSize)
-            "strategy.position_avg_price" -> if (posSize == 0.0) PNa else PNum(posAvgPrice)
-            "strategy.equity" -> PNum(currentEquity(closeArr[currentBar]))
-            "strategy.netprofit" -> PNum(cashEquity - program.initialCapital)
-            "strategy.closedtrades" -> PNum(totalTrades.toDouble())
-            "strategy.wintrades" -> PNum(winningTrades.toDouble())
-            "strategy.losstrades" -> PNum(losingTrades.toDouble())
-            "plot.style_histogram" -> PStr("plot.style_histogram")
-            "plot.style_circles" -> PStr("plot.style_circles")
-            "plot.style_line" -> PStr("plot.style_line")
-            else -> null
+        private fun evalPExpr(expr: PExpr, lineNum: Int, scope: ScopeFrame): PVal = when (expr) {
+            is PExpr.Lit -> expr.value
+            is PExpr.ColorRef -> {
+                expr.staticColor?.let { PCol(it) } ?: PCol(resolveColor(expr.raw, Color(0xFFCCFF00), scope))
+            }
+            is PExpr.Ident -> {
+                if (expr.builtinKind != BUILTIN_NONE) {
+                    evalBuiltinByKind(expr.builtinKind)
+                } else {
+                    scope.get(expr.name) ?: PStr(expr.name)
+                }
+            }
+            is PExpr.Ternary -> {
+                if (asBool(evalPExpr(expr.cond, lineNum, scope))) {
+                    evalPExpr(expr.thenExpr, lineNum, scope)
+                } else {
+                    evalPExpr(expr.elseExpr, lineNum, scope)
+                }
+            }
+            is PExpr.LogicalOr -> {
+                if (asBool(evalPExpr(expr.left, lineNum, scope))) PBool(true)
+                else PBool(asBool(evalPExpr(expr.right, lineNum, scope)))
+            }
+            is PExpr.LogicalAnd -> {
+                if (!asBool(evalPExpr(expr.left, lineNum, scope))) PBool(false)
+                else PBool(asBool(evalPExpr(expr.right, lineNum, scope)))
+            }
+            is PExpr.LogicalNot -> PBool(!asBool(evalPExpr(expr.inner, lineNum, scope)))
+            is PExpr.TupleLit -> PTuple(expr.items.map { evalPExpr(it, lineNum, scope) })
+            is PExpr.BinaryCmp -> compareValsCode(
+                evalPExpr(expr.left, lineNum, scope),
+                evalPExpr(expr.right, lineNum, scope),
+                expr.op
+            )
+            is PExpr.BinaryArith -> binaryArithCode(
+                evalPExpr(expr.left, lineNum, scope),
+                evalPExpr(expr.right, lineNum, scope),
+                expr.op
+            )
+            is PExpr.UnaryMinus -> PNum(-asDouble(evalPExpr(expr.inner, lineNum, scope)))
+            is PExpr.SeriesIndex -> {
+                val offD = asDouble(evalPExpr(expr.offsetExpr, lineNum, scope))
+                val offset = if (offD.isNaN()) 0 else offD.toInt()
+                getSeriesOffsetFast(expr.baseName, expr.baseBuiltinKind, offset, lineNum, scope)
+            }
+            is PExpr.FieldAccess -> {
+                val obj = evalPExpr(expr.objExpr, lineNum, scope)
+                if (obj is PUdt) obj.fields[expr.fieldName] ?: PNa else PNa
+            }
+            is PExpr.Call -> evalCallCompiled(expr, lineNum, scope)
         }
 
-        private fun getSeriesOffset(base: String, offset: Int, lineNum: Int, scope: ScopeFrame): PVal {
+        private fun evalBuiltinByKind(kind: Int): PVal = when (kind) {
+            BUILTIN_OPEN -> PNum(openArr[currentBar])
+            BUILTIN_HIGH -> PNum(highArr[currentBar])
+            BUILTIN_LOW -> PNum(lowArr[currentBar])
+            BUILTIN_CLOSE -> PNum(closeArr[currentBar])
+            BUILTIN_VOLUME -> PNum(volArr[currentBar])
+            BUILTIN_HL2 -> PNum(hl2Arr[currentBar])
+            BUILTIN_HLC3 -> PNum(hlc3Arr[currentBar])
+            BUILTIN_OHLC4 -> PNum(ohlc4Arr[currentBar])
+            BUILTIN_TIME -> PNum(timeArr[currentBar].toDouble())
+            BUILTIN_BAR_INDEX -> PNum(currentBar.toDouble())
+            BUILTIN_LAST_BAR_INDEX -> PNum((n - 1).toDouble())
+            BUILTIN_BARSTATE_ISFIRST -> PBool(currentBar == 0)
+            BUILTIN_BARSTATE_ISLAST -> PBool(currentBar == n - 1)
+            BUILTIN_BARSTATE_ISCONFIRMED -> PBool(true)
+            BUILTIN_SYMINFO_TICKER -> PStr(symbolMeta.symbol)
+            BUILTIN_SYMINFO_MINTICK -> PNum(symbolMeta.minTick)
+            BUILTIN_TF_MULTIPLIER -> PNum(timeframe.minutes.toDouble())
+            BUILTIN_TF_PERIOD -> PStr(timeframe.code)
+            BUILTIN_TF_ISINTRADAY -> PBool(timeframe.minutes < 1440)
+            BUILTIN_STRAT_POS_SIZE -> PNum(posSize)
+            BUILTIN_STRAT_POS_AVG_PRICE -> if (posSize == 0.0) PNa else PNum(posAvgPrice)
+            BUILTIN_STRAT_EQUITY -> PNum(currentEquity(closeArr[currentBar]))
+            BUILTIN_STRAT_NETPROFIT -> PNum(cashEquity - program.initialCapital)
+            BUILTIN_STRAT_CLOSED -> PNum(totalTrades.toDouble())
+            BUILTIN_STRAT_WIN -> PNum(winningTrades.toDouble())
+            BUILTIN_STRAT_LOSS -> PNum(losingTrades.toDouble())
+            BUILTIN_LINE_ALL -> PList(dynLines.filter { !it.deleted }.mapIndexed { idx, _ -> PNum(idx.toDouble()) }.toMutableList())
+            BUILTIN_BOX_ALL -> PList(dynBoxes.filter { !it.deleted }.mapIndexed { idx, _ -> PNum(idx.toDouble()) }.toMutableList())
+            BUILTIN_LABEL_ALL -> PList(dynLabels.filter { !it.deleted }.mapIndexed { idx, _ -> PNum(idx.toDouble()) }.toMutableList())
+            else -> PNa
+        }
+
+        private fun getSeriesOffsetFast(
+            base: String,
+            builtinKind: Int,
+            offset: Int,
+            lineNum: Int,
+            scope: ScopeFrame
+        ): PVal {
             if (offset < 0) return PNa
             val idx = currentBar - offset
-            return when (base) {
-                "open" -> if (idx in openArr.indices) PNum(openArr[idx]) else PNa
-                "high" -> if (idx in highArr.indices) PNum(highArr[idx]) else PNa
-                "low" -> if (idx in lowArr.indices) PNum(lowArr[idx]) else PNa
-                "close" -> if (idx in closeArr.indices) PNum(closeArr[idx]) else PNa
-                "volume" -> if (idx in volArr.indices) PNum(volArr[idx]) else PNa
-                "hl2" -> if (idx in hl2Arr.indices) PNum(hl2Arr[idx]) else PNa
-                "hlc3" -> if (idx in hlc3Arr.indices) PNum(hlc3Arr[idx]) else PNa
-                "ohlc4" -> if (idx in ohlc4Arr.indices) PNum(ohlc4Arr[idx]) else PNa
-                "time" -> if (idx in candles.indices) PNum(candles[idx].openTimeMs.toDouble()) else PNa
-                "bar_index" -> if (idx >= 0) PNum(idx.toDouble()) else PNa
-                else -> {
-                    val arr = seriesHistory[base]
-                    if (arr != null) {
-                        if (idx in arr.indices && !arr[idx].isNaN()) PNum(arr[idx]) else PNa
-                    } else {
-                        val obj = scope.get(base)
-                        if (obj is PList && offset in obj.items.indices) obj.items[offset]
-                        else if (offset == 0) evalExpr(base, lineNum, scope)
-                        else PNa
-                    }
+            if (builtinKind != BUILTIN_NONE) {
+                return when (builtinKind) {
+                    BUILTIN_OPEN -> if (idx in openArr.indices) PNum(openArr[idx]) else PNa
+                    BUILTIN_HIGH -> if (idx in highArr.indices) PNum(highArr[idx]) else PNa
+                    BUILTIN_LOW -> if (idx in lowArr.indices) PNum(lowArr[idx]) else PNa
+                    BUILTIN_CLOSE -> if (idx in closeArr.indices) PNum(closeArr[idx]) else PNa
+                    BUILTIN_VOLUME -> if (idx in volArr.indices) PNum(volArr[idx]) else PNa
+                    BUILTIN_HL2 -> if (idx in hl2Arr.indices) PNum(hl2Arr[idx]) else PNa
+                    BUILTIN_HLC3 -> if (idx in hlc3Arr.indices) PNum(hlc3Arr[idx]) else PNa
+                    BUILTIN_OHLC4 -> if (idx in ohlc4Arr.indices) PNum(ohlc4Arr[idx]) else PNa
+                    BUILTIN_TIME -> if (idx in timeArr.indices) PNum(timeArr[idx].toDouble()) else PNa
+                    BUILTIN_BAR_INDEX -> if (idx >= 0) PNum(idx.toDouble()) else PNa
+                    else -> PNa
                 }
             }
+            val arr = seriesHistory[base]
+            if (arr != null) {
+                return if (idx in arr.indices && !arr[idx].isNaN()) PNum(arr[idx]) else PNa
+            }
+            val obj = scope.get(base)
+            return if (obj is PList && offset in obj.items.indices) obj.items[offset]
+            else if (offset == 0) evalExpr(base, lineNum, scope)
+            else PNa
+        }
+
+        private fun getTaTracker(callId: Int, lineNum: Int, fullCallText: String): StatefulTaTracker {
+            if (callId in taSlots.indices) {
+                return taSlots[callId] ?: StatefulTaTracker().also { taSlots[callId] = it }
+            }
+            return taTrackers.getOrPut("${lineNum}_$fullCallText") { StatefulTaTracker() }
         }
 
         // ── Function & Built-in Calls ────────────────────────────────────────
 
-        private fun evalCall(
-            target: String,
-            args: List<String>,
-            lineNum: Int,
-            scope: ScopeFrame,
-            fullCallText: String
-        ): PVal {
-            val cleanTarget = stripGenericTypeParams(target)
+        private fun evalCallCompiled(call: PExpr.Call, lineNum: Int, scope: ScopeFrame): PVal {
+            val cleanTarget = call.cleanTarget
 
             // 1. User-defined type constructors: MyType.new(...)
-            if (cleanTarget.endsWith(".new")) {
-                val typeName = cleanTarget.removeSuffix(".new")
-                val decl = program.types[typeName]
+            val newType = call.newTypeName
+            if (newType != null) {
+                val decl = program.types[newType]
                 if (decl != null) {
                     val fields = linkedMapOf<String, PVal>()
                     var posIdx = 0
                     for (f in decl.fields) {
-                        fields[f.name] = f.defaultExpr?.let { evalExpr(it, decl.lineNum, topScope) } ?: PNa
+                        fields[f.name] = f.defaultPExpr?.let { evalPExpr(it, decl.lineNum, topScope) }
+                            ?: f.defaultExpr?.let { evalExpr(it, decl.lineNum, topScope) }
+                            ?: PNa
                     }
-                    for (arg in args) {
-                        val eq = PineInterpreter.findTopLevelOpStatic(arg, "=")
-                        if (eq > 0 && !arg.contains("==")) {
-                            val k = arg.substring(0, eq).trim()
-                            val v = evalExpr(arg.substring(eq + 1).trim(), lineNum, scope)
-                            fields[k] = v
+                    for (i in call.argExprs.indices) {
+                        val key = call.namedKeys[i]
+                        val v = evalPExpr(call.argExprs[i], lineNum, scope)
+                        if (key != null) {
+                            fields[key] = v
                         } else if (posIdx < decl.fields.size) {
-                            fields[decl.fields[posIdx].name] = evalExpr(arg, lineNum, scope)
+                            fields[decl.fields[posIdx].name] = v
                             posIdx++
                         }
                     }
-                    return PUdt(typeName, fields)
+                    return PUdt(newType, fields)
                 }
             }
 
             // 2. Method-call style `obj.method(...)` where `method` is a user method or collection op
-            val dotPos = cleanTarget.lastIndexOf('.')
-            if (dotPos > 0) {
-                val receiverExpr = cleanTarget.substring(0, dotPos).trim()
-                val methodName = cleanTarget.substring(dotPos + 1).trim()
+            val recName = call.receiverName
+            val methodName = call.methodName
+            if (recName != null && methodName != null && call.callKind == CALL_KIND_OTHER) {
                 val methodFn = program.functions[methodName]
                 if (methodFn != null && methodFn.receiverType != null) {
-                    val recVal = evalExpr(receiverExpr, lineNum, scope)
-                    return invokeUserFunction(methodFn, listOf(recVal) + args.map { evalExpr(it, lineNum, scope) }, lineNum)
+                    val recVal = call.receiverExpr?.let { evalPExpr(it, lineNum, scope) }
+                        ?: evalExpr(recName, lineNum, scope)
+                    return invokeUserFunction(methodFn, listOf(recVal) + call.argExprs.map { evalPExpr(it, lineNum, scope) }, lineNum)
                 }
-                val recVal = scope.get(receiverExpr)
+                val recVal = scope.get(recName)
                 if (recVal is PList) {
-                    return evalArrayOp("array.$methodName", listOf(recVal) + args.map { evalExpr(it, lineNum, scope) }, lineNum)
+                    return evalArrayOp("array.$methodName", listOf(recVal) + call.argExprs.map { evalPExpr(it, lineNum, scope) }, lineNum)
                 }
                 if (recVal is PMatrix) {
-                    return evalMatrixOp("matrix.$methodName", listOf(recVal) + args.map { evalExpr(it, lineNum, scope) }, lineNum)
+                    return evalMatrixOp("matrix.$methodName", listOf(recVal) + call.argExprs.map { evalPExpr(it, lineNum, scope) }, lineNum)
                 }
                 if (recVal is PMap) {
-                    return evalMapOp("map.$methodName", listOf(recVal) + args.map { evalExpr(it, lineNum, scope) })
+                    return evalMapOp("map.$methodName", listOf(recVal) + call.argExprs.map { evalPExpr(it, lineNum, scope) })
                 }
             }
 
             // 3. User-defined functions (`foo(...)`)
-            program.functions[cleanTarget]?.let { fn ->
-                val evalArgs = args.map { arg ->
-                    val eq = PineInterpreter.findTopLevelOpStatic(arg, "=")
-                    if (eq > 0 && !arg.contains("==")) {
-                        evalExpr(arg.substring(eq + 1).trim(), lineNum, scope)
-                    } else {
-                        evalExpr(arg, lineNum, scope)
-                    }
+            if (call.callKind == CALL_KIND_OTHER) {
+                program.functions[cleanTarget]?.let { fn ->
+                    val evalArgs = call.argExprs.map { evalPExpr(it, lineNum, scope) }
+                    return invokeUserFunction(fn, evalArgs, lineNum)
                 }
-                return invokeUserFunction(fn, evalArgs, lineNum)
+                return PNa
             }
 
-            // 4. Built-in Pine namespaces
-            return when {
-                cleanTarget == "plot" -> evalPlot(args, lineNum, scope)
-                cleanTarget == "hline" -> evalHline(args, lineNum, scope)
-                cleanTarget == "plotshape" -> evalPlotShape(args, lineNum, scope)
-                cleanTarget == "alertcondition" -> evalAlertCondition(args, lineNum, scope)
-                cleanTarget.startsWith("log.") -> {
+            // 4. Built-in Pine namespaces (integer switch dispatch — zero prefix checks)
+            return when (call.callKind) {
+                CALL_KIND_PLOT -> evalPlotCompiled(call, lineNum, scope)
+                CALL_KIND_HLINE -> evalHline(call.rawArgs, lineNum, scope)
+                CALL_KIND_PLOTSHAPE -> evalPlotShape(call.rawArgs, lineNum, scope)
+                CALL_KIND_ALERTCOND -> evalAlertCondition(call.rawArgs, lineNum, scope)
+                CALL_KIND_LOG -> {
                     val lvl = cleanTarget.substringAfter("log.").uppercase()
-                    val msg = args.firstOrNull()?.let { asString(evalExpr(it, lineNum, scope)) }.orEmpty()
+                    val msg = call.argExprs.firstOrNull()?.let { asString(evalPExpr(it, lineNum, scope)) }.orEmpty()
                     if (currentBar == n - 1) logs.add(PineLogEntry(lvl, msg, currentBar))
                     PNa
                 }
-                cleanTarget == "request.security" -> evalRequestSecurity(args, lineNum, scope, fullCallText)
-                cleanTarget.startsWith("array.") -> {
-                    val evaluated = args.map { evalExpr(it, lineNum, scope) }
-                    evalArrayOp(cleanTarget, evaluated, lineNum)
-                }
-                cleanTarget.startsWith("matrix.") -> {
-                    val evaluated = args.map { evalExpr(it, lineNum, scope) }
-                    evalMatrixOp(cleanTarget, evaluated, lineNum)
-                }
-                cleanTarget.startsWith("map.") -> {
-                    val evaluated = args.map { evalExpr(it, lineNum, scope) }
-                    evalMapOp(cleanTarget, evaluated)
-                }
-                cleanTarget.startsWith("line.") -> evalLineOp(cleanTarget, args, lineNum, scope)
-                cleanTarget.startsWith("box.") -> evalBoxOp(cleanTarget, args, lineNum, scope)
-                cleanTarget.startsWith("label.") -> evalLabelOp(cleanTarget, args, lineNum, scope)
-                cleanTarget.startsWith("table.") -> evalTableOp(cleanTarget, args, lineNum, scope)
-                cleanTarget.startsWith("strategy.") -> evalStrategyOp(cleanTarget, args, lineNum, scope)
-                cleanTarget.startsWith("ta.") -> evalTaOp(cleanTarget, args, lineNum, scope, fullCallText)
-                cleanTarget.startsWith("math.") -> evalMathOp(cleanTarget, args, lineNum, scope)
-                cleanTarget.startsWith("str.") -> evalStrOp(cleanTarget, args, lineNum, scope)
-                cleanTarget == "color.new" || cleanTarget == "color.rgb" -> {
-                    PCol(resolveColor(fullCallText, Color(0xFFCCFF00), scope))
-                }
-                cleanTarget == "nz" -> {
-                    val v = evalExpr(args.getOrElse(0) { "na" }, lineNum, scope)
-                    val rep = if (args.size > 1) evalExpr(args[1], lineNum, scope) else PNum(0.0)
+                CALL_KIND_SECURITY -> evalRequestSecurity(call.rawArgs, lineNum, scope, call.fullText, call.callId, call.argExprs)
+                CALL_KIND_ARRAY -> evalArrayOp(cleanTarget, call.argExprs.map { evalPExpr(it, lineNum, scope) }, lineNum)
+                CALL_KIND_MATRIX -> evalMatrixOp(cleanTarget, call.argExprs.map { evalPExpr(it, lineNum, scope) }, lineNum)
+                CALL_KIND_MAP -> evalMapOp(cleanTarget, call.argExprs.map { evalPExpr(it, lineNum, scope) })
+                CALL_KIND_LINE -> evalLineOp(cleanTarget, call.rawArgs, lineNum, scope)
+                CALL_KIND_BOX -> evalBoxOp(cleanTarget, call.rawArgs, lineNum, scope)
+                CALL_KIND_LABEL -> evalLabelOp(cleanTarget, call.rawArgs, lineNum, scope)
+                CALL_KIND_TABLE -> evalTableOp(cleanTarget, call.rawArgs, lineNum, scope)
+                CALL_KIND_STRATEGY -> evalStrategyOp(cleanTarget, call.rawArgs, lineNum, scope)
+                CALL_KIND_TA -> evalTaOpCompiled(call, lineNum, scope)
+                CALL_KIND_MATH -> evalMathOpCompiled(cleanTarget, call.argExprs, lineNum, scope)
+                CALL_KIND_STR -> evalStrOpCompiled(cleanTarget, call.argExprs, lineNum, scope)
+                CALL_KIND_COLOR_CTOR -> PCol(resolveColor(call.fullText, Color(0xFFCCFF00), scope))
+                CALL_KIND_NZ -> {
+                    val v = call.argExprs.getOrNull(0)?.let { evalPExpr(it, lineNum, scope) } ?: PNa
+                    val rep = call.argExprs.getOrNull(1)?.let { evalPExpr(it, lineNum, scope) } ?: PNum(0.0)
                     if (v is PNa || (v is PNum && v.v.isNaN())) rep else v
                 }
-                cleanTarget == "na" -> {
-                    val v = evalExpr(args.getOrElse(0) { "na" }, lineNum, scope)
+                CALL_KIND_NA -> {
+                    val v = call.argExprs.getOrNull(0)?.let { evalPExpr(it, lineNum, scope) } ?: PNa
                     PBool(v is PNa || (v is PNum && v.v.isNaN()))
                 }
-                cleanTarget == "int" -> {
-                    val d = asDouble(evalExpr(args.getOrElse(0) { "na" }, lineNum, scope))
+                CALL_KIND_INT -> {
+                    val d = call.argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: Double.NaN
                     if (d.isNaN()) PNa else PNum(d.toInt().toDouble())
                 }
-                cleanTarget == "float" -> {
-                    val d = asDouble(evalExpr(args.getOrElse(0) { "na" }, lineNum, scope))
+                CALL_KIND_FLOAT -> {
+                    val d = call.argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: Double.NaN
                     if (d.isNaN()) PNa else PNum(d)
                 }
-                cleanTarget == "fixnan" -> {
-                    val key = "fixnan_$lineNum"
-                    val tracker = taTrackers.getOrPut(key) { StatefulTaTracker() }
-                    val d = asDouble(evalExpr(args.getOrElse(0) { "na" }, lineNum, scope))
-                    if (!d.isNaN()) {
-                        tracker.lastTrueValue = d
-                    }
+                CALL_KIND_FIXNAN -> {
+                    val tracker = getTaTracker(call.callId, lineNum, call.fullText)
+                    val d = call.argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: Double.NaN
+                    if (!d.isNaN()) tracker.lastTrueValue = d
                     if (tracker.lastTrueValue.isNaN()) PNa else PNum(tracker.lastTrueValue)
                 }
                 else -> PNa
@@ -1521,6 +1538,7 @@ internal object PineV6BlockRuntime {
                 val frame = ScopeFrame(parent = topScope)
                 fn.params.forEachIndexed { idx, param ->
                     val v = argVals.getOrNull(idx)
+                        ?: param.defaultPExpr?.let { evalPExpr(it, fn.lineNum, frame) }
                         ?: param.defaultExpr?.let { evalExpr(it, fn.lineNum, frame) }
                         ?: PNa
                     frame.setLocal(param.name, v)
@@ -1533,41 +1551,47 @@ internal object PineV6BlockRuntime {
 
         // ── Plotting & Alerts ────────────────────────────────────────────────
 
-        private fun evalPlot(args: List<String>, lineNum: Int, scope: ScopeFrame): PVal {
-            if (args.isEmpty()) return PNa
-            val v = asDouble(evalExpr(args[0], lineNum, scope))
-            val key = "plot_$lineNum"
-            var dynColor: Color? = null
-            val collector = plots.getOrPut(key) {
-                var title = "Plot ${plots.size + 1}"
-                var defColor = Color(0xFFCCFF00)
-                var width = 2
-                var forceOverlay = program.overlay
-                var style = PinePlotStyle.LINE
-                args.drop(1).forEach { arg ->
-                    val k = arg.substringBefore("=").trim()
-                    val av = arg.substringAfter("=", "").trim()
-                    when (k) {
-                        "title" -> title = asString(evalExpr(av, lineNum, scope))
-                        "color" -> defColor = resolveColor(av, defColor, scope)
-                        "linewidth" -> width = asDouble(evalExpr(av, lineNum, scope)).takeIf { !it.isNaN() }?.roundToInt()?.coerceIn(1, 5) ?: 2
-                        "force_overlay" -> forceOverlay = av.equals("true", true)
-                        "style" -> style = when {
-                            av.contains("circles", true) -> PinePlotStyle.CIRCLES
-                            av.contains("histogram", true) -> PinePlotStyle.HISTOGRAM
-                            else -> PinePlotStyle.LINE
+        private fun evalPlotCompiled(call: PExpr.Call, lineNum: Int, scope: ScopeFrame): PVal {
+            if (call.argExprs.isEmpty()) return PNa
+            val v = asDouble(evalPExpr(call.argExprs[0], lineNum, scope))
+            val cid = call.callId
+            val collector = (if (cid in plotSlotCache.indices) plotSlotCache[cid] else null)
+                ?: plots.getOrPut("plot_$lineNum") {
+                    var title = "Plot ${plots.size + 1}"
+                    var defColor = Color(0xFFCCFF00)
+                    var width = 2
+                    var forceOverlay = program.overlay
+                    var style = PinePlotStyle.LINE
+                    for (i in 1 until call.argExprs.size) {
+                        val k = call.namedKeys[i] ?: continue
+                        val av = call.rawArgs[i].substringAfter("=", "").trim()
+                        when (k) {
+                            "title" -> title = asString(evalPExpr(call.argExprs[i], lineNum, scope))
+                            "color" -> defColor = resolveColor(av, defColor, scope)
+                            "linewidth" -> width = asDouble(evalPExpr(call.argExprs[i], lineNum, scope)).takeIf { !it.isNaN() }?.roundToInt()?.coerceIn(1, 5) ?: 2
+                            "force_overlay" -> forceOverlay = av.equals("true", true)
+                            "style" -> style = when {
+                                av.contains("circles", true) -> PinePlotStyle.CIRCLES
+                                av.contains("histogram", true) -> PinePlotStyle.HISTOGRAM
+                                else -> PinePlotStyle.LINE
+                            }
                         }
                     }
-                }
-                PlotCollector(key, title, DoubleArray(n) { Double.NaN }, arrayOfNulls(n), defColor, width, style, forceOverlay)
-            }
-            val colorArg = args.firstOrNull { it.substringBefore("=").trim() == "color" }?.substringAfter("=", "")?.trim()
-            if (colorArg != null) {
-                dynColor = resolveColor(colorArg, collector.defaultColor, scope)
-            }
+                    PlotCollector("plot_$lineNum", title, DoubleArray(n) { Double.NaN }, arrayOfNulls(n), defColor, width, style, forceOverlay)
+                }.also { if (cid in plotSlotCache.indices) plotSlotCache[cid] = it }
+
+            val cIdx = call.colorArgIndex
             if (currentBar in collector.values.indices) {
                 collector.values[currentBar] = v
-                if (dynColor != null) collector.colors[currentBar] = dynColor
+                if (cIdx >= 0) {
+                    val ce = call.argExprs[cIdx]
+                    val colVal = when {
+                        ce is PExpr.ColorRef && ce.staticColor != null -> ce.staticColor
+                        ce is PExpr.Lit && ce.value is PCol -> ce.value.v
+                        else -> (evalPExpr(ce, lineNum, scope) as? PCol)?.v ?: collector.defaultColor
+                    }
+                    if (colVal != collector.defaultColor) collector.colors[currentBar] = colVal
+                }
             }
             return PNa
         }
@@ -2258,15 +2282,19 @@ internal object PineV6BlockRuntime {
             args: List<String>,
             lineNum: Int,
             scope: ScopeFrame,
-            fullCallText: String
+            fullCallText: String,
+            callId: Int,
+            argExprs: List<PExpr>
         ): PVal {
             if (args.size < 3) return PNa
-            val cacheKey = "${lineNum}_$fullCallText"
-            val projectedSeries = securityCache.getOrPut(cacheKey) {
-                val tfStr = asString(evalExpr(args[1], lineNum, scope)).trim()
+            val projectedSeries = if (callId in securitySlotCache.indices && securitySlotCache[callId] != null) {
+                securitySlotCache[callId]!!
+            } else {
+                val tfStr = argExprs.getOrNull(1)?.let { asString(evalPExpr(it, lineNum, scope)).trim() }
+                    ?: asString(evalExpr(args[1], lineNum, scope)).trim()
                 val targetMs = parseTfMillis(tfStr, timeframe.ms)
                 val htfCandles = buildHtfCandles(targetMs)
-                if (htfCandles.isEmpty()) {
+                val computed = if (htfCandles.isEmpty()) {
                     listOf(DoubleArray(n) { Double.NaN })
                 } else {
                     val expr = args[2].trim()
@@ -2276,7 +2304,7 @@ internal object PineV6BlockRuntime {
                         val out = DoubleArray(n) { Double.NaN }
                         var hIdx = 0
                         for (i in 0 until n) {
-                            val cTs = candles[i].openTimeMs
+                            val cTs = timeArr[i]
                             while (hIdx + 1 < m && htfCandles[hIdx + 1].openTimeMs <= cTs) {
                                 hIdx++
                             }
@@ -2287,6 +2315,12 @@ internal object PineV6BlockRuntime {
                         out
                     }
                 }
+                if (callId in securitySlotCache.indices) {
+                    securitySlotCache[callId] = computed
+                } else {
+                    securityCache["${lineNum}_$fullCallText"] = computed
+                }
+                computed
             }
             return if (projectedSeries.size == 1) {
                 val d = projectedSeries[0][currentBar]
@@ -2349,7 +2383,8 @@ internal object PineV6BlockRuntime {
                 h1Candles = emptyList(),
                 symbolMeta = symbolMeta,
                 timeframe = htfTf,
-                overrides = emptyMap()
+                overrides = emptyMap(),
+                isCancelled = isCancelled
             ).run("__sec__", mutableListOf())
             return subModel.overlayPlots.map { it.values }.ifEmpty {
                 listOf(DoubleArray(htfCandles.size) { Double.NaN })
@@ -2358,44 +2393,34 @@ internal object PineV6BlockRuntime {
 
         // ── Stateful Incremental TA Operations ───────────────────────────────
 
-        private fun evalTaOp(
-            fn: String,
-            args: List<String>,
+        private fun evalTaOpCompiled(
+            call: PExpr.Call,
             lineNum: Int,
-            scope: ScopeFrame,
-            fullCallText: String
+            scope: ScopeFrame
         ): PVal {
-            val trackerKey = "${lineNum}_${fullCallText}"
-            val trk = taTrackers.getOrPut(trackerKey) { StatefulTaTracker() }
+            val trk = getTaTracker(call.callId, lineNum, call.fullText)
+            val argExprs = call.argExprs
+            val args = call.rawArgs
+            val callId = call.callId
 
-            return when (fn) {
-                "ta.sma" -> {
-                    val v = asDouble(evalExpr(args.getOrElse(0) { "close" }, lineNum, scope))
-                    val len = asDouble(evalExpr(args.getOrElse(1) { "14" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+            return when (call.taOp) {
+                TA_SMA -> {
+                    val v = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: closeArr[currentBar]
+                    val len = (argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 14.0).roundToInt().coerceAtLeast(1)
                     trk.pushInput(v, len + 2)
-                    if (trk.inputs.size < len) PNa else {
-                        var sum = 0.0
-                        val start = trk.inputs.size - len
-                        var idx = 0
-                        for (item in trk.inputs) {
-                            if (idx++ >= start) {
-                                if (item.isNaN()) return PNa
-                                sum += item
-                            }
-                        }
-                        PNum(sum / len)
-                    }
+                    val res = trk.inputs.sma(len)
+                    if (res.isNaN()) PNa else PNum(res)
                 }
-                "ta.ema" -> {
-                    val v = asDouble(evalExpr(args.getOrElse(0) { "close" }, lineNum, scope))
-                    val len = asDouble(evalExpr(args.getOrElse(1) { "14" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_EMA -> {
+                    val v = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: closeArr[currentBar]
+                    val len = (argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 14.0).roundToInt().coerceAtLeast(1)
                     if (v.isNaN()) return if (trk.emaVal.isNaN()) PNa else PNum(trk.emaVal)
                     if (trk.emaVal.isNaN()) {
                         trk.pushInput(v, len + 2)
-                        val valid = trk.inputs.filter { !it.isNaN() }
-                        if (valid.size >= len) {
-                            trk.emaVal = valid.takeLast(len).average()
-                            PNum(trk.emaVal)
+                        val init = trk.inputs.validMeanLast(len)
+                        if (!init.isNaN()) {
+                            trk.emaVal = init
+                            PNum(init)
                         } else PNa
                     } else {
                         val alpha = 2.0 / (len + 1.0)
@@ -2403,16 +2428,16 @@ internal object PineV6BlockRuntime {
                         PNum(trk.emaVal)
                     }
                 }
-                "ta.rma" -> {
-                    val v = asDouble(evalExpr(args.getOrElse(0) { "close" }, lineNum, scope))
-                    val len = asDouble(evalExpr(args.getOrElse(1) { "14" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_RMA -> {
+                    val v = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: closeArr[currentBar]
+                    val len = (argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 14.0).roundToInt().coerceAtLeast(1)
                     if (v.isNaN()) return if (trk.rmaVal.isNaN()) PNa else PNum(trk.rmaVal)
                     if (trk.rmaVal.isNaN()) {
                         trk.pushInput(v, len + 2)
-                        val valid = trk.inputs.filter { !it.isNaN() }
-                        if (valid.size >= len) {
-                            trk.rmaVal = valid.takeLast(len).average()
-                            PNum(trk.rmaVal)
+                        val init = trk.inputs.validMeanLast(len)
+                        if (!init.isNaN()) {
+                            trk.rmaVal = init
+                            PNum(init)
                         } else PNa
                     } else {
                         val alpha = 1.0 / len.toDouble()
@@ -2420,23 +2445,16 @@ internal object PineV6BlockRuntime {
                         PNum(trk.rmaVal)
                     }
                 }
-                "ta.wma" -> {
-                    val v = asDouble(evalExpr(args.getOrElse(0) { "close" }, lineNum, scope))
-                    val len = asDouble(evalExpr(args.getOrElse(1) { "14" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_WMA -> {
+                    val v = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: closeArr[currentBar]
+                    val len = (argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 14.0).roundToInt().coerceAtLeast(1)
                     trk.pushInput(v, len + 2)
-                    if (trk.inputs.size < len) PNa else {
-                        val slice = trk.inputs.toList().takeLast(len)
-                        if (slice.any { it.isNaN() }) PNa else {
-                            var num = 0.0
-                            val denom = len * (len + 1) / 2.0
-                            for (k in 0 until len) num += slice[k] * (k + 1)
-                            PNum(num / denom)
-                        }
-                    }
+                    val res = trk.inputs.wma(len)
+                    if (res.isNaN()) PNa else PNum(res)
                 }
-                "ta.rsi" -> {
-                    val v = asDouble(evalExpr(args.getOrElse(0) { "close" }, lineNum, scope))
-                    val len = asDouble(evalExpr(args.getOrElse(1) { "14" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_RSI -> {
+                    val v = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: closeArr[currentBar]
+                    val len = (argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 14.0).roundToInt().coerceAtLeast(1)
                     if (v.isNaN()) return PNa
                     if (trk.prevRsiSrc.isNaN()) {
                         trk.prevRsiSrc = v
@@ -2448,10 +2466,9 @@ internal object PineV6BlockRuntime {
                     val l = max(-diff, 0.0)
                     if (trk.avgGain.isNaN()) {
                         trk.pushInput(diff, len + 2)
-                        if (trk.inputs.size >= len) {
-                            val tail = trk.inputs.toList().takeLast(len)
-                            trk.avgGain = tail.sumOf { max(it, 0.0) } / len
-                            trk.avgLoss = tail.sumOf { max(-it, 0.0) } / len
+                        if (trk.inputs.count >= len) {
+                            trk.avgGain = trk.inputs.avgGainLast(len)
+                            trk.avgLoss = trk.inputs.avgLossLast(len)
                         } else return PNa
                     } else {
                         val alpha = 1.0 / len.toDouble()
@@ -2460,16 +2477,17 @@ internal object PineV6BlockRuntime {
                     }
                     PNum(if (trk.avgLoss <= 1e-12) 100.0 else 100.0 - (100.0 / (1.0 + trk.avgGain / trk.avgLoss)))
                 }
-                "ta.atr" -> {
-                    val len = asDouble(evalExpr(args.getOrElse(0) { "14" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_ATR -> {
+                    val len = (argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 14.0).roundToInt().coerceAtLeast(1)
                     val h = highArr[currentBar]; val l = lowArr[currentBar]; val c = closeArr[currentBar]
                     val tr = if (trk.prevCloseForAtr.isNaN()) (h - l) else max(h - l, max(abs(h - trk.prevCloseForAtr), abs(l - trk.prevCloseForAtr)))
                     trk.prevCloseForAtr = c
                     if (trk.atrRma.isNaN()) {
                         trk.pushInput(tr, len + 2)
-                        if (trk.inputs.size >= len) {
-                            trk.atrRma = trk.inputs.toList().takeLast(len).average()
-                            PNum(trk.atrRma)
+                        val init = trk.inputs.meanLast(len)
+                        if (!init.isNaN()) {
+                            trk.atrRma = init
+                            PNum(init)
                         } else PNa
                     } else {
                         val alpha = 1.0 / len.toDouble()
@@ -2477,169 +2495,133 @@ internal object PineV6BlockRuntime {
                         PNum(trk.atrRma)
                     }
                 }
-                "ta.tr" -> {
+                TA_TR -> {
                     val h = highArr[currentBar]; val l = lowArr[currentBar]
                     val pc = if (currentBar > 0) closeArr[currentBar - 1] else h
                     PNum(if (currentBar == 0) h - l else max(h - l, max(abs(h - pc), abs(l - pc))))
                 }
-                "ta.highest" -> {
-                    val v = asDouble(evalExpr(if (args.size >= 2) args[0] else "high", lineNum, scope))
-                    val len = asDouble(args.lastOrNull()?.let { evalExpr(it, lineNum, scope) } ?: PNum(14.0)).roundToInt().coerceAtLeast(1)
+                TA_HIGHEST -> {
+                    val v = if (argExprs.size >= 2) asDouble(evalPExpr(argExprs[0], lineNum, scope)) else highArr[currentBar]
+                    val len = (argExprs.lastOrNull()?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 14.0).roundToInt().coerceAtLeast(1)
                     trk.pushInput(v, len + 2)
-                    if (trk.inputs.size < len) PNa else {
-                        val sub = trk.inputs.toList().takeLast(len)
-                        if (sub.any { it.isNaN() }) PNa else PNum(sub.max())
-                    }
+                    val res = trk.inputs.highest(len)
+                    if (res.isNaN()) PNa else PNum(res)
                 }
-                "ta.lowest" -> {
-                    val v = asDouble(evalExpr(if (args.size >= 2) args[0] else "low", lineNum, scope))
-                    val len = asDouble(args.lastOrNull()?.let { evalExpr(it, lineNum, scope) } ?: PNum(14.0)).roundToInt().coerceAtLeast(1)
+                TA_LOWEST -> {
+                    val v = if (argExprs.size >= 2) asDouble(evalPExpr(argExprs[0], lineNum, scope)) else lowArr[currentBar]
+                    val len = (argExprs.lastOrNull()?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 14.0).roundToInt().coerceAtLeast(1)
                     trk.pushInput(v, len + 2)
-                    if (trk.inputs.size < len) PNa else {
-                        val sub = trk.inputs.toList().takeLast(len)
-                        if (sub.any { it.isNaN() }) PNa else PNum(sub.min())
-                    }
+                    val res = trk.inputs.lowest(len)
+                    if (res.isNaN()) PNa else PNum(res)
                 }
-                "ta.change" -> {
-                    val v = asDouble(evalExpr(args.getOrElse(0) { "close" }, lineNum, scope))
-                    val len = asDouble(evalExpr(args.getOrElse(1) { "1" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_CHANGE -> {
+                    val v = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: closeArr[currentBar]
+                    val len = (argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 1.0).roundToInt().coerceAtLeast(1)
                     trk.pushInput(v, len + 4)
-                    val list = trk.inputs.toList()
-                    val prev = list.getOrNull(list.size - 1 - len) ?: Double.NaN
+                    val prev = trk.inputs.getFromEnd(len)
                     if (v.isNaN() || prev.isNaN()) PNa else PNum(v - prev)
                 }
-                "ta.mom" -> {
-                    val v = asDouble(evalExpr(args.getOrElse(0) { "close" }, lineNum, scope))
-                    val len = asDouble(evalExpr(args.getOrElse(1) { "10" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_MOM -> {
+                    val v = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: closeArr[currentBar]
+                    val len = (argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 10.0).roundToInt().coerceAtLeast(1)
                     trk.pushInput(v, len + 4)
-                    val list = trk.inputs.toList()
-                    val prev = list.getOrNull(list.size - 1 - len) ?: Double.NaN
+                    val prev = trk.inputs.getFromEnd(len)
                     if (v.isNaN() || prev.isNaN()) PNa else PNum(v - prev)
                 }
-                "ta.roc" -> {
-                    val v = asDouble(evalExpr(args.getOrElse(0) { "close" }, lineNum, scope))
-                    val len = asDouble(evalExpr(args.getOrElse(1) { "12" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_ROC -> {
+                    val v = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: closeArr[currentBar]
+                    val len = (argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 12.0).roundToInt().coerceAtLeast(1)
                     trk.pushInput(v, len + 4)
-                    val list = trk.inputs.toList()
-                    val prev = list.getOrNull(list.size - 1 - len) ?: Double.NaN
+                    val prev = trk.inputs.getFromEnd(len)
                     if (v.isNaN() || prev.isNaN() || abs(prev) <= 1e-12) PNa else PNum(((v - prev) / prev) * 100.0)
                 }
-                "ta.stdev" -> {
-                    val v = asDouble(evalExpr(args.getOrElse(0) { "close" }, lineNum, scope))
-                    val len = asDouble(evalExpr(args.getOrElse(1) { "20" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_STDEV -> {
+                    val v = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: closeArr[currentBar]
+                    val len = (argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 20.0).roundToInt().coerceAtLeast(1)
                     trk.pushInput(v, len + 2)
-                    if (trk.inputs.size < len) PNa else {
-                        val sub = trk.inputs.toList().takeLast(len)
-                        if (sub.any { it.isNaN() }) PNa else {
-                            val mean = sub.average()
-                            PNum(sqrt(sub.sumOf { (it - mean) * (it - mean) } / len))
-                        }
-                    }
+                    val res = trk.inputs.stdev(len)
+                    if (res.isNaN()) PNa else PNum(res)
                 }
-                "ta.crossover" -> {
-                    val a = asDouble(evalExpr(args.getOrElse(0) { "na" }, lineNum, scope))
-                    val b = asDouble(evalExpr(args.getOrElse(1) { "na" }, lineNum, scope))
+                TA_CROSSOVER -> {
+                    val a = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: Double.NaN
+                    val b = argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: Double.NaN
                     val res = !a.isNaN() && !b.isNaN() && !trk.prevA.isNaN() && !trk.prevB.isNaN() &&
                         a > b && trk.prevA <= trk.prevB
                     trk.prevA = a; trk.prevB = b
                     PBool(res)
                 }
-                "ta.crossunder" -> {
-                    val a = asDouble(evalExpr(args.getOrElse(0) { "na" }, lineNum, scope))
-                    val b = asDouble(evalExpr(args.getOrElse(1) { "na" }, lineNum, scope))
+                TA_CROSSUNDER -> {
+                    val a = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: Double.NaN
+                    val b = argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: Double.NaN
                     val res = !a.isNaN() && !b.isNaN() && !trk.prevA.isNaN() && !trk.prevB.isNaN() &&
                         a < b && trk.prevA >= trk.prevB
                     trk.prevA = a; trk.prevB = b
                     PBool(res)
                 }
-                "ta.cross" -> {
-                    val a = asDouble(evalExpr(args.getOrElse(0) { "na" }, lineNum, scope))
-                    val b = asDouble(evalExpr(args.getOrElse(1) { "na" }, lineNum, scope))
+                TA_CROSS -> {
+                    val a = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: Double.NaN
+                    val b = argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: Double.NaN
                     val res = !a.isNaN() && !b.isNaN() && !trk.prevA.isNaN() && !trk.prevB.isNaN() &&
                         ((a > b && trk.prevA <= trk.prevB) || (a < b && trk.prevA >= trk.prevB))
                     trk.prevA = a; trk.prevB = b
                     PBool(res)
                 }
-                "ta.rising" -> {
-                    val v = asDouble(evalExpr(args.getOrElse(0) { "close" }, lineNum, scope))
-                    val len = asDouble(evalExpr(args.getOrElse(1) { "1" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_RISING -> {
+                    val v = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: closeArr[currentBar]
+                    val len = (argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 1.0).roundToInt().coerceAtLeast(1)
                     trk.pushInput(v, len + 2)
-                    if (trk.inputs.size <= len) PBool(false) else {
-                        val sub = trk.inputs.toList().takeLast(len + 1)
-                        val target = sub.last()
-                        PBool(!target.isNaN() && (0 until len).all { !sub[it].isNaN() && target > sub[it] })
-                    }
+                    PBool(trk.inputs.rising(len))
                 }
-                "ta.falling" -> {
-                    val v = asDouble(evalExpr(args.getOrElse(0) { "close" }, lineNum, scope))
-                    val len = asDouble(evalExpr(args.getOrElse(1) { "1" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_FALLING -> {
+                    val v = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: closeArr[currentBar]
+                    val len = (argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 1.0).roundToInt().coerceAtLeast(1)
                     trk.pushInput(v, len + 2)
-                    if (trk.inputs.size <= len) PBool(false) else {
-                        val sub = trk.inputs.toList().takeLast(len + 1)
-                        val target = sub.last()
-                        PBool(!target.isNaN() && (0 until len).all { !sub[it].isNaN() && target < sub[it] })
-                    }
+                    PBool(trk.inputs.falling(len))
                 }
-                "ta.barssince" -> {
-                    val cond = asBool(evalExpr(args.getOrElse(0) { "false" }, lineNum, scope))
+                TA_BARSSINCE -> {
+                    val cond = argExprs.getOrNull(0)?.let { asBool(evalPExpr(it, lineNum, scope)) } ?: false
                     if (cond) trk.barsSinceCounter = 0 else if (trk.barsSinceCounter >= 0) trk.barsSinceCounter++
                     if (trk.barsSinceCounter < 0) PNa else PNum(trk.barsSinceCounter.toDouble())
                 }
-                "ta.valuewhen" -> {
-                    val cond = asBool(evalExpr(args.getOrElse(0) { "false" }, lineNum, scope))
-                    val src = asDouble(evalExpr(args.getOrElse(1) { "na" }, lineNum, scope))
-                    val occ = asDouble(evalExpr(args.getOrElse(2) { "0" }, lineNum, scope)).roundToInt().coerceAtLeast(0)
+                TA_VALUEWHEN -> {
+                    val cond = argExprs.getOrNull(0)?.let { asBool(evalPExpr(it, lineNum, scope)) } ?: false
+                    val src = argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: Double.NaN
+                    val occ = (argExprs.getOrNull(2)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 0.0).roundToInt().coerceAtLeast(0)
                     if (cond && !src.isNaN()) {
                         trk.pushInput(src, 32)
                     }
-                    val idx = trk.inputs.size - 1 - occ
-                    val res = trk.inputs.elementAtOrNull(idx) ?: Double.NaN
+                    val res = trk.inputs.getFromEnd(occ)
                     if (res.isNaN()) PNa else PNum(res)
                 }
-                "ta.pivothigh" -> {
-                    val hasSource = args.size >= 3
-                    val srcVal = asDouble(evalExpr(if (hasSource) args[0] else "high", lineNum, scope))
-                    val lbL = asDouble(evalExpr(args.getOrElse(if (hasSource) 1 else 0) { "5" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
-                    val lbR = asDouble(evalExpr(args.getOrElse(if (hasSource) 2 else 1) { "5" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_PIVOTHIGH -> {
+                    val hasSource = argExprs.size >= 3
+                    val srcVal = if (hasSource) asDouble(evalPExpr(argExprs[0], lineNum, scope)) else highArr[currentBar]
+                    val lbL = (argExprs.getOrNull(if (hasSource) 1 else 0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 5.0).roundToInt().coerceAtLeast(1)
+                    val lbR = (argExprs.getOrNull(if (hasSource) 2 else 1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 5.0).roundToInt().coerceAtLeast(1)
                     trk.pushInput(srcVal, lbL + lbR + 4)
-                    if (trk.inputs.size < lbL + lbR + 1) PNa else {
-                        val sub = trk.inputs.toList().takeLast(lbL + lbR + 1)
-                        val center = sub[lbL]
-                        if (center.isNaN()) PNa else {
-                            val leftOk = (0 until lbL).all { !sub[it].isNaN() && sub[it] <= center }
-                            val rightOk = (lbL + 1 until sub.size).all { !sub[it].isNaN() && sub[it] < center }
-                            if (leftOk && rightOk) PNum(center) else PNa
-                        }
-                    }
+                    val res = trk.inputs.pivotHigh(lbL, lbR)
+                    if (res.isNaN()) PNa else PNum(res)
                 }
-                "ta.pivotlow" -> {
-                    val hasSource = args.size >= 3
-                    val srcVal = asDouble(evalExpr(if (hasSource) args[0] else "low", lineNum, scope))
-                    val lbL = asDouble(evalExpr(args.getOrElse(if (hasSource) 1 else 0) { "5" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
-                    val lbR = asDouble(evalExpr(args.getOrElse(if (hasSource) 2 else 1) { "5" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_PIVOTLOW -> {
+                    val hasSource = argExprs.size >= 3
+                    val srcVal = if (hasSource) asDouble(evalPExpr(argExprs[0], lineNum, scope)) else lowArr[currentBar]
+                    val lbL = (argExprs.getOrNull(if (hasSource) 1 else 0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 5.0).roundToInt().coerceAtLeast(1)
+                    val lbR = (argExprs.getOrNull(if (hasSource) 2 else 1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 5.0).roundToInt().coerceAtLeast(1)
                     trk.pushInput(srcVal, lbL + lbR + 4)
-                    if (trk.inputs.size < lbL + lbR + 1) PNa else {
-                        val sub = trk.inputs.toList().takeLast(lbL + lbR + 1)
-                        val center = sub[lbL]
-                        if (center.isNaN()) PNa else {
-                            val leftOk = (0 until lbL).all { !sub[it].isNaN() && sub[it] >= center }
-                            val rightOk = (lbL + 1 until sub.size).all { !sub[it].isNaN() && sub[it] > center }
-                            if (leftOk && rightOk) PNum(center) else PNa
-                        }
-                    }
+                    val res = trk.inputs.pivotLow(lbL, lbR)
+                    if (res.isNaN()) PNa else PNum(res)
                 }
-                "ta.supertrend" -> {
-                    val factor = asDouble(evalExpr(args.getOrElse(0) { "3.0" }, lineNum, scope))
-                    val atrLen = asDouble(evalExpr(args.getOrElse(1) { "10" }, lineNum, scope)).roundToInt().coerceAtLeast(1)
+                TA_SUPERTREND -> {
+                    val factor = argExprs.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 3.0
+                    val atrLen = (argExprs.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: 10.0).roundToInt().coerceAtLeast(1)
                     val h = highArr[currentBar]; val l = lowArr[currentBar]; val c = closeArr[currentBar]
                     val tr = if (trk.prevCloseForAtr.isNaN()) (h - l) else max(h - l, max(abs(h - trk.prevCloseForAtr), abs(l - trk.prevCloseForAtr)))
                     val prevC = trk.prevCloseForAtr
                     trk.prevCloseForAtr = c
                     if (trk.atrRma.isNaN()) {
                         trk.pushInput(tr, atrLen + 2)
-                        if (trk.inputs.size >= atrLen) {
-                            trk.atrRma = trk.inputs.toList().takeLast(atrLen).average()
-                        } else return PTuple(listOf(PNa, PNum(1.0)))
+                        val init = trk.inputs.meanLast(atrLen)
+                        if (!init.isNaN()) trk.atrRma = init else return PTuple(listOf(PNa, PNum(1.0)))
                     } else {
                         val alpha = 1.0 / atrLen.toDouble()
                         trk.atrRma = alpha * tr + (1.0 - alpha) * trk.atrRma
@@ -2657,9 +2639,8 @@ internal object PineV6BlockRuntime {
                     val stVal = if (trk.stDir < 0.0) trk.stLower else trk.stUpper
                     PTuple(listOf(PNum(stVal), PNum(trk.stDir)))
                 }
-                "ta.macd" -> {
-                    // Quick tuple evaluation on full array once cached cleanly
-                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                TA_MACD -> {
+                    val res = evalPrecomputedTuple(callId, lineNum, call.fullText) {
                         val fast = asDouble(evalExpr(args.getOrElse(1) { "12" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
                         val slow = asDouble(evalExpr(args.getOrElse(2) { "26" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
                         val sig = asDouble(evalExpr(args.getOrElse(3) { "9" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
@@ -2668,8 +2649,8 @@ internal object PineV6BlockRuntime {
                     }
                     PTuple(res.map { arr -> val d = arr[currentBar]; if (d.isNaN()) PNa else PNum(d) })
                 }
-                "ta.bb" -> {
-                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                TA_BB -> {
+                    val res = evalPrecomputedTuple(callId, lineNum, call.fullText) {
                         val len = asDouble(evalExpr(args.getOrElse(1) { "20" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
                         val mult = asDouble(evalExpr(args.getOrElse(2) { "2.0" }, lineNum, topScope))
                         val (b, u, l) = PineTechnicalLib.bollingerBands(resolveFullSeries(args.getOrElse(0) { "close" }), len, mult)
@@ -2677,8 +2658,8 @@ internal object PineV6BlockRuntime {
                     }
                     PTuple(res.map { arr -> val d = arr[currentBar]; if (d.isNaN()) PNa else PNum(d) })
                 }
-                "ta.kc" -> {
-                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                TA_KC -> {
+                    val res = evalPrecomputedTuple(callId, lineNum, call.fullText) {
                         val len = asDouble(evalExpr(args.getOrElse(1) { "20" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
                         val mult = asDouble(evalExpr(args.getOrElse(2) { "1.5" }, lineNum, topScope))
                         val (b, u, l) = PineTechnicalLib.keltnerChannels(highArr, lowArr, closeArr, len, mult)
@@ -2686,8 +2667,8 @@ internal object PineV6BlockRuntime {
                     }
                     PTuple(res.map { arr -> val d = arr[currentBar]; if (d.isNaN()) PNa else PNum(d) })
                 }
-                "ta.stoch" -> {
-                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                TA_STOCH -> {
+                    val res = evalPrecomputedTuple(callId, lineNum, call.fullText) {
                         val kLen = asDouble(evalExpr(args.getOrElse(3) { "14" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
                         val kS = asDouble(evalExpr(args.getOrElse(4) { "3" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
                         val dS = asDouble(evalExpr(args.getOrElse(5) { "3" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
@@ -2696,8 +2677,8 @@ internal object PineV6BlockRuntime {
                     }
                     PTuple(res.map { arr -> val d = arr[currentBar]; if (d.isNaN()) PNa else PNum(d) })
                 }
-                "ta.dmi" -> {
-                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                TA_DMI -> {
+                    val res = evalPrecomputedTuple(callId, lineNum, call.fullText) {
                         val diLen = asDouble(evalExpr(args.getOrElse(0) { "14" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
                         val adxLen = asDouble(evalExpr(args.getOrElse(1) { "14" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
                         val (p, m, a) = PineTechnicalLib.dmi(highArr, lowArr, closeArr, diLen, adxLen)
@@ -2705,38 +2686,38 @@ internal object PineV6BlockRuntime {
                     }
                     PTuple(res.map { arr -> val d = arr[currentBar]; if (d.isNaN()) PNa else PNum(d) })
                 }
-                "ta.vwap" -> {
-                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                TA_VWAP -> {
+                    val res = evalPrecomputedTuple(callId, lineNum, call.fullText) {
                         listOf(PineTechnicalLib.vwap(hlc3Arr, volArr, timeArr))
                     }
                     val d = res[0][currentBar]
                     if (d.isNaN()) PNa else PNum(d)
                 }
-                "ta.donchian" -> {
-                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                TA_DONCHIAN -> {
+                    val res = evalPrecomputedTuple(callId, lineNum, call.fullText) {
                         val len = asDouble(evalExpr(args.getOrElse(0) { "20" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
                         val (m, u, l) = PineTechnicalLib.donchianChannels(highArr, lowArr, len)
                         listOf(m, u, l)
                     }
                     PTuple(res.map { arr -> val d = arr[currentBar]; if (d.isNaN()) PNa else PNum(d) })
                 }
-                "ta.cmf" -> {
-                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                TA_CMF -> {
+                    val res = evalPrecomputedTuple(callId, lineNum, call.fullText) {
                         val len = asDouble(evalExpr(args.getOrElse(0) { "20" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
                         listOf(PineTechnicalLib.cmf(highArr, lowArr, closeArr, volArr, len))
                     }
                     val d = res[0][currentBar]
                     if (d.isNaN()) PNa else PNum(d)
                 }
-                "ta.adl" -> {
-                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                TA_ADL -> {
+                    val res = evalPrecomputedTuple(callId, lineNum, call.fullText) {
                         listOf(PineTechnicalLib.adl(highArr, lowArr, closeArr, volArr))
                     }
                     val d = res[0][currentBar]
                     if (d.isNaN()) PNa else PNum(d)
                 }
-                "ta.ao" -> {
-                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                TA_AO -> {
+                    val res = evalPrecomputedTuple(callId, lineNum, call.fullText) {
                         val fast = asDouble(evalExpr(args.getOrElse(0) { "5" }, lineNum, topScope)).roundToInt().coerceAtLeast(1)
                         val slow = asDouble(evalExpr(args.getOrElse(1) { "34" }, lineNum, topScope)).roundToInt().coerceAtLeast(2)
                         listOf(PineTechnicalLib.awesomeOscillator(highArr, lowArr, fast, slow))
@@ -2744,8 +2725,8 @@ internal object PineV6BlockRuntime {
                     val d = res[0][currentBar]
                     if (d.isNaN()) PNa else PNum(d)
                 }
-                "ta.squeeze" -> {
-                    val res = evalPrecomputedTuple(trackerKey, lineNum, fullCallText) {
+                TA_SQUEEZE -> {
+                    val res = evalPrecomputedTuple(callId, lineNum, call.fullText) {
                         val bbLen = asDouble(evalExpr(args.getOrElse(0) { "20" }, lineNum, topScope)).roundToInt().coerceAtLeast(2)
                         val bbMult = asDouble(evalExpr(args.getOrElse(1) { "2.0" }, lineNum, topScope))
                         val kcLen = asDouble(evalExpr(args.getOrElse(2) { "20" }, lineNum, topScope)).roundToInt().coerceAtLeast(2)
@@ -2761,12 +2742,18 @@ internal object PineV6BlockRuntime {
         }
 
         private inline fun evalPrecomputedTuple(
-            key: String,
+            callId: Int,
             lineNum: Int,
             fullCall: String,
             compute: () -> List<DoubleArray>
         ): List<DoubleArray> {
-            return securityCache.getOrPut("ta_${lineNum}_$key") { compute() }
+            if (callId in securitySlotCache.indices) {
+                securitySlotCache[callId]?.let { return it }
+                val res = compute()
+                securitySlotCache[callId] = res
+                return res
+            }
+            return securityCache.getOrPut("ta_${lineNum}_$fullCall") { compute() }
         }
 
         private fun resolveFullSeries(expr: String): DoubleArray = when (expr.trim()) {
@@ -2782,9 +2769,9 @@ internal object PineV6BlockRuntime {
 
         // ── math.* & str.* ───────────────────────────────────────────────────
 
-        private fun evalMathOp(fn: String, args: List<String>, lineNum: Int, scope: ScopeFrame): PVal {
-            val a = args.getOrNull(0)?.let { asDouble(evalExpr(it, lineNum, scope)) } ?: Double.NaN
-            val b = args.getOrNull(1)?.let { asDouble(evalExpr(it, lineNum, scope)) } ?: Double.NaN
+        private fun evalMathOpCompiled(fn: String, args: List<PExpr>, lineNum: Int, scope: ScopeFrame): PVal {
+            val a = args.getOrNull(0)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: Double.NaN
+            val b = args.getOrNull(1)?.let { asDouble(evalPExpr(it, lineNum, scope)) } ?: Double.NaN
             val res = when (fn) {
                 "math.abs" -> abs(a)
                 "math.floor" -> floor(a)
@@ -2806,23 +2793,31 @@ internal object PineV6BlockRuntime {
                     else -> 0.0
                 }
                 "math.avg" -> {
-                    val vals = args.map { asDouble(evalExpr(it, lineNum, scope)) }.filter { !it.isNaN() }
-                    if (vals.isEmpty()) Double.NaN else vals.average()
+                    var sum = 0.0; var cnt = 0
+                    for (arg in args) {
+                        val v = asDouble(evalPExpr(arg, lineNum, scope))
+                        if (!v.isNaN()) { sum += v; cnt++ }
+                    }
+                    if (cnt == 0) Double.NaN else sum / cnt
                 }
                 "math.sum" -> {
-                    val vals = args.map { asDouble(evalExpr(it, lineNum, scope)) }.filter { !it.isNaN() }
-                    vals.sum()
+                    var sum = 0.0
+                    for (arg in args) {
+                        val v = asDouble(evalPExpr(arg, lineNum, scope))
+                        if (!v.isNaN()) sum += v
+                    }
+                    sum
                 }
                 else -> Double.NaN
             }
             return if (res.isNaN()) PNa else PNum(res)
         }
 
-        private fun evalStrOp(fn: String, args: List<String>, lineNum: Int, scope: ScopeFrame): PVal {
+        private fun evalStrOpCompiled(fn: String, args: List<PExpr>, lineNum: Int, scope: ScopeFrame): PVal {
             return when (fn) {
                 "str.tostring" -> {
-                    val v = evalExpr(args.getOrElse(0) { "na" }, lineNum, scope)
-                    val fmt = args.getOrNull(1)?.let { asString(evalExpr(it, lineNum, scope)) }
+                    val v = args.getOrNull(0)?.let { evalPExpr(it, lineNum, scope) } ?: PNa
+                    val fmt = args.getOrNull(1)?.let { asString(evalPExpr(it, lineNum, scope)) }
                     if (v is PNum && fmt != null && fmt.contains(".")) {
                         val decs = fmt.substringAfter(".").count { it == '#' || it == '0' }.coerceIn(0, 8)
                         PStr("%. ${decs}f".replace(" ", "").format(java.util.Locale.US, v.v))
@@ -2831,30 +2826,30 @@ internal object PineV6BlockRuntime {
                     }
                 }
                 "str.tonumber" -> {
-                    val d = asString(evalExpr(args.getOrElse(0) { "\"\"" }, lineNum, scope)).toDoubleOrNull()
+                    val d = (args.getOrNull(0)?.let { asString(evalPExpr(it, lineNum, scope)) } ?: "").toDoubleOrNull()
                     if (d == null) PNa else PNum(d)
                 }
-                "str.length" -> PNum(asString(evalExpr(args.getOrElse(0) { "\"\"" }, lineNum, scope)).length.toDouble())
+                "str.length" -> PNum((args.getOrNull(0)?.let { asString(evalPExpr(it, lineNum, scope)) } ?: "").length.toDouble())
                 "str.contains" -> {
-                    val s = asString(evalExpr(args.getOrElse(0) { "\"\"" }, lineNum, scope))
-                    val sub = asString(evalExpr(args.getOrElse(1) { "\"\"" }, lineNum, scope))
+                    val s = args.getOrNull(0)?.let { asString(evalPExpr(it, lineNum, scope)) } ?: ""
+                    val sub = args.getOrNull(1)?.let { asString(evalPExpr(it, lineNum, scope)) } ?: ""
                     PBool(s.contains(sub))
                 }
-                "str.upper" -> PStr(asString(evalExpr(args.getOrElse(0) { "\"\"" }, lineNum, scope)).uppercase())
-                "str.lower" -> PStr(asString(evalExpr(args.getOrElse(0) { "\"\"" }, lineNum, scope)).lowercase())
-                "str.trim" -> PStr(asString(evalExpr(args.getOrElse(0) { "\"\"" }, lineNum, scope)).trim())
+                "str.upper" -> PStr((args.getOrNull(0)?.let { asString(evalPExpr(it, lineNum, scope)) } ?: "").uppercase())
+                "str.lower" -> PStr((args.getOrNull(0)?.let { asString(evalPExpr(it, lineNum, scope)) } ?: "").lowercase())
+                "str.trim" -> PStr((args.getOrNull(0)?.let { asString(evalPExpr(it, lineNum, scope)) } ?: "").trim())
                 "str.replace_all" -> {
-                    val s = asString(evalExpr(args.getOrElse(0) { "\"\"" }, lineNum, scope))
-                    val target = asString(evalExpr(args.getOrElse(1) { "\"\"" }, lineNum, scope))
-                    val rep = asString(evalExpr(args.getOrElse(2) { "\"\"" }, lineNum, scope))
+                    val s = args.getOrNull(0)?.let { asString(evalPExpr(it, lineNum, scope)) } ?: ""
+                    val target = args.getOrNull(1)?.let { asString(evalPExpr(it, lineNum, scope)) } ?: ""
+                    val rep = args.getOrNull(2)?.let { asString(evalPExpr(it, lineNum, scope)) } ?: ""
                     PStr(s.replace(target, rep))
                 }
                 "str.format" -> {
-                    val template = asString(evalExpr(args.getOrElse(0) { "\"\"" }, lineNum, scope))
+                    val template = args.getOrNull(0)?.let { asString(evalPExpr(it, lineNum, scope)) } ?: ""
                     var out = template
-                    args.drop(1).forEachIndexed { i, arg ->
-                        val vStr = asString(evalExpr(arg, lineNum, scope))
-                        out = out.replace("{$i}", vStr)
+                    for (i in 1 until args.size) {
+                        val vStr = asString(evalPExpr(args[i], lineNum, scope))
+                        out = out.replace("{${i - 1}}", vStr)
                     }
                     PStr(out)
                 }
@@ -2896,50 +2891,59 @@ internal object PineV6BlockRuntime {
             else -> false
         }
 
-        private fun compareVals(l: PVal, r: PVal, op: String): PBool {
+        private fun compareValsCode(l: PVal, r: PVal, op: Int): PBool {
             if (l is PStr || r is PStr) {
                 val ls = asString(l); val rs = asString(r)
                 return PBool(
                     when (op) {
-                        "==" -> ls == rs
-                        "!=" -> ls != rs
+                        CMP_EQ -> ls == rs
+                        CMP_NE -> ls != rs
                         else -> false
                     }
                 )
             }
-            if ((l is PNa || r is PNa) && (op == "==" || op == "!=")) {
+            if ((l is PNa || r is PNa) && (op == CMP_EQ || op == CMP_NE)) {
                 val bothNa = (l is PNa || (l is PNum && l.v.isNaN())) && (r is PNa || (r is PNum && r.v.isNaN()))
-                return PBool(if (op == "==") bothNa else !bothNa)
+                return PBool(if (op == CMP_EQ) bothNa else !bothNa)
             }
             val ld = asDouble(l); val rd = asDouble(r)
-            if (ld.isNaN() || rd.isNaN()) return PBool(op == "!=" && ld.isNaN() != rd.isNaN())
+            if (ld.isNaN() || rd.isNaN()) return PBool(op == CMP_NE && ld.isNaN() != rd.isNaN())
             return PBool(
                 when (op) {
-                    ">" -> ld > rd
-                    "<" -> ld < rd
-                    ">=" -> ld >= rd
-                    "<=" -> ld <= rd
-                    "==" -> ld == rd
+                    CMP_GT -> ld > rd
+                    CMP_LT -> ld < rd
+                    CMP_GE -> ld >= rd
+                    CMP_LE -> ld <= rd
+                    CMP_EQ -> ld == rd
                     else -> ld != rd
                 }
             )
         }
 
-        private fun binaryArith(l: PVal, r: PVal, op: String): PVal {
-            if (op == "+" && (l is PStr || r is PStr)) {
+        private fun binaryArithCode(l: PVal, r: PVal, op: Int): PVal {
+            if (op == ARITH_ADD && (l is PStr || r is PStr)) {
                 return PStr(asString(l) + asString(r))
             }
             val ld = asDouble(l); val rd = asDouble(r)
             if (ld.isNaN() || rd.isNaN()) return PNa
             val res = when (op) {
-                "+" -> ld + rd
-                "-" -> ld - rd
-                "*" -> ld * rd
-                "/" -> if (rd == 0.0) Double.NaN else ld / rd
-                "%" -> if (rd == 0.0) Double.NaN else ld % rd
+                ARITH_ADD -> ld + rd
+                ARITH_SUB -> ld - rd
+                ARITH_MUL -> ld * rd
+                ARITH_DIV -> if (rd == 0.0) Double.NaN else ld / rd
+                ARITH_MOD -> if (rd == 0.0) Double.NaN else ld % rd
                 else -> Double.NaN
             }
             return if (res.isNaN()) PNa else PNum(res)
+        }
+
+        private fun binaryArith(l: PVal, r: PVal, op: String): PVal = when (op) {
+            "+" -> binaryArithCode(l, r, ARITH_ADD)
+            "-" -> binaryArithCode(l, r, ARITH_SUB)
+            "*" -> binaryArithCode(l, r, ARITH_MUL)
+            "/" -> binaryArithCode(l, r, ARITH_DIV)
+            "%" -> binaryArithCode(l, r, ARITH_MOD)
+            else -> PNa
         }
 
         private fun resolveColor(raw: String, fallback: Color, scope: ScopeFrame): Color {

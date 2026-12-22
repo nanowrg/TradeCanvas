@@ -407,4 +407,67 @@ class OpenPositionManagementTest {
         assertEquals("fill_price", pos.stopLoss?.triggerType)
         assertEquals("fill_price", pos.takeProfits.first().triggerType)
     }
+
+    @Test
+    fun selectSimpleFxAccounts_returnsAllMatchingAccountsAcrossSixAccounts() {
+        val accountsJson = """
+            {
+              "data": [
+                {"login": 101, "reality": "DEMO", "currency": "USD"},
+                {"login": 102, "reality": "DEMO", "currency": "BTC"},
+                {"login": 103, "reality": "DEMO", "currency": "USDT"},
+                {"login": 201, "reality": "LIVE", "currency": "USD"},
+                {"login": 202, "reality": "REAL", "currency": "EUR"},
+                {"login": 203, "reality": "LIVE", "currency": "USDT"}
+              ]
+            }
+        """.trimIndent()
+
+        val demoAccounts = OpenPositionService.selectSimpleFxAccounts(accountsJson, isDemo = true)
+        assertEquals(listOf(101L, 102L, 103L), demoAccounts.map { it.login })
+        assertEquals("USDT", demoAccounts.last().currency)
+
+        val liveAccounts = OpenPositionService.selectSimpleFxAccounts(accountsJson, isDemo = false)
+        assertEquals(listOf(201L, 202L, 203L), liveAccounts.map { it.login })
+        assertEquals("EUR", liveAccounts[1].currency)
+    }
+
+    @Test
+    fun parseSimpleFx_supportsFieldAliasesAndAccountCurrency() {
+        val raw = """
+            {
+              "data": {
+                "marketOrders": [
+                  {
+                    "id": 777,
+                    "symbol": "XAUUSD",
+                    "side": "SELL",
+                    "quantity": 0.5,
+                    "openPrice": 2650.0,
+                    "currentPrice": 2640.0,
+                    "profit": 500.0,
+                    "swap": -2.0,
+                    "commission": -1.0
+                  }
+                ]
+              }
+            }
+        """.trimIndent()
+
+        val parsed = OpenPositionService.parseSimpleFxActiveOrdersJson(
+            rawJson = raw,
+            accountLogin = 202L,
+            reality = "LIVE",
+            chartSymbol = "XAUUSD",
+            quoteCurrency = "EUR"
+        )
+        assertEquals(1, parsed.size)
+        val pos = parsed.first()
+        assertEquals(202L, pos.accountLogin)
+        assertEquals("LIVE", pos.reality)
+        assertEquals("EUR", pos.quoteCurrency)
+        assertEquals(0.5, pos.size, 1e-6)
+        assertEquals(2640.0, pos.markPrice, 1e-6)
+        assertEquals(497.0, pos.unrealizedPnl, 1e-6)
+    }
 }

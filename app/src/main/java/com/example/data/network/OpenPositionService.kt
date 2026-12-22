@@ -63,8 +63,14 @@ object OpenPositionService {
     @Volatile
     private var sfxTokenAtMs: Long = 0L
 
+    internal data class SimpleFxAccountRef(
+        val login: Long,
+        val reality: String,
+        val currency: String = "USD"
+    )
+
     @Volatile
-    private var sfxAccountCache: Triple<String, Long, String>? = null // digest -> (login, reality)
+    private var sfxAccountsCache: Pair<String, List<SimpleFxAccountRef>>? = null // digest -> all matching accounts
 
     suspend fun fetchOpenPositions(
         providerId: String,
@@ -751,15 +757,49 @@ object OpenPositionService {
         }
     }
 
-    private fun resolveSimpleFxAccount(
+    internal fun selectSimpleFxAccounts(
+        rawJson: String,
+        isDemo: Boolean
+    ): List<SimpleFxAccountRef> {
+        val arr = runCatching {
+            val root = JSONObject(rawJson)
+            root.optJSONArray("data") ?: root.optJSONArray("accounts") ?: JSONArray()
+        }.getOrElse {
+            runCatching { JSONArray(rawJson) }.getOrElse { JSONArray() }
+        }
+        val targetReality = if (isDemo) "DEMO" else "LIVE"
+        val all = mutableListOf<SimpleFxAccountRef>()
+        for (i in 0 until arr.length()) {
+            val acc = arr.optJSONObject(i) ?: continue
+            val login = acc.optLong("login", -1L).takeIf { it > 0L }
+                ?: acc.optLong("account", -1L).takeIf { it > 0L }
+                ?: continue
+            val reality = acc.optString("reality").trim().ifBlank { targetReality }
+            val currency = acc.optString("currency").trim().uppercase().ifBlank { "USD" }
+            all.add(SimpleFxAccountRef(login = login, reality = reality, currency = currency))
+        }
+        if (all.isEmpty()) return emptyList()
+        val matching = all.filter { acc ->
+            if (isDemo) {
+                acc.reality.equals("DEMO", ignoreCase = true)
+            } else {
+                acc.reality.equals("LIVE", ignoreCase = true) || acc.reality.equals("REAL", ignoreCase = true)
+            }
+        }
+        // Return ALL matching accounts (so trades on accounts #2..#6 are never missed);
+        // fall back to all returned accounts only if none matched the expected reality label.
+        return matching.ifEmpty { all }
+    }
+
+    private fun resolveSimpleFxAccounts(
         token: String,
         digest: String,
         isDemo: Boolean
-    ): Pair<Long, String> {
+    ): List<SimpleFxAccountRef> {
         synchronized(sfxLock) {
-            val cached = sfxAccountCache
+            val cached = sfxAccountsCache
             if (cached != null && cached.first == digest) {
-                return cached.second to cached.third
+                return cached.second
             }
             val req = Request.Builder()
                 .url("$SIMPLEFX_BASE/api/v3/accounts")
@@ -771,33 +811,37 @@ object OpenPositionService {
                 if (!resp.isSuccessful) throw IllegalStateException("No se pudieron cargar las cuentas de SimpleFX (HTTP ${resp.code}).")
                 resp.body?.string().orEmpty()
             }
-            val arr = runCatching {
-                val root = JSONObject(raw)
-                root.optJSONArray("data") ?: JSONArray()
-            }.getOrElse { JSONArray(raw) }
-
             val targetReality = if (isDemo) "DEMO" else "LIVE"
-            var chosen: Pair<Long, String>? = null
-            for (i in 0 until arr.length()) {
-                val acc = arr.optJSONObject(i) ?: continue
-                val reality = acc.optString("reality").ifBlank { targetReality }
-                val login = acc.optLong("login", -1L)
-                if (login <= 0L) continue
-                if (reality.equals(targetReality, ignoreCase = true)) {
-                    chosen = login to reality
-                    break
-                }
-                if (chosen == null) {
-                    chosen = login to reality
-                }
+            val resolved = selectSimpleFxAccounts(raw, isDemo)
+            if (resolved.isEmpty()) {
+                throw IllegalStateException("No se encontró ninguna cuenta $targetReality en SimpleFX.")
             }
-            val resolved = chosen ?: throw IllegalStateException("No se encontró ninguna cuenta $targetReality en SimpleFX.")
-            sfxAccountCache = Triple(digest, resolved.first, resolved.second)
+            sfxAccountsCache = digest to resolved
             return resolved
         }
     }
 
-    private fun fetchSimpleFxPositions(
+    private fun fetchSimpleFxAccountOrders(
+        token: String,
+        acc: SimpleFxAccountRef
+    ): Pair<Int, String> {
+        val body = JSONObject()
+            .put("login", acc.login)
+            .put("reality", acc.reality)
+            .toString()
+            .toRequestBody(JSON_MEDIA)
+        val req = Request.Builder()
+            .url("$SIMPLEFX_BASE/api/v3/trading/orders/active")
+            .header("Authorization", "Bearer $token")
+            .header("Accept", "application/json")
+            .post(body)
+            .build()
+        return NetworkClient.httpClient.newCall(req).execute().use { resp ->
+            resp.code to resp.body?.string().orEmpty()
+        }
+    }
+
+    private suspend fun fetchSimpleFxPositions(
         chartSymbol: String,
         creds: Map<String, String>,
         isDemo: Boolean,
@@ -808,38 +852,59 @@ object OpenPositionService {
         if (clientId.isEmpty() || clientSecret.isEmpty()) return emptyList()
         val digest = simpleFxDigest(clientId, clientSecret, isDemo)
 
-        fun executeOnce(token: String): Pair<Int, String> {
-            val (login, reality) = resolveSimpleFxAccount(token, digest, isDemo)
-            val body = JSONObject()
-                .put("login", login)
-                .put("reality", reality)
-                .toString()
-                .toRequestBody(JSON_MEDIA)
-            val req = Request.Builder()
-                .url("$SIMPLEFX_BASE/api/v3/trading/orders/active")
-                .header("Authorization", "Bearer $token")
-                .header("Accept", "application/json")
-                .post(body)
-                .build()
-            return NetworkClient.httpClient.newCall(req).execute().use { resp ->
-                resp.code to resp.body?.string().orEmpty()
+        var token = getSimpleFxToken(creds, isDemo) ?: return emptyList()
+        var accounts = resolveSimpleFxAccounts(token, digest, isDemo)
+
+        suspend fun queryAll(activeToken: String, list: List<SimpleFxAccountRef>): List<Triple<SimpleFxAccountRef, Int, String>> =
+            coroutineScope {
+                list.map { acc ->
+                    async(Dispatchers.IO) {
+                        val (code, raw) = runCatching { fetchSimpleFxAccountOrders(activeToken, acc) }
+                            .getOrElse { ex -> -1 to (ex.message ?: "Error de red") }
+                        Triple(acc, code, raw)
+                    }
+                }.awaitAll()
             }
+
+        var responses = queryAll(token, accounts)
+        if (responses.isNotEmpty() && responses.all { it.second == 401 || it.second == 403 }) {
+            synchronized(sfxLock) {
+                sfxToken = null
+                sfxAccountsCache = null
+            }
+            token = getSimpleFxToken(creds, isDemo, forceRefresh = true) ?: return emptyList()
+            accounts = resolveSimpleFxAccounts(token, digest, isDemo)
+            responses = queryAll(token, accounts)
         }
 
-        var token = getSimpleFxToken(creds, isDemo) ?: return emptyList()
-        var (code, raw) = executeOnce(token)
-        if (code == 401 || code == 403) {
-            sfxToken = null
-            token = getSimpleFxToken(creds, isDemo, forceRefresh = true) ?: return emptyList()
-            val retry = executeOnce(token)
-            code = retry.first
-            raw = retry.second
+        val combined = mutableListOf<OpenTradePosition>()
+        var successCount = 0
+        var lastErrorMsg: String? = null
+        for ((acc, code, raw) in responses) {
+            if (code in 200..299) {
+                successCount++
+                combined.addAll(
+                    parseSimpleFxActiveOrdersJson(
+                        rawJson = raw,
+                        accountLogin = acc.login,
+                        reality = acc.reality,
+                        chartSymbol = chartSymbol,
+                        liveMarkPrice = liveMarkPrice,
+                        quoteCurrency = acc.currency
+                    )
+                )
+            } else {
+                lastErrorMsg = if (code > 0) {
+                    extractSimpleFxError(code, raw)
+                } else {
+                    raw.ifBlank { "Error al consultar órdenes activas de SimpleFX." }
+                }
+            }
         }
-        if (code !in 200..299) {
-            throw IllegalStateException(ApiErrorClassifier.fromHttp("SimpleFX", code, raw).message)
+        if (successCount == 0 && lastErrorMsg != null) {
+            throw IllegalStateException(lastErrorMsg)
         }
-        val acc = sfxAccountCache ?: return emptyList()
-        return parseSimpleFxActiveOrdersJson(raw, acc.second, acc.third, chartSymbol, liveMarkPrice)
+        return combined.distinctBy { "${it.accountLogin}_${it.id}" }
     }
 
     private fun updateSimpleFxSlTp(
@@ -957,33 +1022,42 @@ object OpenPositionService {
         accountLogin: Long,
         reality: String,
         chartSymbol: String,
-        liveMarkPrice: Double? = null
+        liveMarkPrice: Double? = null,
+        quoteCurrency: String = "USD"
     ): List<OpenTradePosition> {
         val root = runCatching { JSONObject(rawJson) }.getOrNull() ?: return emptyList()
         val data = root.optJSONObject("data") ?: root
-        val marketOrders = data.optJSONArray("marketOrders") ?: return emptyList()
+        val marketOrders = data.optJSONArray("marketOrders")
+            ?: data.optJSONArray("MarketOrders")
+            ?: data.optJSONArray("orders")
+            ?: return emptyList()
 
         val results = mutableListOf<OpenTradePosition>()
         for (i in 0 until marketOrders.length()) {
             val obj = marketOrders.optJSONObject(i) ?: continue
-            val sym = obj.optString("symbol")
+            val sym = obj.optString("symbol").trim()
             if (!isSymbolMatchingPosition(PROVIDER_SIMPLEFX, chartSymbol, sym)) continue
 
             val id = obj.optLong("id", -1L)
             if (id <= 0L) continue
-            val volume = obj.optDouble("volume", 0.0)
+            val volume = obj.optDouble("volume", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+                ?: obj.optDouble("quantity", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+                ?: obj.optDouble("size", 0.0)
             if (!volume.isFinite() || volume <= 0.0) continue
-            val sideStr = obj.optString("side").uppercase()
+            val sideStr = obj.optString("side").ifBlank { obj.optString("direction") }.uppercase()
             val isLong = sideStr != "SELL"
-            val openPrice = obj.optDouble("openPrice", 0.0)
+            val openPrice = obj.optDouble("openPrice", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
+                ?: obj.optDouble("price", 0.0)
             if (!openPrice.isFinite() || openPrice <= 0.0) continue
 
             val profit = obj.optDouble("profit", 0.0).takeIf { it.isFinite() } ?: 0.0
-            val swaps = obj.optDouble("swaps", 0.0).takeIf { it.isFinite() } ?: 0.0
+            val swaps = obj.optDouble("swaps", Double.NaN).takeIf { it.isFinite() }
+                ?: obj.optDouble("swap", 0.0).takeIf { it.isFinite() } ?: 0.0
             val commission = obj.optDouble("commission", 0.0).takeIf { it.isFinite() } ?: 0.0
             val totalFees = swaps + commission
             val markPrice = obj.optDouble("closePrice", Double.NaN)
                 .takeIf { it.isFinite() && it > 0.0 }
+                ?: obj.optDouble("currentPrice", Double.NaN).takeIf { it.isFinite() && it > 0.0 }
                 ?: liveMarkPrice?.takeIf { it.isFinite() && it > 0.0 }
                 ?: openPrice
             val unitMult = inferContractUnitValue(
@@ -1003,7 +1077,9 @@ object OpenPositionService {
             )
             val slPrice = obj.optDouble("stopLoss", 0.0).takeIf { it.isFinite() && it > 0.0 }
             val tpPrice = obj.optDouble("takeProfit", 0.0).takeIf { it.isFinite() && it > 0.0 }
-            val openTimeMs = obj.optLong("openTime", 0L).takeIf { it > 0L }?.let { if (it < 10_000_000_000L) it * 1000L else it }
+            val openTimeMs = obj.optLong("openTime", 0L).takeIf { it > 0L }?.let {
+                if (it < 10_000_000_000L) it * 1000L else it
+            }
 
             val slOrder = slPrice?.let {
                 OpenTradeSlOrder(
@@ -1023,6 +1099,7 @@ object OpenPositionService {
                             breakEvenPrice = be,
                             markPrice = markPrice,
                             unrealizedPnl = profit + totalFees,
+                            quoteCurrency = quoteCurrency,
                             contractUnitValue = unitMult
                         ),
                         it,
@@ -1050,6 +1127,7 @@ object OpenPositionService {
                                 breakEvenPrice = be,
                                 markPrice = markPrice,
                                 unrealizedPnl = profit + totalFees,
+                                quoteCurrency = quoteCurrency,
                                 contractUnitValue = unitMult
                             ),
                             it,
@@ -1078,7 +1156,7 @@ object OpenPositionService {
                     reality = reality,
                     swapAndFees = totalFees,
                     openedAtMs = openTimeMs,
-                    quoteCurrency = "USD",
+                    quoteCurrency = quoteCurrency,
                     contractUnitValue = unitMult
                 )
             )

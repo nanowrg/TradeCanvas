@@ -492,14 +492,27 @@ object PineTechnicalLib {
             if (tp[i] > tp[i - 1]) pos[i] = mf
             else if (tp[i] < tp[i - 1]) neg[i] = mf
         }
-        for (i in length until n) {
-            var pSum = 0.0
-            var nSum = 0.0
-            for (k in (i - length + 1)..i) {
-                pSum += pos[k]
-                nSum += neg[k]
+        var pSum = 0.0
+        var nSum = 0.0
+        var ticks = 0
+        for (i in 1 until n) {
+            pSum += pos[i]
+            nSum += neg[i]
+            if (i > length) {
+                pSum -= pos[i - length]
+                nSum -= neg[i - length]
             }
-            out[i] = if (nSum <= 1e-12) 100.0 else 100.0 - (100.0 / (1.0 + pSum / nSum))
+            if (i >= length) {
+                if ((++ticks and 2047) == 0) {
+                    pSum = 0.0
+                    nSum = 0.0
+                    for (k in (i - length + 1)..i) {
+                        pSum += pos[k]
+                        nSum += neg[k]
+                    }
+                }
+                out[i] = if (nSum <= 1e-12) 100.0 else 100.0 - (100.0 / (1.0 + pSum / nSum))
+            }
         }
         return out
     }

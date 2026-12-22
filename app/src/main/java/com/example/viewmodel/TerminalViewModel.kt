@@ -96,6 +96,7 @@ import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
@@ -526,6 +527,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     )
 
     private val evalRequests = Channel<Unit>(Channel.CONFLATED)
+    private var activeIndicatorEvalJob: Job? = null
     private val pendingImmediateEval = AtomicBoolean(true)
     private var lastIndicatorEvalMs: Long = 0L
     private var lastEvalProviderId: String = ""
@@ -549,7 +551,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private val secondarySeriesCache = java.util.concurrent.atomic.AtomicReference<com.example.engine.pine.CandleSeriesSnapshot?>(null)
 
     private fun requestIndicatorEval(immediate: Boolean = true) {
-        if (immediate) pendingImmediateEval.set(true)
+        if (immediate) {
+            pendingImmediateEval.set(true)
+            activeIndicatorEvalJob?.cancel()
+        }
         evalRequests.trySend(Unit)
     }
 
@@ -705,6 +710,9 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         curSig != lastEvalScriptsSig
 
                 if (!structuralChange) {
+                    if (activeIndicatorEvalJob?.isActive == true) {
+                        continue
+                    }
                     val minIntervalMs = if (candles.size > 2500) 320L else 220L
                     var remaining = minIntervalMs - (System.currentTimeMillis() - lastIndicatorEvalMs)
                     while (remaining > 0L && !pendingImmediateEval.get()) {
@@ -719,15 +727,19 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 val evalCandles = evalState.visibleCandles
                 val evalScripts = pineScripts.value
                 val evalSig = computeActiveScriptsSignature(evalScripts)
-                runIndicatorEvaluation(evalScripts)
-                lastIndicatorEvalMs = System.currentTimeMillis()
-                lastEvalProviderId = evalState.activeSymbolMeta.providerId
-                lastEvalSymbol = evalState.activeSymbolMeta.symbol
-                lastEvalTfCode = evalState.prefs.effectiveTimeframeSpec.code
-                lastEvalBarCount = evalCandles.size
-                lastEvalFirstOpenMs = evalCandles.firstOrNull()?.openTimeMs ?: Long.MIN_VALUE
-                lastEvalLastOpenMs = evalCandles.lastOrNull()?.openTimeMs ?: Long.MIN_VALUE
-                lastEvalScriptsSig = evalSig
+                activeIndicatorEvalJob?.cancel()
+                activeIndicatorEvalJob = viewModelScope.launch {
+                    runIndicatorEvaluation(evalScripts)
+                    if (!isActive) return@launch
+                    lastIndicatorEvalMs = System.currentTimeMillis()
+                    lastEvalProviderId = evalState.activeSymbolMeta.providerId
+                    lastEvalSymbol = evalState.activeSymbolMeta.symbol
+                    lastEvalTfCode = evalState.prefs.effectiveTimeframeSpec.code
+                    lastEvalBarCount = evalCandles.size
+                    lastEvalFirstOpenMs = evalCandles.firstOrNull()?.openTimeMs ?: Long.MIN_VALUE
+                    lastEvalLastOpenMs = evalCandles.lastOrNull()?.openTimeMs ?: Long.MIN_VALUE
+                    lastEvalScriptsSig = evalSig
+                }
             }
         }
 
@@ -1017,6 +1029,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             ?: MarketDataRepository.resolveBaseTimeframeFor((timeframeMs / 60_000L).toInt().coerceAtLeast(1))
         streamJob?.cancel()
         prefetchJob?.cancel()
+        activeIndicatorEvalJob?.cancel()
         streamJob = viewModelScope.launch {
             var prevLastBarOpenMs: Long? = null
             var pendingAtomicTransition = isTimeframeTransition
@@ -1554,6 +1567,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                             series = sharedSeries
                         )
                         nativeModel ?: run {
+                            val jobCtx = currentCoroutineContext()
                             val result = pineInterpreter.evaluate(
                                 scriptId = script.id,
                                 source = script.sourceCode,
@@ -1563,7 +1577,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                                 overridesJson = script.inputOverridesJson,
                                 h1Candles = h1,
                                 fallbackTitle = script.title,
-                                series = sharedSeries
+                                series = sharedSeries,
+                                isCancelled = { !jobCtx.isActive }
                             )
                             if (!script.isBuiltIn && script.title.isNotBlank()) {
                                 result.copy(scriptTitle = script.title)
@@ -3499,10 +3514,14 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             db.apiConnectionDao().upsert(entity)
             _uiState.update { it.copy(toastMessage = "Credenciales guardadas con cifrado local") }
             val prefs = _uiState.value.prefs
-            if (prefs.activeProviderId == providerId) {
+            if (prefs.activeProviderId.equals(providerId, ignoreCase = true)) {
                 val tfSpec = prefs.effectiveTimeframeSpec
                 startMarketStream(providerId, _uiState.value.activeSymbolMeta, tfSpec.code, tfSpec.ms, prefs.preferRestPolling, prefs.historyTargetBars)
-                syncOpenPositionsPolling(providerId, _uiState.value.activeSymbolMeta.symbol, forceReset = true)
+                syncOpenPositionsPolling(
+                    providerId,
+                    _uiState.value.activeSymbolMeta.symbol.ifBlank { prefs.activeSymbol },
+                    forceReset = true
+                )
             }
         }
     }
@@ -3534,6 +3553,16 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 )
             }
             _uiState.update { it.copy(isTestingConnection = false, lastAuthTestResult = res) }
+            if (isPositionManagementSupported(providerId)) {
+                val prefs = _uiState.value.prefs
+                if (prefs.activeProviderId.equals(providerId, ignoreCase = true)) {
+                    syncOpenPositionsPolling(
+                        providerId,
+                        _uiState.value.activeSymbolMeta.symbol.ifBlank { prefs.activeSymbol },
+                        forceReset = true
+                    )
+                }
+            }
         }
     }
 
@@ -5402,6 +5431,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
         openPositionsPollJob = viewModelScope.launch(Dispatchers.IO) {
             var isFirst = true
+            var lastToastedError: String? = null
             while (true) {
                 val auth = loadProviderCredentialsForPositions(providerId)
                 if (auth == null) {
@@ -5428,6 +5458,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                     liveMarkPrice = liveMark
                 )
                 result.onSuccess { list ->
+                    lastToastedError = null
                     _openPositionsState.update { cur ->
                         val keepSelected = cur.selectedClosePositionId?.takeIf { sel -> list.any { it.id == sel } }
                         cur.copy(
@@ -5440,13 +5471,18 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                         )
                     }
                 }.onFailure { err ->
+                    val errMsg = err.message ?: "Error al consultar posiciones abiertas."
                     _openPositionsState.update { cur ->
                         cur.copy(
                             isSupportedProvider = true,
                             hasCredentials = true,
                             isLoading = false,
-                            lastError = err.message ?: "Error al consultar posiciones abiertas."
+                            lastError = errMsg
                         )
+                    }
+                    if (errMsg != lastToastedError) {
+                        lastToastedError = errMsg
+                        _uiState.update { it.copy(toastMessage = errMsg) }
                     }
                 }
                 isFirst = false

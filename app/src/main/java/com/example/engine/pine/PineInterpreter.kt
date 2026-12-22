@@ -152,7 +152,8 @@ class PineInterpreter {
         overridesJson: String,
         h1Candles: List<Candle> = emptyList(),
         fallbackTitle: String? = null,
-        series: CandleSeriesSnapshot? = null
+        series: CandleSeriesSnapshot? = null,
+        isCancelled: (() -> Boolean)? = null
     ): IndicatorRenderModel {
         val seriesSnap = if (candles.isNotEmpty()) {
             series?.takeIf { it.size == candles.size } ?: CandleSeriesSnapshot.fromCandles(candles)
@@ -167,7 +168,8 @@ class PineInterpreter {
                 timeframe = timeframe,
                 overridesJson = overridesJson,
                 fallbackTitle = fallbackTitle,
-                series = seriesSnap
+                series = seriesSnap,
+                isCancelled = isCancelled
             )
         }
         val prepared = getOrPrepareScript(source)
