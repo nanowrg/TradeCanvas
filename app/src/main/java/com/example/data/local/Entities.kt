@@ -82,7 +82,8 @@ data class AlertRuleEntity(
     val signalName: String?,
     val enabled: Boolean,
     val lastTriggeredAtMs: Long?,
-    val createdAtMs: Long
+    val createdAtMs: Long,
+    val customMessage: String? = null
 )
 
 @Entity(tableName = "alert_events")

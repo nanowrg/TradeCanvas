@@ -4200,7 +4200,11 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun addQuickPriceAlertAt(price: Double, conditionTypeOverride: String? = null) {
+    fun addQuickPriceAlertAt(
+        price: Double,
+        conditionTypeOverride: String? = null,
+        customMessage: String? = null
+    ) {
         val state = _uiState.value
         val meta = state.activeSymbolMeta
         val lastClose = state.visibleCandles.lastOrNull()?.close ?: price
@@ -4208,7 +4212,13 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val formatted = com.example.engine.pine.PineTechnicalLib.formatPrice(price, meta.minTick)
         val prefix = if (state.prefs.language == AppLanguage.ES) "Alerta creada en" else "Alert added at"
         viewModelScope.launch {
-            alertDispatcher.addPriceRule(meta.providerId, meta.symbol, condition, price)
+            alertDispatcher.addPriceRule(
+                providerId = meta.providerId,
+                symbol = meta.symbol,
+                conditionType = condition,
+                thresholdPrice = price,
+                customMessage = customMessage
+            )
             _uiState.update { it.copy(toastMessage = "$prefix $formatted", hasUnsavedSessionChanges = true) }
         }
     }
@@ -4217,7 +4227,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         scriptId: String,
         plotTitle: String,
         conditionType: String,
-        thresholdValue: Double?
+        thresholdValue: Double?,
+        customMessage: String? = null
     ) {
         val state = _uiState.value
         val meta = state.activeSymbolMeta
@@ -4230,7 +4241,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 symbol = meta.symbol,
                 conditionType = conditionType,
                 signalName = encodedSignal,
-                thresholdValue = thresholdValue
+                thresholdValue = thresholdValue,
+                customMessage = customMessage
             )
             _uiState.update { it.copy(toastMessage = "$prefix $plotTitle ($targetLabel)", hasUnsavedSessionChanges = true) }
         }
@@ -4270,7 +4282,11 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
-    fun addDrawingAlert(drawing: ChartDrawingEntity, conditionType: String = "DRAWING_CROSS") {
+    fun addDrawingAlert(
+        drawing: ChartDrawingEntity,
+        conditionType: String = "DRAWING_CROSS",
+        customMessage: String? = null
+    ) {
         val state = _uiState.value
         val meta = state.activeSymbolMeta
         if (drawing.paneId != "main") return
@@ -4281,7 +4297,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 providerId = meta.providerId,
                 symbol = meta.symbol,
                 conditionType = conditionType,
-                drawing = drawing
+                drawing = drawing,
+                customMessage = customMessage
             )
             _uiState.update { it.copy(toastMessage = "$msgPrefix $formatted", hasUnsavedSessionChanges = true) }
         }

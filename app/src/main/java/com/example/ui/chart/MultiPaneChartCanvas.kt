@@ -50,6 +50,7 @@ import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.CloseFullscreen
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.DragIndicator
 import androidx.compose.material.icons.rounded.ExpandLess
 import androidx.compose.material.icons.rounded.ExpandMore
@@ -316,9 +317,10 @@ fun MultiPaneChartCanvas(
     indicatorAlerts: List<AlertRuleEntity> = emptyList(),
     drawingAlerts: List<AlertRuleEntity> = emptyList(),
     onMovePriceAlert: (ruleId: Long, newPrice: Double) -> Unit = { _, _ -> },
+    onDeleteAlert: (AlertRuleEntity) -> Unit = {},
     onCreateAlertAtPrice: (Double) -> Unit = {},
-    onCreateAlertAtPriceWithCondition: (conditionType: String, price: Double) -> Unit = { _, p -> onCreateAlertAtPrice(p) },
-    onCreateIndicatorAlert: (scriptId: String, plotTitle: String, conditionType: String, thresholdValue: Double?) -> Unit = { _, _, _, _ -> },
+    onCreateAlertAtPriceWithCondition: (conditionType: String, price: Double, customMessage: String?) -> Unit = { _, p, _ -> onCreateAlertAtPrice(p) },
+    onCreateIndicatorAlert: (scriptId: String, plotTitle: String, conditionType: String, thresholdValue: Double?, customMessage: String?) -> Unit = { _, _, _, _, _ -> },
     hiddenIndicatorIds: Set<String> = emptySet(),
     subpaneOrder: List<String> = emptyList(),
     onToggleIndicatorVisibility: (String) -> Unit = {},
@@ -457,6 +459,12 @@ fun MultiPaneChartCanvas(
     var activeAngleSnapDeg by remember { mutableStateOf<Int?>(null) }
     var liveEditedDrawing by remember { mutableStateOf<ChartDrawingEntity?>(null) }
     var liveMovedAlert by remember { mutableStateOf<Pair<Long, Double>?>(null) }
+    var armedAlertId by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(priceAlerts, symbolLabel) {
+        if (armedAlertId != null && priceAlerts.none { it.id == armedAlertId }) {
+            armedAlertId = null
+        }
+    }
     var liveOpenTradeDrag by remember { mutableStateOf<OpenTradeLiveDrag?>(null) }
     LaunchedEffect(showOpenPositions, openPositions.isEmpty(), symbolLabel) {
         if (!showOpenPositions || openPositions.isEmpty()) {
@@ -688,6 +696,7 @@ fun MultiPaneChartCanvas(
     val latestDrawings by rememberUpdatedState(drawings)
     val latestSelectedDrawingId by rememberUpdatedState(selectedDrawingId)
     val latestPriceAlerts by rememberUpdatedState(priceAlerts)
+    val latestArmedAlertId by rememberUpdatedState(armedAlertId)
     val latestOnMovePriceAlert by rememberUpdatedState(onMovePriceAlert)
     val latestTimeframe by rememberUpdatedState(timeframe)
     val latestTimeframeMs by rememberUpdatedState(timeframeMsOverride)
@@ -1432,6 +1441,22 @@ fun MultiPaneChartCanvas(
                                     allowMagnet = false
                                 )
                             } else if (latestActiveTool == DrawingToolType.NONE) {
+                                if (c.isNotEmpty() && offset.x <= layout.plotRight && offset.y in layout.mainTop..layout.mainBottom) {
+                                    val tappedAlert = latestPriceAlerts.firstOrNull { rule ->
+                                        val thresh = rule.thresholdPrice ?: return@firstOrNull false
+                                        abs(offset.y - geo.priceToMainY(thresh)) <= 30f
+                                    }
+                                    if (tappedAlert != null) {
+                                        armedAlertId = if (latestArmedAlertId == tappedAlert.id) null else tappedAlert.id
+                                        clearCrosshair()
+                                        latestOnSelectDrawing(null)
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        return@detectTapGestures
+                                    }
+                                }
+                                if (latestArmedAlertId != null) {
+                                    armedAlertId = null
+                                }
                                 clearCrosshair()
                                 val hit = if (latestHideAllDrawings) {
                                     null
@@ -1667,9 +1692,10 @@ fun MultiPaneChartCanvas(
                             }
                         }
 
-                        // Check if dragging an active price alert horizontal line
+                        // Check if dragging an ARMED (unlocked) price alert horizontal line
                         var alertDragTargetId: Long? = null
                         var alertDragStarted = false
+                        val curArmedAlertId = latestArmedAlertId
                         if (!isDividerDrag &&
                             !isTimeAxisDrag &&
                             !isAnyRulerCandidate &&
@@ -1678,15 +1704,14 @@ fun MultiPaneChartCanvas(
                             latestActiveTool == DrawingToolType.NONE &&
                             !isAxisDrag &&
                             latestCandles.isNotEmpty() &&
+                            curArmedAlertId != null &&
                             down.position.x <= initialLayout.plotRight &&
                             down.position.y <= initialLayout.mainBottom
                         ) {
-                            for (rule in latestPriceAlerts) {
-                                val thresh = rule.thresholdPrice ?: continue
-                                if (abs(down.position.y - initialGeo.priceToMainY(thresh)) <= 24f) {
-                                    alertDragTargetId = rule.id
-                                    break
-                                }
+                            val armedRule = latestPriceAlerts.firstOrNull { it.id == curArmedAlertId }
+                            val thresh = armedRule?.thresholdPrice
+                            if (armedRule != null && thresh != null && abs(down.position.y - initialGeo.priceToMainY(thresh)) <= 30f) {
+                                alertDragTargetId = armedRule.id
                             }
                         }
 
@@ -3161,17 +3186,20 @@ fun MultiPaneChartCanvas(
                     warningColor = palette.warning
                 )
 
-                // Interactive On-Chart Price Alert Lines (draggable up/down)
+                // Interactive On-Chart Price Alert Lines (tap to arm/unlock, then drag up/down or delete)
                 drawPriceAlertLines(
                     alerts = priceAlerts,
                     liveMovedAlert = liveMovedAlert,
+                    armedAlertId = armedAlertId,
+                    deleteReservePx = with(density) { 44.dp.toPx() },
                     geo = geo,
                     minTick = minTick,
                     alertDashEffect = alertDashEffect,
                     textMeasurer = textMeasurer,
                     pillStyle = alertPillTextStyle,
                     renderCache = renderCache,
-                    warningColor = palette.warning
+                    warningColor = palette.warning,
+                    borderHighlightColor = textPrimaryColor
                 )
 
                 // Open Position Lines (Bitget Futures & SimpleFX ONLY)
@@ -5736,13 +5764,13 @@ fun MultiPaneChartCanvas(
                         minTick = minTick,
                         indicators = visibleIndicators,
                         onDismiss = { quickAlertDraft = null },
-                        onConfirmPrice = { cond, price ->
-                            onCreateAlertAtPriceWithCondition(cond, price)
+                        onConfirmPrice = { cond, price, msg ->
+                            onCreateAlertAtPriceWithCondition(cond, price, msg)
                             quickAlertDraft = null
                             clearCrosshair()
                         },
-                        onConfirmIndicator = { sid, title, cond, thresh ->
-                            onCreateIndicatorAlert(sid, title, cond, thresh)
+                        onConfirmIndicator = { sid, title, cond, thresh, msg ->
+                            onCreateIndicatorAlert(sid, title, cond, thresh, msg)
                             quickAlertDraft = null
                             clearCrosshair()
                         },
@@ -5750,6 +5778,79 @@ fun MultiPaneChartCanvas(
                             .imePadding()
                             .padding(horizontal = 16.dp)
                     )
+                }
+            }
+
+            // Right-side Delete Icon for the armed (tapped) price alert line
+            val armedRule = armedAlertId?.let { id -> priceAlerts.firstOrNull { it.id == id } }
+            val armedPrice = armedRule?.thresholdPrice
+            if (armedRule != null &&
+                armedPrice != null &&
+                liveMovedAlert == null &&
+                renderCandles.isNotEmpty() &&
+                canvasSizePx.width > 0 &&
+                canvasSizePx.height > 0
+            ) {
+                val activeVp = viewportSnapshotState?.value ?: viewport
+                val activeShowSub = hasSubpane && activeVp.showSubpane
+                val alertLayout = computePaneLayout(
+                    totalW = canvasSizePx.width.toFloat(),
+                    totalH = canvasSizePx.height.toFloat(),
+                    showSubpane = activeShowSub,
+                    subpaneHeightFraction = activeVp.subpaneHeightFraction,
+                    priceAxisWidthPx = priceAxisWidthPx,
+                    timeAxisHeightPx = timeAxisHeightPx,
+                    subpaneDividerHeightPx = subpaneDividerHeightPx
+                )
+                val alertGeo = ChartGeometry.compute(
+                    candles = renderCandles,
+                    viewport = activeVp,
+                    plotLeft = alertLayout.plotLeft,
+                    plotRight = alertLayout.plotRight,
+                    mainTop = alertLayout.mainTop,
+                    mainBottom = alertLayout.mainBottom,
+                    subTop = alertLayout.subTop,
+                    subBottom = alertLayout.subBottom
+                )
+                val lineYPx = alertGeo.priceToMainY(armedPrice)
+                if (lineYPx in (alertLayout.mainTop - 16f)..(alertLayout.mainBottom + 16f)) {
+                    val touchPx = with(density) { 48.dp.toPx() }
+                    val halfTouchPx = touchPx * 0.5f
+                    val minCenterY = alertLayout.mainTop + halfTouchPx
+                    val maxCenterY = (alertLayout.mainBottom - halfTouchPx).coerceAtLeast(minCenterY)
+                    val clampedCenterY = lineYPx.coerceIn(minCenterY, maxCenterY)
+                    val btnX = (alertLayout.plotRight - touchPx).roundToInt().coerceAtLeast(0)
+                    val btnY = (clampedCenterY - halfTouchPx).roundToInt().coerceAtLeast(0)
+                    IconButton(
+                        onClick = {
+                            onDeleteAlert(armedRule)
+                            armedAlertId = null
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        },
+                        modifier = Modifier
+                            .align(Alignment.TopStart)
+                            .offset { IntOffset(btnX, btnY) }
+                            .size(48.dp)
+                            .testTag("delete_armed_alert_button")
+                    ) {
+                        Surface(
+                            color = palette.bear,
+                            shape = CircleShape,
+                            shadowElevation = 6.dp,
+                            modifier = Modifier
+                                .size(30.dp)
+                                .border(1.dp, Color.White.copy(alpha = 0.85f), CircleShape)
+                        ) {
+                            Box(contentAlignment = Alignment.Center, modifier = Modifier.fillMaxSize()) {
+                                Icon(
+                                    imageVector = Icons.Rounded.DeleteOutline,
+                                    contentDescription = strings.alertDeleteLineDesc,
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -6641,34 +6742,57 @@ private fun DrawScope.drawCandlesticks(
 private fun DrawScope.drawPriceAlertLines(
     alerts: List<AlertRuleEntity>,
     liveMovedAlert: Pair<Long, Double>?,
+    armedAlertId: Long? = null,
+    deleteReservePx: Float = 0f,
     geo: ChartGeometry,
     minTick: Double,
     alertDashEffect: PathEffect,
     textMeasurer: TextMeasurer,
     pillStyle: TextStyle,
     renderCache: ChartRenderCache,
-    warningColor: Color = Color(0xFFFF9800)
+    warningColor: Color = Color(0xFFFF9800),
+    borderHighlightColor: Color = Color.White
 ) {
     if (alerts.isEmpty()) return
     for (rule in alerts) {
         val isDragging = liveMovedAlert?.first == rule.id
+        val isArmed = armedAlertId == rule.id
+        val isHighlighted = isDragging || isArmed
         val price = if (isDragging) liveMovedAlert.second else (rule.thresholdPrice ?: continue)
         val y = geo.priceToMainY(price)
         if (y < geo.mainTop - 16f || y > geo.mainBottom + 16f) continue
         drawLine(
-            color = warningColor.copy(alpha = if (isDragging) 1f else 0.88f),
+            color = warningColor.copy(alpha = if (isHighlighted) 1f else 0.84f),
             start = Offset(geo.plotLeft, y),
             end = Offset(geo.plotRight, y),
-            strokeWidth = if (isDragging) 2.4f else 1.5f,
-            pathEffect = if (isDragging) null else alertDashEffect
+            strokeWidth = when {
+                isDragging -> 2.8f
+                isArmed -> 2.2f
+                else -> 1.5f
+            },
+            pathEffect = if (isHighlighted) null else alertDashEffect
         )
+        if (isArmed && !isDragging) {
+            // Subtle drag handle dot on the left to indicate the line is unlocked & draggable
+            drawCircle(
+                color = warningColor,
+                radius = 5.5f,
+                center = Offset(geo.plotLeft + 10f, y)
+            )
+            drawCircle(
+                color = borderHighlightColor,
+                radius = 2.5f,
+                center = Offset(geo.plotLeft + 10f, y)
+            )
+        }
         val label = "ALT ${PineTechnicalLib.formatPrice(price, minTick)}"
         val m = renderCache.measure(textMeasurer, label, pillStyle)
         val padX = 6f
         val padY = 2.5f
         val pw = m.size.width + padX * 2f
         val ph = m.size.height + padY * 2f
-        val pillLeft = (geo.plotRight - pw - 6f).coerceAtLeast(geo.plotLeft + 4f)
+        val rightInset = if (isArmed && !isDragging) (deleteReservePx + 6f) else 6f
+        val pillLeft = (geo.plotRight - pw - rightInset).coerceAtLeast(geo.plotLeft + 4f)
         val pillTop = (y - ph / 2f).coerceIn(geo.mainTop + 2f, geo.mainBottom - ph - 2f)
         drawRoundRect(
             color = warningColor,
@@ -6676,6 +6800,15 @@ private fun DrawScope.drawPriceAlertLines(
             size = Size(pw, ph),
             cornerRadius = CornerRadius(4f, 4f)
         )
+        if (isHighlighted) {
+            drawRoundRect(
+                color = borderHighlightColor.copy(alpha = 0.9f),
+                topLeft = Offset(pillLeft, pillTop),
+                size = Size(pw, ph),
+                cornerRadius = CornerRadius(4f, 4f),
+                style = Stroke(width = 1.6f)
+            )
+        }
         drawText(m, topLeft = Offset(pillLeft + padX, pillTop + padY))
     }
 }
@@ -7457,8 +7590,8 @@ private fun OnChartQuickAlertPopover(
     minTick: Double,
     indicators: List<IndicatorRenderModel>,
     onDismiss: () -> Unit,
-    onConfirmPrice: (conditionType: String, price: Double) -> Unit,
-    onConfirmIndicator: (scriptId: String, plotTitle: String, conditionType: String, thresholdValue: Double?) -> Unit,
+    onConfirmPrice: (conditionType: String, price: Double, customMessage: String?) -> Unit,
+    onConfirmIndicator: (scriptId: String, plotTitle: String, conditionType: String, thresholdValue: Double?, customMessage: String?) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -7530,6 +7663,7 @@ private fun OnChartQuickAlertPopover(
             draft.indThreshold?.let { String.format(Locale.US, "%.2f", it) } ?: ""
         )
     }
+    var messageText by remember(draft) { mutableStateOf("") }
 
     val activeIndChoice = indChoices.firstOrNull {
         AlertDispatcher.encodeIndicatorSignal(it.scriptId, it.plotTitle) == selectedIndKey
@@ -7662,11 +7796,26 @@ private fun OnChartQuickAlertPopover(
                         )
                     }
                 }
+                OutlinedTextField(
+                    value = messageText,
+                    onValueChange = { if (it.length <= 240) messageText = it },
+                    label = { Text(strings.alertMessageLabel) },
+                    placeholder = { Text(strings.alertMessagePlaceholder, style = MaterialTheme.typography.bodySmall) },
+                    maxLines = 2,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.warning,
+                        unfocusedBorderColor = palette.border,
+                        focusedLabelColor = palette.warning
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("on_chart_alert_message_input")
+                )
                 val parsedPrice = priceText.trim().replace(",", ".").toDoubleOrNull()
                 Button(
                     onClick = {
                         if (parsedPrice != null && parsedPrice > 0.0) {
-                            onConfirmPrice(priceCond, parsedPrice)
+                            onConfirmPrice(priceCond, parsedPrice, messageText.trim().takeIf { it.isNotEmpty() })
                         }
                     },
                     enabled = parsedPrice != null && parsedPrice > 0.0,
@@ -7790,6 +7939,21 @@ private fun OnChartQuickAlertPopover(
                     )
                 }
 
+                OutlinedTextField(
+                    value = messageText,
+                    onValueChange = { if (it.length <= 240) messageText = it },
+                    label = { Text(strings.alertMessageLabel) },
+                    placeholder = { Text(strings.alertMessagePlaceholder, style = MaterialTheme.typography.bodySmall) },
+                    maxLines = 2,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.warning,
+                        unfocusedBorderColor = palette.border,
+                        focusedLabelColor = palette.warning
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("on_chart_alert_message_input")
+                )
                 val parsedInd = if (needsThreshold) indValText.trim().replace(",", ".").toDoubleOrNull() else null
                 Button(
                     onClick = {
@@ -7798,7 +7962,8 @@ private fun OnChartQuickAlertPopover(
                                 activeIndChoice.scriptId,
                                 activeIndChoice.plotTitle,
                                 indCond,
-                                parsedInd
+                                parsedInd,
+                                messageText.trim().takeIf { it.isNotEmpty() }
                             )
                         }
                     },

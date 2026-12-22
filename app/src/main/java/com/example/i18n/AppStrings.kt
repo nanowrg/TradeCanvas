@@ -319,6 +319,9 @@ sealed interface AppStrings {
     val alertCreateBtn: String
     val alertQuickTitle: String
     val alertQuickIndTitle: String
+    val alertMessageLabel: String
+    val alertMessagePlaceholder: String
+    val alertDeleteLineDesc: String
     val alertRsiOverbought: String
     val alertRsiMidline: String
     val alertRsiOversold: String
@@ -1191,6 +1194,9 @@ object SpanishStrings : AppStrings {
     override val alertCreateBtn = "Crear alerta"
     override val alertQuickTitle = "Nueva alerta desde gráfico"
     override val alertQuickIndTitle = "Alerta de indicador"
+    override val alertMessageLabel = "Mensaje de la alerta (opcional)"
+    override val alertMessagePlaceholder = "Ej: Ruptura confirmada, revisar entrada"
+    override val alertDeleteLineDesc = "Eliminar alerta"
     override val alertRsiOverbought = "Sobrecompra 70"
     override val alertRsiMidline = "Media 50"
     override val alertRsiOversold = "Sobreventa 30"
@@ -2032,6 +2038,9 @@ object EnglishStrings : AppStrings {
     override val alertCreateBtn = "Create alert"
     override val alertQuickTitle = "New on-chart alert"
     override val alertQuickIndTitle = "Indicator alert"
+    override val alertMessageLabel = "Alert message (optional)"
+    override val alertMessagePlaceholder = "e.g. Breakout confirmed, check entry"
+    override val alertDeleteLineDesc = "Delete alert"
     override val alertRsiOverbought = "Overbought 70"
     override val alertRsiMidline = "Midline 50"
     override val alertRsiOversold = "Oversold 30"

@@ -143,7 +143,8 @@ class AlertDispatcher(
         providerId: String,
         symbol: String,
         conditionType: String,
-        thresholdPrice: Double
+        thresholdPrice: Double,
+        customMessage: String? = null
     ) = withContext(Dispatchers.IO) {
         alertDao.upsertRule(
             AlertRuleEntity(
@@ -154,7 +155,8 @@ class AlertDispatcher(
                 signalName = null,
                 enabled = true,
                 lastTriggeredAtMs = null,
-                createdAtMs = System.currentTimeMillis()
+                createdAtMs = System.currentTimeMillis(),
+                customMessage = customMessage?.trim()?.takeIf { it.isNotEmpty() }
             )
         )
         markRulesMutated()
@@ -165,7 +167,8 @@ class AlertDispatcher(
         symbol: String,
         conditionType: String,
         signalName: String,
-        thresholdValue: Double?
+        thresholdValue: Double?,
+        customMessage: String? = null
     ) = withContext(Dispatchers.IO) {
         alertDao.upsertRule(
             AlertRuleEntity(
@@ -176,7 +179,8 @@ class AlertDispatcher(
                 signalName = signalName,
                 enabled = true,
                 lastTriggeredAtMs = null,
-                createdAtMs = System.currentTimeMillis()
+                createdAtMs = System.currentTimeMillis(),
+                customMessage = customMessage?.trim()?.takeIf { it.isNotEmpty() }
             )
         )
         markRulesMutated()
@@ -186,7 +190,8 @@ class AlertDispatcher(
         providerId: String,
         symbol: String,
         conditionType: String = "DRAWING_CROSS",
-        drawing: ChartDrawingEntity
+        drawing: ChartDrawingEntity,
+        customMessage: String? = null
     ) = withContext(Dispatchers.IO) {
         alertDao.upsertRule(
             AlertRuleEntity(
@@ -197,7 +202,8 @@ class AlertDispatcher(
                 signalName = encodeDrawingSignal(drawing),
                 enabled = true,
                 lastTriggeredAtMs = null,
-                createdAtMs = System.currentTimeMillis()
+                createdAtMs = System.currentTimeMillis(),
+                customMessage = customMessage?.trim()?.takeIf { it.isNotEmpty() }
             )
         )
         markRulesMutated()
@@ -244,7 +250,9 @@ class AlertDispatcher(
                 if (evaluatePriceCrossing(rule.conditionType, prevPrice, currentPrice, threshold)) {
                     val title = "$symbol Price Alert"
                     val conditionDesc = "${rule.conditionType} ${String.format(Locale.US, "%.4f", threshold).trimEnd('0').trimEnd('.')}"
-                    val msg = "$conditionDesc (Last: $currentPrice)"
+                    val customMsg = rule.customMessage?.trim()?.takeIf { it.isNotEmpty() }
+                    val msg = customMsg ?: "$conditionDesc (Last: $currentPrice)"
+                    val telegramCond = if (customMsg != null) "$customMsg ($conditionDesc)" else conditionDesc
                     latestEvent = dispatchAlert(
                         symbol = symbol,
                         exchangeName = providerShortName,
@@ -255,7 +263,7 @@ class AlertDispatcher(
                         vibrateEnabled = vibrateEnabled,
                         timeframeLabel = timeframeLabel,
                         triggerPrice = currentPrice,
-                        conditionDesc = conditionDesc,
+                        conditionDesc = telegramCond,
                         telegramBotToken = telegramBotToken,
                         telegramChatId = telegramChatId,
                         telegramApiBaseUrl = telegramApiBaseUrl
@@ -310,7 +318,9 @@ class AlertDispatcher(
                     val thresholdText = rule.thresholdPrice?.let { String.format(Locale.US, "%.2f", it) } ?: "Price"
                     val title = "$symbol • $plotTitle Alert"
                     val conditionDesc = "$plotTitle ${rule.conditionType} ($thresholdText) -> ${String.format(Locale.US, "%.2f", curInd)}"
-                    val msg = "${rule.conditionType} ($thresholdText) | Now: ${String.format(Locale.US, "%.2f", curInd)}"
+                    val customMsg = rule.customMessage?.trim()?.takeIf { it.isNotEmpty() }
+                    val msg = customMsg ?: "${rule.conditionType} ($thresholdText) | Now: ${String.format(Locale.US, "%.2f", curInd)}"
+                    val telegramCond = if (customMsg != null) "$customMsg ($conditionDesc)" else conditionDesc
                     latestEvent = dispatchAlert(
                         symbol = symbol,
                         exchangeName = providerShortName,
@@ -321,7 +331,7 @@ class AlertDispatcher(
                         vibrateEnabled = vibrateEnabled,
                         timeframeLabel = timeframeLabel,
                         triggerPrice = curClose,
-                        conditionDesc = conditionDesc,
+                        conditionDesc = telegramCond,
                         telegramBotToken = telegramBotToken,
                         telegramChatId = telegramChatId,
                         telegramApiBaseUrl = telegramApiBaseUrl
@@ -383,7 +393,9 @@ class AlertDispatcher(
                 if (crossed) {
                     val title = "$symbol • ${tool.name} Alert"
                     val conditionDesc = "${tool.name} ${rule.conditionType} @ ${String.format(Locale.US, "%.4f", curLinePrice)}"
-                    val msg = "${rule.conditionType} @ ${String.format(Locale.US, "%.4f", curLinePrice)} (Close: ${curBar.close})"
+                    val customMsg = rule.customMessage?.trim()?.takeIf { it.isNotEmpty() }
+                    val msg = customMsg ?: "${rule.conditionType} @ ${String.format(Locale.US, "%.4f", curLinePrice)} (Close: ${curBar.close})"
+                    val telegramCond = if (customMsg != null) "$customMsg ($conditionDesc)" else conditionDesc
                     latestEvent = dispatchAlert(
                         symbol = symbol,
                         exchangeName = providerShortName,
@@ -394,7 +406,7 @@ class AlertDispatcher(
                         vibrateEnabled = vibrateEnabled,
                         timeframeLabel = timeframeLabel,
                         triggerPrice = curBar.close,
-                        conditionDesc = conditionDesc,
+                        conditionDesc = telegramCond,
                         telegramBotToken = telegramBotToken,
                         telegramChatId = telegramChatId,
                         telegramApiBaseUrl = telegramApiBaseUrl

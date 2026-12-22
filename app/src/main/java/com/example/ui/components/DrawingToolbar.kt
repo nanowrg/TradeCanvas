@@ -318,6 +318,7 @@ fun FloatingFavoriteDrawingRail(
     onDeleteSelected: () -> Unit = onTrashAction,
     onClearAll: () -> Unit = {},
     initialCollapsed: Boolean = true,
+    autoExpandKey: Boolean = false,
     isHorizontal: Boolean = false,
     savedOffset: IntOffset = IntOffset.Zero,
     minDragX: Int = -200,
@@ -335,6 +336,11 @@ fun FloatingFavoriteDrawingRail(
     val iconPack = LocalIconPack.current
     val toolMetaMap = rememberDrawingToolMetaMap(strings)
     var collapsed by remember { mutableStateOf(initialCollapsed) }
+    LaunchedEffect(autoExpandKey) {
+        if (autoExpandKey) {
+            collapsed = false
+        }
+    }
     var localHorizontal by remember(isHorizontal) { mutableStateOf(isHorizontal) }
     val density = androidx.compose.ui.platform.LocalDensity.current
     val maxHorizontalWidthDp = if (containerWidthPx > 0) {

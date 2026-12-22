@@ -165,6 +165,7 @@ object LocalBackupManager {
                 put("conditionType", r.conditionType)
                 if (r.thresholdPrice != null) put("thresholdPrice", r.thresholdPrice)
                 if (r.signalName != null) put("signalName", r.signalName)
+                if (!r.customMessage.isNullOrBlank()) put("customMessage", r.customMessage)
                 put("enabled", r.enabled)
                 put("createdAtMs", r.createdAtMs)
             }
@@ -412,7 +413,8 @@ object LocalBackupManager {
                             signalName = o.optStringNullable("signalName"),
                             enabled = o.optBoolean("enabled", true),
                             lastTriggeredAtMs = null,
-                            createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis())
+                            createdAtMs = o.optLong("createdAtMs", System.currentTimeMillis()),
+                            customMessage = o.optStringNullable("customMessage")
                         )
                     )
                 }

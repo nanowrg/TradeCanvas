@@ -1022,6 +1022,14 @@ fun AlertsSheet(
                             }
                             val trigNote = r.lastTriggeredAtMs?.let { " · ${timeFmt.format(java.util.Date(it))}" } ?: ""
                             Text("$targetDesc$trigNote", style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                            r.customMessage?.trim()?.takeIf { it.isNotEmpty() }?.let { note ->
+                                Text(
+                                    text = note,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = palette.textSecondary,
+                                    maxLines = 2
+                                )
+                            }
                         }
                         if (!isDraw && r.thresholdPrice != null) {
                             IconButton(

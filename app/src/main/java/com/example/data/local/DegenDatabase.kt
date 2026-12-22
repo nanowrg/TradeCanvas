@@ -27,7 +27,7 @@ import kotlinx.coroutines.launch
         WatchlistGroupEntity::class,
         WatchlistGroupItemEntity::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 abstract class DegenDatabase : RoomDatabase() {
@@ -108,6 +108,12 @@ abstract class DegenDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_8_9 = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE alert_rules ADD COLUMN customMessage TEXT")
+            }
+        }
+
         fun getInstance(context: Context): DegenDatabase {
             val appCtx = context.applicationContext
             val dbPath = appCtx.getDatabasePath("degenview_terminal.db").absolutePath
@@ -127,7 +133,7 @@ abstract class DegenDatabase : RoomDatabase() {
                     DegenDatabase::class.java,
                     "degenview_terminal.db"
                 )
-                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                    .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                     .fallbackToDestructiveMigration(dropAllTables = true)
                     .build()
                 INSTANCE = instance

@@ -568,6 +568,7 @@ object FirestoreSyncModels {
         put("conditionType", entity.conditionType.take(48).ifBlank { "PRICE_ABOVE" })
         entity.thresholdPrice?.let { put("thresholdPrice", it) }
         entity.signalName?.takeIf { it.isNotBlank() }?.let { put("signalName", it.take(200)) }
+        entity.customMessage?.trim()?.takeIf { it.isNotEmpty() }?.let { put("customMessage", it.take(300)) }
         put("enabled", entity.enabled)
         put("deleted", deleted)
         put("createdAtMs", entity.createdAtMs.coerceAtLeast(0L))
@@ -597,7 +598,8 @@ object FirestoreSyncModels {
                 signalName = doc.getString("signalName"),
                 enabled = doc.getBoolean("enabled") ?: true,
                 lastTriggeredAtMs = null,
-                createdAtMs = doc.getLong("createdAtMs") ?: 0L
+                createdAtMs = doc.getLong("createdAtMs") ?: 0L,
+                customMessage = doc.getString("customMessage")
             ),
             deleted = doc.getBoolean("deleted") ?: false,
             updatedAtMs = doc.getLong("updatedAtMs") ?: 0L

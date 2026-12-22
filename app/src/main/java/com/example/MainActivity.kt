@@ -1,5 +1,6 @@
 package com.example
 
+import android.content.pm.ActivityInfo
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -192,6 +193,7 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
@@ -678,6 +680,7 @@ private fun DegenViewApp(
                                         activeDrawer = ActiveDrawer.EXPLORE_SYMBOLS
                                         vm.refreshRemoteCatalogs(false)
                                     },
+                                    isLandscape = isLandscape,
                                     modifier = Modifier.fillMaxSize()
                                 )
 
@@ -1347,6 +1350,7 @@ private fun ChartViewportSection(
     toggleLaserRequestTick: Int = 0,
     onLaserActiveChanged: (Boolean) -> Unit = {},
     onOpenWatchlistForPane: (isSecondary: Boolean) -> Unit = {},
+    isLandscape: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -1399,13 +1403,14 @@ private fun ChartViewportSection(
     }
     val onDraftStepChangedCb = remember { { step: Int -> drawingDraftStep = step } }
     val onMovePriceAlertCb = remember(vm) { { ruleId: Long, newPrice: Double -> vm.updateAlertRulePrice(ruleId, newPrice) } }
+    val onDeleteAlertCb = remember(vm) { { rule: AlertRuleEntity -> vm.deleteAlertRule(rule.id) } }
     val onCreateAlertAtPriceCb = remember(vm) { { p: Double -> vm.addQuickPriceAlertAt(p) } }
     val onCreateAlertAtPriceWithConditionCb = remember(vm) {
-        { cond: String, p: Double -> vm.addQuickPriceAlertAt(p, cond) }
+        { cond: String, p: Double, msg: String? -> vm.addQuickPriceAlertAt(p, cond, msg) }
     }
     val onCreateIndicatorAlertCb = remember(vm) {
-        { sid: String, title: String, cond: String, thresh: Double? ->
-            vm.addIndicatorAlert(sid, title, cond, thresh)
+        { sid: String, title: String, cond: String, thresh: Double?, msg: String? ->
+            vm.addIndicatorAlert(sid, title, cond, thresh, msg)
         }
     }
     val onToggleIndicatorVisibilityCb = remember(vm) { { id: String -> vm.toggleIndicatorVisibility(id) } }
@@ -1551,6 +1556,7 @@ private fun ChartViewportSection(
             indicatorAlerts = activeMarketIndicatorAlerts,
             drawingAlerts = activeMarketDrawingAlerts,
             onMovePriceAlert = onMovePriceAlertCb,
+            onDeleteAlert = onDeleteAlertCb,
             onCreateAlertAtPrice = onCreateAlertAtPriceCb,
             onCreateAlertAtPriceWithCondition = onCreateAlertAtPriceWithConditionCb,
             onCreateIndicatorAlert = onCreateIndicatorAlertCb,
@@ -1672,17 +1678,22 @@ private fun ChartViewportSection(
         )
         }
 
-        if (uiState.prefs.showFloatingDrawingRail && !uiState.isZenMode && !uiState.replay.isPickingCut) {
+        val showDrawingRail = (uiState.prefs.showFloatingDrawingRail || isLandscape) &&
+            !uiState.replay.isPickingCut &&
+            (!uiState.isZenMode || isLandscape)
+        if (showDrawingRail) {
             val railVisibility by animateFloatAsState(
                 targetValue = if (sideDrawerOpen) 0f else 1f,
                 animationSpec = tween(durationMillis = 140, easing = FastOutSlowInEasing),
                 label = "floating_rail_vis"
             )
+            val railTopPadDp = if (isLandscape) 42.dp else 68.dp
+            val railBottomPadDp = subpaneReserveDp + if (isLandscape) 8.dp else 52.dp
             val maxRailDragX = with(density) { (this@BoxWithConstraints.maxWidth - 76.dp).roundToPx() }.coerceAtLeast(80)
-            val maxRailDragY = with(density) { (this@BoxWithConstraints.maxHeight - subpaneReserveDp - 140.dp).roundToPx() }.coerceAtLeast(80)
-            val minRailDragY = with(density) { (-56.dp).roundToPx() }
+            val maxRailDragY = with(density) { (this@BoxWithConstraints.maxHeight - subpaneReserveDp - (if (isLandscape) 56.dp else 140.dp)).roundToPx() }.coerceAtLeast(80)
+            val minRailDragY = with(density) { (-32.dp).roundToPx() }
             val containerRailWidthPx = with(density) { (this@BoxWithConstraints.maxWidth - 12.dp).roundToPx() }.coerceAtLeast(80)
-            val containerRailHeightPx = with(density) { (this@BoxWithConstraints.maxHeight - 68.dp - subpaneReserveDp - 8.dp).roundToPx() }.coerceAtLeast(80)
+            val containerRailHeightPx = with(density) { (this@BoxWithConstraints.maxHeight - railTopPadDp - railBottomPadDp).roundToPx() }.coerceAtLeast(80)
             FloatingFavoriteDrawingRail(
                 activeTool = uiState.activeDrawingTool,
                 favoriteToolNames = uiState.prefs.favoriteDrawingTools,
@@ -1714,7 +1725,8 @@ private fun ChartViewportSection(
                     else vm.clearMarketDrawings()
                 },
                 onClearAll = { vm.clearMarketDrawings() },
-                initialCollapsed = true,
+                initialCollapsed = !isLandscape,
+                autoExpandKey = isLandscape,
                 isHorizontal = uiState.prefs.floatingRailHorizontal,
                 savedOffset = IntOffset(uiState.prefs.floatingRailOffsetX, uiState.prefs.floatingRailOffsetY),
                 minDragX = 0,
@@ -1729,8 +1741,8 @@ private fun ChartViewportSection(
                     .align(Alignment.TopStart)
                     .padding(
                         start = 6.dp,
-                        top = 68.dp,
-                        bottom = subpaneReserveDp + 52.dp
+                        top = railTopPadDp,
+                        bottom = railBottomPadDp
                     )
                     .graphicsLayer {
                         alpha = railVisibility
@@ -2291,9 +2303,10 @@ private fun PrimaryChartCanvasSlot(
     indicatorAlerts: List<AlertRuleEntity>,
     drawingAlerts: List<AlertRuleEntity>,
     onMovePriceAlert: (Long, Double) -> Unit,
+    onDeleteAlert: (AlertRuleEntity) -> Unit,
     onCreateAlertAtPrice: (Double) -> Unit,
-    onCreateAlertAtPriceWithCondition: (String, Double) -> Unit,
-    onCreateIndicatorAlert: (String, String, String, Double?) -> Unit,
+    onCreateAlertAtPriceWithCondition: (String, Double, String?) -> Unit,
+    onCreateIndicatorAlert: (String, String, String, Double?, String?) -> Unit,
     hiddenIndicatorIds: Set<String>,
     subpaneOrder: List<String>,
     onToggleIndicatorVisibility: (String) -> Unit,
@@ -2363,6 +2376,7 @@ private fun PrimaryChartCanvasSlot(
             indicatorAlerts = indicatorAlerts,
             drawingAlerts = drawingAlerts,
             onMovePriceAlert = onMovePriceAlert,
+            onDeleteAlert = onDeleteAlert,
             onCreateAlertAtPrice = onCreateAlertAtPrice,
             onCreateAlertAtPriceWithCondition = onCreateAlertAtPriceWithCondition,
             onCreateIndicatorAlert = onCreateIndicatorAlert,

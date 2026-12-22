@@ -22,6 +22,7 @@
             android:name=".MainActivity"
             android:exported="true"
             android:label="@string/app_name"
+            android:screenOrientation="sensor"
             android:windowSoftInputMode="adjustResize"
             android:theme="@style/Theme.DegenView">
             <intent-filter>
