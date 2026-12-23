@@ -76,6 +76,9 @@ interface PineScriptDao {
 
     @Query("DELETE FROM pine_scripts WHERE id = :id AND isBuiltIn = 0")
     suspend fun deleteCustomScript(id: String)
+
+    @Query("DELETE FROM pine_scripts WHERE id = :id")
+    suspend fun deleteById(id: String)
 }
 
 @Dao

@@ -1,6 +1,7 @@
 package com.example.data.cloud
 
 import android.util.Log
+import com.example.BuildConfig
 import com.example.data.local.AlertRuleEntity
 import com.example.data.local.AppPrefs
 import com.example.data.local.ChartDrawingEntity
@@ -64,7 +65,11 @@ object FirestoreSyncModels {
 
     fun handleFirestoreError(tag: String, error: Throwable): FirestoreErrorUi {
         if (error is FirebaseFirestoreException) {
-            Log.e(tag, "Firestore error [${error.code}]: ${error.message}", error)
+            if (BuildConfig.DEBUG) {
+                Log.e(tag, "Firestore error [${error.code}]: ${error.message}", error)
+            } else {
+                Log.e(tag, "Firestore error [${error.code}]")
+            }
             return when (error.code) {
                 FirebaseFirestoreException.Code.PERMISSION_DENIED,
                 FirebaseFirestoreException.Code.UNAUTHENTICATED ->
@@ -79,7 +84,11 @@ object FirestoreSyncModels {
                     FirestoreErrorUi.Generic(error.localizedMessage ?: "Sync failed")
             }
         }
-        Log.e(tag, "Unexpected sync error: ${error.message}", error)
+        if (BuildConfig.DEBUG) {
+            Log.e(tag, "Unexpected sync error: ${error.message}", error)
+        } else {
+            Log.e(tag, "Unexpected sync error [${error.javaClass.simpleName}]")
+        }
         return FirestoreErrorUi.Generic(error.localizedMessage ?: "Sync failed")
     }
 

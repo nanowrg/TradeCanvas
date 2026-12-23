@@ -64,6 +64,8 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -2433,39 +2435,59 @@ private fun PineInputsSheetView(
                 activeModel?.let { it.overlayPlots + it.subpanePlots } ?: emptyList()
             }
 
-            Column(
-                modifier = Modifier
-                    .weight(1f)
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (activeModel?.strategySummary != null) {
-                    PineStrategyTesterPanel(
-                        summary = activeModel.strategySummary,
-                        modifier = Modifier.fillMaxWidth()
-                    )
+                activeModel?.strategySummary?.let { summary ->
+                    item(key = "strategy_summary") {
+                        PineStrategyTesterPanel(
+                            summary = summary,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                    }
                 }
                 if (inputs.isEmpty() && allPlots.isEmpty() && activeModel?.strategySummary == null) {
-                    Text(
-                        text = strings.noDiagnostics,
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = palette.textSecondary,
-                        modifier = Modifier.padding(top = 12.dp)
-                    )
+                    item(key = "empty_inputs") {
+                        Text(
+                            text = strings.noDiagnostics,
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = palette.textSecondary,
+                            modifier = Modifier.padding(top = 12.dp)
+                        )
+                    }
                 } else {
                     grouped.forEach { (groupName, groupInputs) ->
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.surface)
-                                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(groupName, style = MaterialTheme.typography.labelMedium, color = palette.accent, fontWeight = FontWeight.Bold)
-                            groupInputs.forEach { def ->
-                                val currentVal = overrides[def.key] ?: def.defaultValue
+                        item(key = "grp_hdr_$groupName") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 4.dp)
+                                    .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+                                    .background(palette.surface)
+                                    .border(1.dp, palette.border, RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    groupName,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        items(
+                            items = groupInputs,
+                            key = { def -> "inp_${def.key}" }
+                        ) { def ->
+                            val currentVal = overrides[def.key] ?: def.defaultValue
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(palette.surface)
+                                    .border(1.dp, palette.border.copy(alpha = 0.45f))
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
                                 PineInputRow(
                                     def = def,
                                     value = currentVal,
@@ -2476,93 +2498,100 @@ private fun PineInputsSheetView(
                     }
 
                     if (allPlots.isNotEmpty()) {
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("pine_plot_styles_section")
-                                .clip(RoundedCornerShape(10.dp))
-                                .background(palette.surface)
-                                .border(1.dp, palette.border, RoundedCornerShape(10.dp))
-                                .padding(10.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
-                        ) {
-                            Text(
-                                text = strings.pinePlotStylesTitle,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = palette.accent,
-                                fontWeight = FontWeight.Bold
-                            )
-                            allPlots.forEachIndexed { plotIdx, plot ->
-                                val curColor = overrides[PlotStyleOverrides.colorKey(plotIdx)]?.let {
-                                    PlotStyleOverrides.parseColorLong(it)
-                                } ?: (plot.defaultColor.toArgb().toLong() and 0xFFFFFFFFL)
-                                val curWidth = overrides[PlotStyleOverrides.widthKey(plotIdx)]?.toIntOrNull()?.coerceIn(1, 6)
-                                    ?: plot.lineWidth
-                                val curVisible = overrides[PlotStyleOverrides.visibleKey(plotIdx)]?.let {
-                                    it.equals("true", ignoreCase = true)
-                                } ?: plot.visible
+                        item(key = "plot_styles_hdr") {
+                            Box(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(top = 6.dp)
+                                    .testTag("pine_plot_styles_section")
+                                    .clip(RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+                                    .background(palette.surface)
+                                    .border(1.dp, palette.border, RoundedCornerShape(topStart = 10.dp, topEnd = 10.dp))
+                                    .padding(horizontal = 10.dp, vertical = 8.dp)
+                            ) {
+                                Text(
+                                    text = strings.pinePlotStylesTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
+                        items(
+                            count = allPlots.size,
+                            key = { plotIdx -> "plot_style_${plotIdx}_${allPlots[plotIdx].id}" }
+                        ) { plotIdx ->
+                            val plot = allPlots[plotIdx]
+                            val curColor = overrides[PlotStyleOverrides.colorKey(plotIdx)]?.let {
+                                PlotStyleOverrides.parseColorLong(it)
+                            } ?: (plot.defaultColor.toArgb().toLong() and 0xFFFFFFFFL)
+                            val curWidth = overrides[PlotStyleOverrides.widthKey(plotIdx)]?.toIntOrNull()?.coerceIn(1, 6)
+                                ?: plot.lineWidth
+                            val curVisible = overrides[PlotStyleOverrides.visibleKey(plotIdx)]?.let {
+                                it.equals("true", ignoreCase = true)
+                            } ?: plot.visible
 
-                                Column(
-                                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(palette.card)
-                                        .padding(8.dp)
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(6.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.border.copy(alpha = 0.5f), RoundedCornerShape(8.dp))
+                                    .padding(8.dp)
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        modifier = Modifier.fillMaxWidth()
-                                    ) {
-                                        Text(
-                                            text = plot.title.ifBlank { "Plot ${plotIdx + 1}" },
-                                            style = MaterialTheme.typography.labelMedium,
-                                            color = palette.textPrimary,
-                                            fontWeight = FontWeight.SemiBold,
-                                            modifier = Modifier.weight(1f)
-                                        )
-                                        Switch(
-                                            checked = curVisible,
-                                            onCheckedChange = { vis -> onUpdatePlotStyle(plotIdx, null, null, vis) },
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = palette.onAccent,
-                                                checkedTrackColor = palette.accent
-                                            ),
-                                            modifier = Modifier.testTag("pine_plot_visible_$plotIdx")
-                                        )
-                                    }
-                                    ColorSwatchesWithManualPicker(
-                                        swatches = DrawingColors.palette,
-                                        selectedHex = curColor,
-                                        testTagPrefix = "pine_plot_color_$plotIdx",
-                                        swatchTagPrefix = "pine_plot_color_${plotIdx}",
-                                        swatchSize = 22.dp,
-                                        onColorSelected = { hex -> onUpdatePlotStyle(plotIdx, hex, null, null) }
+                                    Text(
+                                        text = plot.title.ifBlank { "Plot ${plotIdx + 1}" },
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.SemiBold,
+                                        modifier = Modifier.weight(1f)
                                     )
-                                    Row(
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Text(
-                                            text = strings.pinePlotWidthLabel,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = palette.textSecondary
-                                        )
-                                        listOf(1, 2, 3, 4).forEach { w ->
-                                            val sel = curWidth == w
-                                            Box(
-                                                contentAlignment = Alignment.Center,
-                                                modifier = Modifier
-                                                    .testTag("pine_plot_width_${plotIdx}_$w")
-                                                    .clip(RoundedCornerShape(6.dp))
-                                                    .background(if (sel) palette.accentDim else palette.bgVoid)
-                                                    .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(6.dp))
-                                                    .clickable { onUpdatePlotStyle(plotIdx, null, w, null) }
-                                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                                            ) {
-                                                Text("${w}px", style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textPrimary)
-                                            }
+                                    Switch(
+                                        checked = curVisible,
+                                        onCheckedChange = { vis -> onUpdatePlotStyle(plotIdx, null, null, vis) },
+                                        colors = SwitchDefaults.colors(
+                                            checkedThumbColor = palette.onAccent,
+                                            checkedTrackColor = palette.accent
+                                        ),
+                                        modifier = Modifier.testTag("pine_plot_visible_$plotIdx")
+                                    )
+                                }
+                                ColorSwatchesWithManualPicker(
+                                    swatches = DrawingColors.palette,
+                                    selectedHex = curColor,
+                                    testTagPrefix = "pine_plot_color_$plotIdx",
+                                    swatchTagPrefix = "pine_plot_color_${plotIdx}",
+                                    swatchSize = 22.dp,
+                                    onColorSelected = { hex -> onUpdatePlotStyle(plotIdx, hex, null, null) }
+                                )
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = strings.pinePlotWidthLabel,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary
+                                    )
+                                    listOf(1, 2, 3, 4).forEach { w ->
+                                        val sel = curWidth == w
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .testTag("pine_plot_width_${plotIdx}_$w")
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(if (sel) palette.accentDim else palette.bgVoid)
+                                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(6.dp))
+                                                .clickable { onUpdatePlotStyle(plotIdx, null, w, null) }
+                                                .padding(horizontal = 8.dp, vertical = 4.dp)
+                                        ) {
+                                            Text("${w}px", style = MaterialTheme.typography.labelSmall, color = if (sel) palette.accent else palette.textPrimary)
                                         }
                                     }
                                 }
@@ -2897,6 +2926,151 @@ private fun PineInputRow(
                 ),
                 modifier = Modifier.fillMaxWidth()
             )
+        }
+        PineInputType.ColorInput -> {
+            PineColorInputRow(
+                def = def,
+                value = value,
+                onChange = onChange
+            )
+        }
+    }
+}
+
+private val PINE_COLOR_SWATCHES: List<Long> = listOf(
+    0xFF2196F3L, 0xFF2962FFL, 0xFF4CAF50L, 0xFF00E676L,
+    0xFFFF5252L, 0xFFF44336L, 0xFFFFEB3BL, 0xFFFF9800L,
+    0xFF9C27B0L, 0xFF00BCD4L, 0xFF487A63L, 0xFF8B5256L,
+    0xFFEEF2F4L, 0xFFFFFFFFL, 0xFF78909CL, 0xFF000000L
+)
+
+@Composable
+private fun PineColorInputRow(
+    def: PineInputDef,
+    value: String,
+    onChange: (String) -> Unit
+) {
+    val palette = LocalDegenColors.current
+    var expanded by remember(def.key) { mutableStateOf(false) }
+    val currentArgb = remember(value, def.defaultValue) {
+        PlotStyleOverrides.parseColorLong(value)
+            ?: PlotStyleOverrides.parseColorLong(def.defaultValue)
+            ?: 0xFF2196F3L
+    }
+    val currentAlphaInt = ((currentArgb ushr 24) and 0xFFL).toInt().coerceIn(0, 255)
+    val currentAlphaFraction = currentAlphaInt / 255f
+    val currentOpaqueRgb = 0xFF000000L or (currentArgb and 0x00FFFFFFL)
+    val hexText = remember(currentArgb) {
+        String.format(Locale.US, "#%08X", currentArgb.toInt())
+    }
+    val opacityPct = (currentAlphaFraction * 100f).toInt()
+
+    Column(
+        modifier = Modifier.fillMaxWidth(),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(8.dp))
+                .clickable { expanded = !expanded }
+                .padding(vertical = 2.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = def.title,
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = palette.textPrimary
+                )
+                Text(
+                    text = "$hexText · $opacityPct%",
+                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                    color = palette.textSecondary
+                )
+            }
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("pine_color_input_${def.key}")
+                    .clickable { expanded = !expanded }
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(width = 36.dp, height = 24.dp)
+                        .clip(RoundedCornerShape(6.dp))
+                        .background(palette.cardElevated)
+                        .border(
+                            width = if (expanded) 1.5.dp else 1.dp,
+                            color = if (expanded) palette.accent else palette.border,
+                            shape = RoundedCornerShape(6.dp)
+                        )
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawRect(color = Color.White, size = Size(size.width / 2f, size.height))
+                        drawRect(
+                            color = Color(0xFF444854),
+                            topLeft = Offset(size.width / 2f, 0f),
+                            size = Size(size.width / 2f, size.height)
+                        )
+                        drawRect(color = Color(currentArgb))
+                    }
+                }
+            }
+        }
+        if (expanded) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .background(palette.cardElevated.copy(alpha = 0.55f))
+                    .border(1.dp, palette.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                ColorSwatchesWithManualPicker(
+                    swatches = PINE_COLOR_SWATCHES,
+                    selectedHex = currentOpaqueRgb,
+                    testTagPrefix = "pine_color_${def.key}",
+                    swatchTagPrefix = "pine_color_swatch_${def.key}",
+                    swatchSize = 26.dp,
+                    onColorSelected = { picked ->
+                        val nextArgb = (currentAlphaInt.toLong() shl 24) or (picked and 0x00FFFFFFL)
+                        onChange(String.format(Locale.US, "#%08X", nextArgb.toInt()))
+                    }
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = "Alpha $opacityPct%",
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFamily),
+                        color = palette.textSecondary,
+                        modifier = Modifier.width(68.dp)
+                    )
+                    Slider(
+                        value = currentAlphaFraction,
+                        onValueChange = { nextFrac ->
+                            val nextAlpha = (nextFrac.coerceIn(0f, 1f) * 255f).toInt().coerceIn(0, 255)
+                            val nextArgb = (nextAlpha.toLong() shl 24) or (currentArgb and 0x00FFFFFFL)
+                            onChange(String.format(Locale.US, "#%08X", nextArgb.toInt()))
+                        },
+                        valueRange = 0f..1f,
+                        colors = SliderDefaults.colors(
+                            thumbColor = palette.accent,
+                            activeTrackColor = palette.accent,
+                            inactiveTrackColor = palette.border
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("pine_color_alpha_${def.key}")
+                    )
+                }
+            }
         }
     }
 }

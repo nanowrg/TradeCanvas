@@ -131,9 +131,39 @@ class TelegramIntegrationUnitTest {
         val rawEnc = prefs.getString("telegram_bot_token_enc_v1", "").orEmpty()
         assertTrue(rawEnc.isNotBlank())
         assertFalse(rawEnc.contains("XYZtoken9999"))
+        val rawChatEnc = prefs.getString("telegram_chat_id_enc_v1", "").orEmpty()
+        assertTrue(rawChatEnc.isNotBlank())
+        assertFalse(rawChatEnc.contains("-100555666"))
+        assertFalse(prefs.contains("telegram_chat_id_v1"))
 
         reloaded.clearConfig()
         assertFalse(reloaded.state.value.isConfigured)
+        assertFalse(prefs.contains("telegram_chat_id_enc_v1"))
+        assertFalse(prefs.contains("telegram_chat_id_v1"))
+    }
+
+    @Test
+    fun telegramConfigStore_migratesLegacyPlaintextChatId() {
+        val ctx = ApplicationProvider.getApplicationContext<Context>()
+        val prefs = ctx.getSharedPreferences("tradecanvas_telegram_secure_prefs", Context.MODE_PRIVATE)
+        prefs.edit().clear().commit()
+
+        val initial = TelegramConfigStore(ctx)
+        assertTrue(initial.saveConfig("bot123456:TokenMigrate9", "-100111222", true))
+        // Simulate legacy installation with plaintext chatId key
+        prefs.edit()
+            .remove("telegram_chat_id_enc_v1")
+            .putString("telegram_chat_id_v1", "-100333444")
+            .commit()
+
+        val migrated = TelegramConfigStore(ctx)
+        assertEquals("-100333444", migrated.state.value.chatId)
+        assertEquals("-100333444", migrated.getChatId())
+        assertFalse(prefs.contains("telegram_chat_id_v1"))
+        val encChat = prefs.getString("telegram_chat_id_enc_v1", "").orEmpty()
+        assertTrue(encChat.isNotBlank())
+        assertFalse(encChat.contains("-100333444"))
+        migrated.clearConfig()
     }
 
     @Test

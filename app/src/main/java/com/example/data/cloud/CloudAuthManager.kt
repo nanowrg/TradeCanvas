@@ -10,6 +10,7 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import androidx.credentials.exceptions.GetCredentialException
 import androidx.credentials.exceptions.NoCredentialException
+import com.example.BuildConfig
 import com.example.R
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
@@ -108,7 +109,11 @@ class CloudAuthManager(private val appContext: Context) {
         } catch (_: NoCredentialException) {
             CloudAuthResult.NoCredentials
         } catch (e: Exception) {
-            Log.w(TAG, "Silent Google sign-in skipped", e)
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Silent Google sign-in skipped", e)
+            } else {
+                Log.w(TAG, "Silent Google sign-in skipped [${e.javaClass.simpleName}]")
+            }
             CloudAuthResult.NoCredentials
         }
     }
@@ -139,16 +144,32 @@ class CloudAuthManager(private val appContext: Context) {
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: GetCredentialCancellationException) {
-            Log.w(TAG, "Google sign-in cancelled by user", e)
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "Google sign-in cancelled by user", e)
+            } else {
+                Log.w(TAG, "Google sign-in cancelled by user")
+            }
             CloudAuthResult.Cancelled
         } catch (e: NoCredentialException) {
-            Log.w(TAG, "No Google credentials available", e)
+            if (BuildConfig.DEBUG) {
+                Log.w(TAG, "No Google credentials available", e)
+            } else {
+                Log.w(TAG, "No Google credentials available")
+            }
             CloudAuthResult.NoCredentials
         } catch (e: GetCredentialException) {
-            Log.e(TAG, "Credential Manager error during Google sign-in", e)
+            if (BuildConfig.DEBUG) {
+                Log.e(TAG, "Credential Manager error during Google sign-in", e)
+            } else {
+                Log.e(TAG, "Credential Manager error during Google sign-in [${e.type}]")
+            }
             CloudAuthResult.Failure(e.localizedMessage ?: "Google Sign-In failed")
         } catch (e: Exception) {
-            Log.e(TAG, "Unexpected error during Google sign-in", e)
+            if (BuildConfig.DEBUG) {
+                Log.e(TAG, "Unexpected error during Google sign-in", e)
+            } else {
+                Log.e(TAG, "Unexpected error during Google sign-in [${e.javaClass.simpleName}]")
+            }
             CloudAuthResult.Failure(e.localizedMessage ?: "Google Sign-In failed")
         }
     }

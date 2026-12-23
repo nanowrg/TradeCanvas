@@ -43,9 +43,10 @@ import com.example.data.security.UrlSecurityValidator
 import com.example.engine.pine.BuiltInIndicatorSpec
 import com.example.engine.pine.IndicatorCatalog
 import com.example.engine.pine.IndicatorRenderModel
-import com.example.engine.pine.MewEvoEvaluator
 import com.example.engine.pine.MewEvoSource
+import com.example.engine.pine.MewNativeEvaluator
 import com.example.engine.pine.NativeIndicatorEvaluator
+import com.example.engine.pine.OrbNativeEvaluator
 import com.example.engine.pine.PineDiagnostic
 import com.example.engine.pine.PineInputDef
 import com.example.engine.pine.PineInterpreter
@@ -216,7 +217,7 @@ data class TerminalUiState(
     val renderedTimeframeMs: Long = Timeframe.M15.ms,
     val indicatorModels: List<IndicatorRenderModel> = emptyList(),
     val replay: ReplayState = ReplayState(),
-    val selectedStudioScriptId: String = MewEvoSource.MEW_EVO_ID,
+    val selectedStudioScriptId: String = OrbNativeEvaluator.ORB_ID,
     val editorDiagnostics: List<PineDiagnostic> = emptyList(),
     val latestAlertBanner: AlertEventEntity? = null,
     val toastMessage: String? = null,
@@ -300,7 +301,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     private val alertDispatcher = AlertDispatcher(application, db.alertDao())
     private val catalogService = SymbolCatalogService(db.apiConnectionDao())
 
-    private val mewEvaluator = MewEvoEvaluator()
+    private val orbEvaluator = OrbNativeEvaluator()
+    private val mewNativeEvaluator = MewNativeEvaluator()
     private val pineInterpreter = PineInterpreter()
     private val geminiKeyStore = GeminiKeyStore(application)
     private val telegramConfigStore = TelegramConfigStore(application)
@@ -1508,7 +1510,19 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val scriptsSig = computeActiveScriptsSignature(scripts)
         val first = candles.firstOrNull()
         val last = candles.lastOrNull()
-        return "${meta.providerId}_${meta.symbol.uppercase()}_${tfCode.lowercase()}_${scriptsSig}_${candles.size}_${first?.openTimeMs}_${last?.openTimeMs}_${last?.high}_${last?.low}_${last?.close}_${last?.volume}_${last?.isConfirmed}_${h1.size}"
+        val needsH1 = scripts.any { s ->
+            s.isActive && (
+                s.id == OrbNativeEvaluator.ORB_ID ||
+                    (s.id != MewNativeEvaluator.MEW_ID && !NativeIndicatorEvaluator.isNativeIndicator(s.id))
+                )
+        }
+        val h1Sig = if (needsH1) {
+            val h1Last = h1.lastOrNull()
+            "${h1.size}_${h1Last?.openTimeMs}_${h1Last?.close}"
+        } else {
+            "noh1"
+        }
+        return "${meta.providerId}_${meta.symbol.uppercase()}_${tfCode.lowercase()}_${scriptsSig}_${candles.size}_${first?.openTimeMs}_${last?.openTimeMs}_${last?.high}_${last?.low}_${last?.close}_${last?.volume}_${last?.isConfirmed}_$h1Sig"
     }
 
     private fun peekIndicatorCache(
@@ -1546,8 +1560,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val evaluated = coroutineScope {
             activeScripts.map { script ->
                 async(Dispatchers.Default) {
-                    val rawModel = if (script.id == MewEvoSource.MEW_EVO_ID) {
-                        mewEvaluator.evaluate(
+                    val rawModel = when (script.id) {
+                        OrbNativeEvaluator.ORB_ID -> orbEvaluator.evaluate(
                             scriptId = script.id,
                             scriptTitle = script.title,
                             candles = candles,
@@ -1557,7 +1571,16 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                             overridesJson = script.inputOverridesJson,
                             series = sharedSeries
                         )
-                    } else {
+                        MewNativeEvaluator.MEW_ID -> mewNativeEvaluator.evaluate(
+                            scriptId = script.id,
+                            scriptTitle = script.title,
+                            candles = candles,
+                            symbolMeta = meta,
+                            timeframe = tf,
+                            overridesJson = script.inputOverridesJson,
+                            series = sharedSeries
+                        )
+                        else -> {
                         val nativeModel = NativeIndicatorEvaluator.evaluate(
                             scriptId = script.id,
                             scriptTitle = script.title,
@@ -1585,6 +1608,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                             } else {
                                 result
                             }
+                        }
                         }
                     }
                     PlotStyleOverrides.applyToModel(rawModel, script.inputOverridesJson)
@@ -3679,7 +3703,8 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
 
     fun getInputsForScript(script: PineScriptEntity): List<PineInputDef> {
         return when {
-            script.id == MewEvoSource.MEW_EVO_ID -> MewEvoSource.MEW_EVO_INPUT_DEFS
+            script.id == OrbNativeEvaluator.ORB_ID -> OrbNativeEvaluator.INPUT_DEFS
+            script.id == MewNativeEvaluator.MEW_ID -> MewNativeEvaluator.INPUT_DEFS
             NativeIndicatorEvaluator.isNativeIndicator(script.id) ->
                 NativeIndicatorEvaluator.getInputsFor(script.id).orEmpty()
             else -> pineInterpreter.analyzeOnly(script.sourceCode).inputDefs
@@ -3708,8 +3733,10 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         viewModelScope.launch(Dispatchers.IO) {
             val nativeDefs = NativeIndicatorEvaluator.getInputsFor(script.id)
             val analysis = when {
-                script.id == MewEvoSource.MEW_EVO_ID ->
-                    PineInterpreter.ParseResult(MewEvoSource.MEW_EVO_INPUT_DEFS, emptyList(), script.title, false)
+                script.id == OrbNativeEvaluator.ORB_ID ->
+                    PineInterpreter.ParseResult(OrbNativeEvaluator.INPUT_DEFS, emptyList(), script.title, false)
+                script.id == MewNativeEvaluator.MEW_ID ->
+                    PineInterpreter.ParseResult(MewNativeEvaluator.INPUT_DEFS, emptyList(), script.title, false)
                 nativeDefs != null ->
                     PineInterpreter.ParseResult(nativeDefs, emptyList(), script.title, false)
                 else -> pineInterpreter.analyzeOnly(newSource)
@@ -3800,7 +3827,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
     fun duplicateScript(script: PineScriptEntity) {
         viewModelScope.launch(Dispatchers.IO) {
             val id = "custom_${UUID.randomUUID()}"
-            val copySource = if (script.id == MewEvoSource.MEW_EVO_ID) {
+            val copySource = if (script.id == OrbNativeEvaluator.ORB_ID || script.id == MewNativeEvaluator.MEW_ID) {
                 MewEvoSource.SAMPLE_EMA_RIBBON_RSI
             } else {
                 script.sourceCode
@@ -3824,7 +3851,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
             val existing = db.pineScriptDao().getAll().firstOrNull { it.id == id && !it.isBuiltIn }
             db.pineScriptDao().deleteCustomScript(id)
             existing?.let { cloudCoordinator.onPineScriptDeleted(it) }
-            _uiState.update { it.copy(selectedStudioScriptId = MewEvoSource.MEW_EVO_ID) }
+            _uiState.update { it.copy(selectedStudioScriptId = OrbNativeEvaluator.ORB_ID) }
         }
     }
 

@@ -8,6 +8,8 @@ import androidx.room.migration.Migration
 import androidx.sqlite.db.SupportSQLiteDatabase
 import com.example.R
 import com.example.engine.pine.MewEvoSource
+import com.example.engine.pine.MewNativeEvaluator
+import com.example.engine.pine.OrbNativeEvaluator
 import com.example.model.AssetClass
 import com.example.model.ExchangeId
 import kotlinx.coroutines.CoroutineScope
@@ -285,17 +287,28 @@ abstract class DegenDatabase : RoomDatabase() {
                 )
                 groupDao.insertGroupItemsIgnore(seedItems)
             }
-            val fullMewSource = context?.let { loadMewEvoSource(it) } ?: MewEvoSource.MEW_EVO_SCRIPT_HEADER
+            db.pineScriptDao().deleteById(MewEvoSource.MEW_EVO_ID)
             val defaultScripts = buildList {
                 add(
                     PineScriptEntity(
-                        id = MewEvoSource.MEW_EVO_ID,
-                        title = "Mew Evo (Mew + ORB Evo v4)",
-                        sourceCode = fullMewSource,
+                        id = OrbNativeEvaluator.ORB_ID,
+                        title = OrbNativeEvaluator.ORB_TITLE,
+                        sourceCode = OrbNativeEvaluator.HEADER_SOURCE,
                         isBuiltIn = true,
                         isActive = true,
                         inputOverridesJson = "{}",
                         updatedAtMs = nowMs
+                    )
+                )
+                add(
+                    PineScriptEntity(
+                        id = MewNativeEvaluator.MEW_ID,
+                        title = MewNativeEvaluator.MEW_TITLE,
+                        sourceCode = MewNativeEvaluator.HEADER_SOURCE,
+                        isBuiltIn = true,
+                        isActive = false,
+                        inputOverridesJson = "{}",
+                        updatedAtMs = nowMs - 500L
                     )
                 )
                 MewEvoSource.BUNDLED_SAMPLE_SCRIPTS.forEachIndexed { idx, sample ->
@@ -313,9 +326,8 @@ abstract class DegenDatabase : RoomDatabase() {
                 }
             }
             db.pineScriptDao().insertIgnore(defaultScripts)
-            if (fullMewSource.length > 3000) {
-                db.pineScriptDao().updateBuiltInSource(MewEvoSource.MEW_EVO_ID, fullMewSource)
-            }
+            db.pineScriptDao().updateBuiltInSource(OrbNativeEvaluator.ORB_ID, OrbNativeEvaluator.HEADER_SOURCE)
+            db.pineScriptDao().updateBuiltInSource(MewNativeEvaluator.MEW_ID, MewNativeEvaluator.HEADER_SOURCE)
         }
     }
 }

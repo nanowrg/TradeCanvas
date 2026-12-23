@@ -16,4 +16,8 @@
 local.properties
 .env
 debug.keystore
+*.jks
+*.keystore
+google-services.json
+firebase-service-account*.json
 *-debug.log

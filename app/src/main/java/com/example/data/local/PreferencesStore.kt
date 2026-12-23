@@ -55,7 +55,8 @@ val DEFAULT_FAVORITE_DRAWING_TOOLS: Set<String> = setOf(
 )
 
 val DEFAULT_FAVORITE_INDICATORS: Set<String> = setOf(
-    "builtin_mew_evo_v4",
+    "builtin_orb_v1",
+    "builtin_mew_v1",
     "cat_ema_ribbon",
     "cat_rsi",
     "cat_macd",

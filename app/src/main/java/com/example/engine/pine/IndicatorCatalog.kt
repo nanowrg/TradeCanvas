@@ -26,16 +26,28 @@ object IndicatorCatalog {
 
     val allIndicators: List<BuiltInIndicatorSpec> = listOf(
         BuiltInIndicatorSpec(
-            id = MewEvoSource.MEW_EVO_ID,
-            title = "Mew Evo (Mew + ORB Evo v4)",
-            descEs = "Estrategia principal Mew + divergencias + ORB Evo v4 + RSI",
-            descEn = "Main Mew strategy + divergences + ORB Evo v4 + RSI",
+            id = OrbNativeEvaluator.ORB_ID,
+            title = OrbNativeEvaluator.ORB_TITLE,
+            descEs = "ORB por índice (NY/LON/BER/TKY/HK/SYD) + extensiones 0.5x/1x + WIN/LOSE 1:1 + EMA 200 1H",
+            descEn = "Index ORB (NY/LON/BER/TKY/HK/SYD) + 0.5x/1x extensions + 1:1 WIN/LOSE + EMA 200 1H",
             category = IndicatorCategory.STRATEGY,
             isOverlay = true,
-            pineSource = MewEvoSource.MEW_EVO_SCRIPT_HEADER,
+            pineSource = OrbNativeEvaluator.HEADER_SOURCE,
             isNative = true,
-            defaultParamsEs = "EMA 15/12/9 · RSI 14 (70/30) · ORB ATR 14",
-            defaultParamsEn = "EMA 15/12/9 · RSI 14 (70/30) · ORB ATR 14"
+            defaultParamsEs = "Auto DST · ATR 14 · EMA 200 1H · Colores editables",
+            defaultParamsEn = "Auto DST · ATR 14 · EMA 200 1H · Editable colors"
+        ),
+        BuiltInIndicatorSpec(
+            id = MewNativeEvaluator.MEW_ID,
+            title = MewNativeEvaluator.MEW_TITLE,
+            descEs = "EMA (1m/5m/15m) + divergencias RSI + setups Entry/SL/TP1 (2R) + últimas 5 operaciones",
+            descEn = "EMA (1m/5m/15m) + RSI divergences + Entry/SL/TP1 (2R) setups + last 5 trades",
+            category = IndicatorCategory.STRATEGY,
+            isOverlay = false,
+            pineSource = MewNativeEvaluator.HEADER_SOURCE,
+            isNative = true,
+            defaultParamsEs = "EMA 15/12/9 · RSI 14 (70/50/30) · TP1 2R · Colores editables",
+            defaultParamsEn = "EMA 15/12/9 · RSI 14 (70/50/30) · TP1 2R · Editable colors"
         ),
         BuiltInIndicatorSpec(
             id = NativeIndicatorEvaluator.ID_VOL_TURNOVER,

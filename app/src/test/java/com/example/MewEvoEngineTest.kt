@@ -170,8 +170,18 @@ class MewEvoEngineTest {
         val h1 = generateSyntheticCandles(220, tfMs = 3_600_000L)
         val meta = SymbolMeta(ExchangeId.BITGET_FUTURES, "BTCUSDT", "BTC/USDT", "Bitcoin", AssetClass.CRYPTO, "UTC", 0.1)
 
+        val orbEvaluator = com.example.engine.pine.OrbNativeEvaluator()
+        val mewNativeEvaluator = com.example.engine.pine.MewNativeEvaluator()
+        val idxMeta = SymbolMeta(ExchangeId.INDICES, "^GSPC", "S&P 500", "S&P 500 Index", AssetClass.INDEX, "UTC", 0.01)
+
         IndicatorCatalog.allIndicators.forEach { spec ->
-            if (spec.id == MewEvoSource.MEW_EVO_ID) {
+            if (spec.id == com.example.engine.pine.OrbNativeEvaluator.ORB_ID) {
+                val model = orbEvaluator.evaluate(spec.id, spec.title, candles, h1, idxMeta, Timeframe.M5, "{}")
+                assertTrue("Orb must produce plots or boxes", model.overlayPlots.isNotEmpty() || model.boxes.isNotEmpty())
+            } else if (spec.id == com.example.engine.pine.MewNativeEvaluator.MEW_ID) {
+                val model = mewNativeEvaluator.evaluate(spec.id, spec.title, candles, meta, Timeframe.M5, "{}")
+                assertTrue("Mew must produce RSI subpane plots", model.subpanePlots.isNotEmpty())
+            } else if (spec.id == MewEvoSource.MEW_EVO_ID) {
                 val model = evaluator.evaluate(spec.id, spec.title, candles, h1, meta, Timeframe.M5, "{}")
                 assertTrue("Mew Evo must produce plots", model.overlayPlots.isNotEmpty() || model.subpanePlots.isNotEmpty())
             } else {

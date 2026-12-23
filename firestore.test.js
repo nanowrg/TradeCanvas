@@ -90,6 +90,13 @@ function buildValidPreferences(uid) {
     posProfitColorHex: 0,
     posLossColorHex: 0,
     posEntryColorHex: 0,
+    customTimeframes: [],
+    watchlistShowDescriptions: true,
+    watchlistShowLogos: true,
+    watchlistShowFlags: true,
+    watchlistCompactChange: false,
+    appFontScale: 1.0,
+    chartFontScale: 1.0,
     updatedAtMs: Date.now(),
     updatedAt: pastTimestamp(),
   };
@@ -121,9 +128,11 @@ beforeEach(async () => {
   }
 });
 
-function dbFor(uid) {
+function dbFor(uid, emailVerified = true) {
   if (!uid) return testEnv.unauthenticatedContext().firestore();
-  return testEnv.authenticatedContext(uid).firestore();
+  return testEnv
+    .authenticatedContext(uid, { email_verified: emailVerified })
+    .firestore();
 }
 
 test("unauthenticated users cannot read or write any user collection", async () => {
@@ -134,6 +143,12 @@ test("unauthenticated users cannot read or write any user collection", async () 
     unauth.doc(`users/${ALICE_UID}/sync_docs/preferences`).set(buildValidPreferences(ALICE_UID))
   );
   await assertFails(unauth.collection(`users/${ALICE_UID}/drawings`).get());
+
+  const unverified = dbFor(ALICE_UID, false);
+  await assertFails(unverified.doc(`users/${ALICE_UID}`).get());
+  await assertFails(
+    unverified.doc(`users/${ALICE_UID}/sync_docs/preferences`).set(buildValidPreferences(ALICE_UID))
+  );
 });
 
 test("owner can create, update, and read their root profile doc, while immutable fields are enforced", async () => {
@@ -335,6 +350,102 @@ test("watchlist items, groups, drawings, pine scripts, alert rules, and custom p
   await assertFails(
     alice.doc(`users/${ALICE_UID}/drawings/bad id`).set({
       userId: ALICE_UID,
+    })
+  );
+
+  // Drawing styleConfig map cap (<= 50)
+  const bigStyle = {};
+  for (let i = 0; i < 51; i++) bigStyle[`k${i}`] = true;
+  await assertFails(
+    alice.doc(`users/${ALICE_UID}/drawings/draw_big_style`).set({
+      userId: ALICE_UID,
+      exchange: "SIMPLEFX",
+      symbol: "US500",
+      toolType: "TREND_LINE",
+      timeMs1: 1700000000000,
+      price1: 5800.5,
+      timeMs2: 1700003600000,
+      price2: 5820.25,
+      timeMs3: 0,
+      price3: 0.0,
+      colorHex: 0xffccff00,
+      strokeWidth: 2.5,
+      lineStyle: "SOLID",
+      labelText: "Big",
+      isLocked: false,
+      paneId: "main",
+      zOrder: 1,
+      points: [],
+      styleConfig: bigStyle,
+      timeframeVisibility: [],
+      deleted: false,
+      createdAtMs: 1700000000000,
+      updatedAtMs: Date.now(),
+      updatedAt: pastTimestamp(),
+    })
+  );
+
+  // Pine inputOverrides map cap (<= 200; Mew uses ~85+ inputs)
+  const mewOverrides = {};
+  for (let i = 0; i < 120; i++) mewOverrides[`in_${i}`] = i;
+  await assertSucceeds(
+    alice.doc(`users/${ALICE_UID}/pine_scripts/builtin_mew_v1`).set({
+      userId: ALICE_UID,
+      title: "Mew",
+      sourceCode: "",
+      isBuiltIn: true,
+      isActive: true,
+      inputOverrides: mewOverrides,
+      deleted: false,
+      updatedAtMs: Date.now(),
+      updatedAt: pastTimestamp(),
+    })
+  );
+  const tooManyOverrides = {};
+  for (let i = 0; i < 201; i++) tooManyOverrides[`in_${i}`] = i;
+  await assertFails(
+    alice.doc(`users/${ALICE_UID}/pine_scripts/custom_too_big`).set({
+      userId: ALICE_UID,
+      title: "Huge",
+      sourceCode: "",
+      isBuiltIn: false,
+      isActive: false,
+      inputOverrides: tooManyOverrides,
+      deleted: false,
+      updatedAtMs: Date.now(),
+      updatedAt: pastTimestamp(),
+    })
+  );
+
+  // Alert rule customMessage support (<= 300 chars)
+  await assertSucceeds(
+    alice.doc(`users/${ALICE_UID}/alert_rules/rule_msg_ok`).set({
+      userId: ALICE_UID,
+      exchange: "SIMPLEFX",
+      symbol: "US500",
+      conditionType: "PRICE_ABOVE",
+      thresholdPrice: 6000.0,
+      customMessage: "Ruptura confirmada",
+      enabled: true,
+      deleted: false,
+      createdAtMs: 1700000000000,
+      updatedAtMs: Date.now(),
+      updatedAt: pastTimestamp(),
+    })
+  );
+  await assertFails(
+    alice.doc(`users/${ALICE_UID}/alert_rules/rule_msg_too_long`).set({
+      userId: ALICE_UID,
+      exchange: "SIMPLEFX",
+      symbol: "US500",
+      conditionType: "PRICE_ABOVE",
+      thresholdPrice: 6000.0,
+      customMessage: "x".repeat(301),
+      enabled: true,
+      deleted: false,
+      createdAtMs: 1700000000000,
+      updatedAtMs: Date.now(),
+      updatedAt: pastTimestamp(),
     })
   );
 });

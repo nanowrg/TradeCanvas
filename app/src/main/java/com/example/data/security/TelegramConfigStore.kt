@@ -48,9 +48,28 @@ class TelegramConfigStore(
         return normalizeBotToken(decryptValue(rawEncrypted))
     }
 
+    private fun readDecryptedChatId(): String {
+        val rawEncrypted = prefs.getString(KEY_CHAT_ID_ENC, "").orEmpty()
+        if (rawEncrypted.isNotBlank()) {
+            return runCatching { decryptValue(rawEncrypted) }.getOrDefault("").trim()
+        }
+        val legacyPlain = prefs.getString(KEY_CHAT_ID, "").orEmpty().trim()
+        if (legacyPlain.isNotBlank()) {
+            val encrypted = runCatching { encryptValue(legacyPlain) }.getOrNull()?.takeIf { it.isNotBlank() }
+            if (encrypted != null) {
+                prefs.edit()
+                    .putString(KEY_CHAT_ID_ENC, encrypted)
+                    .remove(KEY_CHAT_ID)
+                    .commit()
+            }
+            return legacyPlain
+        }
+        return ""
+    }
+
     private fun readState(): TelegramConfigState {
         val token = readDecryptedToken()
-        val chatId = prefs.getString(KEY_CHAT_ID, "").orEmpty().trim()
+        val chatId = readDecryptedChatId()
         val enabled = prefs.getBoolean(KEY_ENABLED, false)
         return TelegramConfigState(
             hasToken = token.isNotBlank(),
@@ -62,7 +81,7 @@ class TelegramConfigStore(
 
     fun getBotToken(): String = readDecryptedToken()
 
-    fun getChatId(): String = _state.value.chatId
+    fun getChatId(): String = readDecryptedChatId()
 
     fun saveConfig(rawToken: String?, rawChatId: String, enabled: Boolean): Boolean {
         val cleanChatId = rawChatId.trim()
@@ -71,15 +90,18 @@ class TelegramConfigStore(
         if (resolvedToken.isBlank() || !resolvedToken.contains(':') || cleanChatId.isBlank()) {
             return false
         }
-        val encrypted = if (candidateToken != null) {
+        val encryptedToken = if (candidateToken != null) {
             runCatching { encryptValue(resolvedToken) }.getOrNull()?.takeIf { it.isNotBlank() } ?: return false
         } else {
             prefs.getString(KEY_BOT_TOKEN_ENC, "").orEmpty()
         }
-        if (encrypted.isBlank()) return false
+        val encryptedChatId = runCatching { encryptValue(cleanChatId) }.getOrNull()?.takeIf { it.isNotBlank() }
+            ?: return false
+        if (encryptedToken.isBlank()) return false
         val committed = prefs.edit()
-            .putString(KEY_BOT_TOKEN_ENC, encrypted)
-            .putString(KEY_CHAT_ID, cleanChatId)
+            .putString(KEY_BOT_TOKEN_ENC, encryptedToken)
+            .putString(KEY_CHAT_ID_ENC, encryptedChatId)
+            .remove(KEY_CHAT_ID)
             .putBoolean(KEY_ENABLED, enabled)
             .commit()
         if (!committed) return false
@@ -100,6 +122,7 @@ class TelegramConfigStore(
     fun clearConfig() {
         prefs.edit()
             .remove(KEY_BOT_TOKEN_ENC)
+            .remove(KEY_CHAT_ID_ENC)
             .remove(KEY_CHAT_ID)
             .putBoolean(KEY_ENABLED, false)
             .commit()
@@ -113,6 +136,7 @@ class TelegramConfigStore(
     companion object {
         private const val PREFS_FILE_NAME = "tradecanvas_telegram_secure_prefs"
         private const val KEY_BOT_TOKEN_ENC = "telegram_bot_token_enc_v1"
+        private const val KEY_CHAT_ID_ENC = "telegram_chat_id_enc_v1"
         private const val KEY_CHAT_ID = "telegram_chat_id_v1"
         private const val KEY_ENABLED = "telegram_enabled_v1"
 

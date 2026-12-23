@@ -118,6 +118,7 @@ sealed class PineInputType {
     data object BoolInput : PineInputType()
     data class StringOptionsInput(val options: List<String>) : PineInputType()
     data object StringTextInput : PineInputType()
+    data object ColorInput : PineInputType()
 }
 
 data class PineInputDef(

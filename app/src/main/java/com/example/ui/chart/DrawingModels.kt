@@ -565,10 +565,10 @@ object BuiltInTemplates {
         ),
         IndicatorTemplate(
             id = "ind_tpl_mew_pro",
-            name = "Mew Evo + EMA200 + RSI",
-            descriptionEs = "Setup completo institucional",
-            descriptionEn = "Full Mew Evo institutional setup",
-            indicatorIds = listOf("builtin_mew_evo_v4", "cat_ema200", "cat_rsi"),
+            name = "Orb + EMA200 + RSI",
+            descriptionEs = "Setup ORB institucional",
+            descriptionEn = "Institutional ORB setup",
+            indicatorIds = listOf("builtin_orb_v1", "cat_ema200", "cat_rsi"),
             isBuiltIn = true
         )
     )

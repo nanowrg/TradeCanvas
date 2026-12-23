@@ -6868,12 +6868,31 @@ private fun DrawScope.drawPlotSeries(
     }
 
     if (plot.style == PinePlotStyle.CIRCLES) {
-        for (i in first..last step 2) {
+        if (plot.id == "mew_rsi_ob" || plot.id == "mew_rsi_mid" || plot.id == "mew_rsi_os") {
+            val levelVal = valueAt(first)
+            if (!levelVal.isNaN()) {
+                val y = mapY(levelVal)
+                val x1 = geo.barToX(first.toFloat())
+                val x2 = geo.barToX(last.toFloat())
+                val dotLen = max(1.6f, plot.lineWidth.toFloat())
+                drawLine(
+                    color = plot.defaultColor,
+                    start = Offset(x1, y),
+                    end = Offset(x2, y),
+                    strokeWidth = max(1f, plot.lineWidth.toFloat()),
+                    pathEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(floatArrayOf(dotLen * 2f, dotLen * 3f), 0f)
+                )
+            }
+            return
+        }
+        val stepSize = if (plot.id.startsWith("mew_") || geo.barSpacingPx >= 3.5f) 1 else 2
+        val radius = max(1.4f, plot.lineWidth.toFloat())
+        for (i in first..last step stepSize) {
             val v = valueAt(i)
             if (v.isNaN()) continue
             val x = geo.barToX(i.toFloat())
             val y = mapY(v)
-            drawCircle(color = plot.defaultColor, radius = max(1.4f, plot.lineWidth.toFloat()), center = Offset(x, y))
+            drawCircle(color = plot.defaultColor, radius = radius, center = Offset(x, y))
         }
         return
     }
@@ -6904,12 +6923,21 @@ private fun DrawScope.drawPlotSeries(
             style = Stroke(width = plot.lineWidth.toFloat())
         )
     } else {
+        // Batch consecutive same-color segments into reusablePath to avoid per-bar drawLine overhead
         var prevX = Float.NaN
         var prevY = Float.NaN
+        var runColor: Color? = null
+        val stroke = Stroke(width = plot.lineWidth.toFloat())
+        reusablePath.reset()
         for (i in first..last) {
             val rawIdx = if (sourceBarIndices != null) sourceBarIndices.getOrElse(i) { -1 } else i
             val v = if (rawIdx in vals.indices) vals[rawIdx] else Double.NaN
             if (v.isNaN()) {
+                if (runColor != null) {
+                    drawPath(path = reusablePath, color = runColor, style = stroke)
+                    reusablePath.reset()
+                    runColor = null
+                }
                 prevX = Float.NaN
                 prevY = Float.NaN
                 continue
@@ -6918,15 +6946,21 @@ private fun DrawScope.drawPlotSeries(
             val y = mapY(v)
             val segColor = perBarColors.getOrNull(rawIdx) ?: plot.defaultColor
             if (!prevX.isNaN() && !prevY.isNaN()) {
-                drawLine(
-                    color = segColor,
-                    start = Offset(prevX, prevY),
-                    end = Offset(x, y),
-                    strokeWidth = plot.lineWidth.toFloat()
-                )
+                if (runColor != segColor) {
+                    if (runColor != null) {
+                        drawPath(path = reusablePath, color = runColor, style = stroke)
+                        reusablePath.reset()
+                    }
+                    runColor = segColor
+                    reusablePath.moveTo(prevX, prevY)
+                }
+                reusablePath.lineTo(x, y)
             }
             prevX = x
             prevY = y
+        }
+        if (runColor != null) {
+            drawPath(path = reusablePath, color = runColor, style = stroke)
         }
     }
 }

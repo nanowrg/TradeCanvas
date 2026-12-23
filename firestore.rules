@@ -3,7 +3,10 @@ service cloud.firestore {
   match /databases/{database}/documents {
 
     function isSignedIn() {
-      return request.auth != null && request.auth.uid != null && request.auth.uid.size() > 0;
+      return request.auth != null
+        && request.auth.uid != null
+        && request.auth.uid.size() > 0
+        && request.auth.token.email_verified == true;
     }
 
     function isValidId(id) {
@@ -256,7 +259,7 @@ service cloud.firestore {
         && isBoundedStr(data.paneId, 1, 64)
         && data.zOrder is int
         && data.points is list && data.points.size() <= 500
-        && data.styleConfig is map
+        && data.styleConfig is map && data.styleConfig.size() <= 50
         && data.timeframeVisibility is list && data.timeframeVisibility.size() <= 20
         && data.deleted is bool
         && data.createdAtMs is int && data.createdAtMs >= 0
@@ -278,7 +281,7 @@ service cloud.firestore {
         && isBoundedStr(data.sourceCode, 0, 120000)
         && data.isBuiltIn is bool
         && data.isActive is bool
-        && data.inputOverrides is map
+        && data.inputOverrides is map && data.inputOverrides.size() <= 200
         && data.deleted is bool
         && data.updatedAtMs is int && data.updatedAtMs >= 0
         && isServerTs(data.updatedAt);
@@ -291,7 +294,7 @@ service cloud.firestore {
         ])
         && data.keys().hasOnly([
           'userId', 'exchange', 'symbol', 'conditionType',
-          'thresholdPrice', 'signalName', 'enabled', 'deleted',
+          'thresholdPrice', 'signalName', 'customMessage', 'enabled', 'deleted',
           'createdAtMs', 'updatedAtMs', 'updatedAt'
         ])
         && data.userId == userId
@@ -300,6 +303,7 @@ service cloud.firestore {
         && isBoundedStr(data.conditionType, 1, 48)
         && (!('thresholdPrice' in data) || isNum(data.thresholdPrice))
         && (!('signalName' in data) || isBoundedStr(data.signalName, 0, 200))
+        && (!('customMessage' in data) || isBoundedStr(data.customMessage, 0, 300))
         && data.enabled is bool
         && data.deleted is bool
         && data.createdAtMs is int && data.createdAtMs >= 0

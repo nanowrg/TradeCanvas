@@ -638,29 +638,67 @@ object PineTechnicalLib {
     fun pivotLow(source: DoubleArray, lbL: Int, lbR: Int): DoubleArray {
         val n = source.size
         val out = DoubleArray(n) { Double.NaN }
-        if (lbL < 1 || lbR < 1) return out
-        for (i in (lbL + lbR) until n) {
+        if (lbL < 1 || lbR < 1 || lbL + lbR >= n) return out
+
+        val nanPrefix = IntArray(n + 1)
+        for (idx in 0 until n) {
+            nanPrefix[idx + 1] = nanPrefix[idx] + if (source[idx].isNaN()) 1 else 0
+        }
+
+        // Monotonic increasing deques storing indices of candidate minima for left and right windows
+        val leftDq = IntArray(n)
+        var lHead = 0
+        var lTail = 0
+        val rightDq = IntArray(n)
+        var rHead = 0
+        var rTail = 0
+
+        // Seed right window (p + 1 .. i) for initial i = lbL + lbR, p = lbL
+        val initP = lbL
+        val initI = lbL + lbR
+        for (k in 0 until initP) {
+            val v = source[k]
+            if (v.isNaN()) continue
+            while (lTail > lHead && source[leftDq[lTail - 1]] >= v) lTail--
+            leftDq[lTail++] = k
+        }
+        for (k in (initP + 1)..initI) {
+            val v = source[k]
+            if (v.isNaN()) continue
+            while (rTail > rHead && source[rightDq[rTail - 1]] >= v) rTail--
+            rightDq[rTail++] = k
+        }
+
+        for (i in initI until n) {
             val p = i - lbR
+            val winStart = p - lbL
+
+            // Advance left window by adding p - 1 (already added for initI)
+            if (i > initI) {
+                val addLeftIdx = p - 1
+                val lv = source[addLeftIdx]
+                if (!lv.isNaN()) {
+                    while (lTail > lHead && source[leftDq[lTail - 1]] >= lv) lTail--
+                    leftDq[lTail++] = addLeftIdx
+                }
+                val rv = source[i]
+                if (!rv.isNaN()) {
+                    while (rTail > rHead && source[rightDq[rTail - 1]] >= rv) rTail--
+                    rightDq[rTail++] = i
+                }
+            }
+
+            while (lHead < lTail && leftDq[lHead] < winStart) lHead++
+            while (rHead < rTail && rightDq[rHead] <= p) rHead++
+
             val center = source[p]
-            if (center.isNaN()) continue
-            var isPivot = true
-            for (k in (p - lbL) until p) {
-                val v = source[k]
-                if (v.isNaN() || v < center) {
-                    isPivot = false
-                    break
+            if (!center.isNaN() && nanPrefix[i + 1] - nanPrefix[winStart] == 0) {
+                val leftOk = lHead < lTail && source[leftDq[lHead]] >= center
+                val rightOk = rHead < rTail && source[rightDq[rHead]] > center
+                if (leftOk && rightOk) {
+                    out[i] = center
                 }
             }
-            if (isPivot) {
-                for (k in (p + 1)..i) {
-                    val v = source[k]
-                    if (v.isNaN() || v <= center) {
-                        isPivot = false
-                        break
-                    }
-                }
-            }
-            if (isPivot) out[i] = center
         }
         return out
     }
@@ -668,29 +706,65 @@ object PineTechnicalLib {
     fun pivotHigh(source: DoubleArray, lbL: Int, lbR: Int): DoubleArray {
         val n = source.size
         val out = DoubleArray(n) { Double.NaN }
-        if (lbL < 1 || lbR < 1) return out
-        for (i in (lbL + lbR) until n) {
+        if (lbL < 1 || lbR < 1 || lbL + lbR >= n) return out
+
+        val nanPrefix = IntArray(n + 1)
+        for (idx in 0 until n) {
+            nanPrefix[idx + 1] = nanPrefix[idx] + if (source[idx].isNaN()) 1 else 0
+        }
+
+        // Monotonic decreasing deques storing indices of candidate maxima for left and right windows
+        val leftDq = IntArray(n)
+        var lHead = 0
+        var lTail = 0
+        val rightDq = IntArray(n)
+        var rHead = 0
+        var rTail = 0
+
+        val initP = lbL
+        val initI = lbL + lbR
+        for (k in 0 until initP) {
+            val v = source[k]
+            if (v.isNaN()) continue
+            while (lTail > lHead && source[leftDq[lTail - 1]] <= v) lTail--
+            leftDq[lTail++] = k
+        }
+        for (k in (initP + 1)..initI) {
+            val v = source[k]
+            if (v.isNaN()) continue
+            while (rTail > rHead && source[rightDq[rTail - 1]] <= v) rTail--
+            rightDq[rTail++] = k
+        }
+
+        for (i in initI until n) {
             val p = i - lbR
+            val winStart = p - lbL
+
+            if (i > initI) {
+                val addLeftIdx = p - 1
+                val lv = source[addLeftIdx]
+                if (!lv.isNaN()) {
+                    while (lTail > lHead && source[leftDq[lTail - 1]] <= lv) lTail--
+                    leftDq[lTail++] = addLeftIdx
+                }
+                val rv = source[i]
+                if (!rv.isNaN()) {
+                    while (rTail > rHead && source[rightDq[rTail - 1]] <= rv) rTail--
+                    rightDq[rTail++] = i
+                }
+            }
+
+            while (lHead < lTail && leftDq[lHead] < winStart) lHead++
+            while (rHead < rTail && rightDq[rHead] <= p) rHead++
+
             val center = source[p]
-            if (center.isNaN()) continue
-            var isPivot = true
-            for (k in (p - lbL) until p) {
-                val v = source[k]
-                if (v.isNaN() || v > center) {
-                    isPivot = false
-                    break
+            if (!center.isNaN() && nanPrefix[i + 1] - nanPrefix[winStart] == 0) {
+                val leftOk = lHead < lTail && source[leftDq[lHead]] <= center
+                val rightOk = rHead < rTail && source[rightDq[rHead]] < center
+                if (leftOk && rightOk) {
+                    out[i] = center
                 }
             }
-            if (isPivot) {
-                for (k in (p + 1)..i) {
-                    val v = source[k]
-                    if (v.isNaN() || v >= center) {
-                        isPivot = false
-                        break
-                    }
-                }
-            }
-            if (isPivot) out[i] = center
         }
         return out
     }

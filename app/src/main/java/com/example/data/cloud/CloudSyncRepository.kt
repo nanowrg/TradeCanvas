@@ -3,6 +3,7 @@ package com.example.data.cloud
 import android.content.Context
 import android.content.SharedPreferences
 import android.util.Log
+import com.example.BuildConfig
 import com.example.R
 import com.example.data.local.AlertRuleEntity
 import com.example.data.local.AppPrefs
@@ -554,7 +555,11 @@ class CloudSyncRepository(
     private fun kotlinx.coroutines.CoroutineScope.launchSafe(block: suspend () -> Unit) {
         launch(
             Dispatchers.IO + kotlinx.coroutines.CoroutineExceptionHandler { _, e ->
-                Log.w(TAG, "Realtime sync apply error", e)
+                if (BuildConfig.DEBUG) {
+                    Log.w(TAG, "Realtime sync apply error", e)
+                } else {
+                    Log.w(TAG, "Realtime sync apply error [${e.javaClass.simpleName}]")
+                }
             }
         ) {
             block()
