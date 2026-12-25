@@ -135,7 +135,12 @@ fun ChartSideDrawer(
     var indicatorCategoryFilter by remember { mutableStateOf("ALL") } // "ALL", "ACTIVE", or IndicatorCategory.name
     var indicatorPanelFilter by remember { mutableStateOf("ALL") } // "ALL", "OVERLAY", "SUBPANEL"
     var search by remember { mutableStateOf("") }
-    val userScripts = remember(pineScripts) { pineScripts.filter { !it.isBuiltIn } }
+    val catalogIds = remember { IndicatorCatalog.allIndicators.mapTo(HashSet()) { it.id } }
+    val userScripts = remember(pineScripts, catalogIds) {
+        pineScripts
+            .filter { !it.isBuiltIn && it.id !in catalogIds }
+            .distinctBy { it.id }
+    }
     val userScriptMeta = remember(userScripts) {
         userScripts.associate { script ->
             script.id to (inferPineScriptIsOverlay(script.sourceCode) to extractPineDefaultParamsPreview(script.sourceCode))
@@ -607,7 +612,7 @@ fun ChartSideDrawer(
                         }
                         val shownUserScripts = remember(userScripts, userScriptMeta, favOnly, favoriteIndicatorIds, search, indicatorCategoryFilter, indicatorPanelFilter) {
                             val q = search.trim()
-                            if (indicatorCategoryFilter != "ALL" && indicatorCategoryFilter != "ACTIVE") {
+                            if (indicatorCategoryFilter != "ALL" && indicatorCategoryFilter != "ACTIVE" && indicatorCategoryFilter != IndicatorCategory.MINE.name) {
                                 emptyList()
                             } else {
                                 userScripts.filter { s ->
@@ -622,12 +627,17 @@ fun ChartSideDrawer(
                                         s.title.contains(q, true) ||
                                         paramsPreview.contains(q, true) ||
                                         "pine v6".contains(q, true) ||
+                                        "propios".contains(q, true) ||
                                         panelKeyword.contains(q, true)
                                     (!favOnly || s.id in favoriteIndicatorIds) &&
                                         (indicatorCategoryFilter != "ACTIVE" || s.isActive) &&
                                         matchPanel &&
                                         matchQ
-                                }
+                                }.sortedWith(
+                                    compareByDescending<PineScriptEntity> { it.id in favoriteIndicatorIds }
+                                        .thenByDescending { it.isActive }
+                                        .thenBy { it.title.lowercase() }
+                                )
                             }
                         }
                         val shownIndicators = remember(favOnly, favoriteIndicatorIds, search, indicatorCategoryFilter, indicatorPanelFilter, activeFilterSet) {
@@ -655,393 +665,152 @@ fun ChartSideDrawer(
                                     engineKeyword.contains(q, true) ||
                                     panelKeyword.contains(q, true)
                                 matchFav && matchCat && matchPanel && matchQ
-                            }
+                            }.sortedWith(
+                                compareByDescending<BuiltInIndicatorSpec> { it.id in favoriteIndicatorIds }
+                                    .thenByDescending { it.category == IndicatorCategory.MINE }
+                                    .thenBy { it.category.ordinal }
+                            )
                         }
-                        val customCombos = remember(customIndicatorTemplatesJson) {
-                            TemplateJsonCodec.decodeIndicatorTemplates(customIndicatorTemplatesJson)
+                        val favUserScripts = remember(shownUserScripts, favoriteIndicatorIds) {
+                            shownUserScripts.filter { it.id in favoriteIndicatorIds }
                         }
-                        val allCombos = remember(customCombos) {
-                            BuiltInTemplates.indicatorTemplates + customCombos
+                        val restUserScripts = remember(shownUserScripts, favoriteIndicatorIds) {
+                            shownUserScripts.filter { it.id !in favoriteIndicatorIds }
                         }
-                        var isSavingCombo by remember { mutableStateOf(false) }
-                        var comboNameDraft by remember { mutableStateOf("") }
+                        val favCatalogIndicators = remember(shownIndicators, favoriteIndicatorIds) {
+                            shownIndicators.filter { it.id in favoriteIndicatorIds }
+                        }
+                        val restCatalogIndicators = remember(shownIndicators, favoriteIndicatorIds) {
+                            shownIndicators.filter { it.id !in favoriteIndicatorIds }
+                        }
+                        val isEs = strings.language == AppLanguage.ES
+
                         LaunchedEffect(indicatorCategoryFilter, indicatorPanelFilter, favOnly, search) {
                             indicatorListState.scrollToItem(0)
                         }
                         LazyColumn(
                             state = indicatorListState,
                             modifier = Modifier.weight(1f).fillMaxWidth(),
-                            contentPadding = PaddingValues(bottom = 12.dp),
+                            contentPadding = PaddingValues(bottom = 14.dp),
                             verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
-                            if (!favOnly && search.isBlank()) {
-                                item(key = "indicator_combos_strip") {
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .padding(bottom = 4.dp)
-                                            .testTag("drawer_indicator_combos_row"),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = strings.indCombosTitle,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = palette.accent,
-                                                fontWeight = FontWeight.Bold
-                                            )
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                            ) {
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier
-                                                        .testTag("drawer_export_templates_btn")
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(palette.card)
-                                                        .border(1.dp, palette.border, RoundedCornerShape(6.dp))
-                                                        .clickable {
-                                                            val json = onExportIndicatorTemplates()
-                                                            clipboard.setText(AnnotatedString(json))
-                                                            onNotifyMessage(strings.backupCopiedMsg)
-                                                        }
-                                                        .padding(horizontal = 5.dp, vertical = 3.dp)
-                                                ) {
-                                                    Icon(Icons.Rounded.ContentCopy, contentDescription = strings.exportTemplatesBtn, tint = palette.textSecondary, modifier = Modifier.size(11.dp))
-                                                }
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier
-                                                        .testTag("drawer_import_templates_btn")
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(palette.card)
-                                                        .border(1.dp, palette.border, RoundedCornerShape(6.dp))
-                                                        .clickable {
-                                                            val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                                            if (clip.isBlank()) {
-                                                                onNotifyMessage(strings.backupInvalidMsg)
-                                                            } else {
-                                                                onImportIndicatorTemplates(clip)
-                                                            }
-                                                        }
-                                                        .padding(horizontal = 5.dp, vertical = 3.dp)
-                                                ) {
-                                                    Icon(Icons.Rounded.ContentPaste, contentDescription = strings.importTemplatesBtn, tint = palette.textSecondary, modifier = Modifier.size(11.dp))
-                                                }
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    modifier = Modifier
-                                                        .testTag("save_indicator_combo_btn")
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                        .background(palette.card)
-                                                        .border(1.dp, palette.border, RoundedCornerShape(6.dp))
-                                                        .clickable { isSavingCombo = !isSavingCombo }
-                                                        .padding(horizontal = 6.dp, vertical = 3.dp)
-                                                ) {
-                                                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(12.dp))
-                                                    Spacer(Modifier.width(3.dp))
-                                                    Text(strings.indSaveComboBtn, style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp), color = palette.textPrimary)
-                                                }
-                                            }
-                                        }
-                                        if (isSavingCombo) {
-                                            Row(
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                modifier = Modifier.fillMaxWidth()
-                                            ) {
-                                                OutlinedTextField(
-                                                    value = comboNameDraft,
-                                                    onValueChange = { comboNameDraft = it },
-                                                    placeholder = { Text(strings.indComboNameHint, style = MaterialTheme.typography.labelSmall, color = palette.textMuted) },
-                                                    singleLine = true,
-                                                    colors = OutlinedTextFieldDefaults.colors(
-                                                        focusedBorderColor = palette.accent,
-                                                        unfocusedBorderColor = palette.border,
-                                                        focusedTextColor = palette.textPrimary,
-                                                        unfocusedTextColor = palette.textPrimary
-                                                    ),
-                                                    modifier = Modifier
-                                                        .weight(1f)
-                                                        .testTag("save_indicator_combo_input")
-                                                )
-                                                Button(
-                                                    enabled = comboNameDraft.trim().isNotEmpty(),
-                                                    onClick = {
-                                                        val clean = comboNameDraft.trim()
-                                                        if (clean.isNotEmpty()) {
-                                                            onSaveIndicatorTemplate(clean)
-                                                            comboNameDraft = ""
-                                                            isSavingCombo = false
-                                                        }
-                                                    },
-                                                    colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-                                                    modifier = Modifier.testTag("save_indicator_combo_confirm")
-                                                ) {
-                                                    Icon(Icons.Rounded.Check, contentDescription = "Save combo", modifier = Modifier.size(14.dp))
-                                                }
-                                            }
-                                        }
-                                        Row(
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .horizontalScroll(rememberScrollState()),
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp)
-                                        ) {
-                                            allCombos.forEach { combo ->
-                                                Row(
-                                                    verticalAlignment = Alignment.CenterVertically,
-                                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                    modifier = Modifier
-                                                        .testTag("ind_combo_${combo.id}")
-                                                        .clip(RoundedCornerShape(8.dp))
-                                                        .background(palette.card)
-                                                        .border(1.dp, palette.border, RoundedCornerShape(8.dp))
-                                                        .clickable { onApplyIndicatorTemplate(combo) }
-                                                        .padding(horizontal = 8.dp, vertical = 5.dp)
-                                                ) {
-                                                    Text(
-                                                        text = "${combo.name} (${combo.indicatorIds.size})",
-                                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                        color = palette.textPrimary,
-                                                        fontWeight = FontWeight.SemiBold
-                                                    )
-                                                    if (!combo.isBuiltIn) {
-                                                        Icon(
-                                                            imageVector = Icons.Rounded.Close,
-                                                            contentDescription = "Delete combo",
-                                                            tint = palette.bear,
-                                                            modifier = Modifier
-                                                                .size(13.dp)
-                                                                .testTag("delete_ind_combo_${combo.id}")
-                                                                .clickable { onDeleteIndicatorTemplate(combo.id) }
-                                                        )
-                                                    }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
                             if (shownUserScripts.isEmpty() && shownIndicators.isEmpty()) {
                                 item(key = "ind_empty") {
                                     Text(
                                         text = strings.indNoMatchesHint,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = palette.textMuted,
-                                        modifier = Modifier.padding(vertical = 12.dp, horizontal = 4.dp)
+                                        modifier = Modifier.padding(vertical = 16.dp, horizontal = 6.dp)
                                     )
                                 }
                             }
-                            if (shownUserScripts.isNotEmpty()) {
+                            if (!favOnly && (favCatalogIndicators.isNotEmpty() || favUserScripts.isNotEmpty())) {
+                                item(key = "ind_favorites_header") {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                        modifier = Modifier.padding(top = 2.dp, bottom = 1.dp, start = 2.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Star,
+                                            contentDescription = null,
+                                            tint = palette.accent,
+                                            modifier = Modifier.size(13.dp)
+                                        )
+                                        Text(
+                                            text = strings.sideDrawerFavorites.uppercase(),
+                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                            color = palette.accent,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                            items(favCatalogIndicators, key = { "fav_cat_${it.id}" }) { spec ->
+                                val existing = activeMap[spec.id]
+                                CatalogIndicatorCard(
+                                    spec = spec,
+                                    isActive = existing?.isActive == true,
+                                    hasInstance = existing != null,
+                                    isFav = true,
+                                    isEs = isEs,
+                                    onToggle = { onToggleCatalogIndicator(spec) },
+                                    onToggleFav = { onToggleFavoriteIndicator(spec.id) },
+                                    onConfigure = {
+                                        onToggleOpen()
+                                        onOpenIndicatorSettings(spec.id)
+                                    }
+                                )
+                            }
+                            items(favUserScripts, key = { "fav_user_${it.id}" }) { script ->
+                                val (isOverlay, paramsPreview) = userScriptMeta[script.id] ?: (true to "")
+                                UserScriptIndicatorCard(
+                                    script = script,
+                                    isOverlay = isOverlay,
+                                    paramsPreview = paramsPreview,
+                                    isFav = true,
+                                    isEs = isEs,
+                                    onToggle = { onToggleUserScriptActive(script) },
+                                    onToggleFav = { onToggleFavoriteIndicator(script.id) },
+                                    onConfigure = {
+                                        onToggleOpen()
+                                        onOpenIndicatorSettings(script.id)
+                                    }
+                                )
+                            }
+                            if (restUserScripts.isNotEmpty()) {
                                 item(key = "user_pine_header") {
                                     Text(
-                                        text = strings.myPineScriptsSection,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.accent,
+                                        text = if (isEs) "MIS SCRIPTS PINE" else "MY PINE SCRIPTS",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = palette.textSecondary,
                                         fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(vertical = 2.dp)
+                                        modifier = Modifier.padding(top = 6.dp, bottom = 1.dp, start = 2.dp)
                                     )
                                 }
-                                items(shownUserScripts, key = { "user_${it.id}" }) { script ->
-                                    val isFav = script.id in favoriteIndicatorIds
+                                items(restUserScripts, key = { "user_${it.id}" }) { script ->
                                     val (isOverlay, paramsPreview) = userScriptMeta[script.id] ?: (true to "")
-                                    val panelLabel = if (isOverlay) strings.indPanelOverlay else strings.indPanelSubpanel
-                                    Column(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .testTag("drawer_user_indicator_${script.id}")
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (script.isActive) palette.accentDim else palette.card)
-                                            .border(1.dp, if (script.isActive) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                            .clickable { onToggleUserScriptActive(script) }
-                                            .padding(horizontal = 8.dp, vertical = 6.dp),
-                                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                                    ) {
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            Text(
-                                                text = script.title,
-                                                style = MaterialTheme.typography.labelMedium,
-                                                color = palette.textPrimary,
-                                                fontWeight = FontWeight.Bold,
-                                                modifier = Modifier.weight(1f)
-                                            )
-                                            Switch(
-                                                checked = script.isActive,
-                                                onCheckedChange = null,
-                                                colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
-                                            )
+                                    UserScriptIndicatorCard(
+                                        script = script,
+                                        isOverlay = isOverlay,
+                                        paramsPreview = paramsPreview,
+                                        isFav = false,
+                                        isEs = isEs,
+                                        onToggle = { onToggleUserScriptActive(script) },
+                                        onToggleFav = { onToggleFavoriteIndicator(script.id) },
+                                        onConfigure = {
+                                            onToggleOpen()
+                                            onOpenIndicatorSettings(script.id)
                                         }
-                                        if (paramsPreview.isNotBlank()) {
-                                            Text(
-                                                text = "${strings.indDefaultParamsPrefix}: $paramsPreview",
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                                color = palette.textMuted,
-                                                maxLines = 2
-                                            )
-                                        }
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Row(
-                                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                                verticalAlignment = Alignment.CenterVertically,
-                                                modifier = Modifier.weight(1f)
-                                            ) {
-                                                IndicatorMetaBadge(
-                                                    text = strings.indBadgePineV6,
-                                                    bgColor = palette.accentDim,
-                                                    textColor = palette.accent,
-                                                    tag = "ind_user_engine_badge_${script.id}"
-                                                )
-                                                IndicatorMetaBadge(
-                                                    text = panelLabel,
-                                                    bgColor = palette.info.copy(alpha = 0.14f),
-                                                    textColor = palette.info
-                                                )
-                                                if (script.isActive) {
-                                                    IndicatorMetaBadge(
-                                                        text = strings.indInstanceActiveLabel,
-                                                        bgColor = palette.bull.copy(alpha = 0.18f),
-                                                        textColor = palette.bull
-                                                    )
-                                                }
-                                            }
-                                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                                IconButton(
-                                                    onClick = { onToggleFavoriteIndicator(script.id) },
-                                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                                ) {
-                                                    Icon(
-                                                        imageVector = if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-                                                        contentDescription = "Favorite indicator",
-                                                        tint = if (isFav) palette.accent else palette.textMuted,
-                                                        modifier = Modifier.size(18.dp)
-                                                    )
-                                                }
-                                                IconButton(
-                                                    onClick = {
-                                                        onToggleOpen()
-                                                        onOpenIndicatorSettings(script.id)
-                                                    },
-                                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                                ) {
-                                                    Icon(Icons.Rounded.Tune, contentDescription = "Configure", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
-                                                }
-                                            }
-                                        }
-                                    }
+                                    )
                                 }
                             }
-                            items(shownIndicators, key = { it.id }) { spec ->
-                                val existing = activeMap[spec.id]
-                                val isActive = existing?.isActive == true
-                                val isFav = spec.id in favoriteIndicatorIds
-                                val catLabel = if (strings.language == AppLanguage.ES) spec.category.labelEs else spec.category.labelEn
-                                val desc = if (strings.language == AppLanguage.ES) spec.descEs else spec.descEn
-                                val defaultParams = if (strings.language == AppLanguage.ES) spec.defaultParamsEs else spec.defaultParamsEn
-                                val engineBadge = if (spec.isNative) strings.indBadgeNative else strings.indBadgePineV6
-                                val panelBadge = if (spec.isOverlay) strings.indPanelOverlay else strings.indPanelSubpanel
-
-                                Column(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("drawer_indicator_${spec.id}")
-                                        .clip(RoundedCornerShape(8.dp))
-                                        .background(if (isActive) palette.accentDim else palette.card)
-                                        .border(1.dp, if (isActive) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                        .clickable { onToggleCatalogIndicator(spec) }
-                                        .padding(horizontal = 8.dp, vertical = 6.dp),
-                                    verticalArrangement = Arrangement.spacedBy(3.dp)
-                                ) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Column(modifier = Modifier.weight(1f)) {
-                                            Text(spec.title, style = MaterialTheme.typography.labelMedium, color = palette.textPrimary, fontWeight = FontWeight.Bold)
-                                            Text(
-                                                text = catLabel,
-                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
-                                                color = palette.textMuted
-                                            )
-                                        }
-                                        Switch(
-                                            checked = isActive,
-                                            onCheckedChange = null,
-                                            colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
-                                        )
-                                    }
-                                    Text(desc, style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp), color = palette.textSecondary, maxLines = 2)
-                                    if (defaultParams.isNotBlank()) {
-                                        Text(
-                                            text = "${strings.indDefaultParamsPrefix}: $defaultParams",
-                                            style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
-                                            color = palette.textMuted,
-                                            maxLines = 2,
-                                            modifier = Modifier.testTag("ind_params_preview_${spec.id}")
-                                        )
-                                    }
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.SpaceBetween,
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        Row(
-                                            horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.weight(1f)
-                                        ) {
-                                            IndicatorMetaBadge(
-                                                text = engineBadge,
-                                                bgColor = if (spec.isNative) palette.bull.copy(alpha = 0.16f) else palette.accentDim,
-                                                textColor = if (spec.isNative) palette.bull else palette.accent,
-                                                tag = "ind_engine_badge_${spec.id}"
-                                            )
-                                            IndicatorMetaBadge(
-                                                text = panelBadge,
-                                                bgColor = palette.info.copy(alpha = 0.14f),
-                                                textColor = palette.info,
-                                                tag = "ind_panel_badge_${spec.id}"
-                                            )
-                                            if (isActive) {
-                                                IndicatorMetaBadge(
-                                                    text = strings.indInstanceActiveLabel,
-                                                    bgColor = palette.accentDim,
-                                                    textColor = palette.accent
-                                                )
-                                            }
-                                        }
-                                        Row(verticalAlignment = Alignment.CenterVertically) {
-                                            IconButton(
-                                                onClick = { onToggleFavoriteIndicator(spec.id) },
-                                                modifier = Modifier.minimumInteractiveComponentSize()
-                                            ) {
-                                                Icon(
-                                                    imageVector = if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
-                                                    contentDescription = "Favorite indicator",
-                                                    tint = if (isFav) palette.accent else palette.textMuted,
-                                                    modifier = Modifier.size(18.dp)
-                                                )
-                                            }
-                                            if (existing != null) {
-                                                IconButton(
-                                                    onClick = {
-                                                        onToggleOpen()
-                                                        onOpenIndicatorSettings(spec.id)
-                                                    },
-                                                    modifier = Modifier.minimumInteractiveComponentSize()
-                                                ) {
-                                                    Icon(Icons.Rounded.Tune, contentDescription = "Configure", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
-                                                }
-                                            }
-                                        }
-                                    }
+                            if (!favOnly && (favCatalogIndicators.isNotEmpty() || favUserScripts.isNotEmpty()) && restCatalogIndicators.isNotEmpty()) {
+                                item(key = "ind_catalog_header") {
+                                    Text(
+                                        text = if (isEs) "CATÁLOGO" else "CATALOG",
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = palette.textSecondary,
+                                        fontWeight = FontWeight.Bold,
+                                        modifier = Modifier.padding(top = 6.dp, bottom = 1.dp, start = 2.dp)
+                                    )
                                 }
+                            }
+                            items(restCatalogIndicators, key = { "cat_${it.id}" }) { spec ->
+                                val existing = activeMap[spec.id]
+                                CatalogIndicatorCard(
+                                    spec = spec,
+                                    isActive = existing?.isActive == true,
+                                    hasInstance = existing != null,
+                                    isFav = false,
+                                    isEs = isEs,
+                                    onToggle = { onToggleCatalogIndicator(spec) },
+                                    onToggleFav = { onToggleFavoriteIndicator(spec.id) },
+                                    onConfigure = {
+                                        onToggleOpen()
+                                        onOpenIndicatorSettings(spec.id)
+                                    }
+                                )
                             }
                         }
                     }
@@ -1067,6 +836,235 @@ fun ChartSideDrawer(
                     tint = palette.accent,
                     modifier = Modifier.padding(horizontal = 3.dp, vertical = 14.dp).size(18.dp)
                 )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CatalogIndicatorCard(
+    spec: BuiltInIndicatorSpec,
+    isActive: Boolean,
+    hasInstance: Boolean,
+    isFav: Boolean,
+    isEs: Boolean,
+    onToggle: () -> Unit,
+    onToggleFav: () -> Unit,
+    onConfigure: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    val catLabel = if (isEs) spec.category.labelEs else spec.category.labelEn
+    val desc = if (isEs) spec.descEs else spec.descEn
+    val engineBadge = if (spec.isNative) strings.indBadgeNative else strings.indBadgePineV6
+    val panelBadge = if (spec.isOverlay) strings.indPanelOverlay else strings.indPanelSubpanel
+    val isMine = spec.category == IndicatorCategory.MINE
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("drawer_indicator_${spec.id}")
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (isActive) palette.accentDim else palette.card)
+            .border(1.dp, if (isActive) palette.accent else palette.border, RoundedCornerShape(10.dp))
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = spec.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                Text(
+                    text = desc,
+                    style = MaterialTheme.typography.bodySmall.copy(fontSize = 10.sp),
+                    color = palette.textSecondary,
+                    maxLines = 2
+                )
+            }
+            Switch(
+                checked = isActive,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = palette.onAccent,
+                    checkedTrackColor = palette.accent
+                )
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                IndicatorMetaBadge(
+                    text = catLabel,
+                    bgColor = if (isMine) palette.accent.copy(alpha = 0.22f) else palette.card,
+                    textColor = if (isMine) palette.accent else palette.textSecondary
+                )
+                IndicatorMetaBadge(
+                    text = panelBadge,
+                    bgColor = palette.info.copy(alpha = 0.14f),
+                    textColor = palette.info,
+                    tag = "ind_panel_badge_${spec.id}"
+                )
+                if (spec.isNative) {
+                    IndicatorMetaBadge(
+                        text = engineBadge,
+                        bgColor = palette.bull.copy(alpha = 0.16f),
+                        textColor = palette.bull,
+                        tag = "ind_engine_badge_${spec.id}"
+                    )
+                }
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onToggleFav,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(
+                        imageVector = if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                        contentDescription = "Favorite indicator",
+                        tint = if (isFav) palette.accent else palette.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                if (hasInstance) {
+                    IconButton(
+                        onClick = onConfigure,
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Tune,
+                            contentDescription = "Configure",
+                            tint = palette.textSecondary,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UserScriptIndicatorCard(
+    script: PineScriptEntity,
+    isOverlay: Boolean,
+    paramsPreview: String,
+    isFav: Boolean,
+    isEs: Boolean,
+    onToggle: () -> Unit,
+    onToggleFav: () -> Unit,
+    onConfigure: () -> Unit
+) {
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    val panelLabel = if (isOverlay) strings.indPanelOverlay else strings.indPanelSubpanel
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("drawer_user_indicator_${script.id}")
+            .clip(RoundedCornerShape(10.dp))
+            .background(if (script.isActive) palette.accentDim else palette.card)
+            .border(1.dp, if (script.isActive) palette.accent else palette.border, RoundedCornerShape(10.dp))
+            .clickable(onClick = onToggle)
+            .padding(horizontal = 10.dp, vertical = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = script.title,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = palette.textPrimary,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+                if (paramsPreview.isNotBlank()) {
+                    Text(
+                        text = paramsPreview,
+                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                        color = palette.textMuted,
+                        maxLines = 1
+                    )
+                }
+            }
+            Switch(
+                checked = script.isActive,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = palette.onAccent,
+                    checkedTrackColor = palette.accent
+                )
+            )
+        }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.weight(1f)
+            ) {
+                IndicatorMetaBadge(
+                    text = if (isEs) "Propios" else "Mine",
+                    bgColor = palette.accent.copy(alpha = 0.22f),
+                    textColor = palette.accent
+                )
+                IndicatorMetaBadge(
+                    text = strings.indBadgePineV6,
+                    bgColor = palette.accentDim,
+                    textColor = palette.accent,
+                    tag = "ind_user_engine_badge_${script.id}"
+                )
+                IndicatorMetaBadge(
+                    text = panelLabel,
+                    bgColor = palette.info.copy(alpha = 0.14f),
+                    textColor = palette.info
+                )
+            }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                IconButton(
+                    onClick = onToggleFav,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(
+                        imageVector = if (isFav) Icons.Rounded.Star else Icons.Outlined.StarBorder,
+                        contentDescription = "Favorite indicator",
+                        tint = if (isFav) palette.accent else palette.textMuted,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                IconButton(
+                    onClick = onConfigure,
+                    modifier = Modifier.minimumInteractiveComponentSize()
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Tune,
+                        contentDescription = "Configure",
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }

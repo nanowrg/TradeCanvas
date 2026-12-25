@@ -478,7 +478,7 @@ internal object PineV6BlockRuntime {
                 }
 
                 isFunctionDefHeader(t) -> {
-                    val arrowIdx = findTopLevelArrow(t)!!
+                    val arrowIdx = findTopLevelArrow(t) ?: continue
                     val sigPart = t.substring(0, arrowIdx).trim()
                         .removePrefix("export ")
                         .trim()
@@ -2287,8 +2287,9 @@ internal object PineV6BlockRuntime {
             argExprs: List<PExpr>
         ): PVal {
             if (args.size < 3) return PNa
-            val projectedSeries = if (callId in securitySlotCache.indices && securitySlotCache[callId] != null) {
-                securitySlotCache[callId]!!
+            val cachedSeries = if (callId in securitySlotCache.indices) securitySlotCache[callId] else null
+            val projectedSeries = if (cachedSeries != null) {
+                cachedSeries
             } else {
                 val tfStr = argExprs.getOrNull(1)?.let { asString(evalPExpr(it, lineNum, scope)).trim() }
                     ?: asString(evalExpr(args[1], lineNum, scope)).trim()

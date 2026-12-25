@@ -189,7 +189,7 @@ class PineInterpreter {
 
         val overrides = parseOverrides(overridesJson)
         val n = candles.size
-        val snap = seriesSnap!!
+        val snap = seriesSnap ?: error("Candle series snapshot not initialized")
         val openArr = snap.open
         val highArr = snap.high
         val lowArr = snap.low

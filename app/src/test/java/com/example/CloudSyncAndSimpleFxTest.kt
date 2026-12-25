@@ -338,11 +338,14 @@ class CloudSyncAndSimpleFxTest {
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
 
-        // Tab 0 shows quick Cloud Sync shortcut card and navigates directly to Tab 4
-        composeRule.onNodeWithTag("cloud_sync_shortcut_card").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("cloud_sync_shortcut_card").performClick()
-        composeRule.waitForIdle()
+        // Tab 0 shows Google Account card with avatar/sign-in button
+        composeRule.onNodeWithTag("google_account_header_card").performScrollTo().assertIsDisplayed()
+        composeRule.onNodeWithTag("google_account_avatar", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("general_google_signin_btn").performScrollTo().assertIsDisplayed()
 
+        // Tab 5 (Varios) shows full Cloud Sync controls
+        composeRule.onNodeWithTag("settings_tab_5").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("cloud_sync_card").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("cloud_sync_status_badge").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("cloud_sync_google_signin_btn").performScrollTo().assertIsDisplayed()

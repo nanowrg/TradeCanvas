@@ -1,7 +1,7 @@
 package com.example.engine.pine
 
 enum class IndicatorCategory(val labelEs: String, val labelEn: String) {
-    STRATEGY("Estrategias", "Strategies"),
+    MINE("Propios", "Mine"),
     TREND("Tendencia", "Trend"),
     VOLATILITY("Volatilidad", "Volatility"),
     OSCILLATOR("Osciladores", "Oscillators"),
@@ -30,7 +30,7 @@ object IndicatorCatalog {
             title = OrbNativeEvaluator.ORB_TITLE,
             descEs = "ORB por índice (NY/LON/BER/TKY/HK/SYD) + extensiones 0.5x/1x + WIN/LOSE 1:1 + EMA 200 1H",
             descEn = "Index ORB (NY/LON/BER/TKY/HK/SYD) + 0.5x/1x extensions + 1:1 WIN/LOSE + EMA 200 1H",
-            category = IndicatorCategory.STRATEGY,
+            category = IndicatorCategory.MINE,
             isOverlay = true,
             pineSource = OrbNativeEvaluator.HEADER_SOURCE,
             isNative = true,
@@ -42,7 +42,7 @@ object IndicatorCatalog {
             title = MewNativeEvaluator.MEW_TITLE,
             descEs = "EMA (1m/5m/15m) + divergencias RSI + setups Entry/SL/TP1 (2R) + últimas 5 operaciones",
             descEn = "EMA (1m/5m/15m) + RSI divergences + Entry/SL/TP1 (2R) setups + last 5 trades",
-            category = IndicatorCategory.STRATEGY,
+            category = IndicatorCategory.MINE,
             isOverlay = false,
             pineSource = MewNativeEvaluator.HEADER_SOURCE,
             isNative = true,
@@ -66,27 +66,6 @@ plot(ta.sma(volume, maLen), title="Vol MA", color=#FACC15, linewidth=2, force_ov
             isNative = true,
             defaultParamsEs = "Métrica: Volumen / Turnover ($) · Vol MA 20",
             defaultParamsEn = "Metric: Volume / Turnover ($) · Vol MA 20"
-        ),
-        BuiltInIndicatorSpec(
-            id = NativeIndicatorEvaluator.ID_TREND_FLIPS,
-            title = "Trend Flips (ATR 10×3)",
-            descEs = "Marcadores alcistas/bajistas por cambio de tendencia ATR 10×3",
-            descEn = "Bullish/bearish trend flip markers via ATR 10x3 trailing stop",
-            category = IndicatorCategory.STRATEGY,
-            isOverlay = true,
-            pineSource = """
-//@version=6
-indicator("Trend Flips (ATR 10x3)", overlay=true)
-atrLen = input.int(10, "ATR Length", minval=2)
-factor = input.float(3.0, "ATR Factor", minval=0.5, step=0.1)
-[st, dir] = ta.supertrend(factor, atrLen)
-plot(st, title="Trend Flip", color=#00E676, linewidth=2, force_overlay=true)
-alertcondition(ta.crossover(close, st), "Flip Bull", "Trend flipped bullish")
-alertcondition(ta.crossunder(close, st), "Flip Bear", "Trend flipped bearish")
-            """.trimIndent(),
-            isNative = true,
-            defaultParamsEs = "ATR 10 · Factor 3.0 · Etiquetas FLIP ▲/▼",
-            defaultParamsEn = "ATR 10 · Factor 3.0 · FLIP ▲/▼ markers"
         ),
         BuiltInIndicatorSpec(
             id = NativeIndicatorEvaluator.ID_VPVR,
@@ -286,22 +265,6 @@ plot(ta.ema(close, 200), title="EMA 200", color=#38BDF8, linewidth=2, force_over
             defaultParamsEn = "HTF 4H · EMA 21 / EMA 50"
         ),
         BuiltInIndicatorSpec(
-            id = NativeIndicatorEvaluator.ID_STATS_TABLE,
-            title = "Stats Table (Tabla Multi-TF)",
-            descEs = "Tabla resumen flotante en esquina con sesgo 15m/1H/4H/1D, RSI y ATR%",
-            descEn = "Corner summary table with 15m/1H/4H/1D bias, RSI & ATR%",
-            category = IndicatorCategory.STRATEGY,
-            isOverlay = true,
-            pineSource = """
-//@version=6
-indicator("Multi-TF Stats Table", overlay=true)
-plot(ta.ema(close, 21), title="EMA 21", color=#CCFF00, linewidth=1, force_overlay=true)
-            """.trimIndent(),
-            isNative = true,
-            defaultParamsEs = "RSI 14 · ATR 14 · Esquina Inf. Izq.",
-            defaultParamsEn = "RSI 14 · ATR 14 · Bottom-Left corner"
-        ),
-        BuiltInIndicatorSpec(
             id = "cat_ema_ribbon",
             title = "EMA Ribbon (9 / 21 / 55 / 200)",
             descEs = "Cinta de 4 EMAs exponenciales para tendencia institucional",
@@ -384,27 +347,6 @@ plot(v - dev, title="VWAP -1SD", color=#2962FF, linewidth=1, force_overlay=true)
             isNative = false,
             defaultParamsEs = "Fuente hlc3 · Bandas ±1 SD (20)",
             defaultParamsEn = "Source hlc3 · ±1 SD bands (20)"
-        ),
-        BuiltInIndicatorSpec(
-            id = "cat_supertrend",
-            title = "SuperTrend",
-            descEs = "Seguimiento de tendencia basado en ATR con señales",
-            descEn = "ATR trend-following SuperTrend with flip signals",
-            category = IndicatorCategory.STRATEGY,
-            isOverlay = true,
-            pineSource = """
-//@version=6
-indicator("SuperTrend", overlay=true)
-atrPeriod = input.int(10, "ATR Length", minval=1)
-factor = input.float(3.0, "Factor", minval=0.5, step=0.1)
-[st, dir] = ta.supertrend(factor, atrPeriod)
-plot(st, title="SuperTrend", color=#CCFF00, linewidth=2, force_overlay=true)
-alertcondition(ta.crossover(close, st), "SuperTrend Long", "Price flipped above SuperTrend")
-alertcondition(ta.crossunder(close, st), "SuperTrend Short", "Price flipped below SuperTrend")
-            """.trimIndent(),
-            isNative = false,
-            defaultParamsEs = "ATR 10 · Factor 3.0",
-            defaultParamsEn = "ATR 10 · Factor 3.0"
         ),
         BuiltInIndicatorSpec(
             id = "cat_psar",

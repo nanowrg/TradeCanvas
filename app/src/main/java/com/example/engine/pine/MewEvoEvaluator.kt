@@ -1124,13 +1124,16 @@ class MewEvoEvaluator {
                     val newBox = PineBox(i, orbHi, i, orbLo, neutralBorder, neutralBg, boxWidth, forceOverlay = true)
                     allBoxes.add(newBox)
                     orbBox = newBox
-                } else if (inORB && orbBox != null) {
-                    orbHi = max(orbHi, highVal)
-                    orbLo = min(orbLo, lowVal)
-                    val updated = orbBox!!.copy(topPrice = orbHi, bottomPrice = orbLo, rightBarIndex = i)
-                    val idx = allBoxes.indexOf(orbBox)
-                    if (idx >= 0) allBoxes[idx] = updated
-                    orbBox = updated
+                } else if (inORB) {
+                    val curOrb = orbBox
+                    if (curOrb != null) {
+                        orbHi = max(orbHi, highVal)
+                        orbLo = min(orbLo, lowVal)
+                        val updated = curOrb.copy(topPrice = orbHi, bottomPrice = orbLo, rightBarIndex = i)
+                        val idx = allBoxes.indexOf(curOrb)
+                        if (idx >= 0) allBoxes[idx] = updated
+                        orbBox = updated
+                    }
                 }
 
                 if (endORB) {

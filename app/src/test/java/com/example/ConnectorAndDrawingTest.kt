@@ -516,19 +516,21 @@ class ConnectorAndDrawingTest {
         assertFalse("BITGET_SPOT" in builtInIds)
         assertFalse("BINANCE_FUTURES" in builtInIds)
 
-        // Other exchanges stay hidden in main search until enabled/configured in Settings > Brokers
-        assertFalse(ProviderCatalog.isProviderEnabledForSearch(ExchangeId.ALPACA.id, emptyConns, noCustoms, emptySet(), activeDefault))
-        assertFalse(ProviderCatalog.isProviderEnabledForSearch(ExchangeId.COINBASE.id, emptyConns, noCustoms, emptySet(), activeDefault))
-        assertFalse(ProviderCatalog.isProviderEnabledForSearch(ExchangeId.BITUNIX_FUTURES.id, emptyConns, noCustoms, emptySet(), activeDefault))
+        // Fixed default exchanges are always enabled for search
+        assertTrue(ProviderCatalog.isProviderEnabledForSearch(ExchangeId.BITUNIX_FUTURES.id, emptyConns, noCustoms, emptySet(), activeDefault))
+        assertTrue(ProviderCatalog.isProviderEnabledForSearch("SIMPLEFX", emptyConns, noCustoms, emptySet(), activeDefault))
+        // Fixed defaults remain enabled even if listed in hiddenProviderIds
+        assertTrue(ProviderCatalog.isProviderEnabledForSearch(ExchangeId.BITGET_FUTURES.id, emptyConns, noCustoms, setOf(ExchangeId.BITGET_FUTURES.id), activeDefault))
 
-        // Enabling ALPACA and COINBASE makes them searchable, unless explicitly hidden
+        // Non-default optional exchange (COINBASE) stays hidden until enabled
+        assertFalse(ProviderCatalog.isProviderEnabledForSearch(ExchangeId.COINBASE.id, emptyConns, noCustoms, emptySet(), activeDefault))
+
+        // Enabling COINBASE makes it searchable, unless explicitly hidden
         val conns = listOf(
-            ApiConnectionEntity(ExchangeId.ALPACA.id, "enc_alpaca", "PAPER", true, "OK", "OK", "", 10L),
             ApiConnectionEntity(ExchangeId.COINBASE.id, "enc_cb", "LIVE", true, "PUBLIC", "", "", 11L)
         )
-        assertTrue(ProviderCatalog.isProviderEnabledForSearch(ExchangeId.ALPACA.id, conns, noCustoms, emptySet(), activeDefault))
         assertTrue(ProviderCatalog.isProviderEnabledForSearch(ExchangeId.COINBASE.id, conns, noCustoms, emptySet(), activeDefault))
-        assertFalse(ProviderCatalog.isProviderEnabledForSearch(ExchangeId.ALPACA.id, conns, noCustoms, setOf(ExchangeId.ALPACA.id), activeDefault))
+        assertFalse(ProviderCatalog.isProviderEnabledForSearch(ExchangeId.COINBASE.id, conns, noCustoms, setOf(ExchangeId.COINBASE.id), activeDefault))
 
         // Prefix and full coin name query matching ("bt" and "bitcoin")
         assertTrue(SymbolCatalogService.matchesMarketQuery("bt", "BTCUSDT", "BTC/USDT", "Bitget Fut", "BG-FUT"))
@@ -1338,10 +1340,9 @@ class ConnectorAndDrawingTest {
         assertEquals(candles.size, sqzOn.size)
         assertFalse(sqzMom.last().isNaN())
 
-        // 5. All 11 NativeIndicatorEvaluator indicators produce rich visual outputs
+        // 5. All remaining NativeIndicatorEvaluator indicators produce rich visual outputs
         val nativeIds = listOf(
             NativeIndicatorEvaluator.ID_VOL_TURNOVER,
-            NativeIndicatorEvaluator.ID_TREND_FLIPS,
             NativeIndicatorEvaluator.ID_VPVR,
             NativeIndicatorEvaluator.ID_VOL_SPIKE,
             NativeIndicatorEvaluator.ID_WILLIAMS_FRACTALS,
@@ -1349,8 +1350,7 @@ class ConnectorAndDrawingTest {
             NativeIndicatorEvaluator.ID_SMC_OB,
             NativeIndicatorEvaluator.ID_LIQ_SWEEP,
             NativeIndicatorEvaluator.ID_BB_SQUEEZE,
-            NativeIndicatorEvaluator.ID_HTF_EMA,
-            NativeIndicatorEvaluator.ID_STATS_TABLE
+            NativeIndicatorEvaluator.ID_HTF_EMA
         )
         nativeIds.forEach { id ->
             val model = NativeIndicatorEvaluator.evaluate(id, id, candles, Timeframe.M5, "{}")
@@ -1364,8 +1364,6 @@ class ConnectorAndDrawingTest {
                 m.tables.isNotEmpty()
             assertTrue("Native indicator $id produced empty model", hasOutput)
         }
-        val statsModel = NativeIndicatorEvaluator.evaluate(NativeIndicatorEvaluator.ID_STATS_TABLE, "Stats", candles, Timeframe.M5, "{}")!!
-        assertEquals(1, statsModel.tables.size)
 
         // 6. All 9 Bundled sample scripts in MewEvoSource are distinct and valid
         assertEquals(9, MewEvoSource.BUNDLED_SAMPLE_SCRIPTS.size)

@@ -841,13 +841,13 @@ class TerminalAuditImprovementsTest {
         }
         composeRule.waitForIdle()
 
-        // Default shows compact row with Coords button and hides secondary popovers
+        // Default shows minimalist pill (name + color swatch) and hides secondary popovers
         composeRule.onNodeWithTag("quick_edit_compact_row").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_edit_color_panel").assertDoesNotExist()
         composeRule.onNodeWithTag("quick_edit_more_menu").assertDoesNotExist()
-        composeRule.onNodeWithTag("quick_edit_coords_button").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_edit_more_button").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("quick_edit_coords_button").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_edit_pos_ratio_only").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertTrue(DrawingStyleConfig.fromJson(longEntity.styleConfigJson).isPositionRatioOnly)
@@ -1104,7 +1104,9 @@ class TerminalAuditImprovementsTest {
         assertNull(cfg.posLossColorHex)
         assertNull(cfg.posEntryColorHex)
 
-        // Coords dialog also edits position colors
+        // Coords dialog also edits position colors (open More popover from minimalist pill)
+        composeRule.onNodeWithTag("quick_edit_more_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_edit_coords_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("coords_scroll_container").performScrollToNode(hasTestTag("coords_pos_color_preset_classic"))
@@ -1115,6 +1117,8 @@ class TerminalAuditImprovementsTest {
         assertEquals(DrawingColors.CLASSIC_POS_PROFIT_HEX, cfg.posProfitColorHex)
 
         // Templates dialog also allows resetting/customizing position colors
+        composeRule.onNodeWithTag("quick_edit_more_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_edit_templates_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("drawing_templates_list").performScrollToNode(hasTestTag("tpl_pos_color_preset_theme"))
@@ -1127,36 +1131,12 @@ class TerminalAuditImprovementsTest {
     @Test
     fun allProposedThemePresetsRegisteredWithDistinctContrastAndCategories() {
         val presets = DegenThemePresets.presets
-        assertEquals("MONOCHROME", presets.first().id)
-        val ids = presets.map { it.id }
-        assertEquals("Preset IDs must all be unique", ids.size, ids.toSet().size)
+        assertEquals(listOf("MONOCHROME", "MONOCHROME_LIGHT"), presets.map { it.id })
 
-        val expectedNewIds = listOf(
-            "DRACULA",
-            "CATPPUCCIN_MOCHA",
-            "TOKYO_NIGHT",
-            "GRUVBOX_DARK",
-            "ONE_DARK_PRO",
-            "NORD_POLAR",
-            "ROSE_PINE",
-            "SOLARIZED_DARK",
-            "SOLARIZED_LIGHT",
-            "KANAGAWA",
-            "MONOCHROME_LIGHT",
-            "SEPIA_INK",
-            "HIGH_CONTRAST_OLED",
-            "BLOOMBERG_TERM"
-        )
-        expectedNewIds.forEach { expectedId ->
-            assertTrue("Missing preset $expectedId", ids.contains(expectedId))
-        }
-
-        val dracula = presets.first { it.id == "DRACULA" }
-        assertEquals(ThemePresetCategory.LINUX_DEV, dracula.category)
-        assertTrue(dracula.isDark)
+        val monoDark = presets.first { it.id == "MONOCHROME" }
+        assertTrue(monoDark.isDark)
 
         val monoLight = presets.first { it.id == "MONOCHROME_LIGHT" }
-        assertEquals(ThemePresetCategory.MINIMAL, monoLight.category)
         assertFalse(monoLight.isDark)
 
         presets.forEach { spec ->
@@ -1172,14 +1152,12 @@ class TerminalAuditImprovementsTest {
                 bearHex = spec.bearHex
             )
             assertEquals("${spec.id} isDark mismatch", spec.isDark, resolved.isDark)
-            if (spec.id == "MONOCHROME_LIGHT" || spec.id == "MONOCHROME") {
-                assertTrue("${spec.id} should be monochrome", resolved.isMonochrome)
-            }
+            assertTrue("${spec.id} should be monochrome", resolved.isMonochrome)
         }
     }
 
     @Test
-    fun visualThemePaletteBrowserFiltersAndAppliesDracula() {
+    fun visualThemePaletteBrowserFiltersAndAppliesMonochromeModes() {
         var prefs by mutableStateOf(AppPrefs(themePresetId = "MONOCHROME"))
 
         composeRule.setContent {
@@ -1242,21 +1220,21 @@ class TerminalAuditImprovementsTest {
         // Active live visual preview banner is displayed
         composeRule.onNodeWithTag("active_palette_preview_card").performScrollTo().assertIsDisplayed()
 
-        // Filter to Light themes -> SEPIA_INK and MONOCHROME_LIGHT appear, DRACULA filtered out
+        // Filter to Light theme -> MONOCHROME_LIGHT appears and applies on click
         composeRule.onNodeWithTag("theme_filter_LIGHT").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("theme_preset_MONOCHROME_LIGHT").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("theme_preset_SEPIA_INK").performScrollTo().assertIsDisplayed()
-
-        // Filter to Linux / Dev -> DRACULA appears and applies on click
-        composeRule.onNodeWithTag("theme_filter_LINUX_DEV").performScrollTo().performClick()
+        composeRule.onNodeWithTag("theme_preset_MONOCHROME_LIGHT").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("theme_preset_DRACULA").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        assertEquals("MONOCHROME_LIGHT", prefs.themePresetId)
+        assertFalse(prefs.isDarkMode)
 
-        assertEquals("DRACULA", prefs.themePresetId)
-        assertEquals(0xFF282A36L, prefs.chartBgColorHex)
-        assertEquals(0xFFBD93F9L, prefs.accentColorHex)
+        // Filter to Dark theme -> MONOCHROME appears and applies on click
+        composeRule.onNodeWithTag("theme_filter_DARK").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("theme_preset_MONOCHROME").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        assertEquals("MONOCHROME", prefs.themePresetId)
+        assertTrue(prefs.isDarkMode)
     }
 
     @Test

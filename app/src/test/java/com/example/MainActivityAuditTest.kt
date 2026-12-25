@@ -5,6 +5,7 @@ import androidx.compose.ui.test.click
 import androidx.compose.ui.test.doubleClick
 import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
@@ -94,14 +95,18 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("close_watchlist_button").performClick()
         composeRule.waitForIdle()
 
-        // Open Menu (nav_settings), verify 5 clean tabs & dedicated hubs/diagnostics (no chart/toolbar duplicates)
+        // Open Menu (nav_settings), verify 6 clean tabs & dedicated hubs/diagnostics (no chart/toolbar duplicates)
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_tab_4").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_tab_5").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_tab_5").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings_tab_6").assertDoesNotExist()
-        composeRule.onNodeWithTag("open_brokers_hub_button").assertIsDisplayed()
         composeRule.onNodeWithTag("open_pine_manager_from_settings").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_tab_3").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("open_brokers_hub_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("settings_tab_5").performScrollTo().performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("menu_log_tile").assertIsDisplayed()
         composeRule.onNodeWithTag("menu_alerts_tile").assertDoesNotExist()
         composeRule.onNodeWithTag("menu_ruler_tile").assertDoesNotExist()
@@ -134,8 +139,10 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("close_settings_button").performClick()
         composeRule.waitForIdle()
 
-        // Open Menu -> Terminal Log dialog, switch tabs, and close cleanly
+        // Open Menu -> Tab 5 (Varios) -> Terminal Log dialog, switch tabs, and close cleanly
         composeRule.onNodeWithTag("nav_settings").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("settings_tab_5").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("menu_log_tile").performClick()
         composeRule.waitForIdle()
@@ -331,10 +338,10 @@ class MainActivityAuditTest {
 
     @Test
     fun module5_themesCandlesSingleHudAndLocalSessionSave() {
-        // 1. 12 default themes + roundtrip persistence of bull/bear/hidden/order
-        assertTrue(com.example.ui.theme.DegenThemePresets.presets.size >= 12)
+        // 1. Monochrome Dark & Light built-in presets + roundtrip persistence of bull/bear/hidden/order
+        assertEquals(2, com.example.ui.theme.DegenThemePresets.presets.size)
         val roundtripPrefs = com.example.data.local.AppPrefs(
-            themePresetId = "MIDNIGHT_GOLD",
+            themePresetId = "MONOCHROME_LIGHT",
             bullCandleColorHex = 0xFF22D3EEL,
             bearCandleColorHex = 0xFFFB7185L,
             chartBgColorHex = 0xFF0B0E14L,
@@ -384,7 +391,7 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_section_appearance_themes_header").performScrollTo().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("theme_preset_MIDNIGHT_GOLD").performScrollTo().performClick()
+        composeRule.onNodeWithTag("theme_preset_MONOCHROME_LIGHT").performScrollTo().performClick()
         composeRule.onNodeWithTag("settings_section_appearance_quick_colors_header").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("chart_bg_swatch_1").performScrollTo().performClick()
@@ -413,11 +420,11 @@ class MainActivityAuditTest {
         assertTrue("Expected degenview_local_session.json to be written", sessionFile.exists())
         val savedSession = LocalBackupManager.parseBackupJson(sessionFile.readText())
         assertNotNull(savedSession)
-        val midnightGold = com.example.ui.theme.DegenThemePresets.presets.first { it.id == "MIDNIGHT_GOLD" }
+        val monoLight = com.example.ui.theme.DegenThemePresets.presets.first { it.id == "MONOCHROME_LIGHT" }
         val bgSwatches = com.example.ui.theme.DegenThemePresets.chartBgDarkSwatches +
             com.example.ui.theme.DegenThemePresets.chartBgLightSwatches
         assertEquals("CUSTOM", savedSession!!.prefs.themePresetId)
-        assertEquals(midnightGold.accentHex, savedSession.prefs.accentColorHex)
+        assertEquals(monoLight.accentHex, savedSession.prefs.accentColorHex)
         assertEquals(com.example.ui.theme.DegenThemePresets.bullCandleSwatches[2], savedSession.prefs.bullCandleColorHex)
         assertEquals(com.example.ui.theme.DegenThemePresets.bearCandleSwatches[3], savedSession.prefs.bearCandleColorHex)
         assertEquals(bgSwatches[1], savedSession.prefs.chartBgColorHex)
@@ -836,8 +843,9 @@ class MainActivityAuditTest {
         }
         composeRule.waitForIdle()
 
-        // QuickEditBar displays R:R summary & creates alert at entry price in 1 tap
-        composeRule.onNodeWithTag("quick_edit_metric_summary").assertIsDisplayed()
+        // Minimalist floating pill keeps secondary actions inside More popover
+        composeRule.onNodeWithTag("quick_edit_more_button").performClick()
+        composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_edit_alert_button").performScrollTo().performClick()
         composeRule.waitForIdle()
         assertEquals(200.0, createdAlertPrice!!, 0.001)
@@ -1241,12 +1249,11 @@ class MainActivityAuditTest {
         showPineInputs = false
         composeRule.waitForIdle()
 
-        // 4. Pine Studio Hub -> Edit picker search & My Scripts filter
+        // 4. Pine Studio Hub -> Mis Scripts shows native Orb/Mew + user scripts with search
         showPineHub = true
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pine_hub_edit_btn").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_edit_custom_only_chip").performClick()
         composeRule.onNodeWithTag("pine_edit_search_input").performTextInput("Alpha")
         composeRule.waitForIdle()
     }
@@ -1470,11 +1477,11 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("brokers_empty_state").assertIsDisplayed()
 
-        // 2. SettingsSheet search across tabs, 5 consolidated tabs, empty state, and chart visual reset
+        // 2. SettingsSheet search across tabs, 6 consolidated tabs, empty state, and chart visual reset
         showSettings = true
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_tab_4").performScrollTo().assertIsDisplayed()
-        composeRule.onNodeWithTag("settings_tab_5").assertDoesNotExist()
+        composeRule.onNodeWithTag("settings_tab_5").performScrollTo().assertIsDisplayed()
         composeRule.onNodeWithTag("settings_tab_6").assertDoesNotExist()
 
         composeRule.onNodeWithTag("settings_search_input").performTextInput("watermark")
@@ -1828,7 +1835,7 @@ class MainActivityAuditTest {
 
         composeRule.onNodeWithTag("nav_settings").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("settings_tab_0").performScrollTo().performClick()
+        composeRule.onNodeWithTag("settings_tab_5").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_section_credits_attribution_header").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -2198,16 +2205,8 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("drawing_templates_close_btn").performClick()
         composeRule.waitForIdle()
 
-        // Verify Indicator Combos in ChartSideDrawer (tab 1)
-        composeRule.onNodeWithTag("drawer_indicator_combos_row").assertIsDisplayed()
-        composeRule.onNodeWithTag("ind_combo_ind_tpl_scalping").performScrollTo().performClick()
-        assertEquals("ind_tpl_scalping", appliedCombo?.id)
-        composeRule.onNodeWithTag("save_indicator_combo_btn").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("save_indicator_combo_input").performTextInput("My Scalper")
-        composeRule.onNodeWithTag("save_indicator_combo_confirm").performClick()
-        composeRule.waitForIdle()
-        assertEquals("My Scalper", savedComboName)
+        // Indicator Combos strip was intentionally removed from ChartSideDrawer
+        composeRule.onNodeWithTag("drawer_indicator_combos_row").assertDoesNotExist()
 
         // Verify Pine Plot Styles editor in PineStudioSheet INPUTS_ONLY mode
         showPineSheet = true
@@ -2723,9 +2722,15 @@ class MainActivityAuditTest {
 
         composeRule.onNodeWithTag("pine_hub_edit_btn").performClick()
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_my_custom_${customScript.id}").performScrollTo().performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("pine_editor_select_all_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_editor_paste_btn").assertIsDisplayed()
         composeRule.onNodeWithTag("pine_editor_snippet_ema_cross").performScrollTo().performClick()
         composeRule.onNodeWithTag("pine_editor_validate_btn").performScrollTo().performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag("pine_editor_validation_badge").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("pine_editor_validation_badge").assertIsDisplayed()
     }
 
@@ -2882,14 +2887,13 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("ind_panel_OVERLAY").assertIsDisplayed()
         composeRule.onNodeWithTag("ind_panel_SUBPANEL").assertIsDisplayed()
 
-        // Search VPVR (overlay native) -> verify Nativo badge & default params preview
+        // Search VPVR (overlay native) -> verify Nativo badge
         composeRule.onNodeWithTag("side_drawer_indicator_search").performTextInput("VPVR")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("drawer_indicator_cat_vpvr").assertIsDisplayed()
         composeRule.onNodeWithTag("ind_engine_badge_cat_vpvr", useUnmergedTree = true).assertIsDisplayed()
-        composeRule.onNodeWithTag("ind_params_preview_cat_vpvr", useUnmergedTree = true).assertIsDisplayed()
 
-        // Filter to SUBPANEL -> VPVR (overlay) disappears; clear search & verify subpanel CMF shows Pine v6 badge
+        // Filter to SUBPANEL -> VPVR (overlay) disappears; clear search & verify subpanel CMF displays
         composeRule.onNodeWithTag("ind_panel_SUBPANEL").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("drawer_indicator_cat_vpvr").assertDoesNotExist()
@@ -2897,7 +2901,7 @@ class MainActivityAuditTest {
         composeRule.onNodeWithTag("side_drawer_indicator_search").performTextInput("Chaikin")
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("drawer_indicator_cat_cmf").assertIsDisplayed()
-        composeRule.onNodeWithTag("ind_engine_badge_cat_cmf", useUnmergedTree = true).assertIsDisplayed()
+        composeRule.onNodeWithTag("ind_panel_badge_cat_cmf", useUnmergedTree = true).assertIsDisplayed()
     }
 
     @Test
@@ -2983,61 +2987,23 @@ class MainActivityAuditTest {
         }
         composeRule.waitForIdle()
 
-        // 1. Open Library -> verify 3-section tabs + all starter examples + Preview button opens Live Preview + Editor
-        composeRule.onNodeWithTag("pine_hub_library_btn").assertIsDisplayed().performClick()
+        // 1. Library & Examples button removed; Mis Scripts lists native Orb/Mew + user scripts
+        composeRule.onNodeWithTag("pine_hub_library_btn").assertDoesNotExist()
+        composeRule.onNodeWithTag("pine_hub_edit_btn").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_lib_tab_ALL").assertIsDisplayed()
-        composeRule.onNodeWithTag("pine_lib_tab_MY").assertIsDisplayed()
-        composeRule.onNodeWithTag("pine_lib_tab_STARTERS").assertIsDisplayed().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_starter_card_starter_bollinger_squeeze").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_my_native_builtin_orb_v1").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_my_native_builtin_mew_v1").assertIsDisplayed()
 
-        // Scroll to Strategy Backtest starter card, preview it first with Live Preview active
-        composeRule.onNodeWithTag("pine_library_lazy_list")
-            .performScrollToNode(hasTestTag("pine_starter_card_starter_strategy_backtest"))
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_starter_preview_starter_strategy_backtest").performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_live_preview_panel").assertIsDisplayed()
-        composeRule.onNodeWithTag("pine_live_preview_canvas").assertIsDisplayed()
-        composeRule.onNodeWithTag("pine_fullscreen_code_editor_gutter").assertIsDisplayed()
-
-        // Go back to Library and 1-tap Clone Strategy Backtest into editable My Scripts
+        // 2. Open user script editor or Add New wizard with fixed Select All & Paste buttons
         composeRule.activity.onBackPressedDispatcher.onBackPressed()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_lib_tab_STARTERS").performClick()
+        composeRule.onNodeWithTag("pine_hub_add_new_btn").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_library_lazy_list")
-            .performScrollToNode(hasTestTag("pine_starter_card_starter_strategy_backtest"))
+        composeRule.onNodeWithTag("pine_wizard_name_input").performTextInput("Strategy Test")
+        composeRule.onNodeWithTag("pine_wizard_step1_next").performClick()
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_starter_clone_starter_strategy_backtest").performClick()
-        composeRule.waitForIdle()
-
-        // 2. Mobile Editor: Format button, Quick Tokens insertion, Live Preview input stepper & Strategy Tester tab
-        composeRule.onNodeWithTag("pine_fullscreen_code_editor_gutter").assertIsDisplayed()
-        composeRule.onNodeWithTag("pine_editor_format_btn").performScrollTo().performClick()
-        composeRule.onNodeWithTag("pine_token_ta_ema").performScrollTo().performClick()
-        composeRule.onNodeWithTag("pine_fullscreen_code_editor").performTextInput("close, 9)")
-        composeRule.waitForIdle()
-
-        // Toggle Live Preview on custom strategy & tweak fastLen input
-        composeRule.onNodeWithTag("pine_editor_live_preview_btn").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_live_preview_panel").assertIsDisplayed()
-        composeRule.onNodeWithTag("pine_preview_inc_fastLen").performScrollTo().performClick()
-        composeRule.waitForIdle()
-
-        // Switch to Strategy Tester tab and verify backtest metrics summary
-        composeRule.onNodeWithTag("pine_editor_tab_strategy").performScrollTo().performClick()
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("pine_strategy_summary_card").assertIsDisplayed()
-
-        // Switch back to Code and Save & Exit
-        composeRule.onNodeWithTag("pine_editor_tab_code").performScrollTo().performClick()
-        composeRule.onNodeWithTag("pine_update_and_exit_btn").performClick()
-        composeRule.waitForIdle()
-        assertTrue(lastUpdatedTitle.contains("Strategy"))
-        assertTrue(lastUpdatedCode.contains("ta.ema("))
+        composeRule.onNodeWithTag("pine_wizard_select_all_btn").assertIsDisplayed()
+        composeRule.onNodeWithTag("pine_wizard_paste_btn").assertIsDisplayed()
     }
 
     @Test
@@ -3294,8 +3260,8 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         assertTrue(prefs.multiChartEnabled)
 
-        // Export & Import separate collections from SettingsSheet Alertas y Respaldo tab
-        composeRule.onNodeWithTag("settings_tab_4").performScrollTo().performClick()
+        // Export & Import separate collections from SettingsSheet General tab (Tab 0)
+        composeRule.onNodeWithTag("settings_tab_0").performScrollTo().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("settings_section_backup_json_collections_header").performScrollTo().performClick()
         composeRule.waitForIdle()
@@ -3329,13 +3295,10 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         assertFalse(prefs.syncDrawingsBySymbol)
 
-        // Verify ChartSideDrawer Export/Import Templates buttons
+        // Indicator combos strip (incl. drawer_export_templates_btn) was intentionally removed from ChartSideDrawer
         viewMode = 1
-        exportedTemplatesCalled = false
         composeRule.waitForIdle()
-        composeRule.onNodeWithTag("drawer_export_templates_btn").performClick()
-        composeRule.waitForIdle()
-        assertTrue(exportedTemplatesCalled)
+        composeRule.onNodeWithTag("drawer_export_templates_btn").assertDoesNotExist()
 
         // Verify Object Tree Export/Import Symbol Drawings buttons
         viewMode = 2

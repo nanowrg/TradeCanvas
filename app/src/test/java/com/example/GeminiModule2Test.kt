@@ -116,7 +116,9 @@ class GeminiModule2Test {
         composeRule.onNodeWithTag("pine_wizard_code_input").performTextInput(brokenCode)
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("pine_wizard_step2_finish").performClick()
-        composeRule.waitForIdle()
+        composeRule.waitUntil(timeoutMillis = 5_000L) {
+            composeRule.onAllNodesWithTag("pine_wizard_error_panel").fetchSemanticsNodes().isNotEmpty()
+        }
         composeRule.onNodeWithTag("pine_wizard_error_panel").assertIsDisplayed()
         composeRule.onNodeWithTag("pine_wizard_fix_with_ai_btn").assertDoesNotExist()
         composeRule.onNodeWithTag("pine_wizard_open_ai_chat_btn").assertDoesNotExist()

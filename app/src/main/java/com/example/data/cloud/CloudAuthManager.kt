@@ -32,7 +32,8 @@ import kotlinx.coroutines.withContext
 data class CloudUser(
     val uid: String,
     val email: String,
-    val displayName: String
+    val displayName: String,
+    val photoUrl: String = ""
 )
 
 sealed interface CloudAuthResult {
@@ -188,7 +189,8 @@ class CloudAuthManager(private val appContext: Context) {
     private fun FirebaseUser.toCloudUser(): CloudUser = CloudUser(
         uid = uid,
         email = email.orEmpty(),
-        displayName = displayName.orEmpty().ifBlank { email.orEmpty().substringBefore('@') }
+        displayName = displayName.orEmpty().ifBlank { email.orEmpty().substringBefore('@') },
+        photoUrl = photoUrl?.toString().orEmpty()
     )
 
     companion object {

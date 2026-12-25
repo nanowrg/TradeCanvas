@@ -15,12 +15,14 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
@@ -47,6 +49,7 @@ import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material.icons.filled.RestartAlt
 import androidx.compose.material.icons.filled.Search
+import androidx.compose.material.icons.filled.SelectAll
 import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Tune
 import androidx.compose.material.icons.filled.Visibility
@@ -78,6 +81,7 @@ import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -111,6 +115,8 @@ import com.example.data.local.PineScriptEntity
 import com.example.data.repository.PineCopilotEngine
 import com.example.engine.pine.DiagnosticSeverity
 import com.example.engine.pine.IndicatorRenderModel
+import com.example.engine.pine.MewNativeEvaluator
+import com.example.engine.pine.OrbNativeEvaluator
 import com.example.engine.pine.PineCodeUtils
 import com.example.engine.pine.PineInputDef
 import com.example.engine.pine.PineInputType
@@ -134,6 +140,9 @@ import com.example.ui.theme.BullGreen
 import com.example.ui.theme.JetBrainsMonoFamily
 import com.example.ui.theme.LocalDegenColors
 import androidx.compose.material.icons.rounded.Warning
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.util.Locale
 import java.util.UUID
@@ -248,9 +257,12 @@ fun PineStudioSheet(
     ) {
         when (flow) {
             PineSettingsFlow.HUB -> {
+                val nativeMineIds = remember { setOf(OrbNativeEvaluator.ORB_ID, MewNativeEvaluator.MEW_ID) }
+                val myScriptsCount = remember(scripts, customScripts, nativeMineIds) {
+                    customScripts.size + nativeMineIds.size
+                }
                 PineTwoOptionHub(
-                    customScriptCount = customScripts.size,
-                    starterCount = PineStarterLibrary.examples.size,
+                    myScriptsCount = myScriptsCount,
                     onChooseAddNew = {
                         previewStarter = null
                         pendingCreatedScript = null
@@ -263,22 +275,7 @@ fun PineStudioSheet(
                         previewStarter = null
                         pendingCreatedScript = null
                         openPreviewOnEnter = false
-                        when {
-                            customScripts.size == 1 -> {
-                                onSelectScript(customScripts.first().id)
-                                flow = PineSettingsFlow.EDIT_FULLSCREEN
-                            }
-                            else -> {
-                                libraryInitialTab = PineLibraryTab.ALL
-                                flow = PineSettingsFlow.EDIT_LIST
-                            }
-                        }
-                    },
-                    onChooseLibrary = {
-                        previewStarter = null
-                        pendingCreatedScript = null
-                        openPreviewOnEnter = false
-                        libraryInitialTab = PineLibraryTab.STARTERS
+                        libraryInitialTab = PineLibraryTab.MY_SCRIPTS
                         flow = PineSettingsFlow.EDIT_LIST
                     },
                     onDismiss = onDismiss
@@ -474,15 +471,14 @@ fun PineStudioSheet(
 
 @Composable
 private fun PineTwoOptionHub(
-    customScriptCount: Int,
-    starterCount: Int,
+    myScriptsCount: Int,
     onChooseAddNew: () -> Unit,
     onChooseEdit: () -> Unit,
-    onChooseLibrary: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val isEs = strings.language == AppLanguage.ES
 
     Column(modifier = Modifier.fillMaxSize()) {
         Row(
@@ -553,7 +549,7 @@ private fun PineTwoOptionHub(
 
             Spacer(Modifier.height(14.dp))
 
-            // Option 2: Editar
+            // Option 2: Mis Scripts (Orb, Mew + scripts creados)
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -573,66 +569,24 @@ private fun PineTwoOptionHub(
                         .background(palette.card)
                         .border(1.dp, palette.border, RoundedCornerShape(12.dp))
                 ) {
-                    Icon(Icons.Default.Edit, contentDescription = strings.pineHubEditOption, tint = palette.textPrimary, modifier = Modifier.size(24.dp))
+                    Icon(Icons.Default.Edit, contentDescription = strings.pineLibMyScriptsTab, tint = palette.textPrimary, modifier = Modifier.size(24.dp))
                 }
                 Spacer(Modifier.width(16.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (customScriptCount > 0) "${strings.pineHubEditOption} ($customScriptCount)" else strings.pineHubEditOption,
+                        text = "${if (isEs) "Mis Scripts" else "My Scripts"} ($myScriptsCount)",
                         style = MaterialTheme.typography.titleMedium,
                         color = palette.textPrimary,
                         fontWeight = FontWeight.Bold
                     )
                     Spacer(Modifier.height(4.dp))
                     Text(
-                        text = strings.pineHubEditOptionSub,
+                        text = if (isEs) "Orb, Mew y tus scripts creados con Pine Script" else "Orb, Mew and your custom Pine Scripts",
                         style = MaterialTheme.typography.bodySmall,
                         color = palette.textSecondary
                     )
                 }
                 Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = palette.textSecondary)
-            }
-
-            Spacer(Modifier.height(14.dp))
-
-            // Option 3: Biblioteca & 9 Ejemplos de Inicio
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .testTag("pine_hub_library_btn")
-                    .clip(RoundedCornerShape(16.dp))
-                    .background(palette.surface)
-                    .border(1.dp, palette.border, RoundedCornerShape(16.dp))
-                    .clickable { onChooseLibrary() }
-                    .padding(20.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(12.dp))
-                        .background(palette.card)
-                        .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-                ) {
-                    Icon(Icons.Default.FolderOpen, contentDescription = strings.pineHubLibraryOption, tint = palette.accent, modifier = Modifier.size(24.dp))
-                }
-                Spacer(Modifier.width(16.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "${strings.pineHubLibraryOption} ($starterCount)",
-                        style = MaterialTheme.typography.titleMedium,
-                        color = palette.textPrimary,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Spacer(Modifier.height(4.dp))
-                    Text(
-                        text = strings.pineHubLibraryOptionSub,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = palette.textSecondary
-                    )
-                }
-                Icon(Icons.AutoMirrored.Filled.ArrowForward, contentDescription = null, tint = palette.accent)
             }
         }
     }
@@ -749,8 +703,10 @@ private fun PineAddWizardStep2Code(
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
     val clipboard = LocalClipboardManager.current
+    val scope = rememberCoroutineScope()
     var tfv by remember(scriptId) { mutableStateOf(TextFieldValue(code, TextRange(code.length))) }
     var wizardValidationErrors by remember(scriptId) { mutableStateOf<List<String>>(emptyList()) }
+    var isValidating by remember(scriptId) { mutableStateOf(false) }
 
     if (tfv.text != code) {
         tfv = TextFieldValue(code, TextRange(code.length))
@@ -798,59 +754,64 @@ private fun PineAddWizardStep2Code(
                 .padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            Button(
-                onClick = {
-                    val clip = clipboard.getText()?.text.orEmpty()
-                    if (clip.isBlank()) {
-                        onNotifyMessage(strings.pasteEmptyMsg)
-                    } else {
-                        tfv = TextFieldValue(clip, TextRange(clip.length))
-                        wizardValidationErrors = emptyList()
-                        onCodeChange(clip)
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = palette.accentDim, contentColor = palette.accent),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .minimumInteractiveComponentSize()
-                    .border(1.dp, palette.accent, RoundedCornerShape(10.dp))
-                    .testTag("pine_wizard_paste_btn")
+            // Fixed non-scrolling quick actions: Seleccionar todo + Pegar
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(Icons.Default.ContentPaste, contentDescription = strings.pastePineClipboard, modifier = Modifier.size(18.dp))
-                Spacer(Modifier.width(8.dp))
-                Text(strings.pastePineClipboard, fontWeight = FontWeight.Bold)
-            }
-
-            // Ready-to-use Pine v6 Snippets
-            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                Text(
-                    text = strings.pineSnippetsLabel,
-                    style = MaterialTheme.typography.labelSmall,
-                    color = palette.textSecondary,
-                    fontWeight = FontWeight.Bold
-                )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                OutlinedButton(
+                    onClick = {
+                        tfv = tfv.copy(selection = TextRange(0, tfv.text.length))
+                    },
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("pine_wizard_select_all_btn")
                 ) {
-                    PineV6Snippets.snippets.forEach { snip ->
-                        val lbl = if (strings.language == AppLanguage.ES) snip.labelEs else snip.labelEn
-                        Box(
-                            modifier = Modifier
-                                .testTag("pine_wizard_snippet_${snip.id}")
-                                .clip(RoundedCornerShape(8.dp))
-                                .background(palette.card)
-                                .border(1.dp, palette.border, RoundedCornerShape(8.dp))
-                                .clickable {
-                                    tfv = TextFieldValue(snip.source, TextRange(snip.source.length))
-                                    wizardValidationErrors = emptyList()
-                                    onCodeChange(snip.source)
-                                }
-                                .padding(horizontal = 9.dp, vertical = 5.dp)
-                        ) {
-                            Text(lbl, style = MaterialTheme.typography.labelSmall, color = palette.accent)
+                    Icon(Icons.Default.SelectAll, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (strings.language == AppLanguage.ES) "Seleccionar todo" else "Select all",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.textPrimary,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
+                }
+                Button(
+                    onClick = {
+                        val clip = clipboard.getText()?.text.orEmpty()
+                        if (clip.isBlank()) {
+                            onNotifyMessage(strings.pasteEmptyMsg)
+                        } else {
+                            val (nextText, nextCaret) = if (tfv.selection.length == tfv.text.length || tfv.text.isEmpty()) {
+                                clip to clip.length
+                            } else {
+                                val start = min(tfv.selection.start, tfv.selection.end).coerceIn(0, tfv.text.length)
+                                val end = max(tfv.selection.start, tfv.selection.end).coerceIn(0, tfv.text.length)
+                                tfv.text.replaceRange(start, end, clip) to (start + clip.length)
+                            }
+                            tfv = TextFieldValue(nextText, TextRange(nextCaret))
+                            wizardValidationErrors = emptyList()
+                            onCodeChange(nextText)
                         }
-                    }
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = palette.accentDim, contentColor = palette.accent),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .border(1.dp, palette.accent, RoundedCornerShape(10.dp))
+                        .testTag("pine_wizard_paste_btn")
+                ) {
+                    Icon(Icons.Default.ContentPaste, contentDescription = strings.pastePineClipboard, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text(
+                        text = if (strings.language == AppLanguage.ES) "Pegar" else "Paste",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
+                    )
                 }
             }
 
@@ -874,7 +835,8 @@ private fun PineAddWizardStep2Code(
             if (wizardValidationErrors.isNotEmpty()) {
                 PineValidationBlockedErrorCard(
                     errors = wizardValidationErrors,
-                    panelTag = "pine_wizard_error_panel"
+                    panelTag = "pine_wizard_error_panel",
+                    onNotifyMessage = onNotifyMessage
                 )
             }
 
@@ -902,28 +864,38 @@ private fun PineAddWizardStep2Code(
                 Text(strings.pineWizardBackBtn, color = palette.textSecondary)
             }
             Button(
+                enabled = !isValidating,
                 onClick = {
                     val currentText = tfv.text.trim()
                     if (currentText.isEmpty()) {
                         wizardValidationErrors = emptyList()
                         onSaveAndFinish()
-                    } else {
-                        val report = PineCopilotEngine.validatePineScript(
-                            scriptId = scriptId,
-                            title = scriptName,
-                            sourceCode = tfv.text,
-                            candles = candles.takeLast(160),
-                            h1Candles = h1Candles.takeLast(80),
-                            symbolMeta = symbolMeta,
-                            timeframe = timeframe
-                        )
-                        if (report.isValid) {
-                            wizardValidationErrors = emptyList()
-                            onCodeChange(report.normalizedCode)
-                            onSaveAndFinish()
-                        } else {
-                            wizardValidationErrors = report.formattedErrors
-                            onNotifyMessage(strings.copilotBlockedApplyMsg)
+                    } else if (!isValidating) {
+                        val sourceSnapshot = tfv.text
+                        val candlesSnapshot = candles.takeLast(160)
+                        val h1Snapshot = h1Candles.takeLast(80)
+                        isValidating = true
+                        scope.launch {
+                            val report = withContext(Dispatchers.Default) {
+                                PineCopilotEngine.validatePineScript(
+                                    scriptId = scriptId,
+                                    title = scriptName,
+                                    sourceCode = sourceSnapshot,
+                                    candles = candlesSnapshot,
+                                    h1Candles = h1Snapshot,
+                                    symbolMeta = symbolMeta,
+                                    timeframe = timeframe
+                                )
+                            }
+                            isValidating = false
+                            if (report.isValid) {
+                                wizardValidationErrors = emptyList()
+                                onCodeChange(report.normalizedCode)
+                                onSaveAndFinish()
+                            } else {
+                                wizardValidationErrors = report.formattedErrors
+                                onNotifyMessage(strings.copilotBlockedApplyMsg)
+                            }
                         }
                     }
                 },
@@ -963,33 +935,33 @@ private fun PineEditPickerScreen(
     var searchQuery by remember { mutableStateOf("") }
     var selectedTab by remember(initialTab) { mutableStateOf(initialTab) }
 
-    val userScripts = remember(scripts, searchQuery, selectedTab) {
-        if (selectedTab != PineLibraryTab.ALL && selectedTab != PineLibraryTab.MY_SCRIPTS) {
-            emptyList()
-        } else {
-            val q = searchQuery.trim()
-            scripts.filter { !it.isBuiltIn && (q.isEmpty() || it.title.contains(q, true)) }
-        }
+    val isEs = strings.language == AppLanguage.ES
+    val nativeMineScripts = remember(scripts, searchQuery) {
+        val q = searchQuery.trim()
+        val orb = scripts.firstOrNull { it.id == OrbNativeEvaluator.ORB_ID } ?: PineScriptEntity(
+            id = OrbNativeEvaluator.ORB_ID,
+            title = OrbNativeEvaluator.ORB_TITLE,
+            sourceCode = OrbNativeEvaluator.HEADER_SOURCE,
+            isBuiltIn = true,
+            isActive = false,
+            inputOverridesJson = "{}",
+            updatedAtMs = 0L
+        )
+        val mew = scripts.firstOrNull { it.id == MewNativeEvaluator.MEW_ID } ?: PineScriptEntity(
+            id = MewNativeEvaluator.MEW_ID,
+            title = MewNativeEvaluator.MEW_TITLE,
+            sourceCode = MewNativeEvaluator.HEADER_SOURCE,
+            isBuiltIn = true,
+            isActive = false,
+            inputOverridesJson = "{}",
+            updatedAtMs = 0L
+        )
+        listOf(orb, mew).filter { q.isEmpty() || it.title.contains(q, true) }
     }
-    val starterExamples = remember(searchQuery, selectedTab, strings.language) {
-        if (selectedTab != PineLibraryTab.ALL && selectedTab != PineLibraryTab.STARTERS) {
-            emptyList()
-        } else {
-            val q = searchQuery.trim()
-            PineStarterLibrary.examples.filter { ex ->
-                val t = if (strings.language == AppLanguage.ES) ex.titleEs else ex.titleEn
-                val d = if (strings.language == AppLanguage.ES) ex.descEs else ex.descEn
-                q.isEmpty() || t.contains(q, true) || d.contains(q, true) || ex.badge.contains(q, true)
-            }
-        }
-    }
-    val builtInScripts = remember(scripts, searchQuery, selectedTab) {
-        if (selectedTab != PineLibraryTab.ALL && selectedTab != PineLibraryTab.BUILTIN) {
-            emptyList()
-        } else {
-            val q = searchQuery.trim()
-            scripts.filter { it.isBuiltIn && (q.isEmpty() || it.title.contains(q, true)) }
-        }
+    val userScripts = remember(scripts, searchQuery) {
+        val q = searchQuery.trim()
+        scripts.filter { !it.isBuiltIn && it.id != OrbNativeEvaluator.ORB_ID && it.id != MewNativeEvaluator.MEW_ID && (q.isEmpty() || it.title.contains(q, true)) }
+            .distinctBy { it.id }
     }
 
     Column(modifier = Modifier.fillMaxSize()) {
@@ -1000,11 +972,11 @@ private fun PineEditPickerScreen(
                 .padding(horizontal = 8.dp, vertical = 10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            IconButton(onClick = onBack) {
+            IconButton(onClick = onBack, modifier = Modifier.minimumInteractiveComponentSize()) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = strings.pineWizardBackBtn, tint = palette.textPrimary)
             }
             Text(
-                strings.pineHubLibraryOption,
+                text = if (isEs) "Mis Scripts" else "My Scripts",
                 style = MaterialTheme.typography.titleMedium,
                 color = palette.textPrimary,
                 fontWeight = FontWeight.Bold,
@@ -1024,51 +996,22 @@ private fun PineEditPickerScreen(
                 },
                 modifier = Modifier
                     .padding(end = 4.dp)
+                    .minimumInteractiveComponentSize()
                     .testTag("pine_import_script_btn")
             ) {
                 Icon(Icons.Default.ContentPaste, contentDescription = null, tint = palette.accent, modifier = Modifier.size(14.dp))
                 Spacer(Modifier.width(4.dp))
                 Text(strings.pineImportScriptBtn, style = MaterialTheme.typography.labelSmall, color = palette.accent)
             }
-            IconButton(onClick = onDismiss) {
+            IconButton(onClick = onDismiss, modifier = Modifier.minimumInteractiveComponentSize()) {
                 Icon(Icons.Default.Close, contentDescription = "Close", tint = palette.textSecondary)
             }
         }
 
-        // 3-Section Library Tabs + Search
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .horizontalScroll(rememberScrollState())
                 .padding(horizontal = 14.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-            verticalAlignment = Alignment.CenterVertically
-        ) {
-            val tabItems = listOf(
-                Triple(PineLibraryTab.ALL, strings.pineLibAllTab, "pine_lib_tab_ALL"),
-                Triple(PineLibraryTab.MY_SCRIPTS, strings.pineLibMyScriptsTab, "pine_lib_tab_MY"),
-                Triple(PineLibraryTab.STARTERS, strings.pineLibStartersTab, "pine_lib_tab_STARTERS"),
-                Triple(PineLibraryTab.BUILTIN, strings.pineLibBuiltInTab, "pine_lib_tab_BUILTIN")
-            )
-            tabItems.forEach { (tab, label, tag) ->
-                val sel = selectedTab == tab
-                FilterChip(
-                    selected = sel,
-                    onClick = { selectedTab = tab },
-                    label = { Text(label, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.SemiBold) },
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = palette.accentDim,
-                        selectedLabelColor = palette.accent
-                    ),
-                    modifier = Modifier.testTag(tag)
-                )
-            }
-        }
-
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 4.dp),
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
@@ -1081,7 +1024,7 @@ private fun PineEditPickerScreen(
                     {
                         IconButton(
                             onClick = { searchQuery = "" },
-                            modifier = Modifier.size(28.dp).testTag("pine_edit_search_clear")
+                            modifier = Modifier.minimumInteractiveComponentSize().testTag("pine_edit_search_clear")
                         ) {
                             Icon(Icons.Default.Close, contentDescription = "Clear", tint = palette.textSecondary, modifier = Modifier.size(14.dp))
                         }
@@ -1100,18 +1043,6 @@ private fun PineEditPickerScreen(
                     .weight(1f)
                     .testTag("pine_edit_search_input")
             )
-            FilterChip(
-                selected = selectedTab == PineLibraryTab.MY_SCRIPTS,
-                onClick = {
-                    selectedTab = if (selectedTab == PineLibraryTab.MY_SCRIPTS) PineLibraryTab.ALL else PineLibraryTab.MY_SCRIPTS
-                },
-                label = { Text(strings.pineFilterCustomOnly, style = MaterialTheme.typography.labelSmall) },
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = palette.accentDim,
-                    selectedLabelColor = palette.accent
-                ),
-                modifier = Modifier.testTag("pine_edit_custom_only_chip")
-            )
         }
 
         LazyColumn(
@@ -1122,22 +1053,68 @@ private fun PineEditPickerScreen(
                 .testTag("pine_library_lazy_list"),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (userScripts.isNotEmpty()) {
-                item {
+            if (nativeMineScripts.isNotEmpty()) {
+                item(key = "header_native_mine") {
                     Text(
-                        strings.myPineScriptsSection,
-                        style = MaterialTheme.typography.labelMedium,
+                        text = if (isEs) "IMPLEMENTADOS (NATIVOS)" else "IMPLEMENTED (NATIVE)",
+                        style = MaterialTheme.typography.labelSmall,
                         color = palette.accent,
                         fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(vertical = 4.dp)
+                        modifier = Modifier.padding(top = 2.dp, bottom = 2.dp)
+                    )
+                }
+                items(nativeMineScripts, key = { "native_${it.id}" }) { script ->
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("pine_my_native_${script.id}")
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(if (script.isActive) palette.accentDim else palette.surface)
+                            .border(1.dp, if (script.isActive) palette.accent else palette.border, RoundedCornerShape(12.dp))
+                            .clickable { onSelectToEdit(script) }
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(script.title, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary, fontWeight = FontWeight.Bold)
+                            Text(
+                                text = if (isEs) "Nativo · Propios" else "Native · Mine",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.bull
+                            )
+                        }
+                        Switch(
+                            checked = script.isActive,
+                            onCheckedChange = { onToggleActive(script) },
+                            colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
+                        )
+                        IconButton(onClick = { onSelectToEdit(script) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                            Icon(Icons.Default.Visibility, contentDescription = "View", tint = palette.textSecondary, modifier = Modifier.size(18.dp))
+                        }
+                        IconButton(onClick = { onDuplicate(script) }, modifier = Modifier.minimumInteractiveComponentSize()) {
+                            Icon(Icons.Default.ContentCopy, contentDescription = strings.duplicateScript, tint = palette.accent, modifier = Modifier.size(18.dp))
+                        }
+                    }
+                }
+            }
+
+            if (userScripts.isNotEmpty()) {
+                item(key = "header_user_scripts") {
+                    Text(
+                        text = if (isEs) "CREADOS CON PINE SCRIPT" else "CREATED WITH PINE SCRIPT",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.accent,
+                        fontWeight = FontWeight.Bold,
+                        modifier = Modifier.padding(top = 8.dp, bottom = 2.dp)
                     )
                 }
                 items(userScripts, key = { "my_${it.id}" }) { script ->
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
+                            .testTag("pine_my_custom_${script.id}")
                             .clip(RoundedCornerShape(12.dp))
-                            .background(palette.surface)
+                            .background(if (script.isActive) palette.accentDim else palette.surface)
                             .border(1.dp, if (script.isActive) palette.accent else palette.border, RoundedCornerShape(12.dp))
                             .clickable { onSelectToEdit(script) }
                             .padding(horizontal = 12.dp, vertical = 10.dp),
@@ -1152,118 +1129,24 @@ private fun PineEditPickerScreen(
                             onCheckedChange = { onToggleActive(script) },
                             colors = SwitchDefaults.colors(checkedThumbColor = palette.onAccent, checkedTrackColor = palette.accent)
                         )
-                        IconButton(onClick = { onSelectToEdit(script) }) {
+                        IconButton(onClick = { onSelectToEdit(script) }, modifier = Modifier.minimumInteractiveComponentSize()) {
                             Icon(Icons.Default.Edit, contentDescription = strings.pineHubEditOption, tint = palette.accent, modifier = Modifier.size(18.dp))
                         }
-                        IconButton(onClick = { onDelete(script.id) }) {
+                        IconButton(onClick = { onDelete(script.id) }, modifier = Modifier.minimumInteractiveComponentSize()) {
                             Icon(Icons.Default.Delete, contentDescription = "Delete", tint = palette.bear, modifier = Modifier.size(18.dp))
                         }
                     }
                 }
             }
 
-            if (starterExamples.isNotEmpty()) {
-                item {
+            if (nativeMineScripts.isEmpty() && userScripts.isEmpty()) {
+                item(key = "pine_my_empty") {
                     Text(
-                        strings.pineLibStartersTab,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.accent,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                        text = if (isEs) "No hay scripts que coincidan con tu búsqueda." else "No scripts match your search.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = palette.textMuted,
+                        modifier = Modifier.padding(vertical = 20.dp)
                     )
-                }
-                items(starterExamples, key = { it.id }) { starter ->
-                    val title = if (strings.language == AppLanguage.ES) starter.titleEs else starter.titleEn
-                    val desc = if (strings.language == AppLanguage.ES) starter.descEs else starter.descEn
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("pine_starter_card_${starter.id}")
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.surface)
-                            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-                            .padding(12.dp),
-                        verticalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = title,
-                                style = MaterialTheme.typography.titleSmall,
-                                color = palette.textPrimary,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f)
-                            )
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(palette.accentDim)
-                                    .padding(horizontal = 7.dp, vertical = 2.dp)
-                            ) {
-                                Text(starter.badge, style = MaterialTheme.typography.labelSmall, color = palette.accent, fontWeight = FontWeight.Bold, fontSize = 10.sp)
-                            }
-                        }
-                        Text(desc, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            OutlinedButton(
-                                onClick = { onPreviewStarter(starter) },
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("pine_starter_preview_${starter.id}")
-                            ) {
-                                Icon(Icons.Default.Visibility, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text(strings.pineStarterPreviewBtn, style = MaterialTheme.typography.labelSmall, color = palette.textPrimary)
-                            }
-                            Button(
-                                onClick = { onCloneStarter(starter) },
-                                colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .testTag("pine_starter_clone_${starter.id}")
-                            ) {
-                                Icon(Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text(strings.pineStarterCloneBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                            }
-                        }
-                    }
-                }
-            }
-
-            if (builtInScripts.isNotEmpty()) {
-                item {
-                    Text(
-                        strings.builtInBadge,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = palette.textSecondary,
-                        fontWeight = FontWeight.Bold,
-                        modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                    )
-                }
-                items(builtInScripts, key = { "bi_${it.id}" }) { script ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(palette.card)
-                            .border(1.dp, palette.border, RoundedCornerShape(12.dp))
-                            .clickable { onDuplicate(script) }
-                            .padding(horizontal = 12.dp, vertical = 10.dp),
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(script.title, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                            Text(strings.duplicateScript, style = MaterialTheme.typography.labelSmall, color = palette.textMuted)
-                        }
-                        Icon(Icons.Default.ContentCopy, contentDescription = strings.duplicateScript, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
-                    }
                 }
             }
         }
@@ -1302,6 +1185,8 @@ private fun PineFullscreenEditorScreen(
     var editorTab by remember(script.id) { mutableStateOf(PineEditorSubTab.CODE) }
     val previewOverrides = remember(script.id) { mutableStateMapOf<String, String>() }
     var editorValidationErrors by remember(script.id) { mutableStateOf<List<String>>(emptyList()) }
+    val scope = rememberCoroutineScope()
+    var isValidating by remember(script.id) { mutableStateOf(false) }
 
     val effectiveCandles = remember(candles) {
         if (candles.size >= 20) candles else buildFallbackPreviewCandles(96)
@@ -1481,30 +1366,46 @@ private fun PineFullscreenEditorScreen(
                     .clip(RoundedCornerShape(8.dp))
                     .background(palette.accentDim)
                     .border(1.dp, palette.accent, RoundedCornerShape(8.dp))
-                    .clickable {
-                        val report = PineCopilotEngine.validatePineScript(
-                            scriptId = script.id,
-                            title = title,
-                            sourceCode = code,
-                            candles = effectiveCandles.takeLast(160),
-                            h1Candles = h1Candles.takeLast(80),
-                            symbolMeta = effectiveMeta,
-                            timeframe = timeframe,
-                            interpreter = validator
-                        )
-                        if (report.isValid) {
-                            validationHasError = false
-                            validationMessage = strings.pineValidateOkMsg
-                            editorValidationErrors = emptyList()
-                        } else {
-                            validationHasError = true
-                            validationMessage = report.formattedErrors.firstOrNull()
-                            editorValidationErrors = report.formattedErrors
+                    .clickable(enabled = !isValidating) {
+                        if (isValidating) return@clickable
+                        val codeSnapshot = code
+                        val titleSnapshot = title
+                        val candlesSnapshot = effectiveCandles.takeLast(160)
+                        val h1Snapshot = h1Candles.takeLast(80)
+                        isValidating = true
+                        scope.launch {
+                            val report = withContext(Dispatchers.Default) {
+                                PineCopilotEngine.validatePineScript(
+                                    scriptId = script.id,
+                                    title = titleSnapshot,
+                                    sourceCode = codeSnapshot,
+                                    candles = candlesSnapshot,
+                                    h1Candles = h1Snapshot,
+                                    symbolMeta = effectiveMeta,
+                                    timeframe = timeframe,
+                                    interpreter = validator
+                                )
+                            }
+                            isValidating = false
+                            if (report.isValid) {
+                                validationHasError = false
+                                validationMessage = strings.pineValidateOkMsg
+                                editorValidationErrors = emptyList()
+                            } else {
+                                validationHasError = true
+                                validationMessage = report.formattedErrors.firstOrNull()
+                                editorValidationErrors = report.formattedErrors
+                            }
                         }
                     }
                     .padding(horizontal = 9.dp, vertical = 5.dp)
             ) {
-                Text(strings.pineValidateBtn, style = MaterialTheme.typography.labelSmall, color = palette.accent, fontWeight = FontWeight.Bold)
+                Text(
+                    if (isValidating) "..." else strings.pineValidateBtn,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = palette.accent,
+                    fontWeight = FontWeight.Bold
+                )
             }
 
             if (!script.isBuiltIn) {
@@ -1613,9 +1514,9 @@ private fun PineFullscreenEditorScreen(
             }
         }
 
-        if (validationMessage != null) {
+        validationMessage?.let { msg ->
             Text(
-                text = validationMessage!!,
+                text = msg,
                 style = MaterialTheme.typography.labelSmall,
                 color = if (validationHasError) BearRed else BullGreen,
                 fontWeight = FontWeight.Bold,
@@ -1656,6 +1557,73 @@ private fun PineFullscreenEditorScreen(
                             .padding(horizontal = 10.dp, vertical = 6.dp)
                     )
                 } else {
+                    // Fixed non-scrolling quick actions: Seleccionar todo + Pegar
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 10.dp, vertical = 4.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        val editorClipboard = LocalClipboardManager.current
+                        OutlinedButton(
+                            onClick = {
+                                tfv = tfv.copy(selection = TextRange(0, tfv.text.length))
+                            },
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .testTag("pine_editor_select_all_btn")
+                        ) {
+                            Icon(Icons.Default.SelectAll, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (strings.language == AppLanguage.ES) "Seleccionar todo" else "Select all",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.textPrimary,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                        Button(
+                            enabled = !script.isBuiltIn,
+                            onClick = {
+                                val clip = editorClipboard.getText()?.text.orEmpty()
+                                if (clip.isBlank()) {
+                                    onNotifyMessage(strings.pasteEmptyMsg)
+                                } else {
+                                    pushUndo(code)
+                                    val (nextText, nextCaret) = if (tfv.selection.length == tfv.text.length || tfv.text.isEmpty()) {
+                                        clip to clip.length
+                                    } else {
+                                        val start = min(tfv.selection.start, tfv.selection.end).coerceIn(0, tfv.text.length)
+                                        val end = max(tfv.selection.start, tfv.selection.end).coerceIn(0, tfv.text.length)
+                                        tfv.text.replaceRange(start, end, clip) to (start + clip.length)
+                                    }
+                                    tfv = TextFieldValue(nextText, TextRange(nextCaret))
+                                    validationMessage = null
+                                    validationHasError = false
+                                    editorValidationErrors = emptyList()
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.accentDim, contentColor = palette.accent),
+                            modifier = Modifier
+                                .weight(1f)
+                                .minimumInteractiveComponentSize()
+                                .border(1.dp, if (!script.isBuiltIn) palette.accent else palette.border, RoundedCornerShape(10.dp))
+                                .testTag("pine_editor_paste_btn")
+                        ) {
+                            Icon(Icons.Default.ContentPaste, contentDescription = null, modifier = Modifier.size(16.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(
+                                text = if (strings.language == AppLanguage.ES) "Pegar" else "Paste",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                maxLines = 1
+                            )
+                        }
+                    }
+
                     // Mobile-adapted Line-Numbered + Syntax-Highlighted Code Editor
                     PineCodeEditorWithGutter(
                         value = tfv,
@@ -1676,13 +1644,14 @@ private fun PineFullscreenEditorScreen(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth()
-                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                            .padding(horizontal = 10.dp, vertical = 4.dp)
                     )
 
                     if (!script.isBuiltIn && editorValidationErrors.isNotEmpty()) {
                         PineValidationBlockedErrorCard(
                             errors = editorValidationErrors,
                             panelTag = "pine_editor_error_panel",
+                            onNotifyMessage = onNotifyMessage,
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
@@ -1713,27 +1682,39 @@ private fun PineFullscreenEditorScreen(
         ) {
             if (!script.isBuiltIn) {
                 Button(
+                    enabled = !isValidating,
                     onClick = {
-                        val report = PineCopilotEngine.validatePineScript(
-                            scriptId = script.id,
-                            title = title,
-                            sourceCode = code,
-                            candles = effectiveCandles.takeLast(160),
-                            h1Candles = h1Candles.takeLast(80),
-                            symbolMeta = effectiveMeta,
-                            timeframe = timeframe,
-                            interpreter = validator
-                        )
-                        if (report.isValid) {
-                            editorValidationErrors = emptyList()
-                            validationMessage = null
-                            validationHasError = false
-                            onUpdateAndExit(title, report.normalizedCode)
-                        } else {
-                            editorValidationErrors = report.formattedErrors
-                            validationHasError = true
-                            validationMessage = strings.copilotBlockedApplyMsg
-                            onNotifyMessage(strings.copilotBlockedApplyMsg)
+                        if (isValidating) return@Button
+                        val codeSnapshot = code
+                        val titleSnapshot = title
+                        val candlesSnapshot = effectiveCandles.takeLast(160)
+                        val h1Snapshot = h1Candles.takeLast(80)
+                        isValidating = true
+                        scope.launch {
+                            val report = withContext(Dispatchers.Default) {
+                                PineCopilotEngine.validatePineScript(
+                                    scriptId = script.id,
+                                    title = titleSnapshot,
+                                    sourceCode = codeSnapshot,
+                                    candles = candlesSnapshot,
+                                    h1Candles = h1Snapshot,
+                                    symbolMeta = effectiveMeta,
+                                    timeframe = timeframe,
+                                    interpreter = validator
+                                )
+                            }
+                            isValidating = false
+                            if (report.isValid) {
+                                editorValidationErrors = emptyList()
+                                validationMessage = null
+                                validationHasError = false
+                                onUpdateAndExit(titleSnapshot, report.normalizedCode)
+                            } else {
+                                editorValidationErrors = report.formattedErrors
+                                validationHasError = true
+                                validationMessage = strings.copilotBlockedApplyMsg
+                                onNotifyMessage(strings.copilotBlockedApplyMsg)
+                            }
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
@@ -1826,16 +1807,25 @@ private fun PineCodeEditorWithGutter(
 ) {
     val palette = LocalDegenColors.current
     val vScroll = rememberScrollState()
+    val hScroll = rememberScrollState()
     val lineCount = remember(value.text) { value.text.count { it == '\n' } + 1 }
     val lineNumbersText = remember(lineCount) {
         (1..lineCount).joinToString("\n")
     }
     val syntaxTransform = remember(palette.accent) {
+        var cachedRaw: String? = null
+        var cachedResult = AnnotatedString("")
         VisualTransformation { text ->
-            TransformedText(
-                PineCodeUtils.highlightPineSyntax(text.text, accentColor = palette.accent),
-                OffsetMapping.Identity
-            )
+            val raw = text.text
+            val highlighted = if (raw == cachedRaw) {
+                cachedResult
+            } else {
+                PineCodeUtils.highlightPineSyntax(raw, accentColor = palette.accent).also {
+                    cachedRaw = raw
+                    cachedResult = it
+                }
+            }
+            TransformedText(highlighted, OffsetMapping.Identity)
         }
     }
 
@@ -1868,34 +1858,42 @@ private fun PineCodeEditorWithGutter(
                 .background(palette.border.copy(alpha = 0.6f))
         )
         Spacer(Modifier.width(8.dp))
-        Box(modifier = Modifier.weight(1f)) {
-            if (value.text.isEmpty() && placeholder.isNotEmpty()) {
-                Text(
-                    text = placeholder,
-                    style = TextStyle(
-                        fontFamily = JetBrainsMonoFamily,
-                        fontSize = 11.5.sp,
-                        lineHeight = 17.sp,
-                        color = palette.textMuted
-                    )
-                )
-            }
-            BasicTextField(
-                value = value,
-                onValueChange = onValueChange,
-                readOnly = readOnly,
-                textStyle = TextStyle(
-                    fontFamily = JetBrainsMonoFamily,
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
-                    color = palette.textPrimary
-                ),
-                cursorBrush = SolidColor(palette.accent),
-                visualTransformation = syntaxTransform,
+        BoxWithConstraints(modifier = Modifier.weight(1f)) {
+            val minEditorWidth = maxWidth
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .testTag(testTag)
-            )
+                    .horizontalScroll(hScroll)
+            ) {
+                if (value.text.isEmpty() && placeholder.isNotEmpty()) {
+                    Text(
+                        text = placeholder,
+                        style = TextStyle(
+                            fontFamily = JetBrainsMonoFamily,
+                            fontSize = 11.5.sp,
+                            lineHeight = 17.sp,
+                            color = palette.textMuted
+                        )
+                    )
+                }
+                BasicTextField(
+                    value = value,
+                    onValueChange = onValueChange,
+                    readOnly = readOnly,
+                    maxLines = Int.MAX_VALUE,
+                    textStyle = TextStyle(
+                        fontFamily = JetBrainsMonoFamily,
+                        fontSize = 12.sp,
+                        lineHeight = 17.sp,
+                        color = palette.textPrimary
+                    ),
+                    cursorBrush = SolidColor(palette.accent),
+                    visualTransformation = syntaxTransform,
+                    modifier = Modifier
+                        .widthIn(min = minEditorWidth)
+                        .testTag(testTag)
+                )
+            }
         }
     }
 }
@@ -3079,10 +3077,13 @@ private fun PineColorInputRow(
 private fun PineValidationBlockedErrorCard(
     errors: List<String>,
     panelTag: String,
+    onNotifyMessage: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val clipboard = LocalClipboardManager.current
+    val isEs = strings.language == AppLanguage.ES
 
     Column(
         modifier = modifier
@@ -3106,7 +3107,7 @@ private fun PineValidationBlockedErrorCard(
             )
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = strings.copilotErrorsTitle,
+                    text = "${strings.copilotErrorsTitle} (${errors.size})",
                     style = MaterialTheme.typography.labelSmall,
                     color = BearRed,
                     fontWeight = FontWeight.Bold
@@ -3117,10 +3118,38 @@ private fun PineValidationBlockedErrorCard(
                     color = palette.textSecondary
                 )
             }
+            OutlinedButton(
+                onClick = {
+                    val report = errors.joinToString("\n")
+                    clipboard.setText(AnnotatedString(report))
+                    onNotifyMessage(
+                        if (isEs) "Errores copiados (${errors.size})" else "Errors copied (${errors.size})"
+                    )
+                },
+                modifier = Modifier
+                    .minimumInteractiveComponentSize()
+                    .testTag("${panelTag}_copy_errors_btn")
+            ) {
+                Icon(Icons.Default.ContentCopy, contentDescription = null, tint = BearRed, modifier = Modifier.size(14.dp))
+                Spacer(Modifier.width(4.dp))
+                Text(
+                    text = if (isEs) "Copiar errores" else "Copy errors",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = BearRed,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1
+                )
+            }
         }
 
-        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-            errors.take(4).forEach { err ->
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(max = 150.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(3.dp)
+        ) {
+            errors.forEach { err ->
                 Text(
                     text = "• $err",
                     style = MaterialTheme.typography.labelSmall.copy(

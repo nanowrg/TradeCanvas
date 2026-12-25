@@ -549,10 +549,10 @@ object BuiltInTemplates {
         ),
         IndicatorTemplate(
             id = "ind_tpl_breakout",
-            name = "Breakout SuperTrend + BB + ATR",
+            name = "Breakout BB + ATR + KC",
             descriptionEs = "Volatilidad y rupturas limpias",
-            descriptionEn = "Volatility bands & SuperTrend",
-            indicatorIds = listOf("cat_supertrend", "cat_bb", "cat_atr"),
+            descriptionEn = "Volatility bands & Keltner squeeze",
+            indicatorIds = listOf("cat_bb", "cat_kc", "cat_atr"),
             isBuiltIn = true
         ),
         IndicatorTemplate(

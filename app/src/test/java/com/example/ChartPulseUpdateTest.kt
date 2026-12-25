@@ -70,9 +70,10 @@ class ChartPulseUpdateTest {
     @Test
     fun defaultPublicFeeds_binanceBybitBitgetAndYahooIndicesWorkWithoutKeys() = runBlocking {
         val defaults = ProviderCatalog.DEFAULT_PUBLIC_SEARCH_PROVIDERS
+        assertTrue(ExchangeId.BITUNIX_FUTURES.id in defaults)
         assertTrue(ExchangeId.BINANCE_SPOT.id in defaults)
-        assertTrue(ExchangeId.BYBIT_LINEAR.id in defaults)
         assertTrue(ExchangeId.BITGET_FUTURES.id in defaults)
+        assertTrue("SIMPLEFX" in defaults)
         assertTrue(ExchangeId.INDICES.id in defaults)
 
         defaults.forEach { pid ->

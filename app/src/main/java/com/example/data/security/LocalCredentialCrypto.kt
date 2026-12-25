@@ -135,6 +135,27 @@ object UrlSecurityValidator {
         return ValidationResult(true)
     }
 
+    fun validateWssEndpoint(rawUrl: String): ValidationResult {
+        val trimmed = rawUrl.trim()
+        if (trimmed.isBlank()) {
+            return ValidationResult(false, "WebSocket URL cannot be empty")
+        }
+        val uri = runCatching { URI(trimmed) }.getOrNull()
+            ?: return ValidationResult(false, "Malformed WebSocket URL")
+        val scheme = uri.scheme?.lowercase().orEmpty()
+        if (scheme != "wss") {
+            return ValidationResult(false, "Only secure wss:// WebSocket endpoints are allowed")
+        }
+        val host = uri.host?.lowercase()?.trim().orEmpty()
+        if (host.isBlank()) {
+            return ValidationResult(false, "Missing WebSocket host name")
+        }
+        if (isPrivateOrLoopbackHost(host)) {
+            return ValidationResult(false, "Private or local network hosts are blocked")
+        }
+        return ValidationResult(true)
+    }
+
     fun isPrivateOrLoopbackHost(rawHost: String): Boolean {
         val host = rawHost.lowercase().trim().trim('[', ']')
         if (host == "localhost" || host == "localhost.localdomain" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) return true

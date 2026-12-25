@@ -130,6 +130,7 @@ object PineCodeUtils {
         numberColor: Color = Color(0xFFF78C6C),
         accentColor: Color = Color(0xFFCCFF00)
     ): AnnotatedString {
+        if (text.length > 15_000) return AnnotatedString(text)
         return buildAnnotatedString {
             append(text)
             val len = text.length

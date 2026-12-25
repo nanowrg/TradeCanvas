@@ -224,28 +224,10 @@ abstract class DegenDatabase : RoomDatabase() {
                 WatchlistEntity("GATE_IO", "ETH_USDT", "ETH/USDT", "Gate.io Ethereum Spot", AssetClass.CRYPTO.name, "UTC", 0.01, false, 86),
                 WatchlistEntity("BINGX", "BTC-USDT", "BTC/USDT", "BingX Bitcoin Perp", AssetClass.CRYPTO.name, "UTC", 0.1, false, 90),
                 WatchlistEntity("BINGX", "ETH-USDT", "ETH/USDT", "BingX Ethereum Perp", AssetClass.CRYPTO.name, "UTC", 0.01, false, 91),
-                // OANDA v20 (Free Practice / Live Token), Twelve Data, Finnhub, Alpha Vantage
-                WatchlistEntity("OANDA_V20", "XAU_USD", "XAU/USD", "OANDA Gold Spot", AssetClass.GOLD.name, "America/New_York", 0.01, false, 95),
-                WatchlistEntity("OANDA_V20", "EUR_USD", "EUR/USD", "OANDA Euro / US Dollar", AssetClass.FOREX.name, "UTC", 0.0001, false, 96),
-                WatchlistEntity("OANDA_V20", "SPX500_USD", "SPX500", "OANDA S&P 500 CFD", AssetClass.INDEX.name, "America/New_York", 0.25, false, 97),
-                WatchlistEntity("OANDA_V20", "NAS100_USD", "NAS100", "OANDA Nasdaq 100 CFD", AssetClass.INDEX.name, "America/New_York", 0.25, false, 98),
-                WatchlistEntity("TWELVE_DATA", "BTC/USD", "BTC/USD", "Twelve Data Bitcoin", AssetClass.CRYPTO.name, "UTC", 0.1, false, 100),
-                WatchlistEntity("TWELVE_DATA", "XAU/USD", "XAU/USD", "Twelve Data Gold", AssetClass.GOLD.name, "America/New_York", 0.01, false, 101),
-                WatchlistEntity("TWELVE_DATA", "SPX", "SPX500", "Twelve Data S&P 500", AssetClass.INDEX.name, "America/New_York", 0.25, false, 102),
-                WatchlistEntity("FINNHUB", "BINANCE:BTCUSDT", "BTC/USDT", "Finnhub Crypto Feed", AssetClass.CRYPTO.name, "UTC", 0.1, false, 105),
-                WatchlistEntity("FINNHUB", "OANDA:XAU_USD", "XAU/USD", "Finnhub Gold Feed", AssetClass.GOLD.name, "America/New_York", 0.01, false, 106),
-                WatchlistEntity("ALPHA_VANTAGE", "SPY", "SPX500 ETF", "Alpha Vantage SPY", AssetClass.INDEX.name, "America/New_York", 0.01, false, 110),
                 // Coinbase Exchange (Public + Optional Keys)
                 WatchlistEntity(ExchangeId.COINBASE.id, "BTC-USD", "BTC/USD", "Coinbase Bitcoin USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 115),
                 WatchlistEntity(ExchangeId.COINBASE.id, "ETH-USD", "ETH/USD", "Coinbase Ethereum USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 116),
-                WatchlistEntity(ExchangeId.COINBASE.id, "SOL-USD", "SOL/USD", "Coinbase Solana USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 117),
-                // Alpaca Markets (US Stocks/ETFs & Crypto)
-                WatchlistEntity(ExchangeId.ALPACA.id, "AAPL", "AAPL", "Apple Inc. (US Equity)", AssetClass.STOCK.name, "America/New_York", 0.01, false, 120),
-                WatchlistEntity(ExchangeId.ALPACA.id, "NVDA", "NVDA", "NVIDIA Corp. (US Equity)", AssetClass.STOCK.name, "America/New_York", 0.01, false, 121),
-                WatchlistEntity(ExchangeId.ALPACA.id, "TSLA", "TSLA", "Tesla Inc. (US Equity)", AssetClass.STOCK.name, "America/New_York", 0.01, false, 122),
-                WatchlistEntity(ExchangeId.ALPACA.id, "SPY", "SPY", "SPDR S&P 500 ETF", AssetClass.INDEX.name, "America/New_York", 0.01, false, 123),
-                WatchlistEntity(ExchangeId.ALPACA.id, "QQQ", "QQQ", "Invesco QQQ Trust", AssetClass.INDEX.name, "America/New_York", 0.01, false, 124),
-                WatchlistEntity(ExchangeId.ALPACA.id, "BTC/USD", "BTC/USD", "Alpaca Crypto BTC/USD", AssetClass.CRYPTO.name, "UTC", 0.1, false, 125)
+                WatchlistEntity(ExchangeId.COINBASE.id, "SOL-USD", "SOL/USD", "Coinbase Solana USD", AssetClass.CRYPTO.name, "UTC", 0.01, false, 117)
             )
             db.watchlistDao().insertIgnore(defaultWatchlist)
 

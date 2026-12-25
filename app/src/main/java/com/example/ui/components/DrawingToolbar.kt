@@ -161,9 +161,11 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
@@ -1506,6 +1508,8 @@ fun DrawingQuickEditBar(
     onUpdateStyleConfig: (DrawingStyleConfig) -> Unit = {},
     onSaveDefaultPosColors: ((profitHex: Long, lossHex: Long, entryHex: Long) -> Unit)? = null,
     onPrimaryBarHeightChanged: ((Int) -> Unit)? = null,
+    containerWidthPx: Int = 0,
+    containerHeightPx: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -1524,10 +1528,32 @@ fun DrawingQuickEditBar(
     var showColorPanel by remember(drawing.id) { mutableStateOf(false) }
     var showMoreMenu by remember(drawing.id) { mutableStateOf(false) }
     var showManualColorPicker by remember(drawing.id) { mutableStateOf(false) }
+    val density = LocalDensity.current
     var dragOffsetX by remember { mutableFloatStateOf(0f) }
     var dragOffsetY by remember { mutableFloatStateOf(0f) }
+    var pillSize by remember { mutableStateOf(IntSize.Zero) }
 
-    val openPopoverBelow = dragOffsetY < -280f
+    val padLeftPx = with(density) { 10.dp.toPx() }
+    val padRightPx = with(density) { 72.dp.toPx() }
+    val padTopPx = with(density) { 56.dp.toPx() }
+    val padBottomPx = with(density) { 72.dp.toPx() }
+    val minDragX = if (containerWidthPx > 0) {
+        -((containerWidthPx - padLeftPx - padRightPx - pillSize.width) / 2f).coerceAtLeast(0f)
+    } else with(density) { -120.dp.toPx() }
+    val maxDragX = if (containerWidthPx > 0) {
+        (((containerWidthPx - padLeftPx - padRightPx - pillSize.width) / 2f).coerceAtLeast(0f) + with(density) { 48.dp.toPx() })
+    } else with(density) { 120.dp.toPx() }
+    val minDragY = if (containerHeightPx > 0) {
+        -(containerHeightPx - padTopPx - padBottomPx - pillSize.height).coerceAtLeast(0f)
+    } else with(density) { -320.dp.toPx() }
+    val maxDragY = with(density) { 56.dp.toPx() }
+
+    LaunchedEffect(minDragX, maxDragX, minDragY, maxDragY) {
+        dragOffsetX = dragOffsetX.coerceIn(minDragX, maxDragX)
+        dragOffsetY = dragOffsetY.coerceIn(minDragY, maxDragY)
+    }
+
+    val openPopoverBelow = dragOffsetY < with(density) { -120.dp.toPx() }
 
     val metricSummary = remember(drawing, styleCfg, tool, minTick) {
         when (tool) {
@@ -1864,6 +1890,82 @@ fun DrawingQuickEditBar(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                         verticalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
+                        // Templates
+                        QuickMenuActionChip(
+                            icon = Icons.Rounded.DashboardCustomize,
+                            label = strings.drawTemplatesBtn,
+                            isActive = false,
+                            activeColor = palette.accent,
+                            tag = "quick_edit_templates_button",
+                            onClick = {
+                                showMoreMenu = false
+                                onOpenTemplates()
+                            }
+                        )
+
+                        // Edit text / note (T)
+                        QuickMenuActionChip(
+                            icon = Icons.Rounded.TextFields,
+                            label = strings.drawEditLabel,
+                            isActive = false,
+                            activeColor = palette.accent,
+                            tag = "quick_edit_label_button",
+                            onClick = {
+                                showMoreMenu = false
+                                onEditLabel()
+                            }
+                        )
+
+                        // Exact coordinates
+                        if (!tool.isFreehand && tool != DrawingToolType.VERTICAL_LINE && !effectivelyLocked) {
+                            QuickMenuActionChip(
+                                icon = iconPack.settings,
+                                label = strings.drawCoordsBtn,
+                                isActive = false,
+                                activeColor = palette.accent,
+                                tag = "quick_edit_coords_button",
+                                onClick = {
+                                    showMoreMenu = false
+                                    onEditCoords()
+                                }
+                            )
+                        }
+
+                        // 1-tap Alert at drawing level
+                        if (drawing.paneId == "main" && tool != DrawingToolType.VERTICAL_LINE && tool != DrawingToolType.DATE_RANGE) {
+                            QuickMenuActionChip(
+                                icon = iconPack.alerts,
+                                label = strings.drawAddAlertHere,
+                                isActive = false,
+                                activeColor = palette.warning,
+                                tag = "quick_edit_alert_button",
+                                onClick = {
+                                    showMoreMenu = false
+                                    onCreateAlertAtDrawing(drawing.price1)
+                                }
+                            )
+                        }
+
+                        // Lock / Unlock
+                        QuickMenuActionChip(
+                            icon = if (drawing.isLocked) iconPack.lock else iconPack.unlock,
+                            label = if (drawing.isLocked) strings.drawUnlock else strings.drawLock,
+                            isActive = drawing.isLocked,
+                            activeColor = palette.warning,
+                            tag = "quick_edit_lock_button",
+                            onClick = onToggleLock
+                        )
+
+                        // Delete
+                        QuickMenuActionChip(
+                            icon = iconPack.delete,
+                            label = strings.drawDeleteSelected,
+                            isActive = true,
+                            activeColor = palette.bear,
+                            tag = "quick_edit_delete_button",
+                            onClick = onDelete
+                        )
+
                         // Hide / Show drawing
                         QuickMenuActionChip(
                             icon = if (styleCfg.isHidden) iconPack.hidden else iconPack.visible,
@@ -2078,17 +2180,25 @@ fun DrawingQuickEditBar(
             SummaryPill()
         }
 
-        // Slim 1-row TradingView-style Floating Action Bar (~48.dp tall)
+        // Minimalist floating draggable pill: drag grip + drawing name + color selector
+        val pillDisplayName = remember(drawing.labelText, meta.label) {
+            DrawingMath.extractDisplayLabel(drawing.labelText).ifBlank { meta.label }
+        }
         Surface(
             color = palette.surface.copy(alpha = 0.96f),
-            shape = RoundedCornerShape(14.dp),
-            tonalElevation = 6.dp,
+            shape = CircleShape,
+            tonalElevation = 8.dp,
+            shadowElevation = 6.dp,
             modifier = Modifier
-                .onSizeChanged { onPrimaryBarHeightChanged?.invoke(it.height) }
+                .widthIn(max = 280.dp)
+                .onSizeChanged {
+                    pillSize = it
+                    onPrimaryBarHeightChanged?.invoke(it.height)
+                }
                 .border(
                     width = 1.dp,
                     color = if (effectivelyLocked) palette.warning else palette.border.copy(alpha = 0.95f),
-                    shape = RoundedCornerShape(14.dp)
+                    shape = CircleShape
                 )
                 .testTag("quick_edit_compact_row")
         ) {
@@ -2101,13 +2211,13 @@ fun DrawingQuickEditBar(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .testTag("quick_edit_drag_handle")
-                        .width(26.dp)
+                        .width(48.dp)
                         .height(48.dp)
-                        .pointerInput(Unit) {
+                        .pointerInput(minDragX, maxDragX, minDragY, maxDragY) {
                             detectDragGestures { change, dragAmount ->
                                 change.consume()
-                                dragOffsetX = (dragOffsetX + dragAmount.x).coerceIn(-360f, 360f)
-                                dragOffsetY = (dragOffsetY + dragAmount.y).coerceIn(-1200f, 160f)
+                                dragOffsetX = (dragOffsetX + dragAmount.x).coerceIn(minDragX, maxDragX)
+                                dragOffsetY = (dragOffsetY + dragAmount.y).coerceIn(minDragY, maxDragY)
                             }
                         }
                         .pointerInput(Unit) {
@@ -2127,167 +2237,79 @@ fun DrawingQuickEditBar(
                     )
                 }
 
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
+                // Drawing name (tap to open secondary options popover)
+                Box(
+                    contentAlignment = Alignment.CenterStart,
                     modifier = Modifier
                         .weight(1f, fill = false)
-                        .horizontalScroll(rememberScrollState())
+                        .heightIn(min = 48.dp)
+                        .clickable {
+                            val next = !showMoreMenu
+                            showMoreMenu = next
+                            if (next) showColorPanel = false
+                        }
+                        .padding(horizontal = 8.dp)
+                        .testTag("quick_edit_more_button")
                 ) {
-                    // Color & Line Style trigger
-                    IconButton(
-                        onClick = {
-                            val next = !showColorPanel
-                            showColorPanel = next
-                            if (next) showMoreMenu = false
-                        },
-                        modifier = Modifier.testTag("quick_edit_color_button")
-                    ) {
-                        if (isPositionTool) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(2.dp),
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(if (showColorPanel) palette.accentDim else Color.Transparent)
-                                    .border(
-                                        width = if (showColorPanel) 1.5.dp else 1.dp,
-                                        color = if (showColorPanel) palette.accent else palette.border,
-                                        shape = RoundedCornerShape(10.dp)
-                                    )
-                                    .padding(horizontal = 4.dp, vertical = 4.dp)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(9.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(resolvedProfitHex))
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(9.dp)
-                                        .clip(CircleShape)
-                                        .background(Color(resolvedLossHex))
-                                )
-                            }
-                        } else {
-                            Box(
-                                modifier = Modifier
-                                    .size(20.dp)
-                                    .clip(CircleShape)
-                                    .background(Color(drawing.colorHex))
-                                    .border(
-                                        width = if (showColorPanel) 2.dp else 1.5.dp,
-                                        color = if (showColorPanel) palette.accent else palette.textPrimary.copy(alpha = 0.7f),
-                                        shape = CircleShape
-                                    )
-                            )
-                        }
-                    }
-
-                    // Templates
-                    IconButton(
-                        onClick = onOpenTemplates,
-                        modifier = Modifier.testTag("quick_edit_templates_button")
-                    ) {
-                        Icon(
-                            Icons.Rounded.DashboardCustomize,
-                            contentDescription = strings.drawTemplatesBtn,
-                            tint = palette.textPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    // Edit text / note (T)
-                    IconButton(
-                        onClick = onEditLabel,
-                        modifier = Modifier.testTag("quick_edit_label_button")
-                    ) {
-                        Icon(
-                            Icons.Rounded.TextFields,
-                            contentDescription = strings.drawEditLabel,
-                            tint = palette.textPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    // Exact coordinates & full properties (⚙)
-                    if (!tool.isFreehand && tool != DrawingToolType.VERTICAL_LINE && !effectivelyLocked) {
-                        IconButton(
-                            onClick = onEditCoords,
-                            modifier = Modifier.testTag("quick_edit_coords_button")
-                        ) {
-                            Icon(
-                                iconPack.settings,
-                                contentDescription = strings.drawCoordsBtn,
-                                tint = palette.textPrimary,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
-                    // 1-tap Alert at drawing level
-                    if (drawing.paneId == "main" && tool != DrawingToolType.VERTICAL_LINE && tool != DrawingToolType.DATE_RANGE) {
-                        IconButton(
-                            onClick = { onCreateAlertAtDrawing(drawing.price1) },
-                            modifier = Modifier.testTag("quick_edit_alert_button")
-                        ) {
-                            Icon(
-                                iconPack.alerts,
-                                contentDescription = strings.drawAddAlertHere,
-                                tint = palette.warning,
-                                modifier = Modifier.size(18.dp)
-                            )
-                        }
-                    }
-
-                    // Lock / Unlock
-                    IconButton(
-                        onClick = onToggleLock,
-                        modifier = Modifier.testTag("quick_edit_lock_button")
-                    ) {
-                        Icon(
-                            if (drawing.isLocked) iconPack.lock else iconPack.unlock,
-                            contentDescription = if (drawing.isLocked) strings.drawUnlock else strings.drawLock,
-                            tint = if (drawing.isLocked) palette.warning else palette.textPrimary,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
-
-                    // Delete
-                    IconButton(
-                        onClick = onDelete,
-                        modifier = Modifier.testTag("quick_edit_delete_button")
-                    ) {
-                        Icon(
-                            iconPack.delete,
-                            contentDescription = strings.drawDeleteSelected,
-                            tint = palette.bear,
-                            modifier = Modifier.size(19.dp)
-                        )
-                    }
+                    Text(
+                        text = pillDisplayName,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = if (effectivelyLocked) palette.warning else palette.textPrimary,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
 
-                VerticalDivider(
-                    modifier = Modifier.height(22.dp),
-                    thickness = 1.dp,
-                    color = palette.border.copy(alpha = 0.8f)
-                )
-
-                // Always-visible More (...) trigger
+                // Color choice swatch trigger
                 IconButton(
                     onClick = {
-                        val next = !showMoreMenu
-                        showMoreMenu = next
-                        if (next) showColorPanel = false
+                        val next = !showColorPanel
+                        showColorPanel = next
+                        if (next) showMoreMenu = false
                     },
-                    modifier = Modifier.testTag("quick_edit_more_button")
+                    modifier = Modifier.testTag("quick_edit_color_button")
                 ) {
-                    Icon(
-                        iconPack.moreTools,
-                        contentDescription = strings.drawMoreOptionsDesc,
-                        tint = if (showMoreMenu) palette.accent else palette.textPrimary,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    if (isPositionTool) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(2.dp),
+                            modifier = Modifier
+                                .clip(CircleShape)
+                                .background(if (showColorPanel) palette.accentDim else Color.Transparent)
+                                .border(
+                                    width = if (showColorPanel) 1.5.dp else 1.dp,
+                                    color = if (showColorPanel) palette.accent else palette.border,
+                                    shape = CircleShape
+                                )
+                                .padding(horizontal = 4.dp, vertical = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(resolvedProfitHex))
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .size(9.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(resolvedLossHex))
+                            )
+                        }
+                    } else {
+                        Box(
+                            modifier = Modifier
+                                .size(22.dp)
+                                .clip(CircleShape)
+                                .background(Color(drawing.colorHex))
+                                .border(
+                                    width = if (showColorPanel) 2.dp else 1.5.dp,
+                                    color = if (showColorPanel) palette.accent else palette.textPrimary.copy(alpha = 0.75f),
+                                    shape = CircleShape
+                                )
+                        )
+                    }
                 }
             }
         }

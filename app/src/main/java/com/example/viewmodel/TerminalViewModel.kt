@@ -4659,8 +4659,7 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
         val cur = _uiState.value.prefs
         val currentAccent = cur.accentColorHex
         val isMonoMode = cur.themePresetId == "MONOCHROME" ||
-            cur.themePresetId == "MONOCHROME_LIGHT" ||
-            (currentAccent == 0xFFF4F4F6L || currentAccent == 0xFF18181BL)
+            cur.themePresetId == "MONOCHROME_LIGHT"
         val nextAccent = when {
             isMonoMode -> if (isDark) 0xFFF4F4F6L else 0xFF18181BL
             isDark && currentAccent == 0xFF2962FFL -> 0xFFCCFF00L
@@ -4755,6 +4754,117 @@ class TerminalViewModel(application: Application) : AndroidViewModel(application
                 bgHex = hex,
                 surfaceHex = surfaceHex,
                 gridHex = gridHex
+            )
+        }
+    }
+
+    fun saveCustomPalette(
+        name: String,
+        accentHex: Long,
+        bgHex: Long,
+        gridHex: Long,
+        bullHex: Long,
+        bearHex: Long,
+        textHex: Long
+    ) {
+        val cleanName = name.trim().take(36)
+        if (cleanName.isEmpty()) return
+        val isDark = Color(bgHex).luminance() <= 0.50f
+        val surfaceHex = deriveSurfaceHexFromBg(bgHex)
+        val existing = com.example.ui.theme.SavedCustomPaletteCodec.decode(_uiState.value.prefs.savedCustomPalettesJson)
+        val matchIdx = existing.indexOfFirst { it.name.equals(cleanName, ignoreCase = true) }
+        val newEntry = com.example.ui.theme.SavedCustomPalette(
+            id = if (matchIdx >= 0) existing[matchIdx].id else "custom_${System.currentTimeMillis()}",
+            name = cleanName,
+            isDark = isDark,
+            accentHex = accentHex,
+            bgHex = bgHex,
+            surfaceHex = surfaceHex,
+            gridHex = gridHex,
+            bullHex = bullHex,
+            bearHex = bearHex,
+            textHex = textHex
+        )
+        val updated = if (matchIdx >= 0) {
+            existing.toMutableList().apply { set(matchIdx, newEntry) }
+        } else {
+            existing + newEntry
+        }
+        val encoded = com.example.ui.theme.SavedCustomPaletteCodec.encode(updated)
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(
+                    savedCustomPalettesJson = encoded,
+                    themePresetId = newEntry.id,
+                    isDarkMode = isDark,
+                    accentColorHex = accentHex,
+                    chartBgColorHex = bgHex,
+                    chartSurfaceColorHex = surfaceHex,
+                    gridColorHex = gridHex,
+                    bullCandleColorHex = bullHex,
+                    bearCandleColorHex = bearHex,
+                    textColorHex = textHex
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.setSavedCustomPalettesJson(encoded)
+            prefsStore.setCustomThemeColors(
+                isDarkMode = isDark,
+                accentHex = accentHex,
+                bgHex = bgHex,
+                surfaceHex = surfaceHex,
+                gridHex = gridHex,
+                bullHex = bullHex,
+                bearHex = bearHex,
+                textHex = textHex
+            )
+        }
+    }
+
+    fun deleteCustomPalette(id: String) {
+        val existing = com.example.ui.theme.SavedCustomPaletteCodec.decode(_uiState.value.prefs.savedCustomPalettesJson)
+        val updated = existing.filterNot { it.id == id }
+        val encoded = com.example.ui.theme.SavedCustomPaletteCodec.encode(updated)
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(savedCustomPalettesJson = encoded),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.setSavedCustomPalettesJson(encoded)
+        }
+    }
+
+    fun applySavedCustomPalette(palette: com.example.ui.theme.SavedCustomPalette) {
+        _uiState.update {
+            it.copy(
+                prefs = it.prefs.copy(
+                    themePresetId = palette.id,
+                    isDarkMode = palette.isDark,
+                    accentColorHex = palette.accentHex,
+                    chartBgColorHex = palette.bgHex,
+                    chartSurfaceColorHex = palette.surfaceHex,
+                    gridColorHex = palette.gridHex,
+                    bullCandleColorHex = palette.bullHex,
+                    bearCandleColorHex = palette.bearHex,
+                    textColorHex = palette.textHex
+                ),
+                hasUnsavedSessionChanges = true
+            )
+        }
+        launchPrefsWrite {
+            prefsStore.setCustomThemeColors(
+                isDarkMode = palette.isDark,
+                accentHex = palette.accentHex,
+                bgHex = palette.bgHex,
+                surfaceHex = palette.surfaceHex,
+                gridHex = palette.gridHex,
+                bullHex = palette.bullHex,
+                bearHex = palette.bearHex,
+                textHex = palette.textHex
             )
         }
     }

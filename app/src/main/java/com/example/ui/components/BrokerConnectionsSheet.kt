@@ -366,57 +366,59 @@ fun BrokerConnectionsSheet(
                             val hasCreds = conn != null && conn.encryptedPayload.isNotBlank()
                             val customEntity = customProviders.firstOrNull { it.providerId == spec.providerId }
                             val detectedCustomPreset = customEntity?.let { CustomProviderPresetCatalog.detectForEntity(it) }
-                            val (badgeText, badgeCol) = when {
-                                conn?.lastTestStatus == "OK" -> "OK" to palette.bull
-                                conn?.lastTestStatus == "ERROR" -> "ERR" to palette.bear
-                                hasCreds -> strings.connectedBadge to palette.accent
-                                spec.hasPublicCandlesWithoutKey -> strings.publicOnlyBadge to palette.info
-                                else -> strings.keyRequiredBadge to palette.warning
-                            }
+                                val isFixed = ProviderCatalog.isFixedDefault(spec.providerId)
+                                val (badgeText, badgeCol) = when {
+                                    conn?.lastTestStatus == "OK" -> "OK" to palette.bull
+                                    conn?.lastTestStatus == "ERROR" -> "ERR" to palette.bear
+                                    hasCreds -> strings.connectedBadge to palette.accent
+                                    isFixed -> (if (strings.language == AppLanguage.ES) "FIJO" else "FIXED") to palette.accent
+                                    spec.hasPublicCandlesWithoutKey -> strings.publicOnlyBadge to palette.info
+                                    else -> strings.keyRequiredBadge to palette.warning
+                                }
 
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("provider_row_${spec.providerId}")
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.card)
-                                    .border(1.dp, if (hasCreds) palette.accent.copy(alpha = 0.4f) else palette.border, RoundedCornerShape(10.dp))
-                                    .clickable { editingProvider = spec }
-                                    .padding(12.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                if (detectedCustomPreset != null) {
-                                    ProviderInitialsAvatar(
-                                        initials = detectedCustomPreset.badgeInitials,
-                                        brandColor = Color(detectedCustomPreset.brandColorHex),
-                                        sizeDp = 30
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = if (conn?.lastTestStatus == "OK") Icons.Default.CheckCircle else Icons.Default.Key,
-                                        contentDescription = null,
-                                        tint = badgeCol,
-                                        modifier = Modifier.size(20.dp)
-                                    )
-                                }
-                                Spacer(Modifier.width(10.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(spec.displayName, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                                    val sub = conn?.accountSummary?.takeIf { it.isNotBlank() }
-                                        ?: if (strings.language == AppLanguage.ES) spec.authDescriptionEs else spec.authDescriptionEn
-                                    Text(sub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 2)
-                                }
-                                Spacer(Modifier.width(8.dp))
-                                Box(
+                                Row(
                                     modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(badgeCol.copy(alpha = 0.14f))
-                                        .border(1.dp, badgeCol.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
-                                        .padding(horizontal = 7.dp, vertical = 3.dp)
+                                        .fillMaxWidth()
+                                        .testTag("provider_row_${spec.providerId}")
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(palette.card)
+                                        .border(1.dp, if (hasCreds || isFixed) palette.accent.copy(alpha = 0.4f) else palette.border, RoundedCornerShape(10.dp))
+                                        .clickable { editingProvider = spec }
+                                        .padding(12.dp),
+                                    verticalAlignment = Alignment.CenterVertically
                                 ) {
-                                    Text(badgeText, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = badgeCol, fontWeight = FontWeight.Bold)
+                                    if (detectedCustomPreset != null) {
+                                        ProviderInitialsAvatar(
+                                            initials = detectedCustomPreset.badgeInitials,
+                                            brandColor = Color(detectedCustomPreset.brandColorHex),
+                                            sizeDp = 30
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = if (conn?.lastTestStatus == "OK" || isFixed) Icons.Default.CheckCircle else Icons.Default.Key,
+                                            contentDescription = null,
+                                            tint = badgeCol,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(10.dp))
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(spec.displayName, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
+                                        val sub = conn?.accountSummary?.takeIf { it.isNotBlank() }
+                                            ?: if (strings.language == AppLanguage.ES) spec.authDescriptionEs else spec.authDescriptionEn
+                                        Text(sub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary, maxLines = 2)
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(badgeCol.copy(alpha = 0.14f))
+                                            .border(1.dp, badgeCol.copy(alpha = 0.6f), RoundedCornerShape(6.dp))
+                                            .padding(horizontal = 7.dp, vertical = 3.dp)
+                                    ) {
+                                        Text(badgeText, style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp), color = badgeCol, fontWeight = FontWeight.Bold)
+                                    }
                                 }
-                            }
                         }
                     }
                 }
@@ -746,6 +748,7 @@ private fun CustomApiBuilderTab(
     var tf1h by remember { mutableStateOf("1h") }
     var tf4h by remember { mutableStateOf("4h") }
     var tf1d by remember { mutableStateOf("1d") }
+    var wsUrl by remember { mutableStateOf("") }
     var probeSymbol by remember { mutableStateOf("BTCUSDT") }
     var validationError by remember { mutableStateOf<String?>(null) }
     var detectedPreset by remember { mutableStateOf<CustomProviderPreset?>(null) }
@@ -802,7 +805,7 @@ private fun CustomApiBuilderTab(
             closeField = closeField.trim(),
             volumeField = volField.trim(),
             timestampUnit = tsUnit,
-            wsUrl = "",
+            wsUrl = wsUrl.trim(),
             createdAtMs = System.currentTimeMillis()
         )
     }
@@ -1052,6 +1055,59 @@ private fun CustomApiBuilderTab(
             OutlinedTextField(value = volField, onValueChange = { volField = it }, label = { Text("V") }, singleLine = true, colors = tfColors, modifier = Modifier.weight(1f))
         }
 
+        Text(
+            text = if (strings.language == AppLanguage.ES) "Unidad timestamp" else "Timestamp unit",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary
+        )
+        Row(
+            modifier = Modifier.horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp)
+        ) {
+            listOf("AUTO", "MS", "SEC", "ISO").forEach { unit ->
+                FilterChip(
+                    selected = tsUnit == unit,
+                    onClick = { tsUnit = unit },
+                    label = { Text(unit) },
+                    colors = FilterChipDefaults.filterChipColors(selectedContainerColor = palette.accentDim, selectedLabelColor = palette.accent)
+                )
+            }
+        }
+
+        Text(
+            text = if (strings.language == AppLanguage.ES) "Mapeo de temporalidades" else "Timeframe mapping",
+            style = MaterialTheme.typography.labelSmall,
+            color = palette.textSecondary
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(value = tf1m, onValueChange = { tf1m = it }, label = { Text("1m") }, singleLine = true, colors = tfColors, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = tf5m, onValueChange = { tf5m = it }, label = { Text("5m") }, singleLine = true, colors = tfColors, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = tf15m, onValueChange = { tf15m = it }, label = { Text("15m") }, singleLine = true, colors = tfColors, modifier = Modifier.weight(1f))
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            OutlinedTextField(value = tf1h, onValueChange = { tf1h = it }, label = { Text("1h") }, singleLine = true, colors = tfColors, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = tf4h, onValueChange = { tf4h = it }, label = { Text("4h") }, singleLine = true, colors = tfColors, modifier = Modifier.weight(1f))
+            OutlinedTextField(value = tf1d, onValueChange = { tf1d = it }, label = { Text("1d") }, singleLine = true, colors = tfColors, modifier = Modifier.weight(1f))
+        }
+
+        OutlinedTextField(
+            value = wsUrl,
+            onValueChange = {
+                wsUrl = it
+                validationError = null
+            },
+            label = {
+                Text(
+                    if (strings.language == AppLanguage.ES) "WebSocket URL (opcional wss:// · solo metadata, streaming vía REST)"
+                    else "WebSocket URL (optional wss:// · metadata only, REST polling)"
+                )
+            },
+            placeholder = { Text("wss://...", color = palette.textMuted) },
+            singleLine = true,
+            colors = tfColors,
+            modifier = Modifier.fillMaxWidth().testTag("custom_api_wsurl_input")
+        )
+
         validationError?.let { err ->
             Row(
                 modifier = Modifier
@@ -1075,9 +1131,13 @@ private fun CustomApiBuilderTab(
             OutlinedButton(
                 onClick = {
                     val urlCheck = UrlSecurityValidator.validateHttpsEndpoint(baseUrl)
+                    val wsCheck = if (wsUrl.isNotBlank()) UrlSecurityValidator.validateWssEndpoint(wsUrl) else null
                     if (!urlCheck.isValid) {
                         validationError = urlCheck.errorMessage
+                    } else if (wsCheck != null && !wsCheck.isValid) {
+                        validationError = wsCheck.errorMessage
                     } else {
+                        validationError = null
                         val creds = buildMap {
                             put("apiKey", apiKeyVal)
                             put("apiSecret", apiSecretVal)
@@ -1094,9 +1154,13 @@ private fun CustomApiBuilderTab(
             Button(
                 onClick = {
                     val urlCheck = UrlSecurityValidator.validateHttpsEndpoint(baseUrl)
+                    val wsCheck = if (wsUrl.isNotBlank()) UrlSecurityValidator.validateWssEndpoint(wsUrl) else null
                     if (!urlCheck.isValid) {
                         validationError = urlCheck.errorMessage
+                    } else if (wsCheck != null && !wsCheck.isValid) {
+                        validationError = wsCheck.errorMessage
                     } else {
+                        validationError = null
                         val creds = mapOf("apiKey" to apiKeyVal, "apiSecret" to apiSecretVal)
                         onSaveCustom(buildEntity(), creds)
                     }

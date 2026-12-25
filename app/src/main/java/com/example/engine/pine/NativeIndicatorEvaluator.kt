@@ -138,9 +138,8 @@ object NativeIndicatorEvaluator {
         val maLen = (overrides["maLength"]?.toIntOrNull() ?: 20).coerceIn(2, 200)
         val useTurnover = unitMode.contains("Turnover", ignoreCase = true)
 
-        val baseVol = if (useTurnover) null else DoubleArray(n) { volume[it].coerceAtLeast(0.0) }
         val turnoverArr = DoubleArray(n) { volume[it].coerceAtLeast(0.0) * close[it].coerceAtLeast(0.0) }
-        val primary = if (useTurnover) turnoverArr else baseVol!!
+        val primary = if (useTurnover) turnoverArr else DoubleArray(n) { volume[it].coerceAtLeast(0.0) }
         val primaryMa = PineTechnicalLib.sma(primary, maLen)
 
         val bullCol = Color(0xFF00E676).copy(alpha = 0.78f)

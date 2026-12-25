@@ -1777,6 +1777,8 @@ private fun ChartViewportSection(
                 onUpdateStyleConfig = { vm.applyStyleConfigToSelectedDrawing(it) },
                 onSaveDefaultPosColors = { p, l, e -> vm.setDefaultPositionColors(p, l, e) },
                 onPrimaryBarHeightChanged = { quickEditBarHeightPx = it },
+                containerWidthPx = with(density) { this@BoxWithConstraints.maxWidth.roundToPx() },
+                containerHeightPx = with(density) { this@BoxWithConstraints.maxHeight.roundToPx() },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(
@@ -2673,6 +2675,15 @@ private fun DrawerSheetContent(
             onTestWebhook = { vm.testWebhook(it) },
             onApplyCustomPalette = { accentHex, bgHex, gridHex, bullHex, bearHex, textHex ->
                 vm.applyCustomPalette(accentHex, bgHex, gridHex, bullHex, bearHex, textHex)
+            },
+            onSaveCustomPalette = { name, accentHex, bgHex, gridHex, bullHex, bearHex, textHex ->
+                vm.saveCustomPalette(name, accentHex, bgHex, gridHex, bullHex, bearHex, textHex)
+            },
+            onApplySavedPalette = { palette ->
+                vm.applySavedCustomPalette(palette)
+            },
+            onDeleteSavedPalette = { id ->
+                vm.deleteCustomPalette(id)
             },
             onSetFontFamily = { vm.setFontFamily(it) },
             onSetAppFontScale = { vm.setAppFontScale(it) },

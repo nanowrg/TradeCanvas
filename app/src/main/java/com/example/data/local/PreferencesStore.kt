@@ -59,8 +59,7 @@ val DEFAULT_FAVORITE_INDICATORS: Set<String> = setOf(
     "builtin_mew_v1",
     "cat_ema_ribbon",
     "cat_rsi",
-    "cat_macd",
-    "cat_supertrend"
+    "cat_macd"
 )
 
 val DEFAULT_FAVORITE_TIMEFRAMES: Set<String> = setOf(
@@ -162,7 +161,8 @@ data class AppPrefs(
     val watchlistCompactChange: Boolean = true,
     val watchlistCollapsedSections: Set<String> = emptySet(),
     val appFontScale: Float = 1.0f,
-    val chartFontScale: Float = 1.0f
+    val chartFontScale: Float = 1.0f,
+    val savedCustomPalettesJson: String = "[]"
 ) {
     val effectiveTimeframeSpec: TimeframeSpec
         get() = resolveTimeframeSpec(activeCustomTimeframeCode ?: activeTimeframe.code)
@@ -271,6 +271,7 @@ class PreferencesStore(private val context: Context) {
         val WATCHLIST_COLLAPSED_SECTIONS = stringSetPreferencesKey("watchlist_collapsed_sections")
         val APP_FONT_SCALE = floatPreferencesKey("app_font_scale")
         val CHART_FONT_SCALE = floatPreferencesKey("chart_font_scale")
+        val SAVED_CUSTOM_PALETTES = stringPreferencesKey("saved_custom_palettes")
         // Local-only cloud sync bookkeeping (never included in Firestore preferences doc)
         val CLOUD_PREFS_UPDATED_AT_MS = longPreferencesKey("cloud_prefs_updated_at_ms")
         val CLOUD_AUTO_SYNC_ENABLED = booleanPreferencesKey("cloud_auto_sync_enabled")
@@ -402,7 +403,8 @@ class PreferencesStore(private val context: Context) {
             watchlistCompactChange = p[Keys.WATCHLIST_COMPACT_CHANGE] ?: true,
             watchlistCollapsedSections = p[Keys.WATCHLIST_COLLAPSED_SECTIONS] ?: emptySet(),
             appFontScale = (p[Keys.APP_FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.45f),
-            chartFontScale = (p[Keys.CHART_FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.55f)
+            chartFontScale = (p[Keys.CHART_FONT_SCALE] ?: 1.0f).coerceIn(0.85f, 1.55f),
+            savedCustomPalettesJson = p[Keys.SAVED_CUSTOM_PALETTES] ?: "[]"
         )
     }
 
@@ -548,6 +550,10 @@ class PreferencesStore(private val context: Context) {
 
     suspend fun setCustomIndicatorTemplatesJson(json: String) {
         editSynced { it[Keys.CUSTOM_INDICATOR_TEMPLATES] = json.ifBlank { "[]" } }
+    }
+
+    suspend fun setSavedCustomPalettesJson(json: String) {
+        editSynced { it[Keys.SAVED_CUSTOM_PALETTES] = json.ifBlank { "[]" } }
     }
 
     suspend fun setShowWatermark(show: Boolean) {

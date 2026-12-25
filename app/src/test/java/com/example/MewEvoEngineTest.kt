@@ -163,7 +163,7 @@ class MewEvoEngineTest {
 
     @Test
     fun indicatorCatalog_allBuiltInsAndBundledScriptsCompileAndEvaluateWithoutErrors() {
-        assertTrue(IndicatorCatalog.allIndicators.size >= 39)
+        assertTrue(IndicatorCatalog.allIndicators.size >= 36)
         val interpreter = PineInterpreter()
         val evaluator = MewEvoEvaluator()
         val candles = generateSyntheticCandles(260)

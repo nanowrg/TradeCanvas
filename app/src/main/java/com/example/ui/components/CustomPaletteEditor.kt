@@ -29,8 +29,10 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material.icons.rounded.Palette
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -68,9 +70,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.ColorUtils
 import com.example.data.local.AppPrefs
+import com.example.i18n.AppLanguage
 import com.example.i18n.LocalStrings
 import com.example.ui.theme.DegenPalette
 import com.example.ui.theme.LocalDegenColors
+import com.example.ui.theme.SavedCustomPalette
 import com.example.ui.theme.deriveGridHexFromBg
 import com.example.ui.theme.deriveSurfaceHexFromBg
 import kotlin.math.PI
@@ -120,10 +124,23 @@ fun CustomPaletteEditor(
         bearHex: Long,
         textHex: Long
     ) -> Unit,
+    savedPalettes: List<SavedCustomPalette> = emptyList(),
+    onSaveCustomPalette: ((
+        name: String,
+        accentHex: Long,
+        bgHex: Long,
+        gridHex: Long,
+        bullHex: Long,
+        bearHex: Long,
+        textHex: Long
+    ) -> Unit)? = null,
+    onApplySavedPalette: ((SavedCustomPalette) -> Unit)? = null,
+    onDeleteSavedPalette: ((String) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
     val palette = LocalDegenColors.current
+    val isEs = strings.language == AppLanguage.ES
 
     var draftBg by remember(prefs.chartBgColorHex) { mutableLongStateOf(prefs.chartBgColorHex) }
     var draftBull by remember(prefs.bullCandleColorHex) { mutableLongStateOf(prefs.bullCandleColorHex) }
@@ -132,6 +149,7 @@ fun CustomPaletteEditor(
     var draftText by remember(prefs.textColorHex) { mutableLongStateOf(prefs.textColorHex) }
     var draftAccent by remember(prefs.accentColorHex) { mutableLongStateOf(prefs.accentColorHex) }
     var selectedRole by remember { mutableStateOf(PaletteColorRole.BG) }
+    var paletteNameDraft by remember { mutableStateOf("") }
 
     val previewPalette = remember(draftBg, draftBull, draftBear, draftGrid, draftText, draftAccent) {
         DegenPalette.fromConfig(
@@ -341,7 +359,7 @@ fun CustomPaletteEditor(
                     horizontalArrangement = Arrangement.spacedBy(5.dp),
                     modifier = Modifier
                         .testTag("palette_role_${role.name}")
-                        .heightIn(min = 36.dp)
+                        .heightIn(min = 48.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(if (sel) palette.accentDim else palette.bgVoid)
                         .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(10.dp))
@@ -537,6 +555,65 @@ fun CustomPaletteEditor(
             }
         }
 
+        // Name & Save Custom Palette
+        if (onSaveCustomPalette != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                OutlinedTextField(
+                    value = paletteNameDraft,
+                    onValueChange = { paletteNameDraft = it.take(36) },
+                    label = {
+                        Text(
+                            text = if (isEs) "Nombre de paleta" else "Palette name",
+                            style = MaterialTheme.typography.labelSmall
+                        )
+                    },
+                    placeholder = {
+                        Text(
+                            text = if (isEs) "Ej. Mi Tema Nocturno" else "e.g. Night Desk",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = palette.textMuted
+                        )
+                    },
+                    singleLine = true,
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = palette.accent,
+                        unfocusedBorderColor = palette.border,
+                        focusedTextColor = palette.textPrimary,
+                        unfocusedTextColor = palette.textPrimary
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("palette_name_input")
+                )
+                OutlinedButton(
+                    enabled = paletteNameDraft.trim().isNotEmpty(),
+                    onClick = {
+                        val clean = paletteNameDraft.trim()
+                        if (clean.isNotEmpty()) {
+                            onSaveCustomPalette(clean, draftAccent, draftBg, draftGrid, draftBull, draftBear, draftText)
+                            paletteNameDraft = ""
+                        }
+                    },
+                    modifier = Modifier
+                        .heightIn(min = 48.dp)
+                        .testTag("palette_save_btn")
+                ) {
+                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text(
+                        text = if (isEs) "Guardar" else "Save",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = palette.accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+        }
+
         // Actions: Auto contrast text + Apply Palette
         Row(
             modifier = Modifier.fillMaxWidth(),
@@ -587,6 +664,79 @@ fun CustomPaletteEditor(
                     style = MaterialTheme.typography.labelMedium,
                     fontWeight = FontWeight.Bold
                 )
+            }
+        }
+
+        // Saved Custom Palettes List
+        if (savedPalettes.isNotEmpty() && onApplySavedPalette != null) {
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = if (isEs) "Paletas guardadas (${savedPalettes.size})" else "Saved palettes (${savedPalettes.size})",
+                style = MaterialTheme.typography.labelSmall,
+                color = palette.accent,
+                fontWeight = FontWeight.Bold
+            )
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                savedPalettes.forEach { saved ->
+                    val isSelected = prefs.themePresetId == saved.id
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("saved_palette_${saved.id}")
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(if (isSelected) palette.accentDim else palette.bgVoid)
+                            .border(
+                                width = if (isSelected) 1.5.dp else 1.dp,
+                                color = if (isSelected) palette.accent else palette.border,
+                                shape = RoundedCornerShape(10.dp)
+                            )
+                            .clickable {
+                                draftBg = saved.bgHex
+                                draftBull = saved.bullHex
+                                draftBear = saved.bearHex
+                                draftGrid = saved.gridHex
+                                draftText = saved.textHex
+                                draftAccent = saved.accentHex
+                                onApplySavedPalette(saved)
+                            }
+                            .padding(start = 10.dp, end = 4.dp, top = 4.dp, bottom = 4.dp)
+                    ) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                            listOf(saved.bgHex, saved.accentHex, saved.bullHex, saved.bearHex).forEach { hex ->
+                                Box(
+                                    modifier = Modifier
+                                        .size(12.dp)
+                                        .clip(CircleShape)
+                                        .background(Color(hex))
+                                        .border(0.75.dp, palette.border, CircleShape)
+                                )
+                            }
+                        }
+                        Text(
+                            text = saved.name,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = if (isSelected) palette.accent else palette.textPrimary,
+                            fontWeight = FontWeight.SemiBold,
+                            modifier = Modifier.weight(1f),
+                            maxLines = 1
+                        )
+                        if (onDeleteSavedPalette != null) {
+                            IconButton(
+                                onClick = { onDeleteSavedPalette(saved.id) },
+                                modifier = Modifier.testTag("delete_saved_palette_${saved.id}")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Delete,
+                                    contentDescription = if (isEs) "Eliminar paleta" else "Delete palette",
+                                    tint = palette.bear,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                            }
+                        }
+                    }
+                }
             }
         }
     }

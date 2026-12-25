@@ -2144,8 +2144,14 @@ fun MultiPaneChartCanvas(
                             }
 
                             if (pressedChanges.size >= 2) {
-                                if (!anchorDragStarted) editingTarget = null
-                                if (!alertDragStarted) alertDragTargetId = null
+                                editingTarget = null
+                                anchorDragStarted = false
+                                liveEditedDrawing = null
+                                alertDragTargetId = null
+                                alertDragStarted = false
+                                liveMovedAlert = null
+                                aimTargetPos = null
+                                loupeFocusPos = null
                             }
 
                             if (pressedChanges.size >= 2 && (isAimCrosshairDrag || isDirectNonBrushDraw || isBrushDraw || isLaserDraw)) {
@@ -2916,9 +2922,10 @@ fun MultiPaneChartCanvas(
                 blockedAxisBands.add(AxisBand(ay - ph / 2f - 2f, ay + ph / 2f + 2f))
             }
             crosshairBarIndex?.let { idx ->
-                if (idx in renderCandles.indices && crosshairSubpaneValue == null && crosshairPrice != null) {
+                val cPrice = crosshairPrice
+                if (idx in renderCandles.indices && crosshairSubpaneValue == null && cPrice != null) {
                     val cy = (crosshairY ?: geo.priceToMainY(renderCandles[idx].close)).coerceIn(layout.mainTop, layout.mainBottom)
-                    val m = renderCache.measure(textMeasurer, geo.formatAxisPrice(crosshairPrice!!, minTick), axisTextStyle, boldOverride = true)
+                    val m = renderCache.measure(textMeasurer, geo.formatAxisPrice(cPrice, minTick), axisTextStyle, boldOverride = true)
                     val ph = m.size.height + 6f
                     val top = (cy - ph / 2f).coerceIn(layout.mainTop + 2f, layout.mainBottom - ph - 2f)
                     blockedAxisBands.add(AxisBand(top - 2f, top + ph + 2f))
@@ -3077,13 +3084,14 @@ fun MultiPaneChartCanvas(
                     srcIdx = chartSeries.sourceBarIndices
                 )
 
+                val curAimPos = aimTargetPos
                 val liveAimPreview: DrawingAnchorDragState? = if (
                     activeDrawingTool != DrawingToolType.NONE &&
                     !activeDrawingTool.isFreehand &&
-                    aimTargetPos != null &&
+                    curAimPos != null &&
                     renderCandles.isNotEmpty()
                 ) {
-                    val aimPos = aimTargetPos!!
+                    val aimPos = curAimPos
                     val forcedPane = draftDrawing?.paneId ?: if (activeDrawingTool.isMainPaneOnlyTool()) "main" else null
                     val aimPane = resolvePaneForY(aimPos.y, layout, geo, canvasSlots, forcedPaneId = forcedPane)
                     val aimBarF = geo.xToBarFloat(aimPos.x)
@@ -3231,15 +3239,17 @@ fun MultiPaneChartCanvas(
                 }
 
                 // TradingView-style 2-step Ruler overlay
-                if (isRulerActive && rulerBar1 != null && rulerPrice1 != null) {
-                    val rx1 = geo.barToX(rulerBar1!!)
-                    val ry1 = geo.priceToMainY(rulerPrice1!!)
+                val rBar1Val = rulerBar1
+                val rPrice1Val = rulerPrice1
+                if (isRulerActive && rBar1Val != null && rPrice1Val != null) {
+                    val rx1 = geo.barToX(rBar1Val)
+                    val ry1 = geo.priceToMainY(rPrice1Val)
                     val rb2 = rulerBar2
                     val rp2 = rulerPrice2
                     if (rb2 != null && rp2 != null) {
                         val rx2 = geo.barToX(rb2)
                         val ry2 = geo.priceToMainY(rp2)
-                        val tint = if (rp2 >= rulerPrice1!!) bullColor else bearColor
+                        val tint = if (rp2 >= rPrice1Val) bullColor else bearColor
                         val rLeft = min(rx1, rx2)
                         val rTop = min(ry1, ry2)
                         val rW = max(2f, abs(rx2 - rx1))
@@ -3399,13 +3409,14 @@ fun MultiPaneChartCanvas(
                 srcIdx = chartSeries.sourceBarIndices
             )
             if (activeShowSubpane) {
+                val curSubAimPos = aimTargetPos
                 val subAimPreview: DrawingAnchorDragState? = if (
                     activeDrawingTool != DrawingToolType.NONE &&
                     !activeDrawingTool.isFreehand &&
-                    aimTargetPos != null &&
+                    curSubAimPos != null &&
                     renderCandles.isNotEmpty()
                 ) {
-                    val aimPos = aimTargetPos!!
+                    val aimPos = curSubAimPos
                     val forcedPane = draftDrawing?.paneId ?: if (activeDrawingTool.isMainPaneOnlyTool()) "main" else null
                     val aimPane = resolvePaneForY(aimPos.y, layout, geo, activeCanvasSlots, forcedPaneId = forcedPane)
                     if (aimPane.paneId != "main") {
@@ -3633,8 +3644,9 @@ fun MultiPaneChartCanvas(
             }
 
             // 6b. Interactive Replay Cut-Line Preview & Shaded Future Zone
-            if (isReplayPickingCut && replayPickBarIndex != null && renderCandles.isNotEmpty()) {
-                val pickIdx = replayPickBarIndex!!.coerceIn(0, renderCandles.lastIndex)
+            val curReplayPickIdx = replayPickBarIndex
+            if (isReplayPickingCut && curReplayPickIdx != null && renderCandles.isNotEmpty()) {
+                val pickIdx = curReplayPickIdx.coerceIn(0, renderCandles.lastIndex)
                 val cutX = geo.barToX(pickIdx.toFloat())
                 val maxPaneBottom = if (activeShowSubpane) layout.subBottom else layout.mainBottom
                 val clampedCutX = cutX.coerceIn(layout.plotLeft, layout.plotRight)
@@ -4718,17 +4730,19 @@ fun MultiPaneChartCanvas(
                 val c = renderCandles[idx]
                 val mappedSubIdx = chartSeries.sourceBarIndices?.getOrNull(idx) ?: idx
                 val targetAlertPrice = crosshairPrice ?: c.close
-                val isSubpaneCrosshair = crosshairSubpaneScriptId != null && crosshairSubpaneValue != null
+                val subScriptId = crosshairSubpaneScriptId
+                val subValue = crosshairSubpaneValue
+                val isSubpaneCrosshair = subScriptId != null && subValue != null
                 fun openDraftFromCrosshair() {
-                    if (isSubpaneCrosshair) {
+                    if (subScriptId != null && subValue != null) {
                         val pTitle = crosshairSubpanePlotTitle ?: "RSI"
-                        val v = crosshairSubpaneValue!!
+                        val v = subValue
                         val isRsi = pTitle.contains("RSI", true) || pTitle.contains("STOCH", true)
                         quickAlertDraft = QuickAlertDraft(
                             isIndicator = true,
                             targetPrice = null,
                             priceCondition = "PRICE_ABOVE",
-                            scriptId = crosshairSubpaneScriptId!!,
+                            scriptId = subScriptId,
                             plotTitle = pTitle,
                             isOverlayIndicator = false,
                             indCondition = if (v >= 50.0) "INDICATOR_ABOVE" else "INDICATOR_BELOW",
@@ -4903,10 +4917,11 @@ fun MultiPaneChartCanvas(
         val liveHudEntity = if (!isCapturingSnapshot && renderCandles.isNotEmpty() && !isReplayPickingCut) {
             liveEditedDrawing
         } else null
+        val draftSnap = draftDrawing
         val liveHudDraft = if (!isCapturingSnapshot && renderCandles.isNotEmpty() && !isReplayPickingCut &&
-            liveHudEntity == null && activeDrawingTool != DrawingToolType.NONE && !activeDrawingTool.isFreehand && draftDrawing != null
+            liveHudEntity == null && activeDrawingTool != DrawingToolType.NONE && !activeDrawingTool.isFreehand && draftSnap != null
         ) {
-            val curDraft = draftDrawing!!
+            val curDraft = draftSnap
             val aimPos = aimTargetPos
             if (aimPos != null) {
                 val vp = viewportSnapshotState?.value ?: viewport
@@ -5154,9 +5169,13 @@ fun MultiPaneChartCanvas(
                     }
                 }
                 if (isRulerActive) {
-                    val hasFullMeasure = rulerBar1 != null && rulerPrice1 != null && rulerBar2 != null && rulerPrice2 != null
-                    val rTrendColor = if (hasFullMeasure) {
-                        if (rulerPrice2!! >= rulerPrice1!!) palette.bull else palette.bear
+                    val rb1 = rulerBar1
+                    val rp1 = rulerPrice1
+                    val rb2 = rulerBar2
+                    val rp2 = rulerPrice2
+                    val hasFullMeasure = rb1 != null && rp1 != null && rb2 != null && rp2 != null
+                    val rTrendColor = if (rb1 != null && rp1 != null && rb2 != null && rp2 != null) {
+                        if (rp2 >= rp1) palette.bull else palette.bear
                     } else palette.accent
                     Surface(
                         color = palette.surface.copy(alpha = 0.96f),
@@ -5180,9 +5199,9 @@ fun MultiPaneChartCanvas(
                                     tint = rTrendColor,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                if (hasFullMeasure) {
-                                    val dp = rulerPrice2!! - rulerPrice1!!
-                                    val pct = if (abs(rulerPrice1!!) > 1e-12) (dp / rulerPrice1!!) * 100.0 else 0.0
+                                if (rp1 != null && rp2 != null && rb1 != null && rb2 != null) {
+                                    val dp = rp2 - rp1
+                                    val pct = if (abs(rp1) > 1e-12) (dp / rp1) * 100.0 else 0.0
                                     val sign = if (dp >= 0.0) "+" else ""
                                     Text(
                                         text = "$sign${PineTechnicalLib.formatPrice(dp, minTick)} ($sign${"%.2f".format(Locale.US, pct)}%)",
@@ -5191,7 +5210,7 @@ fun MultiPaneChartCanvas(
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                 } else {
-                                    val hintText = if (rulerBar1 != null) strings.rulerTapOrDragP2Hint else strings.rulerPickP1Hint
+                                    val hintText = if (rb1 != null) strings.rulerTapOrDragP2Hint else strings.rulerPickP1Hint
                                     Text(
                                         text = hintText,
                                         style = MaterialTheme.typography.labelMedium,
@@ -5234,6 +5253,7 @@ fun MultiPaneChartCanvas(
                                 Box(
                                     contentAlignment = Alignment.Center,
                                     modifier = Modifier
+                                        .minimumInteractiveComponentSize()
                                         .size(28.dp)
                                         .clip(CircleShape)
                                         .background(palette.card.copy(alpha = 0.85f))
@@ -5251,8 +5271,8 @@ fun MultiPaneChartCanvas(
                                     )
                                 }
                             }
-                            if (hasFullMeasure) {
-                                val barsCount = abs((rulerBar2!! - rulerBar1!!).roundToInt())
+                            if (hasFullMeasure && rb1 != null && rb2 != null) {
+                                val barsCount = abs((rb2 - rb1).roundToInt())
                                 val durStr = formatRulerDuration(abs((rulerTime2 ?: 0L) - (rulerTime1 ?: 0L)))
                                 val snapSuffix = buildString {
                                     if (rulerSnapTag1.isNotEmpty() || rulerSnapTag2.isNotEmpty()) {

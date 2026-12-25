@@ -31,6 +31,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -170,11 +171,27 @@ import com.example.ui.theme.LocalDegenColors
 import com.example.ui.theme.LocalIconPack
 import com.example.ui.theme.ThemePresetCategory
 import com.example.ui.theme.ThemePresetSpec
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.util.LruCache
+import androidx.compose.foundation.Image
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.MoreHoriz
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.Dp
+import com.example.ui.theme.SavedCustomPalette
+import com.example.ui.theme.SavedCustomPaletteCodec
 import com.example.util.CompatTime
+import java.net.HttpURLConnection
+import java.net.URL
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 import java.util.TimeZone
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -1295,6 +1312,17 @@ fun SettingsSheet(
         bearHex: Long,
         textHex: Long
     ) -> Unit = { _, _, _, _, _, _ -> },
+    onSaveCustomPalette: (
+        name: String,
+        accentHex: Long,
+        bgHex: Long,
+        gridHex: Long,
+        bullHex: Long,
+        bearHex: Long,
+        textHex: Long
+    ) -> Unit = { _, _, _, _, _, _, _ -> },
+    onApplySavedPalette: (SavedCustomPalette) -> Unit = {},
+    onDeleteSavedPalette: (String) -> Unit = {},
     onSetFontFamily: (String) -> Unit = {},
     onSetAppFontScale: (Float) -> Unit = {},
     onSetChartFontScale: (Float) -> Unit = {},
@@ -1317,8 +1345,8 @@ fun SettingsSheet(
     val iconPack = LocalIconPack.current
     val clipboard = LocalClipboardManager.current
 
-    // 5 consolidated category tabs: 0=General, 1=Chart, 2=Style, 3=Data & AI, 4=Alerts & Backup
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 4)) }
+    // 6 clean category tabs: 0=General, 1=Chart, 2=Style, 3=Data, 4=Alerts, 5=More
+    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 5)) }
     var searchQuery by remember { mutableStateOf("") }
     var geminiKeyDraft by remember { mutableStateOf("") }
     var revealGeminiKey by remember { mutableStateOf(false) }
@@ -1406,7 +1434,8 @@ fun SettingsSheet(
         Triple(1, strings.settingsTabChart, iconPack.candleChart),
         Triple(2, strings.settingsTabStyle, iconPack.palette),
         Triple(3, strings.settingsTabData, iconPack.brokersHub),
-        Triple(4, strings.settingsTabAlertsBackup, iconPack.alerts)
+        Triple(4, if (strings.language == AppLanguage.ES) "Alertas" else "Alerts", iconPack.alerts),
+        Triple(5, if (strings.language == AppLanguage.ES) "Varios" else "More", Icons.Rounded.MoreHoriz)
     )
 
     Surface(
@@ -1525,7 +1554,7 @@ fun SettingsSheet(
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(5.dp),
                                 modifier = Modifier
-                                    .heightIn(min = 38.dp)
+                                    .heightIn(min = 48.dp)
                                     .testTag("settings_tab_$idx")
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(if (sel) palette.accentDim else palette.card)
@@ -1565,65 +1594,136 @@ fun SettingsSheet(
             ) {
                 var renderedCount = 0
 
-                // ── TAB 0: General (Hubs, Studio, Diagnostics, Language & Info) ──
+                // ── TAB 0: General (Google Account, Pine Script & Local Backup) ──
                 if (showTab(0)) {
-                    val showBrokersCard = matches(strings.openBrokersHubTitle, "broker", "exchange", "api", "bitget", "oanda")
+                    val isEs = strings.language == AppLanguage.ES
+                    val showGoogleAccount = matches(
+                        strings.cloudSyncTitle, strings.cloudSyncSignInBtn,
+                        "google", "cuenta", "account", "perfil", "profile", "sesión", "session", "login"
+                    )
                     val showPineCard = matches(strings.pineSettingsCardTitle, "pine", "script", "studio")
-                    val showLogCard = matches(strings.menuLogTile, strings.menuTerminalLogTitle, "log", "consola", "console", "diag")
-                    val showLanguage = matches(strings.languageSetting, "idioma", "language", "español", "english")
-                    val showLicense = matches(strings.aboutLicenseTitle, strings.aboutLicenseBody, strings.settingsSecLicense, "gpl", "license", "licencia")
-                    val showCredits = matches(strings.creditsTitle, strings.creditsBody, strings.settingsSecCredits, "créditos", "creditos", "inspiración", "inspiracion", "credits", "degenview", "github")
+                    val showAutosave = matches(strings.autosaveTitle, strings.autosaveSub, "autosave", "autoguardado", "guardado", "intervalo", "respaldo")
+                    val showBackup = matches(strings.backupTitle, strings.backupSub, strings.exportBackupBtn, strings.importBackupBtn, strings.settingsSecBackupJson, "backup", "json", "pine", "respaldo")
 
-                    if (showBrokersCard || showPineCard || showLogCard) {
-                        SettingsGroupCaption(
-                            if (strings.language == AppLanguage.ES) "CONEXIONES, ESTUDIO Y DIAGNÓSTICOS" else "HUBS, STUDIO & DIAGNOSTICS"
-                        )
-                    }
-
-                    if (showBrokersCard) {
+                    if (showGoogleAccount) {
                         renderedCount++
-                        Row(
+                        val user = cloudSync.user
+                        val isConnected = user != null
+                        Column(
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .heightIn(min = 58.dp)
-                                .testTag("open_brokers_hub_button")
+                                .testTag("google_account_header_card")
                                 .clip(RoundedCornerShape(iconPack.style.cornerRadius))
-                                .background(palette.accentDim)
-                                .border(1.dp, palette.accent.copy(alpha = 0.85f), RoundedCornerShape(iconPack.style.cornerRadius))
-                                .clickable { onOpenBrokersHub() }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
+                                .background(palette.surface)
+                                .border(
+                                    1.dp,
+                                    if (isConnected) palette.bull.copy(alpha = 0.5f) else palette.border,
+                                    RoundedCornerShape(iconPack.style.cornerRadius)
+                                )
+                                .padding(14.dp)
                         ) {
                             Row(
+                                modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
                             ) {
-                                Icon(iconPack.brokersHub, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
+                                GoogleAccountAvatar(
+                                    photoUrl = user?.photoUrl.orEmpty(),
+                                    displayName = user?.displayName.orEmpty().ifBlank { user?.email.orEmpty() },
+                                    size = 46.dp
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (user != null) {
+                                            user.displayName.ifBlank { user.email.ifBlank { strings.cloudSyncStatusConnected } }
+                                        } else {
+                                            if (isEs) "Cuenta Google" else "Google Account"
+                                        },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (user != null) {
+                                            user.email.ifBlank { strings.cloudSyncStatusConnected }
+                                        } else {
+                                            if (isEs) "Inicia sesión para respaldar en la nube" else "Sign in to back up to the cloud"
+                                        },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                if (isConnected) {
+                                    TextButton(
+                                        onClick = {
+                                            searchQuery = ""
+                                            cloudSyncExpanded = true
+                                            selectedTab = 5
+                                        },
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("account_open_sync_tab_btn")
+                                    ) {
+                                        Text(
+                                            text = if (isEs) "Sync" else "Sync",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = palette.accent,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                            if (!isConnected) {
+                                Button(
+                                    onClick = onCloudSignIn,
+                                    enabled = !cloudSync.isSigningIn,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = palette.accent,
+                                        contentColor = palette.onAccent
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("general_google_signin_btn")
+                                ) {
+                                    if (cloudSync.isSigningIn) {
+                                        CircularProgressIndicator(
+                                            modifier = Modifier.size(16.dp),
+                                            strokeWidth = 2.dp,
+                                            color = palette.onAccent
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Rounded.AccountCircle,
+                                            contentDescription = strings.cloudSyncSignInBtn,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    }
+                                    Spacer(Modifier.width(8.dp))
+                                    Text(
+                                        text = strings.cloudSyncSignInBtn,
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                            }
+                            if (!cloudSync.errorMessage.isNullOrBlank()) {
                                 Text(
-                                    text = strings.openBrokersHubTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = palette.accent,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    text = cloudSync.errorMessage,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.bear
                                 )
                             }
-                            Text(
-                                text = "$configuredConnectionCount/${allProviders.size}",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = palette.onAccent,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(palette.accent)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp)
-                            )
                         }
                     }
 
                     if (showPineCard) {
+                        SettingsGroupCaption(if (isEs) "ESTUDIO DE SCRIPTS" else "SCRIPT STUDIO")
                         renderedCount++
                         Row(
                             modifier = Modifier
@@ -1657,256 +1757,259 @@ fun SettingsSheet(
                         }
                     }
 
-                    if (showLogCard) {
-                        renderedCount++
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 58.dp)
-                                .testTag("menu_log_tile")
-                                .clip(RoundedCornerShape(iconPack.style.cornerRadius))
-                                .background(palette.surface)
-                                .border(1.dp, palette.border, RoundedCornerShape(iconPack.style.cornerRadius))
-                                .clickable { onOpenLogFromMenu() }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    iconPack.terminalLog,
-                                    contentDescription = strings.menuLogTile,
-                                    tint = if (logBadgeCount > 0) palette.info else palette.accent,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Text(
-                                    text = strings.menuTerminalLogTitle,
-                                    style = MaterialTheme.typography.titleSmall,
-                                    color = palette.textPrimary,
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                if (logBadgeCount > 0) {
-                                    Text(
-                                        text = "$logBadgeCount",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.onInfo,
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(6.dp))
-                                            .background(palette.info)
-                                            .padding(horizontal = 7.dp, vertical = 2.dp)
-                                    )
-                                }
-                                Icon(iconPack.nextArrow, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
-                            }
-                        }
+                    if (showAutosave || showBackup) {
+                        SettingsGroupCaption(if (isEs) "RESPALDO LOCAL Y SESIÓN" else "LOCAL BACKUP & SESSION")
                     }
 
-                    val showCloudShortcut = matches(
-                        strings.cloudSyncTitle, strings.cloudSyncSub,
-                        "cloud", "nube", "google", "sync", "sincroniz", "cuenta", "account"
-                    )
-                    if (showCloudShortcut) {
-                        renderedCount++
-                        val isConnected = cloudSync.user != null
-                        val statusBadge = when {
-                            cloudSync.isSyncing -> strings.cloudSyncStatusSyncing
-                            isConnected -> strings.cloudSyncStatusConnected
-                            else -> strings.cloudSyncStatusOffline
-                        }
-                        val user = cloudSync.user
-                        val statusSubtitle = if (user != null) {
-                            user.email.ifBlank { user.displayName }
-                                .ifBlank { strings.cloudSyncStatusConnected }
-                        } else {
-                            strings.cloudSyncSignInBtn
-                        }
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .heightIn(min = 58.dp)
-                                .testTag("cloud_sync_shortcut_card")
-                                .clip(RoundedCornerShape(iconPack.style.cornerRadius))
-                                .background(palette.surface)
-                                .border(
-                                    1.dp,
-                                    if (isConnected) palette.bull.copy(alpha = 0.55f) else palette.border,
-                                    RoundedCornerShape(iconPack.style.cornerRadius)
-                                )
-                                .clickable {
-                                    searchQuery = ""
-                                    cloudSyncExpanded = true
-                                    selectedTab = 4
-                                }
-                                .padding(horizontal = 14.dp, vertical = 12.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Icon(
-                                    imageVector = if (isConnected) iconPack.cloudDone else iconPack.cloudSync,
-                                    contentDescription = strings.cloudSyncTitle,
-                                    tint = if (isConnected) palette.bull else palette.accent,
-                                    modifier = Modifier.size(22.dp)
-                                )
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = strings.cloudSyncTitle,
-                                        style = MaterialTheme.typography.titleSmall,
-                                        color = palette.textPrimary,
-                                        fontWeight = FontWeight.Bold,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = statusSubtitle,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = palette.textSecondary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                            }
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(6.dp)
-                            ) {
-                                Text(
-                                    text = statusBadge,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = if (isConnected) palette.bull else palette.textSecondary,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(6.dp))
-                                        .background(if (isConnected) palette.bull.copy(alpha = 0.14f) else palette.card)
-                                        .padding(horizontal = 7.dp, vertical = 3.dp)
-                                )
-                                Icon(iconPack.nextArrow, contentDescription = null, tint = palette.accent, modifier = Modifier.size(18.dp))
-                            }
-                        }
-                    }
-
-                    if (showLanguage || showLicense || showCredits) {
-                        SettingsGroupCaption(
-                            if (strings.language == AppLanguage.ES) "PREFERENCIAS E INFORMACIÓN" else "PREFERENCES & INFO"
-                        )
-                    }
-
-                    if (showLanguage) {
+                    if (showAutosave) {
                         renderedCount++
                         CollapsibleSettingsSection(
-                            title = strings.languageSetting,
-                            icon = iconPack.typography,
-                            expanded = isSearching || languageExpanded,
-                            onToggle = { languageExpanded = !languageExpanded },
-                            sectionId = "data_language",
-                            summaryBadge = prefs.language.label
+                            title = strings.autosaveTitle,
+                            icon = iconPack.autosave,
+                            expanded = isSearching || autosaveExpanded,
+                            onToggle = { autosaveExpanded = !autosaveExpanded },
+                            sectionId = "backup_autosave",
+                            summaryBadge = if (prefs.autoSaveIntervalMinutes == 0) strings.autosaveOffLabel else "${prefs.autoSaveIntervalMinutes}m"
                         ) {
-                            Row(
+                            Column(
+                                verticalArrangement = Arrangement.spacedBy(8.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
+                                    .testTag("autosave_settings_card")
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(palette.card)
-                                    .padding(10.dp),
-                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    .padding(12.dp)
                             ) {
-                                AppLanguage.entries.forEach { lang ->
-                                    val selected = prefs.language == lang
-                                    Box(
-                                        contentAlignment = Alignment.Center,
+                                Text(strings.autosaveSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    listOf(0, 1, 5, 15, 30).forEach { minutes ->
+                                        val sel = prefs.autoSaveIntervalMinutes == minutes
+                                        val label = if (minutes == 0) strings.autosaveOffLabel else "${minutes}m"
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier
+                                                .weight(1f)
+                                                .heightIn(min = 48.dp)
+                                                .testTag("autosave_interval_$minutes")
+                                                .clip(RoundedCornerShape(8.dp))
+                                                .background(if (sel) palette.accentDim else palette.bgVoid)
+                                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                                .clickable { onSetAutoSaveIntervalMinutes(minutes) }
+                                                .padding(horizontal = 4.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = if (sel) palette.accent else palette.textSecondary,
+                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
+
+                                val lastSavedText = if (prefs.lastAutoSavedAtMs > 0L) {
+                                    saveTimeFmt.format(Date(prefs.lastAutoSavedAtMs))
+                                } else {
+                                    strings.autosaveNeverLabel
+                                }
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween
+                                ) {
+                                    Text(
+                                        text = "${strings.autosaveLastSavedLabel}: $lastSavedText",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary,
                                         modifier = Modifier
                                             .weight(1f)
-                                            .heightIn(min = 44.dp)
-                                            .testTag("lang_option_${lang.code}")
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(if (selected) palette.accentDim else palette.bgVoid)
-                                            .border(1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                            .clickable { onSetLanguage(lang) }
-                                            .padding(vertical = 10.dp)
+                                            .testTag("autosave_last_saved_label")
+                                    )
+                                    Spacer(Modifier.width(8.dp))
+                                    Button(
+                                        onClick = onManualSaveSession,
+                                        colors = ButtonDefaults.buttonColors(
+                                            containerColor = palette.accent,
+                                            contentColor = palette.onAccent
+                                        ),
+                                        modifier = Modifier
+                                            .heightIn(min = 48.dp)
+                                            .testTag("autosave_manual_save_btn")
                                     ) {
-                                        Text(
-                                            lang.label,
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = if (selected) palette.accent else palette.textSecondary,
-                                            fontWeight = FontWeight.Bold
-                                        )
+                                        Icon(iconPack.save, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(5.dp))
+                                        Text(strings.autosaveManualBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
                                     }
                                 }
                             }
                         }
                     }
 
-                    if (showLicense) {
+                    if (showBackup) {
                         renderedCount++
                         CollapsibleSettingsSection(
-                            title = strings.settingsSecLicense,
-                            icon = iconPack.info,
-                            expanded = isSearching || licenseExpanded,
-                            onToggle = { licenseExpanded = !licenseExpanded },
-                            sectionId = "credits_license",
-                            summaryBadge = "GPL-3.0"
+                            title = strings.settingsSecBackupJson,
+                            icon = iconPack.save,
+                            expanded = isSearching || backupJsonExpanded,
+                            onToggle = { backupJsonExpanded = !backupJsonExpanded },
+                            sectionId = "backup_json_collections",
+                            summaryBadge = "JSON"
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(palette.card)
-                                    .border(1.dp, palette.border, RoundedCornerShape(10.dp))
                                     .padding(12.dp)
                             ) {
-                                Text(strings.aboutLicenseTitle, style = MaterialTheme.typography.labelLarge, color = palette.accent)
-                                Spacer(Modifier.height(4.dp))
-                                Text(strings.aboutLicenseBody, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                            }
-                        }
-                    }
-
-                    if (showCredits) {
-                        renderedCount++
-                        CollapsibleSettingsSection(
-                            title = strings.settingsSecCredits,
-                            icon = iconPack.aiSparkle,
-                            expanded = isSearching || creditsExpanded,
-                            onToggle = { creditsExpanded = !creditsExpanded },
-                            sectionId = "credits_attribution",
-                            summaryBadge = "TradeCanvas"
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("settings_credits_card")
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.card)
-                                    .border(1.dp, palette.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
-                                    .padding(horizontal = 12.dp, vertical = 10.dp)
-                            ) {
-                                Text(
-                                    text = strings.creditsTitle,
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = palette.textSecondary,
-                                    fontWeight = FontWeight.SemiBold
-                                )
+                                Text(strings.backupTitle, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
                                 Spacer(Modifier.height(3.dp))
+                                Text(strings.backupSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                                Spacer(Modifier.height(8.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            onExportBackupJson { json ->
+                                                clipboard.setText(AnnotatedString(json))
+                                                onNotifyMessage(strings.backupCopiedMsg)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("export_backup_button")
+                                    ) {
+                                        Icon(iconPack.copy, contentDescription = strings.exportBackupBtn, tint = palette.accent, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(strings.exportBackupBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                            if (clip.isBlank()) {
+                                                onNotifyMessage(strings.backupInvalidMsg)
+                                            } else {
+                                                onImportBackupJson(clip)
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("import_backup_button")
+                                    ) {
+                                        Icon(Icons.Rounded.ContentPaste, contentDescription = strings.importBackupBtn, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(4.dp))
+                                        Text(strings.importBackupBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                    }
+                                }
+                                Spacer(Modifier.height(10.dp))
+                                HorizontalDivider(color = palette.border)
+                                Spacer(Modifier.height(8.dp))
                                 Text(
-                                    text = strings.creditsBody,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.textMuted
+                                    text = strings.collectionsBackupTitle,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.Bold
                                 )
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val json = onExportIndicatorTemplatesJson()
+                                            clipboard.setText(AnnotatedString(json))
+                                            onNotifyMessage(strings.backupCopiedMsg)
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("export_templates_button")
+                                    ) {
+                                        Text(strings.exportTemplatesBtn, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                            if (clip.isBlank()) {
+                                                onNotifyMessage(strings.backupInvalidMsg)
+                                            } else {
+                                                onImportIndicatorTemplatesJson(clip)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("import_templates_button")
+                                    ) {
+                                        Text(strings.importTemplatesBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val json = onExportSymbolDrawingsJson()
+                                            clipboard.setText(AnnotatedString(json))
+                                            onNotifyMessage(strings.backupCopiedMsg)
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("export_symbol_drawings_button")
+                                    ) {
+                                        Text(strings.exportDrawingsSymbolBtn, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                    OutlinedButton(
+                                        onClick = {
+                                            val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                            if (clip.isBlank()) {
+                                                onNotifyMessage(strings.backupInvalidMsg)
+                                            } else {
+                                                onImportSymbolDrawingsJson(clip)
+                                            }
+                                        },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("import_symbol_drawings_button")
+                                    ) {
+                                        Text(strings.importDrawingsSymbolBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall)
+                                    }
+                                }
+                                Spacer(Modifier.height(6.dp))
+                                OutlinedButton(
+                                    onClick = {
+                                        val clip = clipboard.getText()?.text?.trim().orEmpty()
+                                        if (clip.isBlank()) {
+                                            onNotifyMessage(strings.pineImportScriptErrMsg)
+                                        } else {
+                                            onImportPineScriptText(clip)
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .heightIn(min = 48.dp)
+                                        .testTag("import_pine_clipboard_button")
+                                ) {
+                                    Icon(iconPack.pineCode, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(strings.pineImportScriptBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }
@@ -2242,8 +2345,6 @@ fun SettingsSheet(
                                 ThemePaletteFilter.ALL -> DegenThemePresets.presets
                                 ThemePaletteFilter.DARK -> DegenThemePresets.presets.filter { it.isDark }
                                 ThemePaletteFilter.LIGHT -> DegenThemePresets.presets.filter { !it.isDark }
-                                ThemePaletteFilter.LINUX_DEV -> DegenThemePresets.presets.filter { it.category == ThemePresetCategory.LINUX_DEV }
-                                ThemePaletteFilter.MINIMAL -> DegenThemePresets.presets.filter { it.category == ThemePresetCategory.MINIMAL }
                             }
                             if (isSearching && presetQueryMatch) {
                                 byCat.filter {
@@ -2289,8 +2390,6 @@ fun SettingsSheet(
                                 ) {
                                     val filterOptions = listOf(
                                         ThemePaletteFilter.ALL to "${strings.themeFilterAll} (${DegenThemePresets.presets.size})",
-                                        ThemePaletteFilter.LINUX_DEV to "${strings.themeFilterLinuxDev} (${DegenThemePresets.presets.count { it.category == ThemePresetCategory.LINUX_DEV }})",
-                                        ThemePaletteFilter.MINIMAL to "${strings.themeFilterMinimal} (${DegenThemePresets.presets.count { it.category == ThemePresetCategory.MINIMAL }})",
                                         ThemePaletteFilter.DARK to "${strings.themeFilterDark} (${DegenThemePresets.presets.count { it.isDark }})",
                                         ThemePaletteFilter.LIGHT to "${strings.themeFilterLight} (${DegenThemePresets.presets.count { !it.isDark }})"
                                     )
@@ -2467,17 +2566,28 @@ fun SettingsSheet(
                     val showCustomPalette = matches(strings.paletteEditorTitle, strings.paletteEditorSub, strings.settingsSecCustomPalette, "hsl", "hex", "paleta", "palette", "custom", "rueda", "wheel")
                     if (showCustomPalette) {
                         renderedCount++
+                        val savedPalettes = remember(prefs.savedCustomPalettesJson) {
+                            SavedCustomPaletteCodec.decode(prefs.savedCustomPalettesJson)
+                        }
                         CollapsibleSettingsSection(
                             title = strings.settingsSecCustomPalette,
                             icon = Icons.Rounded.Style,
                             expanded = isSearching || customPaletteExpanded,
                             onToggle = { customPaletteExpanded = !customPaletteExpanded },
                             sectionId = "appearance_custom_palette",
-                            summaryBadge = if (prefs.themePresetId == "CUSTOM") "Custom" else null
+                            summaryBadge = when {
+                                savedPalettes.isNotEmpty() -> "${savedPalettes.size}"
+                                prefs.themePresetId == "CUSTOM" -> "Custom"
+                                else -> null
+                            }
                         ) {
                             CustomPaletteEditor(
                                 prefs = prefs,
-                                onApplyCustomPalette = onApplyCustomPalette
+                                onApplyCustomPalette = onApplyCustomPalette,
+                                savedPalettes = savedPalettes,
+                                onSaveCustomPalette = onSaveCustomPalette,
+                                onApplySavedPalette = onApplySavedPalette,
+                                onDeleteSavedPalette = onDeleteSavedPalette
                             )
                         }
                     }
@@ -2939,24 +3049,80 @@ fun SettingsSheet(
                     }
                 }
 
-                // ── TAB 3: Data, APIs, AI & Maintenance ──
+                // ── TAB 3: Data (Fused Brokers & Free API Engine, Stream, AI & Cache) ──
                 if (showTab(3)) {
-                    val showExchanges = matches(strings.visibleExchangesLabel, strings.visibleExchangesSub, "exchange", "broker")
+                    val isEs = strings.language == AppLanguage.ES
+                    val showBrokersHub = matches(strings.openBrokersHubTitle, strings.visibleExchangesLabel, "broker", "exchange", "api", "bitunix", "binance", "bitget", "simplefx", "libre", "free", "motor")
+                    val showExchanges = matches(strings.visibleExchangesLabel, strings.visibleExchangesSub, "exchange", "broker", "bitunix", "binance", "bitget", "simplefx", "api")
                     val showPolling = matches(strings.preferPollingSetting, strings.preferPollingSubtitle, "rest", "polling", "websocket", strings.settingsSecStreamHistory)
                     val showHistory = matches(strings.historyDepthLabel, "history", "historial", "bars", "velas", strings.settingsSecStreamHistory)
                     val showGemini = matches(strings.aiSectionTitle, strings.aiApiKeyLabel, strings.settingsSecGeminiAi, "gemini", "ia", "ai", "api key", "asistente", "assistant")
                     val showCache = matches(strings.cachedBarsStats, strings.clearCacheBtn, "cache", "caché", strings.settingsSecCacheCleanup)
                     val showClearDraw = matches(strings.clearDrawingsBtn, "draw", "dibujo", strings.settingsSecCacheCleanup)
 
-                    if (showExchanges || showPolling || showHistory || showGemini) {
+                    if (showBrokersHub || showExchanges || showPolling || showHistory || showGemini) {
                         SettingsGroupCaption(
-                            if (strings.language == AppLanguage.ES) "FUENTES DE DATOS E IA" else "DATA FEEDS & AI"
+                            if (isEs) "BROKERS, MOTOR LIBRE DE API E IA" else "BROKERS, FREE API ENGINE & AI"
                         )
+                    }
+
+                    if (showBrokersHub) {
+                        renderedCount++
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 58.dp)
+                                .testTag("open_brokers_hub_button")
+                                .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+                                .background(palette.accentDim)
+                                .border(1.dp, palette.accent.copy(alpha = 0.85f), RoundedCornerShape(iconPack.style.cornerRadius))
+                                .clickable { onOpenBrokersHub() }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(iconPack.brokersHub, contentDescription = null, tint = palette.accent, modifier = Modifier.size(22.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isEs) "Brokers y Motor libre de API" else "Brokers & Free API Engine",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = palette.accent,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (isEs) "Gestiona claves o conecta cualquier broker" else "Manage keys or connect any custom broker",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = palette.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            Text(
+                                text = "$configuredConnectionCount/${allProviders.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = palette.onAccent,
+                                fontWeight = FontWeight.Bold,
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(palette.accent)
+                                    .padding(horizontal = 8.dp, vertical = 3.dp)
+                            )
+                        }
                     }
 
                     if (showExchanges) {
                         renderedCount++
-                        val visibleCount = allProviders.count { it.providerId !in prefs.hiddenProviderIds }
+                        val visibleCount = allProviders.count {
+                            ProviderCatalog.isFixedDefault(it.providerId) || it.providerId !in prefs.hiddenProviderIds
+                        }
                         CollapsibleSettingsSection(
                             title = strings.visibleExchangesLabel,
                             icon = iconPack.brokersHub,
@@ -2968,31 +3134,68 @@ fun SettingsSheet(
                             Text(strings.visibleExchangesSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
                             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                                 allProviders.forEach { spec ->
-                                    val isVisible = spec.providerId !in prefs.hiddenProviderIds
+                                    val isFixed = ProviderCatalog.isFixedDefault(spec.providerId)
+                                    val isVisible = isFixed || spec.providerId !in prefs.hiddenProviderIds
                                     Row(
                                         modifier = Modifier
                                             .fillMaxWidth()
+                                            .heightIn(min = 48.dp)
                                             .clip(RoundedCornerShape(8.dp))
                                             .background(palette.card)
-                                            .clickable { onSetProviderHidden(spec.providerId, isVisible) }
+                                            .then(
+                                                if (!isFixed) {
+                                                    Modifier.clickable { onSetProviderHidden(spec.providerId, isVisible) }
+                                                } else Modifier
+                                            )
                                             .padding(horizontal = 10.dp, vertical = 6.dp),
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween
                                     ) {
-                                        Text(
-                                            text = spec.displayName,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = palette.textPrimary,
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                                             modifier = Modifier.weight(1f)
-                                        )
-                                        Switch(
-                                            checked = isVisible,
-                                            onCheckedChange = null,
-                                            colors = SwitchDefaults.colors(
-                                                checkedThumbColor = palette.onAccent,
-                                                checkedTrackColor = palette.accent
+                                        ) {
+                                            Text(
+                                                text = spec.displayName,
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = palette.textPrimary,
+                                                fontWeight = if (isFixed) FontWeight.SemiBold else FontWeight.Normal,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
                                             )
-                                        )
+                                            if (isFixed) {
+                                                Text(
+                                                    text = if (isEs) "FIJO" else "FIXED",
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    color = palette.accent,
+                                                    fontWeight = FontWeight.Bold,
+                                                    modifier = Modifier
+                                                        .clip(RoundedCornerShape(5.dp))
+                                                        .background(palette.accentDim)
+                                                        .padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
+                                        }
+                                        if (isFixed) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Lock,
+                                                contentDescription = if (isEs) "Predeterminado fijo" else "Fixed default",
+                                                tint = palette.accent,
+                                                modifier = Modifier
+                                                    .padding(end = 8.dp)
+                                                    .size(18.dp)
+                                            )
+                                        } else {
+                                            Switch(
+                                                checked = isVisible,
+                                                onCheckedChange = null,
+                                                colors = SwitchDefaults.colors(
+                                                    checkedThumbColor = palette.onAccent,
+                                                    checkedTrackColor = palette.accent
+                                                )
+                                            )
+                                        }
                                     }
                                 }
                             }
@@ -3035,7 +3238,7 @@ fun SettingsSheet(
                                                 contentAlignment = Alignment.Center,
                                                 modifier = Modifier
                                                     .weight(1f)
-                                                    .heightIn(min = 38.dp)
+                                                    .heightIn(min = 48.dp)
                                                     .clip(RoundedCornerShape(8.dp))
                                                     .background(if (sel) palette.accentDim else palette.bgVoid)
                                                     .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
@@ -3406,14 +3609,67 @@ fun SettingsSheet(
                         }
                     }
 
-                    SettingsGroupCaption(
-                        if (strings.language == AppLanguage.ES) "RESPALDO Y SESIÓN" else "BACKUP & SESSION"
-                    )
+                }
+
+                // ── TAB 5: More (Language, Cloud Sync, Logs, License & Credits) ──
+                if (showTab(5)) {
+                    val isEs = strings.language == AppLanguage.ES
+                    val showLanguage = matches(strings.languageSetting, "idioma", "language", "español", "english")
                     val showCloudSync = matches(
                         strings.cloudSyncTitle, strings.cloudSyncSub, strings.cloudSyncSignInBtn,
                         "cloud", "nube", "google", "sync", "sincroniz", "cuenta", "account", "respaldo"
                     )
+                    val showLogCard = matches(strings.menuLogTile, strings.menuTerminalLogTitle, "log", "consola", "console", "diag")
+                    val showLicense = matches(strings.aboutLicenseTitle, strings.aboutLicenseBody, strings.settingsSecLicense, "gpl", "license", "licencia")
+                    val showCredits = matches(strings.creditsTitle, strings.creditsBody, strings.settingsSecCredits, "créditos", "creditos", "inspiración", "inspiracion", "credits", "degenview", "github")
+
+                    if (showLanguage) {
+                        SettingsGroupCaption(if (isEs) "IDIOMA Y PREFERENCIAS" else "LANGUAGE & PREFERENCES")
+                        renderedCount++
+                        CollapsibleSettingsSection(
+                            title = strings.languageSetting,
+                            icon = iconPack.typography,
+                            expanded = isSearching || languageExpanded,
+                            onToggle = { languageExpanded = !languageExpanded },
+                            sectionId = "data_language",
+                            summaryBadge = prefs.language.label
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .padding(10.dp),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                AppLanguage.entries.forEach { lang ->
+                                    val selected = prefs.language == lang
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .heightIn(min = 48.dp)
+                                            .testTag("lang_option_${lang.code}")
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (selected) palette.accentDim else palette.bgVoid)
+                                            .border(1.dp, if (selected) palette.accent else palette.border, RoundedCornerShape(8.dp))
+                                            .clickable { onSetLanguage(lang) }
+                                            .padding(vertical = 10.dp)
+                                    ) {
+                                        Text(
+                                            lang.label,
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = if (selected) palette.accent else palette.textSecondary,
+                                            fontWeight = FontWeight.Bold
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+
                     if (showCloudSync) {
+                        SettingsGroupCaption(if (isEs) "SINCRONIZACIÓN" else "SYNCHRONIZATION")
                         renderedCount++
                         val cloudBadge = when {
                             cloudSync.isSyncing -> strings.cloudSyncStatusSyncing
@@ -3438,250 +3694,123 @@ fun SettingsSheet(
                             )
                         }
                     }
-                    val showAutosave = matches(strings.autosaveTitle, strings.autosaveSub, "autosave", "autoguardado", "guardado", "intervalo", "respaldo")
-                    if (showAutosave) {
+
+                    if (showLogCard || showLicense || showCredits) {
+                        SettingsGroupCaption(if (isEs) "DIAGNÓSTICOS E INFORMACIÓN" else "DIAGNOSTICS & INFO")
+                    }
+
+                    if (showLogCard) {
                         renderedCount++
-                        CollapsibleSettingsSection(
-                            title = strings.autosaveTitle,
-                            icon = iconPack.autosave,
-                            expanded = isSearching || autosaveExpanded,
-                            onToggle = { autosaveExpanded = !autosaveExpanded },
-                            sectionId = "backup_autosave",
-                            summaryBadge = if (prefs.autoSaveIntervalMinutes == 0) strings.autosaveOffLabel else "${prefs.autoSaveIntervalMinutes}m"
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 58.dp)
+                                .testTag("menu_log_tile")
+                                .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+                                .background(palette.surface)
+                                .border(1.dp, palette.border, RoundedCornerShape(iconPack.style.cornerRadius))
+                                .clickable { onOpenLogFromMenu() }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Column(
-                                verticalArrangement = Arrangement.spacedBy(8.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("autosave_settings_card")
-                                    .clip(RoundedCornerShape(10.dp))
-                                    .background(palette.card)
-                                    .padding(12.dp)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
                             ) {
-                                Text(strings.autosaveSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    listOf(0, 1, 5, 15, 30).forEach { minutes ->
-                                        val sel = prefs.autoSaveIntervalMinutes == minutes
-                                        val label = if (minutes == 0) strings.autosaveOffLabel else "${minutes}m"
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .weight(1f)
-                                                .heightIn(min = 40.dp)
-                                                .testTag("autosave_interval_$minutes")
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .background(if (sel) palette.accentDim else palette.bgVoid)
-                                                .border(1.dp, if (sel) palette.accent else palette.border, RoundedCornerShape(8.dp))
-                                                .clickable { onSetAutoSaveIntervalMinutes(minutes) }
-                                                .padding(horizontal = 4.dp, vertical = 8.dp)
-                                        ) {
-                                            Text(
-                                                text = label,
-                                                style = MaterialTheme.typography.labelSmall,
-                                                color = if (sel) palette.accent else palette.textSecondary,
-                                                fontWeight = if (sel) FontWeight.Bold else FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis
-                                            )
-                                        }
-                                    }
-                                }
-
-                                val lastSavedText = if (prefs.lastAutoSavedAtMs > 0L) {
-                                    saveTimeFmt.format(Date(prefs.lastAutoSavedAtMs))
-                                } else {
-                                    strings.autosaveNeverLabel
-                                }
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.SpaceBetween
-                                ) {
+                                Icon(
+                                    iconPack.terminalLog,
+                                    contentDescription = strings.menuLogTile,
+                                    tint = if (logBadgeCount > 0) palette.info else palette.accent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Text(
+                                    text = strings.menuTerminalLogTitle,
+                                    style = MaterialTheme.typography.titleSmall,
+                                    color = palette.textPrimary,
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                if (logBadgeCount > 0) {
                                     Text(
-                                        text = "${strings.autosaveLastSavedLabel}: $lastSavedText",
+                                        text = "$logBadgeCount",
                                         style = MaterialTheme.typography.labelSmall,
-                                        color = palette.textSecondary,
+                                        color = palette.onInfo,
+                                        fontWeight = FontWeight.Bold,
                                         modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("autosave_last_saved_label")
+                                            .clip(RoundedCornerShape(6.dp))
+                                            .background(palette.info)
+                                            .padding(horizontal = 7.dp, vertical = 2.dp)
                                     )
-                                    Spacer(Modifier.width(8.dp))
-                                    Button(
-                                        onClick = onManualSaveSession,
-                                        colors = ButtonDefaults.buttonColors(
-                                            containerColor = palette.accent,
-                                            contentColor = palette.onAccent
-                                        ),
-                                        modifier = Modifier
-                                            .heightIn(min = 48.dp)
-                                            .testTag("autosave_manual_save_btn")
-                                    ) {
-                                        Icon(iconPack.save, contentDescription = null, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(5.dp))
-                                        Text(strings.autosaveManualBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                    }
                                 }
+                                Icon(iconPack.nextArrow, contentDescription = null, tint = palette.textSecondary, modifier = Modifier.size(18.dp))
                             }
                         }
                     }
 
-                    val showBackup = matches(strings.backupTitle, strings.backupSub, strings.exportBackupBtn, strings.importBackupBtn, strings.settingsSecBackupJson, "backup", "json", "pine")
-                    if (showBackup) {
+                    if (showLicense) {
                         renderedCount++
                         CollapsibleSettingsSection(
-                            title = strings.settingsSecBackupJson,
-                            icon = iconPack.save,
-                            expanded = isSearching || backupJsonExpanded,
-                            onToggle = { backupJsonExpanded = !backupJsonExpanded },
-                            sectionId = "backup_json_collections",
-                            summaryBadge = "JSON"
+                            title = strings.settingsSecLicense,
+                            icon = iconPack.info,
+                            expanded = isSearching || licenseExpanded,
+                            onToggle = { licenseExpanded = !licenseExpanded },
+                            sectionId = "credits_license",
+                            summaryBadge = "GPL-3.0"
                         ) {
                             Column(
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(10.dp))
                                     .background(palette.card)
+                                    .border(1.dp, palette.border, RoundedCornerShape(10.dp))
                                     .padding(12.dp)
                             ) {
-                                Text(strings.backupTitle, style = MaterialTheme.typography.titleSmall, color = palette.textPrimary)
-                                Spacer(Modifier.height(3.dp))
-                                Text(strings.backupSub, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
-                                Spacer(Modifier.height(8.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            onExportBackupJson { json ->
-                                                clipboard.setText(AnnotatedString(json))
-                                                onNotifyMessage(strings.backupCopiedMsg)
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("export_backup_button")
-                                    ) {
-                                        Icon(iconPack.copy, contentDescription = strings.exportBackupBtn, tint = palette.accent, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(strings.exportBackupBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                    }
-                                    Button(
-                                        onClick = {
-                                            val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                            if (clip.isBlank()) {
-                                                onNotifyMessage(strings.backupInvalidMsg)
-                                            } else {
-                                                onImportBackupJson(clip)
-                                            }
-                                        },
-                                        colors = ButtonDefaults.buttonColors(containerColor = palette.accent, contentColor = palette.onAccent),
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("import_backup_button")
-                                    ) {
-                                        Icon(Icons.Rounded.ContentPaste, contentDescription = strings.importBackupBtn, modifier = Modifier.size(16.dp))
-                                        Spacer(Modifier.width(4.dp))
-                                        Text(strings.importBackupBtn, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                    }
-                                }
-                                Spacer(Modifier.height(10.dp))
-                                HorizontalDivider(color = palette.border)
-                                Spacer(Modifier.height(8.dp))
+                                Text(strings.aboutLicenseTitle, style = MaterialTheme.typography.labelLarge, color = palette.accent)
+                                Spacer(Modifier.height(4.dp))
+                                Text(strings.aboutLicenseBody, style = MaterialTheme.typography.bodySmall, color = palette.textSecondary)
+                            }
+                        }
+                    }
+
+                    if (showCredits) {
+                        renderedCount++
+                        CollapsibleSettingsSection(
+                            title = strings.settingsSecCredits,
+                            icon = iconPack.aiSparkle,
+                            expanded = isSearching || creditsExpanded,
+                            onToggle = { creditsExpanded = !creditsExpanded },
+                            sectionId = "credits_attribution",
+                            summaryBadge = "TradeCanvas"
+                        ) {
+                            Column(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("settings_credits_card")
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(palette.card)
+                                    .border(1.dp, palette.border.copy(alpha = 0.6f), RoundedCornerShape(10.dp))
+                                    .padding(horizontal = 12.dp, vertical = 10.dp)
+                            ) {
                                 Text(
-                                    text = strings.collectionsBackupTitle,
+                                    text = strings.creditsTitle,
                                     style = MaterialTheme.typography.labelMedium,
-                                    color = palette.accent,
-                                    fontWeight = FontWeight.Bold
+                                    color = palette.textSecondary,
+                                    fontWeight = FontWeight.SemiBold
                                 )
-                                Spacer(Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            val json = onExportIndicatorTemplatesJson()
-                                            clipboard.setText(AnnotatedString(json))
-                                            onNotifyMessage(strings.backupCopiedMsg)
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("export_templates_button")
-                                    ) {
-                                        Text(strings.exportTemplatesBtn, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                            if (clip.isBlank()) {
-                                                onNotifyMessage(strings.backupInvalidMsg)
-                                            } else {
-                                                onImportIndicatorTemplatesJson(clip)
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("import_templates_button")
-                                    ) {
-                                        Text(strings.importTemplatesBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                Row(
-                                    modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    OutlinedButton(
-                                        onClick = {
-                                            val json = onExportSymbolDrawingsJson()
-                                            clipboard.setText(AnnotatedString(json))
-                                            onNotifyMessage(strings.backupCopiedMsg)
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("export_symbol_drawings_button")
-                                    ) {
-                                        Text(strings.exportDrawingsSymbolBtn, color = palette.textPrimary, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                    OutlinedButton(
-                                        onClick = {
-                                            val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                            if (clip.isBlank()) {
-                                                onNotifyMessage(strings.backupInvalidMsg)
-                                            } else {
-                                                onImportSymbolDrawingsJson(clip)
-                                            }
-                                        },
-                                        modifier = Modifier
-                                            .weight(1f)
-                                            .testTag("import_symbol_drawings_button")
-                                    ) {
-                                        Text(strings.importDrawingsSymbolBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall)
-                                    }
-                                }
-                                Spacer(Modifier.height(6.dp))
-                                OutlinedButton(
-                                    onClick = {
-                                        val clip = clipboard.getText()?.text?.trim().orEmpty()
-                                        if (clip.isBlank()) {
-                                            onNotifyMessage(strings.pineImportScriptErrMsg)
-                                        } else {
-                                            onImportPineScriptText(clip)
-                                        }
-                                    },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .testTag("import_pine_clipboard_button")
-                                ) {
-                                    Icon(iconPack.pineCode, contentDescription = null, tint = palette.accent, modifier = Modifier.size(16.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(strings.pineImportScriptBtn, color = palette.accent, style = MaterialTheme.typography.labelSmall, fontWeight = FontWeight.Bold)
-                                }
+                                Spacer(Modifier.height(3.dp))
+                                Text(
+                                    text = strings.creditsBody,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = palette.textMuted
+                                )
                             }
                         }
                     }
@@ -3938,7 +4067,10 @@ fun TerminalLogDialog(
                                 Text(strings.menuNoLogsHint, style = MaterialTheme.typography.bodySmall, color = palette.textMuted)
                             }
                         } else {
-                            items(pineEntries) { (head, body, sev) ->
+                            itemsIndexed(
+                                items = pineEntries,
+                                key = { index, (head, _, sev) -> "pine_log_${index}_${sev}_${head.hashCode()}" }
+                            ) { _, (head, body, sev) ->
                                 val col = when {
                                     sev.contains("ERR", true) -> palette.bear
                                     sev.contains("WARN", true) -> palette.warning
@@ -4027,8 +4159,6 @@ fun TerminalLogDialog(
 
 private enum class ThemePaletteFilter {
     ALL,
-    LINUX_DEV,
-    MINIMAL,
     DARK,
     LIGHT
 }
@@ -4462,11 +4592,10 @@ private fun CloudSyncSettingsCard(
                     .border(1.dp, palette.border.copy(alpha = 0.8f), RoundedCornerShape(8.dp))
                     .padding(horizontal = 10.dp, vertical = 8.dp)
             ) {
-                Icon(
-                    imageVector = Icons.Rounded.AccountCircle,
-                    contentDescription = null,
-                    tint = palette.accent,
-                    modifier = Modifier.size(24.dp)
+                GoogleAccountAvatar(
+                    photoUrl = user.photoUrl,
+                    displayName = user.displayName.ifBlank { user.email },
+                    size = 34.dp
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     if (user.displayName.isNotBlank()) {
@@ -4619,4 +4748,135 @@ private fun CloudSyncSettingsCard(
     }
 }
 
+private val googleAvatarCache = object : LruCache<String, Bitmap>(12) {}
 
+@Composable
+private fun GoogleAccountAvatar(
+    photoUrl: String,
+    displayName: String,
+    size: Dp,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalDegenColors.current
+    val validUrl = remember(photoUrl) {
+        val trimmed = photoUrl.trim()
+        trimmed.takeIf {
+            it.isNotEmpty() && com.example.data.security.UrlSecurityValidator.validateHttpsEndpoint(it).isValid
+        }
+    }
+    var bitmap by remember(validUrl) {
+        mutableStateOf(validUrl?.let { googleAvatarCache.get(it) })
+    }
+
+    LaunchedEffect(validUrl) {
+        val startUrl = validUrl ?: return@LaunchedEffect
+        if (bitmap != null) return@LaunchedEffect
+        val loaded = withContext(Dispatchers.IO) {
+            runCatching {
+                var currentUrl: String = startUrl
+                var hops = 0
+                var conn: HttpURLConnection? = null
+                try {
+                    while (hops <= 3) {
+                        val urlCheck = com.example.data.security.UrlSecurityValidator.validateHttpsEndpoint(currentUrl)
+                        if (!urlCheck.isValid) return@runCatching null
+                        val nextConn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+                            instanceFollowRedirects = false
+                            connectTimeout = 5_000
+                            readTimeout = 5_000
+                            requestMethod = "GET"
+                        }
+                        conn = nextConn
+                        val code = nextConn.responseCode
+                        if (code in 300..399) {
+                            val location = nextConn.getHeaderField("Location").orEmpty().trim()
+                            nextConn.disconnect()
+                            conn = null
+                            if (location.isEmpty() || hops == 3) return@runCatching null
+                            currentUrl = URL(URL(currentUrl), location).toString()
+                            hops++
+                            continue
+                        }
+                        if (code !in 200..299) return@runCatching null
+                        val contentType = nextConn.contentType?.lowercase(java.util.Locale.ROOT).orEmpty()
+                        if (contentType.isNotBlank() && !contentType.startsWith("image/")) {
+                            return@runCatching null
+                        }
+                        val bytes = nextConn.inputStream.use { input ->
+                            val out = java.io.ByteArrayOutputStream()
+                            val buf = ByteArray(4096)
+                            var total = 0
+                            while (true) {
+                                val n = input.read(buf)
+                                if (n <= 0) break
+                                total += n
+                                if (total > 2 * 1024 * 1024) return@runCatching null
+                                out.write(buf, 0, n)
+                            }
+                            out.toByteArray()
+                        }
+                        val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+                        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+                        val maxSide = maxOf(bounds.outWidth, bounds.outHeight)
+                        var sampleSize = 1
+                        while (maxSide / (sampleSize * 2) >= 256) {
+                            sampleSize *= 2
+                        }
+                        val decodeOpts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+                        return@runCatching BitmapFactory.decodeByteArray(bytes, 0, bytes.size, decodeOpts)
+                    }
+                    null
+                } finally {
+                    conn?.disconnect()
+                }
+            }.getOrNull()
+        }
+        if (loaded != null) {
+            googleAvatarCache.put(validUrl, loaded)
+            bitmap = loaded
+        }
+    }
+
+    val initials = remember(displayName) {
+        displayName.trim()
+            .split(Regex("\\s+"))
+            .filter { it.isNotEmpty() }
+            .take(2)
+            .joinToString("") { it.first().uppercaseChar().toString() }
+    }
+
+    Box(
+        contentAlignment = Alignment.Center,
+        modifier = modifier
+            .size(size)
+            .clip(CircleShape)
+            .background(palette.accentDim)
+            .border(1.dp, palette.accent.copy(alpha = 0.55f), CircleShape)
+            .testTag("google_account_avatar")
+    ) {
+        val currentBitmap = bitmap
+        if (currentBitmap != null) {
+            Image(
+                bitmap = currentBitmap.asImageBitmap(),
+                contentDescription = displayName.ifBlank { "Google avatar" },
+                contentScale = ContentScale.Crop,
+                modifier = Modifier.fillMaxSize()
+            )
+        } else if (initials.isNotEmpty()) {
+            Text(
+                text = initials,
+                style = MaterialTheme.typography.labelMedium,
+                color = palette.accent,
+                fontWeight = FontWeight.Bold,
+                maxLines = 1
+            )
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.AccountCircle,
+                contentDescription = displayName.ifBlank { "Google account" },
+                tint = palette.accent,
+                modifier = Modifier.size(size * 0.68f)
+            )
+        }
+    }
+}
