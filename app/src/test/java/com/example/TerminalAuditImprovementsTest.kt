@@ -370,6 +370,53 @@ class TerminalAuditImprovementsTest {
     }
 
     @Test
+    fun laserAnchorProjection_followsChartPanAndZoom() {
+        val base = 1_700_000_000_000L
+        val candles = (0 until 60).map { i ->
+            val p = 90_000.0 + i * 100.0
+            Candle(base + i * Timeframe.M15.ms, p, p + 50.0, p - 50.0, p + 20.0, 100.0, true)
+        }
+        val anchor = com.example.ui.chart.LaserAnchorPoint(
+            timeMs = candles[40].openTimeMs,
+            price = candles[40].close
+        )
+        val vpInitial = ChartViewportState(barSpacingPx = 14f, rightOffsetBars = 2f)
+        val geoInitial = com.example.ui.chart.ChartGeometry.compute(
+            candles = candles, viewport = vpInitial,
+            plotLeft = 0f, plotRight = 400f, mainTop = 0f, mainBottom = 600f, subTop = 620f, subBottom = 800f
+        )
+        val pInitial = com.example.ui.chart.projectLaserAnchorToScreen(
+            anchor = anchor, candles = candles, timeframeMs = Timeframe.M15.ms,
+            geo = geoInitial, valueToY = { geoInitial.priceToMainY(it) }
+        )
+
+        val vpPanned = vpInitial.copy(rightOffsetBars = 8f, autoFit = false, lockedMinPrice = 88_000.0, lockedMaxPrice = 96_000.0)
+        val geoPanned = com.example.ui.chart.ChartGeometry.compute(
+            candles = candles, viewport = vpPanned,
+            plotLeft = 0f, plotRight = 400f, mainTop = 0f, mainBottom = 600f, subTop = 620f, subBottom = 800f
+        )
+        val pPanned = com.example.ui.chart.projectLaserAnchorToScreen(
+            anchor = anchor, candles = candles, timeframeMs = Timeframe.M15.ms,
+            geo = geoPanned, valueToY = { geoPanned.priceToMainY(it) }
+        )
+        assertEquals(geoPanned.barToX(40f), pPanned.x, 0.5f)
+        assertEquals(geoPanned.priceToMainY(candles[40].close), pPanned.y, 0.5f)
+        assertNotEquals(pInitial.x, pPanned.x)
+
+        val vpZoomed = vpPanned.copy(barSpacingPx = 22f)
+        val geoZoomed = com.example.ui.chart.ChartGeometry.compute(
+            candles = candles, viewport = vpZoomed,
+            plotLeft = 0f, plotRight = 400f, mainTop = 0f, mainBottom = 600f, subTop = 620f, subBottom = 800f
+        )
+        val pZoomed = com.example.ui.chart.projectLaserAnchorToScreen(
+            anchor = anchor, candles = candles, timeframeMs = Timeframe.M15.ms,
+            geo = geoZoomed, valueToY = { geoZoomed.priceToMainY(it) }
+        )
+        assertEquals(geoZoomed.barToX(40f), pZoomed.x, 0.5f)
+        assertNotEquals(pPanned.x, pZoomed.x)
+    }
+
+    @Test
     fun laserPointerOpensFromMenuDrawsScreenFixedStaysActiveOnTwoFingerPinch() {
         val base = 1_700_000_000_000L
         val candles = (0 until 60).map { i ->
@@ -450,6 +497,7 @@ class TerminalAuditImprovementsTest {
 
         assertTrue(isLaserActive)
         composeRule.onNodeWithTag("laser_pointer_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("laser_pill_drag_handle").assertIsDisplayed()
 
         // 1 finger draws ephemeral screen-fixed stroke without persisting to Room/DB
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
