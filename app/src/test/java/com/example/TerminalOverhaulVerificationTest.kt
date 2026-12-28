@@ -12,6 +12,8 @@ import com.example.model.resolveTimeframeSpec
 import com.example.ui.components.buildWatchlistCarouselGroups
 import com.example.ui.components.buildWatchlistCarouselItems
 import com.example.ui.components.computeCarouselStepIndex
+import com.example.ui.components.computeCenteredCarouselStepIndex
+import com.example.ui.components.computeEdgeAwareStepPx
 import com.example.util.CompatTime
 import java.util.TimeZone
 import org.junit.Assert.assertEquals
@@ -280,5 +282,63 @@ class TerminalOverhaulVerificationTest {
         // Clamped cleanly to bounds
         assertEquals(4, computeCarouselStepIndex(startIdx = 1, currentIdx = 2, deltaPx = 200f, stepPx = step, lastIndex = 4))
         assertEquals(0, computeCarouselStepIndex(startIdx = 1, currentIdx = 1, deltaPx = -200f, stepPx = step, lastIndex = 4))
+    }
+
+    @Test
+    fun computeCenteredCarouselStepIndex_reachesLeftmostItemNearScreenEdge() {
+        // Simulates thumb landing near the left bezel on US100 (index 3 of 0..5)
+        // with only 42px of left drag room vs 300px on the right.
+        val leftStep = computeEdgeAwareStepPx(
+            baseStepPx = 28f,
+            availablePx = 42f,
+            stepsRemaining = 3,
+            minStepPx = 8f
+        )
+        assertEquals(14f, leftStep, 0.01f)
+
+        val rightStep = computeEdgeAwareStepPx(
+            baseStepPx = 28f,
+            availablePx = 300f,
+            stepsRemaining = 2,
+            minStepPx = 8f
+        )
+        assertEquals(28f, rightStep, 0.01f)
+
+        // Dragging all the way to the left edge (-42px) reaches index 0 cleanly.
+        assertEquals(
+            0,
+            computeCenteredCarouselStepIndex(
+                startIdx = 3,
+                currentIdx = 1,
+                deltaPx = -42f,
+                baseStepPx = 28f,
+                lastIndex = 5,
+                availableLeftPx = 42f,
+                availableRightPx = 300f,
+                minStepPx = 8f
+            )
+        )
+        // Dragging right still uses the normal comfortable step (28px -> 1 item).
+        assertEquals(
+            4,
+            computeCenteredCarouselStepIndex(
+                startIdx = 3,
+                currentIdx = 3,
+                deltaPx = 28f,
+                baseStepPx = 28f,
+                lastIndex = 5,
+                availableLeftPx = 42f,
+                availableRightPx = 300f,
+                minStepPx = 8f
+            )
+        )
+        // Respects minStepPx floor for very long lists so scrubbing never turns erratic.
+        val clampedStep = computeEdgeAwareStepPx(
+            baseStepPx = 28f,
+            availablePx = 40f,
+            stepsRemaining = 20,
+            minStepPx = 8f
+        )
+        assertEquals(8f, clampedStep, 0.01f)
     }
 }

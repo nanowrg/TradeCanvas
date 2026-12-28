@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -19,7 +20,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.gestures.animateScrollBy
+import androidx.compose.foundation.gestures.scrollBy
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -48,11 +52,13 @@ import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,6 +66,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInWindow
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
@@ -207,6 +215,92 @@ internal fun computeCarouselStepIndex(
     return (startIdx + targetOffset).coerceIn(0, lastIndex)
 }
 
+/**
+ * Compresses the horizontal drag step size when the user starts scrubbing close to a
+ * screen edge so every remaining item in that direction (including index 0 on the left)
+ * stays reachable before the thumb hits the physical bezel.
+ */
+internal fun computeEdgeAwareStepPx(
+    baseStepPx: Float,
+    availablePx: Float,
+    stepsRemaining: Int,
+    minStepPx: Float
+): Float {
+    if (stepsRemaining <= 0 || baseStepPx <= 0f) return baseStepPx
+    val naturalSpan = baseStepPx * stepsRemaining
+    if (availablePx <= 0f || naturalSpan <= availablePx) return baseStepPx
+    val compressed = availablePx / stepsRemaining.toFloat()
+    return compressed.coerceIn(minStepPx.coerceAtMost(baseStepPx), baseStepPx)
+}
+
+internal fun computeCenteredCarouselStepIndex(
+    startIdx: Int,
+    currentIdx: Int,
+    deltaPx: Float,
+    baseStepPx: Float,
+    lastIndex: Int,
+    availableLeftPx: Float,
+    availableRightPx: Float,
+    minStepPx: Float,
+    hysteresis: Float = 0.12f
+): Int {
+    if (lastIndex <= 0 || baseStepPx <= 0f) return 0
+    val safeStart = startIdx.coerceIn(0, lastIndex)
+    val effectiveStepPx = if (deltaPx < 0f) {
+        computeEdgeAwareStepPx(
+            baseStepPx = baseStepPx,
+            availablePx = availableLeftPx,
+            stepsRemaining = safeStart,
+            minStepPx = minStepPx
+        )
+    } else {
+        computeEdgeAwareStepPx(
+            baseStepPx = baseStepPx,
+            availablePx = availableRightPx,
+            stepsRemaining = lastIndex - safeStart,
+            minStepPx = minStepPx
+        )
+    }
+    return computeCarouselStepIndex(
+        startIdx = safeStart,
+        currentIdx = currentIdx,
+        deltaPx = deltaPx,
+        stepPx = effectiveStepPx,
+        lastIndex = lastIndex,
+        hysteresis = hysteresis
+    )
+}
+
+private suspend fun LazyListState.centerItem(
+    index: Int,
+    estimatedItemWidthPx: Int,
+    animate: Boolean
+) {
+    val visible = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+    if (visible != null) {
+        val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+        val itemCenter = visible.offset + visible.size / 2f
+        val delta = itemCenter - viewportCenter
+        if (abs(delta) > 1f) {
+            if (animate) animateScrollBy(delta) else scrollBy(delta)
+        }
+    } else {
+        val halfEstimate = (estimatedItemWidthPx / 2).coerceAtLeast(0)
+        if (animate) {
+            animateScrollToItem(index, halfEstimate)
+        } else {
+            scrollToItem(index, halfEstimate)
+        }
+        val laidOut = layoutInfo.visibleItemsInfo.firstOrNull { it.index == index }
+        if (laidOut != null) {
+            val viewportCenter = (layoutInfo.viewportStartOffset + layoutInfo.viewportEndOffset) / 2f
+            val itemCenter = laidOut.offset + laidOut.size / 2f
+            val delta = itemCenter - viewportCenter
+            if (abs(delta) > 1f) scrollBy(delta)
+        }
+    }
+}
+
 private fun aboveAnchorPositionProvider(
     marginStartPx: Int,
     gapAbovePx: Int
@@ -220,6 +314,22 @@ private fun aboveAnchorPositionProvider(
         val maxX = (windowSize.width - popupContentSize.width - marginStartPx).coerceAtLeast(marginStartPx)
         val x = (anchorBounds.left + marginStartPx).coerceIn(marginStartPx, maxX)
         val y = (anchorBounds.top - popupContentSize.height - gapAbovePx).coerceAtLeast(marginStartPx)
+        return IntOffset(x, y)
+    }
+}
+
+private fun centeredAboveAnchorPositionProvider(
+    marginPx: Int,
+    gapAbovePx: Int
+): PopupPositionProvider = object : PopupPositionProvider {
+    override fun calculatePosition(
+        anchorBounds: IntRect,
+        windowSize: IntSize,
+        layoutDirection: LayoutDirection,
+        popupContentSize: IntSize
+    ): IntOffset {
+        val x = ((windowSize.width - popupContentSize.width) / 2).coerceAtLeast(marginPx)
+        val y = (anchorBounds.top - popupContentSize.height - gapAbovePx).coerceAtLeast(marginPx)
         return IntOffset(x, y)
     }
 }
@@ -385,13 +495,26 @@ fun BottomChartWheelBar(
     var scrubGroupPreviewIdx by remember { mutableIntStateOf(activeGroupIdx) }
 
     val pairStepPx = with(density) { 28.dp.toPx() }.coerceAtLeast(18f)
+    val minPairStepPx = with(density) { 8.dp.toPx() }.coerceAtLeast(8f)
     val groupStepPx = with(density) { 24.dp.toPx() }.coerceAtLeast(16f)
     val tfStepPx = with(density) { 22.dp.toPx() }.coerceAtLeast(16f)
+    val minTfStepPx = with(density) { 8.dp.toPx() }.coerceAtLeast(8f)
+    val edgeSafeMarginLeftPx = with(density) { 10.dp.toPx() }
+    val edgeSafeMarginRightPx = with(density) { 12.dp.toPx() }
+    val estimatedPairItemWidthPx = with(density) { 88.dp.roundToPx() }
+    val estimatedTfItemWidthPx = with(density) { 48.dp.roundToPx() }
     val popupMarginPx = with(density) { 8.dp.roundToPx() }
     val popupGapPx = with(density) { 8.dp.roundToPx() }
     val popupPositionProvider = remember(popupMarginPx, popupGapPx) {
         aboveAnchorPositionProvider(marginStartPx = popupMarginPx, gapAbovePx = popupGapPx)
     }
+    val centeredPopupPositionProvider = remember(popupMarginPx, popupGapPx) {
+        centeredAboveAnchorPositionProvider(marginPx = popupMarginPx, gapAbovePx = popupGapPx)
+    }
+    var barWindowLeftPx by remember { mutableFloatStateOf(0f) }
+    var barWindowWidthPx by remember { mutableFloatStateOf(0f) }
+    var pairPillWindowLeftPx by remember { mutableFloatStateOf(0f) }
+    var tfPillWindowLeftPx by remember { mutableFloatStateOf(0f) }
     val iconCorner = iconPack.style.cornerRadius
     val activeChipBg = iconPack.style.softTint?.copy(alpha = 0.22f) ?: palette.accentDim
 
@@ -420,27 +543,47 @@ fun BottomChartWheelBar(
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
             HorizontalDivider(color = palette.border.copy(alpha = 0.55f))
-            BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
+            BoxWithConstraints(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .onGloballyPositioned { coords ->
+                        barWindowLeftPx = coords.positionInWindow().x
+                        barWindowWidthPx = coords.size.width.toFloat()
+                    }
+            ) {
                 val maxPairTextWidth = when {
                     maxWidth < 360.dp -> 50.dp
                     maxWidth < 430.dp -> 60.dp
                     else -> 98.dp
                 }
+                val pairPopupMaxWidth = (maxWidth - 16.dp).coerceAtLeast(220.dp)
+                val pairHalfCenterPad = ((pairPopupMaxWidth - 16.dp) / 2f).coerceAtLeast(0.dp)
+                val tfPopupWidth = (maxWidth - 16.dp).coerceIn(220.dp, 380.dp)
+                val tfHalfCenterPad = ((tfPopupWidth - 16.dp) / 2f).coerceAtLeast(0.dp)
 
-                // Floating horizontal pair carousel (appears directly above the bottom bar while scrubbing horizontally)
+                // Floating horizontal pair carousel (centered horizontally on screen over the active asset)
                 if (isScrubbingPair && carouselPairs.isNotEmpty()) {
                     val safeIdx = scrubPairPreviewIdx.coerceIn(carouselPairs.indices)
-                    val listState = rememberLazyListState()
+                    val listState = rememberLazyListState(
+                        initialFirstVisibleItemIndex = safeIdx,
+                        initialFirstVisibleItemScrollOffset = estimatedPairItemWidthPx / 2
+                    )
+                    var hasCenteredPair by remember { mutableStateOf(false) }
                     LaunchedEffect(safeIdx) {
-                        listState.animateScrollToItem((safeIdx - 1).coerceAtLeast(0))
+                        listState.centerItem(
+                            index = safeIdx,
+                            estimatedItemWidthPx = estimatedPairItemWidthPx,
+                            animate = hasCenteredPair
+                        )
+                        hasCenteredPair = true
                     }
-                    Popup(popupPositionProvider = popupPositionProvider) {
+                    Popup(popupPositionProvider = centeredPopupPositionProvider) {
                         Surface(
                             color = palette.bgVoid.copy(alpha = 0.96f),
                             shape = RoundedCornerShape(20.dp),
                             tonalElevation = 8.dp,
                             modifier = Modifier
-                                .widthIn(max = maxWidth - 16.dp)
+                                .width(pairPopupMaxWidth)
                                 .border(1.dp, palette.border.copy(alpha = 0.9f), RoundedCornerShape(20.dp))
                                 .testTag("pair_swipe_carousel_popup")
                         ) {
@@ -503,8 +646,10 @@ fun BottomChartWheelBar(
                                 }
                                 LazyRow(
                                     state = listState,
+                                    contentPadding = PaddingValues(horizontal = pairHalfCenterPad),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    modifier = Modifier.fillMaxWidth()
                                 ) {
                                     itemsIndexed(carouselPairs, key = { idx, item -> "car_${item.exchange}_${item.symbol}_$idx" }) { idx, item ->
                                         val highlighted = idx == safeIdx
@@ -678,28 +823,40 @@ fun BottomChartWheelBar(
                     }
                 }
 
-                // Floating horizontal favorite-timeframes carousel (appears while scrubbing the TF pill)
+                // Floating horizontal favorite-timeframes carousel (centered horizontally on screen over the active TF)
                 if (isScrubbingTf && favoriteTfSpecs.isNotEmpty()) {
                     val safeIdx = scrubTfPreviewIdx.coerceIn(favoriteTfSpecs.indices)
-                    val listState = rememberLazyListState()
+                    val listState = rememberLazyListState(
+                        initialFirstVisibleItemIndex = safeIdx,
+                        initialFirstVisibleItemScrollOffset = estimatedTfItemWidthPx / 2
+                    )
+                    var hasCenteredTf by remember { mutableStateOf(false) }
                     LaunchedEffect(safeIdx) {
-                        listState.animateScrollToItem((safeIdx - 2).coerceAtLeast(0))
+                        listState.centerItem(
+                            index = safeIdx,
+                            estimatedItemWidthPx = estimatedTfItemWidthPx,
+                            animate = hasCenteredTf
+                        )
+                        hasCenteredTf = true
                     }
-                    Popup(popupPositionProvider = popupPositionProvider) {
+                    Popup(popupPositionProvider = centeredPopupPositionProvider) {
                         Surface(
                             color = palette.bgVoid.copy(alpha = 0.96f),
                             shape = RoundedCornerShape(22.dp),
                             tonalElevation = 8.dp,
                             modifier = Modifier
-                                .widthIn(max = maxWidth - 16.dp)
+                                .width(tfPopupWidth)
                                 .border(1.dp, palette.border.copy(alpha = 0.9f), RoundedCornerShape(22.dp))
                                 .testTag("timeframe_swipe_preview_popup")
                         ) {
                             LazyRow(
                                 state = listState,
+                                contentPadding = PaddingValues(horizontal = tfHalfCenterPad),
                                 verticalAlignment = Alignment.CenterVertically,
                                 horizontalArrangement = Arrangement.spacedBy(4.dp),
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 8.dp, vertical = 6.dp)
                             ) {
                                 itemsIndexed(favoriteTfSpecs, key = { _, spec -> "car_tf_${spec.code}" }) { idx, spec ->
                                     val highlighted = idx == safeIdx
@@ -788,13 +945,28 @@ fun BottomChartWheelBar(
                                         .testTag("ticker_selector_button")
                                         .minimumInteractiveComponentSize()
                                         .height(48.dp)
-                                        .pointerInput(carouselPairs.size, carouselGroups.size, pairStepPx, groupStepPx) {
+                                        .systemGestureExclusion()
+                                        .onGloballyPositioned { coords ->
+                                            pairPillWindowLeftPx = coords.positionInWindow().x
+                                        }
+                                        .pointerInput(carouselPairs.size, carouselGroups.size, pairStepPx, minPairStepPx, groupStepPx) {
                                             awaitEachGesture {
                                                 val down = awaitFirstDown(requireUnconsumed = false)
                                                 val startPairIdx = latestPairIdx
                                                 var currentPairIdx = startPairIdx
                                                 val startGroupIdx = latestGroupIdx
                                                 var currentGroupIdx = startGroupIdx
+                                                val downWindowX = pairPillWindowLeftPx + down.position.x
+                                                val availableLeftPx = if (barWindowWidthPx > 0f) {
+                                                    (downWindowX - barWindowLeftPx - edgeSafeMarginLeftPx).coerceAtLeast(0f)
+                                                } else {
+                                                    Float.MAX_VALUE
+                                                }
+                                                val availableRightPx = if (barWindowWidthPx > 0f) {
+                                                    (barWindowLeftPx + barWindowWidthPx - edgeSafeMarginRightPx - downWindowX).coerceAtLeast(0f)
+                                                } else {
+                                                    Float.MAX_VALUE
+                                                }
                                                 var axis = PairPillDragAxis.NONE
                                                 val slop = viewConfiguration.touchSlop * 0.45f
                                                 while (true) {
@@ -852,12 +1024,15 @@ fun BottomChartWheelBar(
                                                             change.consume()
                                                             val items = latestPairs
                                                             if (items.isNotEmpty()) {
-                                                                val nextIdx = computeCarouselStepIndex(
+                                                                val nextIdx = computeCenteredCarouselStepIndex(
                                                                     startIdx = startPairIdx,
                                                                     currentIdx = currentPairIdx,
                                                                     deltaPx = dx,
-                                                                    stepPx = pairStepPx,
-                                                                    lastIndex = items.lastIndex
+                                                                    baseStepPx = pairStepPx,
+                                                                    lastIndex = items.lastIndex,
+                                                                    availableLeftPx = availableLeftPx,
+                                                                    availableRightPx = availableRightPx,
+                                                                    minStepPx = minPairStepPx
                                                                 )
                                                                 if (nextIdx != currentPairIdx) {
                                                                     currentPairIdx = nextIdx
@@ -936,11 +1111,26 @@ fun BottomChartWheelBar(
                                             .testTag("timeframe_picker_button")
                                             .minimumInteractiveComponentSize()
                                             .height(48.dp)
-                                            .pointerInput(favoriteTfSpecs.size, tfStepPx) {
+                                            .systemGestureExclusion()
+                                            .onGloballyPositioned { coords ->
+                                                tfPillWindowLeftPx = coords.positionInWindow().x
+                                            }
+                                            .pointerInput(favoriteTfSpecs.size, tfStepPx, minTfStepPx) {
                                                 awaitEachGesture {
                                                     val down = awaitFirstDown(requireUnconsumed = false)
                                                     val startIdx = latestFavTfIdx
                                                     var currentIdx = startIdx
+                                                    val downWindowX = tfPillWindowLeftPx + down.position.x
+                                                    val availableLeftPx = if (barWindowWidthPx > 0f) {
+                                                        (downWindowX - barWindowLeftPx - edgeSafeMarginLeftPx).coerceAtLeast(0f)
+                                                    } else {
+                                                        Float.MAX_VALUE
+                                                    }
+                                                    val availableRightPx = if (barWindowWidthPx > 0f) {
+                                                        (barWindowLeftPx + barWindowWidthPx - edgeSafeMarginRightPx - downWindowX).coerceAtLeast(0f)
+                                                    } else {
+                                                        Float.MAX_VALUE
+                                                    }
                                                     var totalDx = 0f
                                                     var totalDy = 0f
                                                     var dragging = false
@@ -977,12 +1167,15 @@ fun BottomChartWheelBar(
                                                             change.consume()
                                                             val specs = latestFavTfSpecs
                                                             if (specs.isNotEmpty()) {
-                                                                val nextIdx = computeCarouselStepIndex(
+                                                                val nextIdx = computeCenteredCarouselStepIndex(
                                                                     startIdx = startIdx,
                                                                     currentIdx = currentIdx,
                                                                     deltaPx = totalDx,
-                                                                    stepPx = tfStepPx,
-                                                                    lastIndex = specs.lastIndex
+                                                                    baseStepPx = tfStepPx,
+                                                                    lastIndex = specs.lastIndex,
+                                                                    availableLeftPx = availableLeftPx,
+                                                                    availableRightPx = availableRightPx,
+                                                                    minStepPx = minTfStepPx
                                                                 )
                                                                 if (nextIdx != currentIdx) {
                                                                     currentIdx = nextIdx

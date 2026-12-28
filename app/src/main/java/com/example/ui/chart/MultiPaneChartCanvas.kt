@@ -430,7 +430,7 @@ fun MultiPaneChartCanvas(
     val effectiveAxisScale = (baseSystemFontScale * safeChartFontScale).coerceIn(1f, 1.48f)
     val priceAxisWidthPx = with(currentDensity) { (66f * effectiveAxisScale).dp.toPx() }
     val timeAxisHeightPx = with(currentDensity) { (22f * effectiveAxisScale.coerceAtMost(1.45f)).dp.toPx() }
-    val subpaneDividerHeightPx = with(currentDensity) { (24f * effectiveAxisScale.coerceAtMost(1.30f)).dp.toPx() }
+    val subpaneDividerHeightPx = with(currentDensity) { 10.dp.toPx() }
     val subpaneSlotGapPx = with(currentDensity) { 6.dp.toPx() }
     val minTimeTickGapPx = with(currentDensity) { (72f * effectiveAxisScale.coerceAtMost(1.42f)).dp.toPx() }
     val loupeRadiusPx = with(currentDensity) { 54.dp.toPx() }
@@ -3414,13 +3414,20 @@ fun MultiPaneChartCanvas(
                         baseStyle = countdownTextStyle,
                         colorOverride = col
                     )
-                    val cdY = ly + pillH / 2f + 2f
-                    if (cdY + cdMeasured.size.height < maxMainAxisBottom - 2f) {
+                    val cdPillH = cdMeasured.size.height + 3f
+                    val cdBelowY = ly + pillH / 2f + 2f
+                    val cdAboveY = ly - pillH / 2f - cdPillH - 2f
+                    val cdY = when {
+                        cdBelowY + cdPillH <= maxMainAxisBottom - 1f -> cdBelowY
+                        cdAboveY >= layout.mainTop + 1f -> cdAboveY
+                        else -> null
+                    }
+                    if (cdY != null) {
                         clipRect(layout.plotRight + 1f, layout.mainTop, totalW, maxMainAxisBottom) {
                             drawRoundRect(
                                 color = surfaceColor.copy(alpha = 0.94f),
                                 topLeft = Offset(layout.plotRight + 2f, cdY),
-                                size = Size(priceAxisWidthPx - 4f, cdMeasured.size.height + 3f),
+                                size = Size(priceAxisWidthPx - 4f, cdPillH),
                                 cornerRadius = CornerRadius(3f, 3f)
                             )
                             val cdX = (totalW - axisRightPad - cdMeasured.size.width).coerceAtLeast(layout.plotRight + 4f)
@@ -7191,25 +7198,22 @@ private fun DrawScope.drawMultiSubpanes(
     warningColor: Color = Color(0xFFFF9800)
 ) {
     val divH = (geo.subTop - geo.mainBottom).coerceAtLeast(4f)
-    drawRect(
-        color = surfaceColor,
-        topLeft = Offset(0f, geo.mainBottom),
-        size = Size(totalW, divH)
-    )
-    // Visual resize drag pill on the divider bar
-    val handleW = 44f
-    val handleH = 4f
+    val divCenterY = geo.mainBottom + divH * 0.5f
+    // Minimal centered resize pill only (no divider line)
+    val handleW = 54f
+    val handleH = 5f
+    val handleLeft = geo.plotRight * 0.5f - handleW * 0.5f
     drawRoundRect(
-        color = accentColor.copy(alpha = 0.55f),
-        topLeft = Offset(geo.plotRight * 0.5f - handleW * 0.5f, geo.mainBottom + (divH - handleH) * 0.5f),
-        size = Size(handleW, handleH),
-        cornerRadius = CornerRadius(2f, 2f)
+        color = surfaceColor.copy(alpha = 0.92f),
+        topLeft = Offset(handleLeft - 6f, divCenterY - (handleH + 8f) * 0.5f),
+        size = Size(handleW + 12f, handleH + 8f),
+        cornerRadius = CornerRadius(7f, 7f)
     )
-    drawLine(
-        color = borderColor,
-        start = Offset(0f, geo.subTop),
-        end = Offset(totalW, geo.subTop),
-        strokeWidth = 1f
+    drawRoundRect(
+        color = accentColor.copy(alpha = 0.78f),
+        topLeft = Offset(handleLeft, divCenterY - handleH * 0.5f),
+        size = Size(handleW, handleH),
+        cornerRadius = CornerRadius(2.5f, 2.5f)
     )
 
     if (slots.isEmpty()) return
@@ -7258,7 +7262,9 @@ private fun DrawScope.drawMultiSubpanes(
                 slot.top + 1f,
                 (slot.bottom - m.size.height - 1f).coerceAtLeast(slot.top + 1f)
             )
-            drawText(m, topLeft = Offset(geo.plotRight + 6f, clampedY))
+            val subAxisRightPad = 5f
+            val subAxisX = (totalW - subAxisRightPad - m.size.width).coerceAtLeast(geo.plotRight + 4f)
+            drawText(m, topLeft = Offset(subAxisX, clampedY))
         }
 
         clipRect(geo.plotLeft, slot.top, geo.plotRight, slot.bottom) {

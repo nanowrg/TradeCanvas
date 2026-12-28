@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsBottomHeight
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Warning
@@ -450,7 +451,8 @@ private fun DegenViewApp(
             val isImeVisible = WindowInsets.ime.getBottom(density) > 0
             val isCompactHeight = rootMaxHeight < 520.dp
             val isLandscape = maxWidth > rootMaxHeight
-            val useSideNavRail = maxWidth >= 600.dp || (isLandscape && isCompactHeight)
+            val useFloatingLandscapeNavPill = isLandscape && isCompactHeight
+            val useSideNavRail = maxWidth >= 600.dp && !isCompactHeight
             val isTabletOrWide = maxWidth >= 720.dp
             val compactSingleTopRow = isLandscape && isCompactHeight
             val showChromeBars = !uiState.isZenMode
@@ -533,7 +535,7 @@ private fun DegenViewApp(
                 },
                 bottomBar = {
                     AnimatedVisibility(
-                        visible = !useSideNavRail && showBottomChrome,
+                        visible = !useSideNavRail && !useFloatingLandscapeNavPill && showBottomChrome,
                         enter = expandVertically() + fadeIn(),
                         exit = shrinkVertically() + fadeOut()
                     ) {
@@ -1339,6 +1341,40 @@ private fun DegenViewApp(
                 )
             }
 
+            if (useFloatingLandscapeNavPill && showBottomChrome) {
+                val pillBottomPad = when {
+                    activeDrawer != ActiveDrawer.NONE -> 12.dp
+                    maxWidth >= 560.dp -> 1.dp
+                    else -> 54.dp
+                }
+                FloatingLandscapeNavPill(
+                    activeDrawer = activeDrawer,
+                    onSelectMarkets = {
+                        if (activeDrawer == ActiveDrawer.MARKETS) {
+                            activeDrawer = ActiveDrawer.NONE
+                        } else {
+                            watchlistForSecondaryPane = false
+                            activeDrawer = ActiveDrawer.MARKETS
+                            vm.refreshWatchlistTickers(false)
+                        }
+                    },
+                    onSelectChart = { activeDrawer = ActiveDrawer.NONE },
+                    onSelectMenu = {
+                        if (activeDrawer == ActiveDrawer.SETTINGS) {
+                            activeDrawer = ActiveDrawer.NONE
+                        } else {
+                            settingsInitialTab = 0
+                            activeDrawer = ActiveDrawer.SETTINGS
+                        }
+                    },
+                    modifier = Modifier
+                        .align(Alignment.BottomCenter)
+                        .navigationBarsPadding()
+                        .padding(bottom = pillBottomPad)
+                        .zIndex(18f)
+                )
+            }
+
             if (showUpdateDialog) {
                 AppUpdateDialog(
                     updateState = updateState,
@@ -1715,9 +1751,9 @@ private fun ChartViewportSection(
         )
         }
 
-        val showDrawingRail = (uiState.prefs.showFloatingDrawingRail || isLandscape) &&
+        val showDrawingRail = uiState.prefs.showFloatingDrawingRail &&
             !uiState.replay.isPickingCut &&
-            (!uiState.isZenMode || isLandscape)
+            !uiState.isZenMode
         if (showDrawingRail) {
             val railVisibility by animateFloatAsState(
                 targetValue = if (sideDrawerOpen) 0f else 1f,
@@ -1762,8 +1798,8 @@ private fun ChartViewportSection(
                     else vm.clearMarketDrawings()
                 },
                 onClearAll = { vm.clearMarketDrawings() },
-                initialCollapsed = !isLandscape,
-                autoExpandKey = isLandscape,
+                initialCollapsed = true,
+                autoExpandKey = false,
                 isHorizontal = uiState.prefs.floatingRailHorizontal,
                 savedOffset = IntOffset(uiState.prefs.floatingRailOffsetX, uiState.prefs.floatingRailOffsetY),
                 minDragX = 0,
@@ -2940,6 +2976,87 @@ private fun TerminalNavRail(
             colors = itemColors,
             modifier = Modifier.testTag("nav_settings")
         )
+    }
+}
+
+@Composable
+private fun FloatingLandscapeNavPill(
+    activeDrawer: ActiveDrawer,
+    onSelectMarkets: () -> Unit,
+    onSelectChart: () -> Unit,
+    onSelectMenu: () -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val strings = LocalStrings.current
+    val palette = LocalDegenColors.current
+    val iconPack = LocalIconPack.current
+    val isMarketsSel = activeDrawer == ActiveDrawer.MARKETS
+    val isChartSel = activeDrawer == ActiveDrawer.NONE
+    val isMenuSel = activeDrawer == ActiveDrawer.SETTINGS ||
+        activeDrawer == ActiveDrawer.BROKERS_HUB ||
+        activeDrawer == ActiveDrawer.PINE_STUDIO ||
+        activeDrawer == ActiveDrawer.ALERTS
+
+    Surface(
+        shape = CircleShape,
+        color = palette.surface.copy(alpha = 0.90f),
+        tonalElevation = 6.dp,
+        shadowElevation = 6.dp,
+        modifier = modifier
+            .border(1.dp, palette.border.copy(alpha = 0.72f), CircleShape)
+            .testTag("floating_landscape_nav_pill")
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(2.dp),
+            modifier = Modifier.padding(horizontal = 4.dp)
+        ) {
+            val entries = listOf(
+                Triple(
+                    "nav_watchlist",
+                    strings.navMarkets,
+                    isMarketsSel to (if (isMarketsSel) iconPack.navWatchlistSelected else iconPack.navWatchlistUnselected)
+                ) to onSelectMarkets,
+                Triple(
+                    "nav_chart",
+                    strings.navChart,
+                    isChartSel to (if (isChartSel) iconPack.navChartSelected else iconPack.navChartUnselected)
+                ) to onSelectChart,
+                Triple(
+                    "nav_settings",
+                    strings.navMenu,
+                    isMenuSel to (if (isMenuSel) iconPack.navMenuSelected else iconPack.navMenuUnselected)
+                ) to onSelectMenu
+            )
+            entries.forEach { (meta, onClick) ->
+                val (tag, desc, stateAndIcon) = meta
+                val (selected, icon) = stateAndIcon
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .height(48.dp)
+                        .testTag(tag)
+                        .clickable(onClick = onClick)
+                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(width = 40.dp, height = 34.dp)
+                            .clip(CircleShape)
+                            .background(if (selected) palette.accentDim else Color.Transparent)
+                    ) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = desc,
+                            tint = if (selected) palette.accent else palette.textSecondary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+        }
     }
 }
 
