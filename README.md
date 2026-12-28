@@ -189,13 +189,14 @@ El contenido de TradeCanvas es exclusivamente informativo y educativo. Los merca
 
 | Campo | Detalle |
 | --- | --- |
-| **Última versión** | `v3.1.0` |
-| **Última actualización** | 2026-12-28 19:36 UTC |
-| **Origen de compilación** | Automática (`manual`) |
+| **Última versión** | `v3.2.0` |
+| **Última actualización** | 2026-12-28 19:47 UTC |
+| **Origen de compilación** | Automática (`push` a `main`) |
 | **Descargas** | [Releases de nanowrg/TradeCanvas](https://github.com/nanowrg/TradeCanvas/releases/latest) |
 
 ### Cambios recientes
 
+- `2026-12-28` · refactor(ui): clean up drawing toolbar container bounds and update app icons (`d5114cb`)
 - `2026-12-25` · feat(chart): anchor laser pointer to chart coordinates (`e2eb964`)
 - `2026-12-25` · feat(ui): add custom color palette persistence and Alpaca provider preset (`5a5e0f4`)
 - `2026-12-23` · refactor: split Mew Evo into independent Mew and ORB built-in indicators (`508c0e8`)
@@ -203,6 +204,5 @@ El contenido de TradeCanvas es exclusivamente informativo y educativo. Los merca
 - `2026-12-22` · feat(engine): optimize Pine script calculations and cancellation handling (`b407b35`)
 - `2026-12-21` · fix(positions): improve open position polling and live PnL overlays (`953c9d2`)
 - `2026-12-21` · feat(trading): add open trade positions support to chart and UI (`ebaa841`)
-- `2026-12-21` · feat(engine): optimize indicator evaluation with candle series snapshots (`1ce8bb3`)
 
 <!-- AUTO-UPDATE:END -->
