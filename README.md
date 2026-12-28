@@ -189,13 +189,14 @@ El contenido de TradeCanvas es exclusivamente informativo y educativo. Los merca
 
 | Campo | Detalle |
 | --- | --- |
-| **Última versión** | `v3.4.0` |
-| **Última actualización** | 2026-12-28 21:11 UTC |
+| **Última versión** | `v3.5.0` |
+| **Última actualización** | 2026-12-28 21:24 UTC |
 | **Origen de compilación** | Automática (`push` a `main`) |
 | **Descargas** | [Releases de nanowrg/TradeCanvas](https://github.com/nanowrg/TradeCanvas/releases/latest) |
 
 ### Cambios recientes
 
+- `2026-12-28` · feat(pages): compare all TradingView plans honestly, add interactive app preview, remove projections (`0b7e354`)
 - `2026-12-28` · feat(pages): add TradeCanvas landing page and GitHub Pages workflow (`e6fae94`)
 - `2026-12-28` · feat(update): add in-app GitHub release update manager and UI components (`4db8c4b`)
 - `2026-12-28` · refactor(ui): clean up drawing toolbar container bounds and update app icons (`d5114cb`)
@@ -203,6 +204,5 @@ El contenido de TradeCanvas es exclusivamente informativo y educativo. Los merca
 - `2026-12-25` · feat(ui): add custom color palette persistence and Alpaca provider preset (`5a5e0f4`)
 - `2026-12-23` · refactor: split Mew Evo into independent Mew and ORB built-in indicators (`508c0e8`)
 - `2026-12-22` · feat(alerts): add custom message support to alert rules (`5a0f44c`)
-- `2026-12-22` · feat(engine): optimize Pine script calculations and cancellation handling (`b407b35`)
 
 <!-- AUTO-UPDATE:END -->
