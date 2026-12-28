@@ -221,3 +221,18 @@ jobs:
             -F "caption=🚀 ${APP_NAME} ${{ steps.version.outputs.tag }} | https://github.com/${{ github.repository }}/releases/tag/${{ steps.version.outputs.tag }}" \
             "https://api.telegram.org/bot${TELEGRAM_BOT_TOKEN}/sendDocument")
           echo "$RESPONSE" | grep -q '"ok":true' || { echo "Telegram upload failed: $RESPONSE" >&2; exit 1; }
+      - name: Update README with build news
+        env:
+          APP_TAG: ${{ steps.version.outputs.tag }}
+          BUILD_EVENT: ${{ github.event_name }}
+          REPO_NAME: ${{ github.repository }}
+        run: |
+          python3 scripts/update-readme.py --tag "$APP_TAG" --event "$BUILD_EVENT" --repo "$REPO_NAME"
+          if ! git diff --quiet README.md; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add README.md
+            git commit -m "docs: actualizar README con novedades de ${APP_TAG} [skip ci]"
+            git push origin HEAD:main || true
+          fi
+
