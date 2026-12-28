@@ -161,7 +161,6 @@ import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalClipboardManager
-import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontWeight
@@ -1508,8 +1507,6 @@ fun DrawingQuickEditBar(
     onUpdateStyleConfig: (DrawingStyleConfig) -> Unit = {},
     onSaveDefaultPosColors: ((profitHex: Long, lossHex: Long, entryHex: Long) -> Unit)? = null,
     onPrimaryBarHeightChanged: ((Int) -> Unit)? = null,
-    containerWidthPx: Int = 0,
-    containerHeightPx: Int = 0,
     modifier: Modifier = Modifier
 ) {
     val strings = LocalStrings.current
@@ -1528,32 +1525,6 @@ fun DrawingQuickEditBar(
     var showColorPanel by remember(drawing.id) { mutableStateOf(false) }
     var showMoreMenu by remember(drawing.id) { mutableStateOf(false) }
     var showManualColorPicker by remember(drawing.id) { mutableStateOf(false) }
-    val density = LocalDensity.current
-    var dragOffsetX by remember { mutableFloatStateOf(0f) }
-    var dragOffsetY by remember { mutableFloatStateOf(0f) }
-    var pillSize by remember { mutableStateOf(IntSize.Zero) }
-
-    val padLeftPx = with(density) { 10.dp.toPx() }
-    val padRightPx = with(density) { 72.dp.toPx() }
-    val padTopPx = with(density) { 56.dp.toPx() }
-    val padBottomPx = with(density) { 72.dp.toPx() }
-    val minDragX = if (containerWidthPx > 0) {
-        -((containerWidthPx - padLeftPx - padRightPx - pillSize.width) / 2f).coerceAtLeast(0f)
-    } else with(density) { -120.dp.toPx() }
-    val maxDragX = if (containerWidthPx > 0) {
-        (((containerWidthPx - padLeftPx - padRightPx - pillSize.width) / 2f).coerceAtLeast(0f) + with(density) { 48.dp.toPx() })
-    } else with(density) { 120.dp.toPx() }
-    val minDragY = if (containerHeightPx > 0) {
-        -(containerHeightPx - padTopPx - padBottomPx - pillSize.height).coerceAtLeast(0f)
-    } else with(density) { -320.dp.toPx() }
-    val maxDragY = with(density) { 56.dp.toPx() }
-
-    LaunchedEffect(minDragX, maxDragX, minDragY, maxDragY) {
-        dragOffsetX = dragOffsetX.coerceIn(minDragX, maxDragX)
-        dragOffsetY = dragOffsetY.coerceIn(minDragY, maxDragY)
-    }
-
-    val openPopoverBelow = dragOffsetY < with(density) { -120.dp.toPx() }
 
     val metricSummary = remember(drawing, styleCfg, tool, minTick) {
         when (tool) {
@@ -1859,30 +1830,11 @@ fun DrawingQuickEditBar(
                                 maxLines = 1
                             )
                         }
-                        Row(verticalAlignment = Alignment.CenterVertically) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .testTag("quick_edit_close_button")
-                                    .minimumInteractiveComponentSize()
-                                    .clip(RoundedCornerShape(8.dp))
-                                    .background(palette.card)
-                                    .border(1.dp, palette.border, RoundedCornerShape(8.dp))
-                                    .clickable { onDismissSelection() }
-                                    .padding(horizontal = 8.dp, vertical = 4.dp)
-                            ) {
-                                Text(
-                                    text = strings.drawDeselectDesc,
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = palette.textSecondary
-                                )
-                            }
-                            IconButton(
-                                onClick = { showMoreMenu = false },
-                                modifier = Modifier.testTag("quick_edit_more_menu_close")
-                            ) {
-                                Icon(iconPack.close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
-                            }
+                        IconButton(
+                            onClick = { showMoreMenu = false },
+                            modifier = Modifier.testTag("quick_edit_more_menu_close")
+                        ) {
+                            Icon(iconPack.close, contentDescription = "Close", tint = palette.textSecondary, modifier = Modifier.size(16.dp))
                         }
                     }
 
@@ -1945,26 +1897,6 @@ fun DrawingQuickEditBar(
                                 }
                             )
                         }
-
-                        // Lock / Unlock
-                        QuickMenuActionChip(
-                            icon = if (drawing.isLocked) iconPack.lock else iconPack.unlock,
-                            label = if (drawing.isLocked) strings.drawUnlock else strings.drawLock,
-                            isActive = drawing.isLocked,
-                            activeColor = palette.warning,
-                            tag = "quick_edit_lock_button",
-                            onClick = onToggleLock
-                        )
-
-                        // Delete
-                        QuickMenuActionChip(
-                            icon = iconPack.delete,
-                            label = strings.drawDeleteSelected,
-                            isActive = true,
-                            activeColor = palette.bear,
-                            tag = "quick_edit_delete_button",
-                            onClick = onDelete
-                        )
 
                         // Hide / Show drawing
                         QuickMenuActionChip(
@@ -2171,93 +2103,41 @@ fun DrawingQuickEditBar(
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(6.dp),
-        modifier = modifier
-            .offset { IntOffset(dragOffsetX.roundToInt(), dragOffsetY.roundToInt()) }
-            .testTag("drawing_quick_edit_bar")
+        modifier = modifier.testTag("drawing_quick_edit_bar")
     ) {
-        if (!openPopoverBelow) {
-            PopoversBlock()
-            SummaryPill()
-        }
+        PopoversBlock()
+        SummaryPill()
 
-        // Minimalist floating draggable pill: drag grip + drawing name + color selector
-        val pillDisplayName = remember(drawing.labelText, meta.label) {
-            DrawingMath.extractDisplayLabel(drawing.labelText).ifBlank { meta.label }
-        }
+        // Docked compact quick-edit action bar for regular drawings (tool, color, lock, delete, more, close)
         Surface(
             color = palette.surface.copy(alpha = 0.96f),
-            shape = CircleShape,
+            shape = RoundedCornerShape(14.dp),
             tonalElevation = 8.dp,
             shadowElevation = 6.dp,
             modifier = Modifier
-                .widthIn(max = 280.dp)
-                .onSizeChanged {
-                    pillSize = it
-                    onPrimaryBarHeightChanged?.invoke(it.height)
-                }
+                .onSizeChanged { onPrimaryBarHeightChanged?.invoke(it.height) }
                 .border(
                     width = 1.dp,
                     color = if (effectivelyLocked) palette.warning else palette.border.copy(alpha = 0.95f),
-                    shape = CircleShape
+                    shape = RoundedCornerShape(14.dp)
                 )
                 .testTag("quick_edit_compact_row")
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(horizontal = 4.dp)
+                modifier = Modifier
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 6.dp, vertical = 2.dp)
             ) {
-                // Drag handle (double-tap resets position)
                 Box(
                     contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .testTag("quick_edit_drag_handle")
-                        .width(48.dp)
-                        .height(48.dp)
-                        .pointerInput(minDragX, maxDragX, minDragY, maxDragY) {
-                            detectDragGestures { change, dragAmount ->
-                                change.consume()
-                                dragOffsetX = (dragOffsetX + dragAmount.x).coerceIn(minDragX, maxDragX)
-                                dragOffsetY = (dragOffsetY + dragAmount.y).coerceIn(minDragY, maxDragY)
-                            }
-                        }
-                        .pointerInput(Unit) {
-                            detectTapGestures(
-                                onDoubleTap = {
-                                    dragOffsetX = 0f
-                                    dragOffsetY = 0f
-                                }
-                            )
-                        }
+                    modifier = Modifier.padding(start = 6.dp, end = 4.dp)
                 ) {
                     Icon(
-                        Icons.Rounded.DragIndicator,
-                        contentDescription = null,
-                        tint = palette.textMuted,
-                        modifier = Modifier.size(16.dp)
-                    )
-                }
-
-                // Drawing name (tap to open secondary options popover)
-                Box(
-                    contentAlignment = Alignment.CenterStart,
-                    modifier = Modifier
-                        .weight(1f, fill = false)
-                        .heightIn(min = 48.dp)
-                        .clickable {
-                            val next = !showMoreMenu
-                            showMoreMenu = next
-                            if (next) showColorPanel = false
-                        }
-                        .padding(horizontal = 8.dp)
-                        .testTag("quick_edit_more_button")
-                ) {
-                    Text(
-                        text = pillDisplayName,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = if (effectivelyLocked) palette.warning else palette.textPrimary,
-                        fontWeight = FontWeight.SemiBold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        imageVector = meta.icon,
+                        contentDescription = meta.label,
+                        tint = if (effectivelyLocked) palette.warning else palette.accent,
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
@@ -2311,12 +2191,63 @@ fun DrawingQuickEditBar(
                         )
                     }
                 }
-            }
-        }
 
-        if (openPopoverBelow) {
-            SummaryPill()
-            PopoversBlock()
+                // Lock / Unlock
+                IconButton(
+                    onClick = onToggleLock,
+                    modifier = Modifier.testTag("quick_edit_lock_button")
+                ) {
+                    Icon(
+                        imageVector = if (drawing.isLocked) iconPack.lock else iconPack.unlock,
+                        contentDescription = if (drawing.isLocked) strings.drawUnlock else strings.drawLock,
+                        tint = if (drawing.isLocked) palette.warning else palette.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                // Delete
+                IconButton(
+                    onClick = onDelete,
+                    modifier = Modifier.testTag("quick_edit_delete_button")
+                ) {
+                    Icon(
+                        imageVector = iconPack.delete,
+                        contentDescription = strings.drawDeleteSelected,
+                        tint = palette.bear,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+
+                // 3-dots More menu
+                IconButton(
+                    onClick = {
+                        val next = !showMoreMenu
+                        showMoreMenu = next
+                        if (next) showColorPanel = false
+                    },
+                    modifier = Modifier.testTag("quick_edit_more_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.MoreHoriz,
+                        contentDescription = strings.drawMoreOptionsDesc,
+                        tint = if (showMoreMenu) palette.accent else palette.textPrimary,
+                        modifier = Modifier.size(20.dp)
+                    )
+                }
+
+                // Close / Deselect
+                IconButton(
+                    onClick = onDismissSelection,
+                    modifier = Modifier.testTag("quick_edit_close_button")
+                ) {
+                    Icon(
+                        imageVector = iconPack.close,
+                        contentDescription = strings.drawDeselectDesc,
+                        tint = palette.textSecondary,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
         }
     }
 }

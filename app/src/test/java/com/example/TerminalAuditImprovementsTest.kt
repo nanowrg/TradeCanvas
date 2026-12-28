@@ -889,7 +889,7 @@ class TerminalAuditImprovementsTest {
         }
         composeRule.waitForIdle()
 
-        // Default shows minimalist pill (name + color swatch) and hides secondary popovers
+        // Default shows compact action bar and hides secondary popovers
         composeRule.onNodeWithTag("quick_edit_compact_row").assertIsDisplayed()
         composeRule.onNodeWithTag("quick_edit_color_panel").assertDoesNotExist()
         composeRule.onNodeWithTag("quick_edit_more_menu").assertDoesNotExist()

@@ -843,7 +843,7 @@ class MainActivityAuditTest {
         }
         composeRule.waitForIdle()
 
-        // Minimalist floating pill keeps secondary actions inside More popover
+        // Docked compact action bar keeps overflow actions inside More popover
         composeRule.onNodeWithTag("quick_edit_more_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("quick_edit_alert_button").performScrollTo().performClick()

@@ -1,5 +1,7 @@
 <div align="center">
 
+<img src="docs/assets/tradecanvas-icon.png" alt="Icono de TradeCanvas" width="96" height="96">
+
 <img src="docs/assets/tradecanvas-banner.svg" alt="TradeCanvas — Terminal móvil de análisis técnico" width="100%">
 
 **Terminal móvil de análisis técnico y visualización de mercados para Android.**

@@ -1777,8 +1777,6 @@ private fun ChartViewportSection(
                 onUpdateStyleConfig = { vm.applyStyleConfigToSelectedDrawing(it) },
                 onSaveDefaultPosColors = { p, l, e -> vm.setDefaultPositionColors(p, l, e) },
                 onPrimaryBarHeightChanged = { quickEditBarHeightPx = it },
-                containerWidthPx = with(density) { this@BoxWithConstraints.maxWidth.roundToPx() },
-                containerHeightPx = with(density) { this@BoxWithConstraints.maxHeight.roundToPx() },
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
                     .padding(
