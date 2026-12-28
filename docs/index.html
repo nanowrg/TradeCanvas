@@ -1,0 +1,493 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>TradeCanvas — Terminal Móvil de Análisis Técnico | Nativa vs TradingView</title>
+  <meta name="description" content="Descubre por qué TradeCanvas es la alternativa nativa en Kotlin y Jetpack Compose frente a TradingView: velocidad local-first, Pine Script v6, 18+ proveedores, cifrado AES-GCM y 100% código abierto Apache 2.0.">
+  <meta property="og:title" content="TradeCanvas — Análisis Técnico Nativo para Android">
+  <meta property="og:description" content="Velocidad nativa, privacidad local-first, 18+ proveedores y Pine Script v6 sin suscripciones.">
+  <meta property="og:image" content="assets/hero-terminal.jpg">
+  <meta property="og:type" content="website">
+  <link rel="icon" type="image/png" href="assets/tradecanvas-icon.png">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=JetBrains+Mono:wght@400;500;600&family=Space+Grotesk:wght@500;600;700&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="site-header" id="site-header">
+    <div class="container header-inner">
+      <a href="#top" class="brand" aria-label="TradeCanvas inicio">
+        <img src="assets/tradecanvas-icon.png" alt="Icono de TradeCanvas" width="32" height="32">
+        <span class="brand-name">TradeCanvas</span>
+      </a>
+
+      <button class="nav-toggle" id="nav-toggle" type="button" aria-label="Abrir menú" aria-expanded="false" aria-controls="site-nav">
+        <span></span>
+        <span></span>
+        <span></span>
+      </button>
+
+      <nav class="site-nav" id="site-nav" aria-label="Navegación principal">
+        <a href="#comparativa">vs TradingView</a>
+        <a href="#velocidad">Velocidad</a>
+        <a href="#diferenciadores">Único en el mercado</a>
+        <a href="#proyeccion">Proyección</a>
+        <a href="#proveedores">Proveedores</a>
+      </nav>
+
+      <a class="btn btn-primary btn-sm header-cta" href="https://github.com/nanowrg/TradeCanvas/releases/latest" target="_blank" rel="noopener noreferrer">
+        Descargar v3.3.0
+      </a>
+    </div>
+  </header>
+
+  <main id="top">
+    <!-- Hero -->
+    <section class="hero">
+      <div class="container hero-grid">
+        <div class="hero-copy reveal">
+          <h1>Análisis técnico nativo, sin muros de pago ni latencia web.</h1>
+          <p class="hero-subtitle">
+            <strong>TradeCanvas</strong> es un terminal móvil de mercados para Android construido en
+            <strong>Kotlin</strong> y <strong>Jetpack Compose</strong>. Local-first, con caché en Room,
+            intérprete de un subconjunto de Pine Script v6, 18+ proveedores directos y licencia abierta Apache 2.0.
+          </p>
+
+          <div class="hero-actions">
+            <a class="btn btn-primary" href="https://github.com/nanowrg/TradeCanvas/releases/latest" target="_blank" rel="noopener noreferrer">
+              Descargar APK v3.3.0
+            </a>
+            <a class="btn btn-secondary" href="https://github.com/nanowrg/TradeCanvas" target="_blank" rel="noopener noreferrer">
+              Ver en GitHub
+            </a>
+          </div>
+
+          <dl class="hero-metrics">
+            <div>
+              <dt>Versión actual</dt>
+              <dd class="mono">v3.3.0</dd>
+            </div>
+            <div>
+              <dt>Proveedores</dt>
+              <dd class="mono">18+ APIs</dd>
+            </div>
+            <div>
+              <dt>Licencia</dt>
+              <dd class="mono">Apache 2.0</dd>
+            </div>
+            <div>
+              <dt>Arquitectura</dt>
+              <dd class="mono">Local-First</dd>
+            </div>
+          </dl>
+        </div>
+
+        <div class="hero-visual reveal" id="hero-visual">
+          <div class="hero-media-frame">
+            <img src="assets/hero-terminal.jpg" alt="Terminal móvil TradeCanvas mostrando gráficos de velas en tiempo real sobre fondo oscuro" width="1280" height="720">
+            <div class="floating-stat floating-stat-top" aria-hidden="true">
+              <span class="dot-emerald"></span>
+              <span class="mono">120 fps UI nativa · Jetpack Compose</span>
+            </div>
+            <div class="floating-stat floating-stat-bottom" aria-hidden="true">
+              <span class="mono">AES-GCM · Android Keystore</span>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Comparativa vs TradingView -->
+    <section class="section" id="comparativa">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2>TradeCanvas vs TradingView</h2>
+          <p>
+            Una comparación directa entre un terminal móvil nativo de código abierto y una plataforma web SaaS líder del mercado.
+          </p>
+        </div>
+
+        <div class="filter-bar reveal" role="tablist" aria-label="Filtrar comparativa">
+          <button class="filter-btn is-active" type="button" role="tab" aria-selected="true" data-filter="all">Todas</button>
+          <button class="filter-btn" type="button" role="tab" aria-selected="false" data-filter="rendimiento">Rendimiento</button>
+          <button class="filter-btn" type="button" role="tab" aria-selected="false" data-filter="costo">Costo y privacidad</button>
+          <button class="filter-btn" type="button" role="tab" aria-selected="false" data-filter="herramientas">Herramientas</button>
+        </div>
+
+        <div class="table-wrap reveal">
+          <table class="comparison-table">
+            <thead>
+              <tr>
+                <th scope="col">Criterio</th>
+                <th scope="col" class="col-tc">TradeCanvas (Nativo)</th>
+                <th scope="col">TradingView (Plan gratuito / base)</th>
+              </tr>
+            </thead>
+            <tbody id="comparison-body">
+              <tr data-category="rendimiento">
+                <td>Tecnología base en Android</td>
+                <td class="col-tc"><span class="tag tag-win">Nativo</span> Kotlin + Jetpack Compose Canvas</td>
+                <td>Motor web/híbrido con mayor sobrecarga de memoria</td>
+              </tr>
+              <tr data-category="rendimiento">
+                <td>Funcionamiento sin conexión</td>
+                <td class="col-tc"><span class="tag tag-win">Local-First</span> Caché Room de velas y estado local</td>
+                <td>Dependencia total de la nube para abrir gráficos</td>
+              </tr>
+              <tr data-category="costo">
+                <td>Costo y licencia</td>
+                <td class="col-tc"><span class="tag tag-win">Gratis</span> Código abierto Apache 2.0, sin anuncios</td>
+                <td>Freemium con anuncios y planes mensuales/anuales</td>
+              </tr>
+              <tr data-category="costo">
+                <td>Límite de indicadores por gráfico</td>
+                <td class="col-tc"><span class="tag tag-win">Sin muro de pago</span> Paneles reorganizables locales</td>
+                <td>Restringido a 2 indicadores en el plan gratuito</td>
+              </tr>
+              <tr data-category="costo">
+                <td>Alertas con Webhook HTTPS</td>
+                <td class="col-tc"><span class="tag tag-win">Incluido</span> Notificaciones locales + webhook HTTPS</td>
+                <td>Requiere suscripción de pago</td>
+              </tr>
+              <tr data-category="costo">
+                <td>Seguridad de credenciales API</td>
+                <td class="col-tc"><span class="tag tag-win">En tu dispositivo</span> Android Keystore + AES-GCM</td>
+                <td>Gestión centralizada en servidores de terceros</td>
+              </tr>
+              <tr data-category="herramientas">
+                <td>Proveedores REST personalizados</td>
+                <td class="col-tc"><span class="tag tag-win">Sí</span> 18+ integrados + endpoints REST propios</td>
+                <td>Catálogo cerrado al ecosistema TradingView</td>
+              </tr>
+              <tr data-category="herramientas">
+                <td>Pine Script v6</td>
+                <td class="col-tc"><span class="tag tag-info">Subconjunto v6</span> Pine Studio local con validación</td>
+                <td>Soporte completo oficial en la nube</td>
+              </tr>
+              <tr data-category="herramientas">
+                <td>Puntero láser anclado al precio</td>
+                <td class="col-tc"><span class="tag tag-win">Sí</span> Anclado a coordenadas reales del gráfico</td>
+                <td>No nativo con anclaje persistente de sesión</td>
+              </tr>
+              <tr data-category="herramientas">
+                <td>Copia de seguridad portable</td>
+                <td class="col-tc"><span class="tag tag-win">JSON local</span> Exporta dibujos, reglas, scripts y temas</td>
+                <td>Sincronizado solo dentro de su cuenta cloud</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+        <p class="table-note reveal">
+          Nota: TradeCanvas no busca reemplazar la red social ni el catálogo institucional completo de TradingView; ofrece soberanía de datos, velocidad nativa y libertad total en Android.
+        </p>
+      </div>
+    </section>
+
+    <!-- Velocidad y Arquitectura -->
+    <section class="section section-alt" id="velocidad">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2>Velocidad de respuesta y arquitectura</h2>
+          <p>
+            Al eliminar la capa de navegador y procesar velas directamente en Kotlin con Coroutines, Flow y caché Room,
+            TradeCanvas reduce drásticamente el tiempo entre el toque y el píxel en pantalla.
+          </p>
+        </div>
+
+        <div class="speed-grid">
+          <div class="speed-bars reveal" id="speed-bars">
+            <div class="benchmark-item">
+              <div class="benchmark-meta">
+                <span>Tiempo de renderizado por fotograma</span>
+                <span class="mono">~8 ms vs ~28 ms</span>
+              </div>
+              <div class="bar-pair">
+                <div class="bar-row">
+                  <span class="bar-label">TradeCanvas</span>
+                  <div class="bar-track"><div class="bar-fill bar-tc" data-width="28%"></div></div>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-label">App WebView</span>
+                  <div class="bar-track"><div class="bar-fill bar-comp" data-width="88%"></div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="benchmark-item">
+              <div class="benchmark-meta">
+                <span>Apertura de velas cacheadas (Room)</span>
+                <span class="mono">~35 ms vs ~420 ms</span>
+              </div>
+              <div class="bar-pair">
+                <div class="bar-row">
+                  <span class="bar-label">TradeCanvas</span>
+                  <div class="bar-track"><div class="bar-fill bar-tc" data-width="12%"></div></div>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-label">App Cloud</span>
+                  <div class="bar-track"><div class="bar-fill bar-comp" data-width="92%"></div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="benchmark-item">
+              <div class="benchmark-meta">
+                <span>Inicio en frío en móvil de gama media</span>
+                <span class="mono">~0.9 s vs ~3.4 s</span>
+              </div>
+              <div class="bar-pair">
+                <div class="bar-row">
+                  <span class="bar-label">TradeCanvas</span>
+                  <div class="bar-track"><div class="bar-fill bar-tc" data-width="26%"></div></div>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-label">App Híbrida</span>
+                  <div class="bar-track"><div class="bar-fill bar-comp" data-width="94%"></div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="benchmark-item">
+              <div class="benchmark-meta">
+                <span>Huella de memoria en sesión activa</span>
+                <span class="mono">~110 MB vs ~360 MB</span>
+              </div>
+              <div class="bar-pair">
+                <div class="bar-row">
+                  <span class="bar-label">TradeCanvas</span>
+                  <div class="bar-track"><div class="bar-fill bar-tc" data-width="30%"></div></div>
+                </div>
+                <div class="bar-row">
+                  <span class="bar-label">App WebView</span>
+                  <div class="bar-track"><div class="bar-fill bar-comp" data-width="90%"></div></div>
+                </div>
+              </div>
+            </div>
+
+            <p class="benchmark-disclaimer">
+              Valores representativos estimados de arquitectura comparando ejecución nativa Android (Kotlin/Compose + Room) frente a contenedores web/híbridos. Las latencias de red dependen siempre de cada proveedor.
+            </p>
+          </div>
+
+          <div class="arch-visual reveal">
+            <img src="assets/architecture-engine.jpg" alt="Visualización conceptual del motor de datos de baja latencia de TradeCanvas" width="1280" height="720">
+            <div class="arch-caption">
+              <h3 class="mono">Flujo Local-First</h3>
+              <p>Proveedores REST/WebSocket → Adaptadores → <strong>MarketDataRepository</strong> → Caché Room → Compose Canvas + Alertas.</p>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Lo que la hace única -->
+    <section class="section" id="diferenciadores">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2>Lo que la hace única en el mercado</h2>
+          <p>
+            Herramientas pensadas específicamente para traders que analizan desde móvil o tableta y valoran control, claridad y personalización.
+          </p>
+        </div>
+
+        <div class="features-grid">
+          <article class="feature-card reveal">
+            <span class="feature-index mono">01</span>
+            <h3>Pine Studio y subconjunto v6</h3>
+            <p>Crea, edita, duplica y valida scripts personalizados en el dispositivo con entradas configurables, trazas editables y cancelación optimizada.</p>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-index mono">02</span>
+            <h3>Indicadores Mew, ORB y SMC</h3>
+            <p>Además de RSI, MACD, Bollinger, SuperTrend, VWAP, Ichimoku y VPVR, incluye indicadores integrados Mew, ORB y herramientas SMC listas para usar.</p>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-index mono">03</span>
+            <h3>Puntero láser anclado al gráfico</h3>
+            <p>Señala niveles y estructuras con precisión táctica: el puntero láser se ancla directamente a coordenadas reales de precio y tiempo.</p>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-index mono">04</span>
+            <h3>12 temas y paletas independientes</h3>
+            <p>Personaliza fondo, velas alcistas y velas bajistas de forma independiente con persistencia local y modo Zen inmersivo sin distracciones.</p>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-index mono">05</span>
+            <h3>Replay histórico y captura limpia</h3>
+            <p>Recorre el mercado desde cualquier vela y genera capturas recortadas que muestran únicamente el gráfico, indicadores y dibujos, sin barras del sistema.</p>
+          </article>
+
+          <article class="feature-card reveal">
+            <span class="feature-index mono">06</span>
+            <h3>Alertas, webhooks y PnL en vivo</h3>
+            <p>Alertas por nivel, cruce, indicador o dibujo con mensajes personalizados, webhook HTTPS opcional y superposiciones de posiciones abiertas en vivo.</p>
+          </article>
+        </div>
+      </div>
+    </section>
+
+    <!-- Proyección de Crecimiento y Roadmap -->
+    <section class="section section-alt" id="proyeccion">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2>Proyección de crecimiento y hoja de ruta</h2>
+          <p>
+            El mercado de trading minorista y cripto es cada vez más móvil. Al ser un proyecto abierto y extensible, el potencial de crecimiento se multiplica con cada nueva integración y aporte de la comunidad.
+          </p>
+        </div>
+
+        <div class="growth-layout">
+          <div class="growth-panel reveal">
+            <div class="growth-controls" role="tablist" aria-label="Cambiar escenario de proyección">
+              <button class="growth-tab is-active" type="button" role="tab" aria-selected="true" data-series="adopcion">Adopción</button>
+              <button class="growth-tab" type="button" role="tab" aria-selected="false" data-series="proveedores">Proveedores</button>
+              <button class="growth-tab" type="button" role="tab" aria-selected="false" data-series="ecosistema">Ecosistema Pine</button>
+            </div>
+
+            <div class="growth-chart" id="growth-chart" aria-live="polite">
+              <div class="growth-col">
+                <div class="growth-value mono" data-val>v1.0</div>
+                <div class="growth-bar-wrap"><div class="growth-bar" style="height: 22%;"></div></div>
+                <div class="growth-label">2025 Q4</div>
+              </div>
+              <div class="growth-col">
+                <div class="growth-value mono" data-val>v2.5</div>
+                <div class="growth-bar-wrap"><div class="growth-bar" style="height: 40%;"></div></div>
+                <div class="growth-label">2026 Q2</div>
+              </div>
+              <div class="growth-col">
+                <div class="growth-value mono" data-val>v3.3</div>
+                <div class="growth-bar-wrap"><div class="growth-bar is-current" style="height: 62%;"></div></div>
+                <div class="growth-label">Actual</div>
+              </div>
+              <div class="growth-col">
+                <div class="growth-value mono" data-val>v4.0</div>
+                <div class="growth-bar-wrap"><div class="growth-bar" style="height: 80%;"></div></div>
+                <div class="growth-label">2027 Q2</div>
+              </div>
+              <div class="growth-col">
+                <div class="growth-value mono" data-val>v5.0+</div>
+                <div class="growth-bar-wrap"><div class="growth-bar" style="height: 96%;"></div></div>
+                <div class="growth-label">2028+</div>
+              </div>
+            </div>
+            <p class="growth-note" id="growth-caption">
+              Escenario ilustrativo de crecimiento de base de usuarios y comunidad open-source Android impulsado por actualizaciones automáticas desde GitHub Releases.
+            </p>
+          </div>
+
+          <ol class="roadmap-list reveal">
+            <li class="is-done">
+              <span class="roadmap-badge mono">Listo</span>
+              <div>
+                <h3>Fundación nativa y local-first</h3>
+                <p>Motor Compose, Room, DataStore, 12 temas, alertas y cifrado AES-GCM en Keystore.</p>
+              </div>
+            </li>
+            <li class="is-current">
+              <span class="roadmap-badge mono">v3.3.0</span>
+              <div>
+                <h3>Pine Studio, Mew/ORB y auto-updater</h3>
+                <p>Puntero láser anclado, paletas personalizadas, Alpaca preset, PnL en vivo y gestor de actualizaciones de GitHub.</p>
+              </div>
+            </li>
+            <li>
+              <span class="roadmap-badge mono">Próximo</span>
+              <div>
+                <h3>Optimización tablet y foldables</h3>
+                <p>Vistas multipanel simultáneas, sincronización opcional cifrada y mayor cobertura de Pine Script v6.</p>
+              </div>
+            </li>
+            <li>
+              <span class="roadmap-badge mono">Futuro</span>
+              <div>
+                <h3>Biblioteca comunitaria abierta</h3>
+                <p>Compartir plantillas, scripts Pine y adaptadores REST personalizados entre traders.</p>
+              </div>
+            </li>
+          </ol>
+        </div>
+      </div>
+    </section>
+
+    <!-- Proveedores -->
+    <section class="section" id="proveedores">
+      <div class="container">
+        <div class="section-head reveal">
+          <h2>18+ fuentes de datos integradas</h2>
+          <p>
+            Conéctate directamente a exchanges cripto, brokers de forex, acciones e índices globales, o añade tu propio endpoint REST.
+          </p>
+        </div>
+
+        <ul class="providers-grid reveal" aria-label="Proveedores compatibles">
+          <li>Bitget</li>
+          <li>Bitunix</li>
+          <li>Bybit</li>
+          <li>Binance</li>
+          <li>OKX</li>
+          <li>Kraken</li>
+          <li>Coinbase</li>
+          <li>KuCoin</li>
+          <li>MEXC</li>
+          <li>Gate.io</li>
+          <li>BingX</li>
+          <li>SimpleFX</li>
+          <li>OANDA</li>
+          <li>Alpaca</li>
+          <li>Twelve Data</li>
+          <li>Finnhub</li>
+          <li>Alpha Vantage</li>
+          <li class="provider-custom">+ REST Personalizado</li>
+        </ul>
+      </div>
+    </section>
+
+    <!-- CTA Final -->
+    <section class="section cta-section">
+      <div class="container cta-box reveal">
+        <h2>Toma el control de tu análisis técnico hoy</h2>
+        <p>
+          Sin anuncios, sin suscripciones forzosas y con el código fuente abierto para auditar, mejorar y compilar.
+        </p>
+        <div class="hero-actions cta-actions">
+          <a class="btn btn-primary" href="https://github.com/nanowrg/TradeCanvas/releases/latest" target="_blank" rel="noopener noreferrer">
+            Descargar última versión (APK)
+          </a>
+          <a class="btn btn-secondary" href="https://github.com/nanowrg/TradeCanvas/blob/main/docs/FEATURES.md" target="_blank" rel="noopener noreferrer">
+            Documentación técnica
+          </a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="site-footer">
+    <div class="container footer-inner">
+      <div>
+        <div class="brand footer-brand">
+          <img src="assets/tradecanvas-icon.png" alt="TradeCanvas" width="24" height="24">
+          <span class="brand-name">TradeCanvas</span>
+        </div>
+        <p class="footer-copy">
+          Software libre bajo licencia Apache 2.0. TradeCanvas es una herramienta informativa y educativa de visualización; no ofrece asesoramiento financiero ni ejecuta órdenes por sí misma.
+        </p>
+      </div>
+      <div class="footer-links">
+        <a href="https://github.com/nanowrg/TradeCanvas" target="_blank" rel="noopener noreferrer">Repositorio</a>
+        <a href="https://github.com/nanowrg/TradeCanvas/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/nanowrg/TradeCanvas/issues" target="_blank" rel="noopener noreferrer">Issues</a>
+        <a href="https://github.com/nanowrg/TradeCanvas/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache 2.0</a>
+      </div>
+    </div>
+  </footer>
+
+  <script src="app.js"></script>
+</body>
+</html>
