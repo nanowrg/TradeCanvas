@@ -118,6 +118,7 @@ import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.example.data.local.AlertEventEntity
 import com.example.data.local.AlertRuleEntity
 import com.example.data.local.AppPrefs
@@ -149,7 +150,11 @@ import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.ShowChart
 import androidx.compose.material.icons.rounded.Style
 import androidx.compose.material.icons.rounded.Sync
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material3.CircularProgressIndicator
+import com.example.BuildConfig
+import com.example.data.update.AppUpdateController
+import com.example.data.update.AppUpdateState
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -3695,8 +3700,115 @@ fun SettingsSheet(
                         }
                     }
 
-                    if (showLogCard || showLicense || showCredits) {
+                    val showUpdatesCard = matches(
+                        "actualización", "actualizacion", "actualizaciones", "update", "updates", "versión", "version", "github", "apk"
+                    )
+                    if (showUpdatesCard || showLogCard || showLicense || showCredits) {
                         SettingsGroupCaption(if (isEs) "DIAGNÓSTICOS E INFORMACIÓN" else "DIAGNOSTICS & INFO")
+                    }
+
+                    if (showUpdatesCard) {
+                        renderedCount++
+                        val settingsUpdateState by AppUpdateController.state.collectAsStateWithLifecycle()
+                        val updateSubtitle = when (val st = settingsUpdateState) {
+                            is AppUpdateState.Checking -> if (isEs) "Buscando…" else "Checking…"
+                            is AppUpdateState.UpToDate -> if (isEs) "Actualizada · v${st.currentVersion}" else "Up to date · v${st.currentVersion}"
+                            is AppUpdateState.UpdateAvailable -> if (isEs) "Disponible v${st.release.versionName}" else "v${st.release.versionName} available"
+                            is AppUpdateState.Downloading -> {
+                                val pct = st.progressPercent
+                                if (pct != null) "${if (isEs) "Descargando" else "Downloading"} $pct%"
+                                else if (isEs) "Descargando…" else "Downloading…"
+                            }
+                            is AppUpdateState.ReadyToInstall -> if (isEs) "Lista para instalar v${st.release.versionName}" else "Ready to install v${st.release.versionName}"
+                            is AppUpdateState.NeedsInstallPermission -> if (isEs) "Permiso requerido para instalar" else "Install permission needed"
+                            is AppUpdateState.Error -> st.message
+                            AppUpdateState.Idle -> "v${BuildConfig.VERSION_NAME}"
+                        }
+                        val hasActionableUpdate = settingsUpdateState is AppUpdateState.UpdateAvailable ||
+                            settingsUpdateState is AppUpdateState.Downloading ||
+                            settingsUpdateState is AppUpdateState.ReadyToInstall ||
+                            settingsUpdateState is AppUpdateState.NeedsInstallPermission
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .heightIn(min = 58.dp)
+                                .testTag("settings_check_updates_tile")
+                                .clip(RoundedCornerShape(iconPack.style.cornerRadius))
+                                .background(palette.surface)
+                                .border(
+                                    1.dp,
+                                    if (hasActionableUpdate) palette.accent.copy(alpha = 0.7f) else palette.border,
+                                    RoundedCornerShape(iconPack.style.cornerRadius)
+                                )
+                                .clickable {
+                                    if (hasActionableUpdate) {
+                                        AppUpdateController.openDialog()
+                                    } else {
+                                        AppUpdateController.checkForUpdates(
+                                            context = settingsContext,
+                                            manual = true,
+                                            onUpToDate = {
+                                                onNotifyMessage(
+                                                    if (isEs) "Ya tienes la última versión (v${BuildConfig.VERSION_NAME})"
+                                                    else "You're on the latest version (v${BuildConfig.VERSION_NAME})"
+                                                )
+                                            },
+                                            onError = { msg -> onNotifyMessage(msg) }
+                                        )
+                                    }
+                                }
+                                .padding(horizontal = 14.dp, vertical = 12.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                modifier = Modifier.weight(1f)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.SystemUpdate,
+                                    contentDescription = if (isEs) "Actualizaciones" else "Updates",
+                                    tint = if (hasActionableUpdate) palette.accent else palette.textSecondary,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (isEs) "Actualizaciones de la app" else "App updates",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = palette.textPrimary,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = updateSubtitle,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = if (hasActionableUpdate) palette.accent else palette.textSecondary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                            }
+                            if (settingsUpdateState is AppUpdateState.Checking) {
+                                CircularProgressIndicator(
+                                    modifier = Modifier.size(18.dp),
+                                    strokeWidth = 2.dp,
+                                    color = palette.accent
+                                )
+                            } else {
+                                Text(
+                                    text = if (hasActionableUpdate) {
+                                        if (isEs) "Ver" else "View"
+                                    } else {
+                                        if (isEs) "Buscar" else "Check"
+                                    },
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = palette.accent,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
 
                     if (showLogCard) {

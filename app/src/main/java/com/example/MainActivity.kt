@@ -162,6 +162,10 @@ import com.example.ui.components.WatchlistSheet
 import com.example.ui.components.ReplayControlBar
 import com.example.ui.components.SettingsSheet
 import com.example.ui.components.EmbeddedChartPricePill
+import com.example.data.update.AppUpdateController
+import com.example.data.update.AppUpdateState
+import com.example.ui.components.AppUpdateBanner
+import com.example.ui.components.AppUpdateDialog
 import com.example.ui.components.TerminalLogDialog
 import com.example.ui.components.TopTerminalBar
 import com.example.ui.components.buildWatchlistCarouselItems
@@ -291,8 +295,13 @@ private fun DegenViewApp(
     var watchlistForSecondaryPane by remember { mutableStateOf(false) }
     val snackbarHostState = remember { SnackbarHostState() }
 
+    val updateState by AppUpdateController.state.collectAsStateWithLifecycle()
+    val updateDismissedTag by AppUpdateController.bannerDismissedTag.collectAsStateWithLifecycle()
+    val showUpdateDialog by AppUpdateController.showDialog.collectAsStateWithLifecycle()
+
     LaunchedEffect(Unit) {
         vm.trySilentCloudSignIn(context)
+        AppUpdateController.checkForUpdates(context, manual = false)
     }
 
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -300,7 +309,10 @@ private fun DegenViewApp(
     androidx.compose.runtime.DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
             when (event) {
-                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> isAppInForeground = true
+                Lifecycle.Event.ON_START, Lifecycle.Event.ON_RESUME -> {
+                    isAppInForeground = true
+                    AppUpdateController.refreshInstallPermissionState(context)
+                }
                 Lifecycle.Event.ON_STOP -> isAppInForeground = false
                 else -> Unit
             }
@@ -1311,6 +1323,31 @@ private fun DegenViewApp(
                     onMoveSlToBreakEven = {
                         vm.movePositionSlToBreakEven(selectedClosePos, closeLive.fullCandles.lastOrNull()?.close)
                     }
+                )
+            }
+
+            if (activeDrawer == ActiveDrawer.NONE && !uiState.isZenMode) {
+                AppUpdateBanner(
+                    updateState = updateState,
+                    dismissedTag = updateDismissedTag,
+                    onOpenDetails = { AppUpdateController.openDialog() },
+                    onDismiss = { AppUpdateController.dismissBannerForCurrentRelease() },
+                    modifier = Modifier
+                        .align(Alignment.TopCenter)
+                        .padding(top = 56.dp)
+                        .zIndex(20f)
+                )
+            }
+
+            if (showUpdateDialog) {
+                AppUpdateDialog(
+                    updateState = updateState,
+                    onStartDownload = { release -> AppUpdateController.startDownload(context, release) },
+                    onCancelDownload = { AppUpdateController.cancelDownload() },
+                    onInstallApk = { release, file -> AppUpdateController.installApk(context, release, file) },
+                    onOpenPermissionSettings = { AppUpdateController.openInstallUnknownAppsSettings(context) },
+                    onOpenInGitHub = { url -> AppUpdateController.openReleaseInBrowser(context, url) },
+                    onDismiss = { AppUpdateController.closeDialog() }
                 )
             }
         }
