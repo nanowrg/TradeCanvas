@@ -9,7 +9,7 @@
 /.idea/navEditor.xml
 /.idea/assetWizardSettings.xml
 .DS_Store
-/build
+build/
 /captures
 .externalNativeBuild
 .cxx
@@ -21,3 +21,6 @@ debug.keystore
 google-services.json
 firebase-service-account*.json
 *-debug.log
+.build-outputs/
+.aistudio/
+public/assets/aistudio/
