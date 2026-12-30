@@ -451,8 +451,8 @@ private fun DegenViewApp(
             val isImeVisible = WindowInsets.ime.getBottom(density) > 0
             val isCompactHeight = rootMaxHeight < 520.dp
             val isLandscape = maxWidth > rootMaxHeight
-            val useFloatingLandscapeNavPill = isLandscape && isCompactHeight
-            val useSideNavRail = maxWidth >= 600.dp && !isCompactHeight
+            val useFloatingLandscapeNavPill = isLandscape
+            val useSideNavRail = maxWidth >= 600.dp && !isLandscape
             val isTabletOrWide = maxWidth >= 720.dp
             val compactSingleTopRow = isLandscape && isCompactHeight
             val showChromeBars = !uiState.isZenMode
@@ -1344,8 +1344,8 @@ private fun DegenViewApp(
             if (useFloatingLandscapeNavPill && showBottomChrome) {
                 val pillBottomPad = when {
                     activeDrawer != ActiveDrawer.NONE -> 12.dp
-                    maxWidth >= 560.dp -> 1.dp
-                    else -> 54.dp
+                    maxWidth >= 680.dp -> 1.dp
+                    else -> 56.dp
                 }
                 FloatingLandscapeNavPill(
                     activeDrawer = activeDrawer,
@@ -2997,19 +2997,27 @@ private fun FloatingLandscapeNavPill(
         activeDrawer == ActiveDrawer.PINE_STUDIO ||
         activeDrawer == ActiveDrawer.ALERTS
 
-    Surface(
-        shape = CircleShape,
-        color = palette.surface.copy(alpha = 0.90f),
-        tonalElevation = 6.dp,
-        shadowElevation = 6.dp,
+    Box(
+        contentAlignment = Alignment.Center,
         modifier = modifier
-            .border(1.dp, palette.border.copy(alpha = 0.72f), CircleShape)
+            .height(48.dp)
             .testTag("floating_landscape_nav_pill")
     ) {
+        // Shared translucent capsule matching the bottom [Pair | TF] pill
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .padding(vertical = 5.dp)
+                .clip(CircleShape)
+                .background(palette.card.copy(alpha = 0.90f))
+                .border(1.dp, palette.border.copy(alpha = 0.80f), CircleShape)
+        )
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(2.dp),
-            modifier = Modifier.padding(horizontal = 4.dp)
+            horizontalArrangement = Arrangement.spacedBy(0.dp),
+            modifier = Modifier
+                .height(48.dp)
+                .padding(horizontal = 4.dp)
         ) {
             val entries = listOf(
                 Triple(
@@ -3029,7 +3037,7 @@ private fun FloatingLandscapeNavPill(
                 ) to onSelectMenu
             )
             entries.forEach { (meta, onClick) ->
-                val (tag, desc, stateAndIcon) = meta
+                val (tag, label, stateAndIcon) = meta
                 val (selected, icon) = stateAndIcon
                 Box(
                     contentAlignment = Alignment.Center,
@@ -3038,21 +3046,35 @@ private fun FloatingLandscapeNavPill(
                         .height(48.dp)
                         .testTag(tag)
                         .clickable(onClick = onClick)
-                        .padding(horizontal = 4.dp, vertical = 6.dp)
+                        .padding(horizontal = 2.dp, vertical = 7.dp)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp),
                         modifier = Modifier
-                            .size(width = 40.dp, height = 34.dp)
+                            .height(34.dp)
                             .clip(CircleShape)
                             .background(if (selected) palette.accentDim else Color.Transparent)
+                            .padding(horizontal = if (selected) 11.dp else 10.dp)
                     ) {
                         Icon(
                             imageVector = icon,
-                            contentDescription = desc,
+                            contentDescription = label,
                             tint = if (selected) palette.accent else palette.textSecondary,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
+                        AnimatedVisibility(visible = selected) {
+                            Text(
+                                text = label,
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontSize = 11.5.sp,
+                                    fontWeight = FontWeight.Bold
+                                ),
+                                color = palette.accent,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }

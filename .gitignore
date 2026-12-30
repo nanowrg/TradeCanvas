@@ -1,6 +1,6 @@
 *.iml
-.gradle
-.kotlin
+.gradle/
+.kotlin/
 /local.properties
 /.idea/caches
 /.idea/libraries
@@ -10,6 +10,7 @@
 /.idea/assetWizardSettings.xml
 .DS_Store
 build/
+**/build/
 /captures
 .externalNativeBuild
 .cxx
@@ -24,3 +25,7 @@ firebase-service-account*.json
 .build-outputs/
 .aistudio/
 public/assets/aistudio/
+*.apk
+*.aab
+*.mp4
+*.hprof
