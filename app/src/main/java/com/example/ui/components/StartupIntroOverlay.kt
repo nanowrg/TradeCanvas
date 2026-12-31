@@ -83,12 +83,12 @@ fun StartupIntroOverlay(
         }
     }
 
-    // Total playback is ~1.80s (30 frames @ 16.67fps); hold briefly then fade cleanly into the chart.
-    // On API < 28, play a snappier 900ms scale/fade intro with the static icon.
+    // Total playback is ~2.43s (34 frames @ 14fps); hold briefly then fade cleanly into the chart.
+    // On API < 28, play a snappier 950ms scale/fade intro with the static icon.
     LaunchedEffect(visible, animatedDrawable) {
         if (!visible) return@LaunchedEffect
         val totalMs = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            if (animatedDrawable != null) 1_900L else 450L
+            if (animatedDrawable != null) 2_550L else 500L
         } else {
             950L
         }
@@ -148,10 +148,7 @@ fun StartupIntroOverlay(
                             }
                         }
                     },
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .widthIn(max = 520.dp)
-                        .padding(horizontal = 24.dp)
+                    modifier = Modifier.fillMaxSize()
                 )
             } else if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) {
                 Image(

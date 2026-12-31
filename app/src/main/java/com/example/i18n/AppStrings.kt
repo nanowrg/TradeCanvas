@@ -818,6 +818,12 @@ sealed interface AppStrings {
     val rulerTapOrDragP2Hint: String
     val rulerTapOutsideHint: String
     val rulerPinLabel: String
+    val rulerLockP1Label: String
+    val rulerLockP2Label: String
+    val rulerSaveDrawingLabel: String
+    val rulerResetLabel: String
+    val rulerCrosshairP1Hint: String
+    val rulerCrosshairP2Hint: String
     val autosaveSub: String
     val autosaveOffLabel: String
     val autosaveLastSavedLabel: String
@@ -1676,6 +1682,12 @@ object SpanishStrings : AppStrings {
     override val rulerTapOrDragP2Hint = "Toca o arrastra el punto final"
     override val rulerTapOutsideHint = "Toca fuera o ✕ para cerrar"
     override val rulerPinLabel = "Fijar"
+    override val rulerLockP1Label = "Fijar P1"
+    override val rulerLockP2Label = "Fijar P2"
+    override val rulerSaveDrawingLabel = "Guardar"
+    override val rulerResetLabel = "Nueva"
+    override val rulerCrosshairP1Hint = "Desliza la cruz y toca Fijar"
+    override val rulerCrosshairP2Hint = "Mueve la cruz al punto 2"
     override val scaleAutoShortLabel = "Auto"
     override val chartMoreToolsDesc = "Más herramientas"
     override val manageAlertsTitle = "Alertas activas"
@@ -2521,6 +2533,12 @@ object EnglishStrings : AppStrings {
     override val rulerTapOrDragP2Hint = "Tap or drag end point"
     override val rulerTapOutsideHint = "Tap outside or ✕ to close"
     override val rulerPinLabel = "Pin"
+    override val rulerLockP1Label = "Lock P1"
+    override val rulerLockP2Label = "Lock P2"
+    override val rulerSaveDrawingLabel = "Save"
+    override val rulerResetLabel = "New"
+    override val rulerCrosshairP1Hint = "Slide crosshair & tap Lock"
+    override val rulerCrosshairP2Hint = "Slide crosshair to point 2"
     override val scaleAutoShortLabel = "Auto"
     override val chartMoreToolsDesc = "More chart tools"
     override val manageAlertsTitle = "Active alerts"

@@ -217,21 +217,32 @@ class ChartCanvasErgonomicsTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
         composeRule.onNodeWithTag("ruler_magnet_toggle").assertIsDisplayed().performClick()
+        composeRule.onNodeWithTag("ruler_lock_point_button").assertIsDisplayed()
         composeRule.waitForIdle()
 
-        // Tap P1 on the left side, wait past doubleTapTimeout, then drag P2 on the right side without overwriting P1
+        // Slide free crosshair like a trackpad (finger lift preserves position), then tap "Fijar P1"
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
-            click(Offset(width * 0.20f, height * 0.65f))
-        }
-        composeRule.mainClock.advanceTimeBy(450L)
-        composeRule.waitForIdle()
-        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
-            down(Offset(width * 0.45f, height * 0.50f))
-            moveBy(Offset(width * 0.25f, -height * 0.20f))
+            down(Offset(width * 0.45f, height * 0.55f))
+            moveBy(Offset(-width * 0.18f, height * 0.10f))
             up()
         }
         composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_lock_point_button").performClick()
+        composeRule.waitForIdle()
+
+        // Slide free crosshair again to aim P2, then tap "Fijar P2"
+        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
+            down(Offset(width * 0.30f, height * 0.50f))
+            moveBy(Offset(width * 0.28f, -height * 0.22f))
+            up()
+        }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_lock_point_button").performClick()
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_lock_point_button").assertDoesNotExist()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
+        composeRule.onNodeWithTag("ruler_pin_button").assertIsDisplayed()
+        composeRule.onNodeWithTag("ruler_reset_button").assertIsDisplayed()
 
         // Tap outside / canvas when complete dismisses the ruler cleanly
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {

@@ -3079,17 +3079,16 @@ class MainActivityAuditTest {
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
 
-        // TradingView 2-step flow: tap P1, then drag P2 -> badge stays visible to inspect/adjust
-        composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
-            click(androidx.compose.ui.geometry.Offset(width * 0.22f, height * 0.65f))
-        }
-        composeRule.mainClock.advanceTimeBy(450L)
+        // Trackpad crosshair flow: slide -> "Fijar P1" -> slide -> "Fijar P2" -> 0 persisted drawings
+        composeRule.onNodeWithTag("ruler_lock_point_button").assertIsDisplayed().performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("multi_pane_chart_canvas").performTouchInput {
             down(androidx.compose.ui.geometry.Offset(width * 0.40f, height * 0.50f))
             moveBy(androidx.compose.ui.geometry.Offset(width * 0.25f, -height * 0.20f))
             up()
         }
+        composeRule.waitForIdle()
+        composeRule.onNodeWithTag("ruler_lock_point_button").performClick()
         composeRule.waitForIdle()
         composeRule.onNodeWithTag("ruler_measurement_badge").assertIsDisplayed()
         assertEquals(0, drawingCreatedCount)

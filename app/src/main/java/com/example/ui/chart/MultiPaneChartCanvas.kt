@@ -513,7 +513,7 @@ fun MultiPaneChartCanvas(
     val nowMsState = remember { mutableLongStateOf(System.currentTimeMillis()) }
     val minuteBucketState = remember { mutableLongStateOf(System.currentTimeMillis() / 60_000L) }
 
-    // Module 2 & 8: TradingView-style 2-step Ruler (pick P1 -> trace/tap P2)
+    // Module 2 & 8: TradingView-style Crosshair Ruler (trackpad slide + "Fijar P1" -> slide -> "Fijar P2")
     var isRulerActive by remember { mutableStateOf(false) }
     var rulerBar1 by remember { mutableStateOf<Float?>(null) }
     var rulerPrice1 by remember { mutableStateOf<Double?>(null) }
@@ -523,11 +523,16 @@ fun MultiPaneChartCanvas(
     var rulerTime2 by remember { mutableStateOf<Long?>(null) }
     var rulerSnapTag1 by remember { mutableStateOf("") }
     var rulerSnapTag2 by remember { mutableStateOf("") }
+    var rulerCursorBar by remember { mutableStateOf<Float?>(null) }
+    var rulerCursorPrice by remember { mutableStateOf<Double?>(null) }
+    var rulerCursorTime by remember { mutableStateOf<Long?>(null) }
+    var rulerCursorSnapTag by remember { mutableStateOf("") }
     var rulerDraggingEndpoint by remember { mutableIntStateOf(0) } // 0=none, 1=P1, 2=P2, 3=move box
-    var rulerDragTouchOffset by remember { mutableStateOf<Offset?>(null) }
     var rulerMagnetEnabled by remember(appearance.crosshairMagnet) {
         mutableStateOf(appearance.crosshairMagnet)
     }
+    val rulerVolumeMemo = remember { RulerVolumeMemo() }
+    val reusableRulerArrowPath = remember { Path() }
     var showGoToDateDialog by remember { mutableStateOf(false) }
     var showPriceScaleMenu by remember { mutableStateOf(false) }
     var scaleMenuTappedPrice by remember { mutableStateOf<Double?>(null) }
@@ -555,8 +560,12 @@ fun MultiPaneChartCanvas(
         rulerTime2 = null
         rulerSnapTag1 = ""
         rulerSnapTag2 = ""
+        rulerCursorBar = null
+        rulerCursorPrice = null
+        rulerCursorTime = null
+        rulerCursorSnapTag = ""
         rulerDraggingEndpoint = 0
-        rulerDragTouchOffset = null
+        rulerVolumeMemo.reset()
     }
 
     LaunchedEffect(symbolLabel, timeframe) {
@@ -752,6 +761,8 @@ fun MultiPaneChartCanvas(
     val latestRulerPrice1 by rememberUpdatedState(rulerPrice1)
     val latestRulerBar2 by rememberUpdatedState(rulerBar2)
     val latestRulerPrice2 by rememberUpdatedState(rulerPrice2)
+    val latestRulerCursorBar by rememberUpdatedState(rulerCursorBar)
+    val latestRulerCursorPrice by rememberUpdatedState(rulerCursorPrice)
     val latestRulerHandleHitPx by rememberUpdatedState(rulerHandleHitPx)
     val latestHideAllDrawings by rememberUpdatedState(hideAllDrawings)
     val latestLockAllDrawings by rememberUpdatedState(lockAllDrawings)
@@ -915,6 +926,39 @@ fun MultiPaneChartCanvas(
                 draftDrawing = null
             }
         }
+    }
+
+    // Seed the free crosshair cleanly at the visible center whenever ruler activates or resets
+    LaunchedEffect(isRulerActive, rulerBar1 == null, rulerBar2 == null, rulerCursorBar == null, renderCandles.isNotEmpty(), canvasSizePx) {
+        if (!isRulerActive || rulerBar2 != null || rulerCursorBar != null || renderCandles.isEmpty()) return@LaunchedEffect
+        val w = canvasSizePx.width.toFloat().coerceAtLeast(240f)
+        val h = canvasSizePx.height.toFloat().coerceAtLeast(240f)
+        val layout = computePaneLayout(
+            w,
+            h,
+            showSubpane,
+            viewport.subpaneHeightFraction,
+            priceAxisWidthPx,
+            timeAxisHeightPx,
+            subpaneDividerHeightPx
+        )
+        val geo = ChartGeometry.compute(
+            candles = renderCandles,
+            viewport = viewport,
+            plotLeft = layout.plotLeft,
+            plotRight = layout.plotRight,
+            mainTop = layout.mainTop,
+            mainBottom = layout.mainBottom,
+            subTop = layout.subTop,
+            subBottom = layout.subBottom
+        )
+        val cx = (layout.plotLeft + layout.plotRight) * 0.5f
+        val cy = (layout.mainTop + layout.mainBottom) * 0.5f
+        val barF = geo.xToBarFloat(cx)
+        rulerCursorBar = barF
+        rulerCursorPrice = geo.mainYToPrice(cy)
+        rulerCursorTime = DrawingMath.barFloatToTime(renderCandles, barF, timeframeMsOverride)
+        rulerCursorSnapTag = ""
     }
 
     LaunchedEffect(toggleLaserRequestTick) {
@@ -1227,21 +1271,12 @@ fun MultiPaneChartCanvas(
                                     magnetMode = magnetMode
                                 )
                                 when {
-                                    rulerBar1 == null -> {
-                                        rulerBar1 = barF
-                                        rulerPrice1 = price
-                                        rulerTime1 = timeMs
-                                        rulerSnapTag1 = snapTag
-                                        rulerBar2 = null
-                                        rulerPrice2 = null
-                                        rulerTime2 = null
-                                        rulerSnapTag2 = ""
-                                    }
-                                    rulerBar2 == null -> {
-                                        rulerBar2 = barF
-                                        rulerPrice2 = price
-                                        rulerTime2 = timeMs
-                                        rulerSnapTag2 = snapTag
+                                    rulerBar1 == null || rulerBar2 == null -> {
+                                        // Single tap quickly repositions the free crosshair without locking prematurely
+                                        rulerCursorBar = barF
+                                        rulerCursorPrice = price
+                                        rulerCursorTime = timeMs
+                                        rulerCursorSnapTag = snapTag
                                     }
                                     else -> {
                                         // Measurement already complete: tapping outside dismisses cleanly
@@ -1613,13 +1648,15 @@ fun MultiPaneChartCanvas(
                             down.position.x <= initialLayout.plotRight &&
                             down.position.y in initialLayout.mainTop..maxPaneBottomInitial
                         var rulerDragStarted = false
-                        var draggingRulerEndpoint = 2
+                        var draggingRulerEndpoint = 2 // 1=P1, 2=P2, 3=move box, 4=trackpad free crosshair
                         var rulerBoxStartB1 = 0f
                         var rulerBoxStartB2 = 0f
                         var rulerBoxStartP1 = 0.0
                         var rulerBoxStartP2 = 0.0
                         var rulerBoxOriginBar = 0f
                         var rulerBoxOriginPrice = 0.0
+                        var rulerTrackStartCursorX = 0f
+                        var rulerTrackStartCursorY = 0f
                         var lastRulerSnapSig = ""
 
                         val initialGeo = ChartGeometry.compute(
@@ -2567,10 +2604,7 @@ fun MultiPaneChartCanvas(
                                         val existingB2 = latestRulerBar2
                                         val existingP2 = latestRulerPrice2
                                         val hitR = latestRulerHandleHitPx
-                                        if (existingB1 != null && existingP1 != null && existingB2 == null) {
-                                            // P1 already fixed by tap: freely trace P2 without overwriting P1
-                                            draggingRulerEndpoint = 2
-                                        } else if (existingB1 != null && existingP1 != null && existingB2 != null && existingP2 != null) {
+                                        if (existingB1 != null && existingP1 != null && existingB2 != null && existingP2 != null) {
                                             val x1Px = geo.barToX(existingB1)
                                             val y1Px = geo.priceToMainY(existingP1)
                                             val x2Px = geo.barToX(existingB2)
@@ -2583,7 +2617,6 @@ fun MultiPaneChartCanvas(
                                                 d1 <= hitR && d1 <= d2 -> draggingRulerEndpoint = 1
                                                 d2 <= hitR -> draggingRulerEndpoint = 2
                                                 inBox && abs(x2Px - x1Px) > 24f && abs(y2Px - y1Px) > 24f -> {
-                                                    // Drag inside completed range slides the whole measurement box
                                                     draggingRulerEndpoint = 3
                                                     rulerBoxStartB1 = existingB1
                                                     rulerBoxStartB2 = existingB2
@@ -2595,52 +2628,56 @@ fun MultiPaneChartCanvas(
                                                     rulerBoxOriginPrice = geo.mainYToPrice(oy)
                                                 }
                                                 else -> {
-                                                    // Start a fresh measurement from drag origin
-                                                    draggingRulerEndpoint = 2
-                                                    val sx = down.position.x.coerceIn(layout.plotLeft, layout.plotRight)
-                                                    val sy = down.position.y.coerceIn(layout.mainTop, layout.mainBottom)
-                                                    val b1 = geo.xToBarFloat(sx)
-                                                    val p1Raw = geo.mainYToPrice(sy)
-                                                    val (p1, tag1) = DrawingMath.snapPriceWithMagnetMode(
-                                                        candles = c,
-                                                        barIdx = geo.xToBarIndex(sx),
-                                                        rawPrice = p1Raw,
-                                                        touchYPx = sy,
-                                                        geo = geo,
-                                                        magnetMode = rulerMagnetMode
-                                                    )
-                                                    rulerBar1 = b1
-                                                    rulerPrice1 = p1
-                                                    rulerTime1 = DrawingMath.barFloatToTime(c, b1, latestTimeframeMs)
-                                                    rulerSnapTag1 = tag1
+                                                    // Ignore random outside drag on completed range; keep range intact
+                                                    draggingRulerEndpoint = 0
                                                 }
                                             }
                                         } else {
-                                            draggingRulerEndpoint = 2
-                                            val sx = down.position.x.coerceIn(layout.plotLeft, layout.plotRight)
-                                            val sy = down.position.y.coerceIn(layout.mainTop, layout.mainBottom)
-                                            val b1 = geo.xToBarFloat(sx)
-                                            val p1Raw = geo.mainYToPrice(sy)
-                                            val (p1, tag1) = DrawingMath.snapPriceWithMagnetMode(
-                                                candles = c,
-                                                barIdx = geo.xToBarIndex(sx),
-                                                rawPrice = p1Raw,
-                                                touchYPx = sy,
-                                                geo = geo,
-                                                magnetMode = rulerMagnetMode
-                                            )
-                                            rulerBar1 = b1
-                                            rulerPrice1 = p1
-                                            rulerTime1 = DrawingMath.barFloatToTime(c, b1, latestTimeframeMs)
-                                            rulerSnapTag1 = tag1
+                                            // Trackpad mode: move persistent crosshair relatively so the finger never blocks the wick
+                                            draggingRulerEndpoint = 4
+                                            val curB = latestRulerCursorBar
+                                            val curP = latestRulerCursorPrice
+                                            rulerTrackStartCursorX = if (curB != null) geo.barToX(curB).coerceIn(layout.plotLeft, layout.plotRight)
+                                            else (layout.plotLeft + layout.plotRight) * 0.5f
+                                            rulerTrackStartCursorY = if (curP != null) geo.priceToMainY(curP).coerceIn(layout.mainTop, layout.mainBottom)
+                                            else (layout.mainTop + layout.mainBottom) * 0.5f
                                         }
                                         rulerDraggingEndpoint = draggingRulerEndpoint
                                     }
-                                    val ex = pos.x.coerceIn(layout.plotLeft, layout.plotRight)
-                                    val ey = pos.y.coerceIn(layout.mainTop, layout.mainBottom)
-                                    val bCur = geo.xToBarFloat(ex)
-                                    val pCurRaw = geo.mainYToPrice(ey)
-                                    if (draggingRulerEndpoint == 3) {
+                                    if (draggingRulerEndpoint == 4) {
+                                        val dx = pos.x - down.position.x
+                                        val dy = pos.y - down.position.y
+                                        val nx = (rulerTrackStartCursorX + dx).coerceIn(layout.plotLeft, layout.plotRight)
+                                        val ny = (rulerTrackStartCursorY + dy).coerceIn(layout.mainTop, layout.mainBottom)
+                                        val bCur = geo.xToBarFloat(nx)
+                                        val pRaw = geo.mainYToPrice(ny)
+                                        val barIdxCur = geo.xToBarIndex(nx)
+                                        val (pCur, snapTagCur) = DrawingMath.snapPriceWithMagnetMode(
+                                            candles = c,
+                                            barIdx = barIdxCur,
+                                            rawPrice = pRaw,
+                                            touchYPx = ny,
+                                            geo = geo,
+                                            magnetMode = rulerMagnetMode
+                                        )
+                                        if (snapTagCur.isNotEmpty() && pCur != pRaw) {
+                                            val sig = "$barIdxCur:$snapTagCur"
+                                            if (sig != lastRulerSnapSig) {
+                                                lastRulerSnapSig = sig
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                        } else {
+                                            lastRulerSnapSig = ""
+                                        }
+                                        rulerCursorBar = bCur
+                                        rulerCursorPrice = pCur
+                                        rulerCursorTime = DrawingMath.barFloatToTime(c, bCur, latestTimeframeMs)
+                                        rulerCursorSnapTag = snapTagCur
+                                    } else if (draggingRulerEndpoint == 3) {
+                                        val ex = pos.x.coerceIn(layout.plotLeft, layout.plotRight)
+                                        val ey = pos.y.coerceIn(layout.mainTop, layout.mainBottom)
+                                        val bCur = geo.xToBarFloat(ex)
+                                        val pCurRaw = geo.mainYToPrice(ey)
                                         val deltaBar = bCur - rulerBoxOriginBar
                                         val deltaPrice = pCurRaw - rulerBoxOriginPrice
                                         val nb1 = rulerBoxStartB1 + deltaBar
@@ -2653,8 +2690,11 @@ fun MultiPaneChartCanvas(
                                         rulerTime2 = DrawingMath.barFloatToTime(c, nb2, latestTimeframeMs)
                                         rulerSnapTag1 = ""
                                         rulerSnapTag2 = ""
-                                        rulerDragTouchOffset = null
-                                    } else {
+                                    } else if (draggingRulerEndpoint == 1 || draggingRulerEndpoint == 2) {
+                                        val ex = pos.x.coerceIn(layout.plotLeft, layout.plotRight)
+                                        val ey = pos.y.coerceIn(layout.mainTop, layout.mainBottom)
+                                        val bCur = geo.xToBarFloat(ex)
+                                        val pCurRaw = geo.mainYToPrice(ey)
                                         val barIdxCur = geo.xToBarIndex(ex)
                                         val (pCur, snapTagCur) = DrawingMath.snapPriceWithMagnetMode(
                                             candles = c,
@@ -2685,7 +2725,6 @@ fun MultiPaneChartCanvas(
                                             rulerTime2 = tCur
                                             rulerSnapTag2 = snapTagCur
                                         }
-                                        rulerDragTouchOffset = Offset(ex, ey)
                                     }
                                     event.changes.forEach { if (it.positionChanged()) it.consume() }
                                 }
@@ -2909,7 +2948,6 @@ fun MultiPaneChartCanvas(
 
                         if (rulerDragStarted) {
                             rulerDraggingEndpoint = 0
-                            rulerDragTouchOffset = null
                         }
 
                         if (isLaserDraw) {
@@ -3374,10 +3412,8 @@ fun MultiPaneChartCanvas(
                     )
                 }
 
-                // TradingView-inspired Pro Ruler overlay (guide lines, right-axis pills, floating card, 2.15x candle loupe)
-                val rBar1Val = rulerBar1
-                val rPrice1Val = rulerPrice1
-                if (isRulerActive && rBar1Val != null && rPrice1Val != null) {
+                // Persistent trackpad crosshair Ruler overlay (no loupe, reused Path, memoized volume)
+                if (isRulerActive) {
                     drawProRulerOverlay(
                         candles = candles,
                         geo = geo,
@@ -3389,23 +3425,27 @@ fun MultiPaneChartCanvas(
                         minTick = minTick,
                         barsLabel = strings.rulerBarsLabel,
                         durationFormatter = ::formatRulerDuration,
-                        rBar1 = rBar1Val,
-                        rPrice1 = rPrice1Val,
+                        volumeMemo = rulerVolumeMemo,
+                        reusableArrowPath = reusableRulerArrowPath,
+                        rBar1 = rulerBar1,
+                        rPrice1 = rulerPrice1,
                         rTime1 = rulerTime1,
                         rSnapTag1 = rulerSnapTag1,
                         rBar2 = rulerBar2,
                         rPrice2 = rulerPrice2,
                         rTime2 = rulerTime2,
                         rSnapTag2 = rulerSnapTag2,
+                        cursorBar = rulerCursorBar,
+                        cursorPrice = rulerCursorPrice,
+                        cursorTime = rulerCursorTime,
+                        cursorSnapTag = rulerCursorSnapTag,
                         draggingEndpoint = rulerDraggingEndpoint,
-                        dragTouchOffset = rulerDragTouchOffset,
                         bullColor = bullColor,
                         bearColor = bearColor,
                         accentColor = accentColor,
                         surfaceColor = surfaceColor,
                         textPrimaryColor = textPrimaryColor,
                         textSecondaryColor = textSecondaryColor,
-                        gridColor = gridColor,
                         axisTextStyle = axisTextStyle,
                         hudTextStyle = rulerHudTextStyle,
                         dashEffect = crosshairDashEffect,
@@ -5377,9 +5417,13 @@ fun MultiPaneChartCanvas(
                     val rp1 = rulerPrice1
                     val rb2 = rulerBar2
                     val rp2 = rulerPrice2
+                    val effB2 = rb2 ?: if (rb1 != null) rulerCursorBar else null
+                    val effP2 = rp2 ?: if (rp1 != null) rulerCursorPrice else null
+                    val effT2 = rulerTime2 ?: if (rb1 != null) rulerCursorTime else null
+                    val hasRange = rb1 != null && rp1 != null && effB2 != null && effP2 != null
                     val hasFullMeasure = rb1 != null && rp1 != null && rb2 != null && rp2 != null
-                    val rTrendColor = if (rb1 != null && rp1 != null && rb2 != null && rp2 != null) {
-                        if (rp2 >= rp1) palette.bull else palette.bear
+                    val rTrendColor = if (hasRange && rp1 != null && effP2 != null) {
+                        if (effP2 >= rp1) palette.bull else palette.bear
                     } else palette.accent
                     Surface(
                         color = palette.surface.copy(alpha = 0.96f),
@@ -5403,8 +5447,8 @@ fun MultiPaneChartCanvas(
                                     tint = rTrendColor,
                                     modifier = Modifier.size(16.dp)
                                 )
-                                if (rp1 != null && rp2 != null && rb1 != null && rb2 != null) {
-                                    val dp = rp2 - rp1
+                                if (hasRange && rp1 != null && effP2 != null) {
+                                    val dp = effP2 - rp1
                                     val pct = if (abs(rp1) > 1e-12) (dp / rp1) * 100.0 else 0.0
                                     val sign = if (dp >= 0.0) "+" else ""
                                     Text(
@@ -5414,7 +5458,7 @@ fun MultiPaneChartCanvas(
                                         fontWeight = FontWeight.ExtraBold
                                     )
                                 } else {
-                                    val hintText = if (rb1 != null) strings.rulerTapOrDragP2Hint else strings.rulerPickP1Hint
+                                    val hintText = if (rb1 != null) strings.rulerCrosshairP2Hint else strings.rulerCrosshairP1Hint
                                     Text(
                                         text = hintText,
                                         style = MaterialTheme.typography.labelMedium,
@@ -5489,12 +5533,44 @@ fun MultiPaneChartCanvas(
                                         ) {
                                             Icon(
                                                 imageVector = Icons.Rounded.PushPin,
-                                                contentDescription = strings.rulerPinLabel,
+                                                contentDescription = strings.rulerSaveDrawingLabel,
                                                 tint = palette.textPrimary,
                                                 modifier = Modifier.size(12.dp)
                                             )
                                             Text(
-                                                text = strings.rulerPinLabel,
+                                                text = strings.rulerSaveDrawingLabel,
+                                                style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
+                                                color = palette.textPrimary,
+                                                fontWeight = FontWeight.Bold
+                                            )
+                                        }
+                                    }
+                                    Surface(
+                                        color = palette.card,
+                                        shape = RoundedCornerShape(7.dp),
+                                        modifier = Modifier
+                                            .minimumInteractiveComponentSize()
+                                            .clip(RoundedCornerShape(7.dp))
+                                            .border(1.dp, palette.border, RoundedCornerShape(7.dp))
+                                            .clickable {
+                                                clearRulerPoints()
+                                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                            }
+                                            .testTag("ruler_reset_button")
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 3.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = Icons.Rounded.RestartAlt,
+                                                contentDescription = strings.rulerResetLabel,
+                                                tint = palette.textPrimary,
+                                                modifier = Modifier.size(12.dp)
+                                            )
+                                            Text(
+                                                text = strings.rulerResetLabel,
                                                 style = MaterialTheme.typography.labelSmall.copy(fontSize = 9.sp),
                                                 color = palette.textPrimary,
                                                 fontWeight = FontWeight.Bold
@@ -5523,19 +5599,21 @@ fun MultiPaneChartCanvas(
                                     )
                                 }
                             }
-                            if (hasFullMeasure && rb1 != null && rb2 != null) {
-                                val barsCount = abs((rb2 - rb1).roundToInt())
-                                val durStr = formatRulerDuration(abs((rulerTime2 ?: 0L) - (rulerTime1 ?: 0L)))
+                            if (hasRange && rb1 != null && effB2 != null) {
+                                val barsCount = abs((effB2 - rb1).roundToInt())
+                                val durStr = formatRulerDuration(abs((effT2 ?: 0L) - (rulerTime1 ?: 0L)))
+                                val snap2 = if (rb2 != null) rulerSnapTag2 else rulerCursorSnapTag
                                 val snapSuffix = buildString {
-                                    if (rulerSnapTag1.isNotEmpty() || rulerSnapTag2.isNotEmpty()) {
+                                    if (rulerSnapTag1.isNotEmpty() || snap2.isNotEmpty()) {
                                         append(" · ")
                                         if (rulerSnapTag1.isNotEmpty()) append(rulerSnapTag1)
-                                        if (rulerSnapTag1.isNotEmpty() && rulerSnapTag2.isNotEmpty()) append("→")
-                                        if (rulerSnapTag2.isNotEmpty()) append(rulerSnapTag2)
+                                        if (rulerSnapTag1.isNotEmpty() && snap2.isNotEmpty()) append("→")
+                                        if (snap2.isNotEmpty()) append(snap2)
                                     }
                                 }
+                                val hintTail = if (hasFullMeasure) " • ${strings.rulerTapOutsideHint}" else ""
                                 Text(
-                                    text = "$barsCount ${strings.rulerBarsLabel} • $durStr$snapSuffix • ${strings.rulerTapOutsideHint}",
+                                    text = "$barsCount ${strings.rulerBarsLabel} • $durStr$snapSuffix$hintTail",
                                     style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
                                     color = palette.textSecondary
                                 )
@@ -5559,6 +5637,76 @@ fun MultiPaneChartCanvas(
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         )
                     }
+                }
+            }
+        }
+
+        // Floating thumb-friendly "Fijar P1 / Fijar P2" pill while aiming the free crosshair
+        if (!isCapturingSnapshot && isRulerActive && (rulerBar1 == null || rulerBar2 == null) && rulerCursorBar != null && rulerCursorPrice != null) {
+            val isLockingP1 = rulerBar1 == null
+            val lockLabel = if (isLockingP1) strings.rulerLockP1Label else strings.rulerLockP2Label
+            val pillAccent = if (isLockingP1) {
+                palette.accent
+            } else {
+                val p1v = rulerPrice1 ?: 0.0
+                val p2v = rulerCursorPrice ?: p1v
+                if (p2v >= p1v) palette.bull else palette.bear
+            }
+            val pillTextColor = if (pillAccent.luminance() > 0.45f) Color(0xFF0D1117) else Color.White
+            Surface(
+                color = pillAccent,
+                shape = CircleShape,
+                shadowElevation = 6.dp,
+                modifier = Modifier
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = subpaneReserveDp + 14.dp)
+                    .minimumInteractiveComponentSize()
+                    .clip(CircleShape)
+                    .clickable {
+                        val cb = rulerCursorBar ?: return@clickable
+                        val cp = rulerCursorPrice ?: return@clickable
+                        val ct = rulerCursorTime ?: DrawingMath.barFloatToTime(renderCandles, cb, timeframeMsOverride)
+                        val ctag = rulerCursorSnapTag
+                        if (isLockingP1) {
+                            rulerBar1 = cb
+                            rulerPrice1 = cp
+                            rulerTime1 = ct
+                            rulerSnapTag1 = ctag
+                            rulerBar2 = null
+                            rulerPrice2 = null
+                            rulerTime2 = null
+                            rulerSnapTag2 = ""
+                        } else {
+                            rulerBar2 = cb
+                            rulerPrice2 = cp
+                            rulerTime2 = ct
+                            rulerSnapTag2 = ctag
+                            rulerCursorBar = null
+                            rulerCursorPrice = null
+                            rulerCursorTime = null
+                            rulerCursorSnapTag = ""
+                        }
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    }
+                    .testTag("ruler_lock_point_button")
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    modifier = Modifier.padding(horizontal = 18.dp, vertical = 11.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.PushPin,
+                        contentDescription = lockLabel,
+                        tint = pillTextColor,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Text(
+                        text = lockLabel,
+                        style = MaterialTheme.typography.labelLarge,
+                        color = pillTextColor,
+                        fontWeight = FontWeight.ExtraBold
+                    )
                 }
             }
         }
