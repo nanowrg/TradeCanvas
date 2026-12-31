@@ -189,13 +189,14 @@ El contenido de TradeCanvas es exclusivamente informativo y educativo. Los merca
 
 | Campo | Detalle |
 | --- | --- |
-| **Última versión** | `v3.7.1` |
-| **Última actualización** | 2026-12-30 00:59 UTC |
+| **Última versión** | `v3.8.0` |
+| **Última actualización** | 2026-12-31 10:08 UTC |
 | **Origen de compilación** | Automática (`push` a `main`) |
 | **Descargas** | [Releases de nanowrg/TradeCanvas](https://github.com/nanowrg/TradeCanvas/releases/latest) |
 
 ### Cambios recientes
 
+- `2026-12-31` · feat(ui): add cold start intro overlay and interactive ruler renderer (`b5635a7`)
 - `2026-12-29` · refactor(ui): improve responsive layout and nav pill positioning (`682b599`)
 - `2026-12-28` · refactor(ui): remove unused floating landscape nav pill (`29a69f3`)
 - `2026-12-28` · feat(ui): add FloatingLandscapeNavPill component (`04d674e`)
@@ -203,6 +204,5 @@ El contenido de TradeCanvas es exclusivamente informativo y educativo. Los merca
 - `2026-12-28` · feat(pages): compare all TradingView plans honestly, add interactive app preview, remove projections (`0b7e354`)
 - `2026-12-28` · feat(pages): add TradeCanvas landing page and GitHub Pages workflow (`e6fae94`)
 - `2026-12-28` · feat(update): add in-app GitHub release update manager and UI components (`4db8c4b`)
-- `2026-12-28` · refactor(ui): clean up drawing toolbar container bounds and update app icons (`d5114cb`)
 
 <!-- AUTO-UPDATE:END -->
