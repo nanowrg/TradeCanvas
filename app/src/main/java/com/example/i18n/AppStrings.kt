@@ -817,6 +817,7 @@ sealed interface AppStrings {
     val rulerMagnetLabel: String
     val rulerTapOrDragP2Hint: String
     val rulerTapOutsideHint: String
+    val rulerPinLabel: String
     val autosaveSub: String
     val autosaveOffLabel: String
     val autosaveLastSavedLabel: String
@@ -1674,6 +1675,7 @@ object SpanishStrings : AppStrings {
     override val rulerMagnetLabel = "Imán OHLC"
     override val rulerTapOrDragP2Hint = "Toca o arrastra el punto final"
     override val rulerTapOutsideHint = "Toca fuera o ✕ para cerrar"
+    override val rulerPinLabel = "Fijar"
     override val scaleAutoShortLabel = "Auto"
     override val chartMoreToolsDesc = "Más herramientas"
     override val manageAlertsTitle = "Alertas activas"
@@ -2518,6 +2520,7 @@ object EnglishStrings : AppStrings {
     override val rulerMagnetLabel = "OHLC Magnet"
     override val rulerTapOrDragP2Hint = "Tap or drag end point"
     override val rulerTapOutsideHint = "Tap outside or ✕ to close"
+    override val rulerPinLabel = "Pin"
     override val scaleAutoShortLabel = "Auto"
     override val chartMoreToolsDesc = "More chart tools"
     override val manageAlertsTitle = "Active alerts"

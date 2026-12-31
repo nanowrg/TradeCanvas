@@ -167,6 +167,7 @@ import com.example.data.update.AppUpdateController
 import com.example.data.update.AppUpdateState
 import com.example.ui.components.AppUpdateBanner
 import com.example.ui.components.AppUpdateDialog
+import com.example.ui.components.StartupIntroOverlay
 import com.example.ui.components.TerminalLogDialog
 import com.example.ui.components.TopTerminalBar
 import com.example.ui.components.buildWatchlistCarouselItems
@@ -198,12 +199,15 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val shouldPlayIntro = !hasPlayedColdIntro && savedInstanceState == null
+        hasPlayedColdIntro = true
         requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR
         enableEdgeToEdge()
         WindowCompat.setDecorFitsSystemWindows(window, false)
         setContent {
             val vm: TerminalViewModel = viewModel()
             val themeShell by vm.themeShellState.collectAsStateWithLifecycle()
+            var showIntroOverlay by remember { mutableStateOf(shouldPlayIntro) }
 
             LaunchedEffect(themeShell.fullScreenImmersive, themeShell.isZenMode, themeShell.isDarkMode) {
                 applySystemBarMode(
@@ -226,9 +230,21 @@ class MainActivity : ComponentActivity() {
                 appFontScale = themeShell.appFontScale,
                 chartFontScale = themeShell.chartFontScale
             ) {
-                DegenViewApp(vm = vm)
+                Box(modifier = Modifier.fillMaxSize()) {
+                    DegenViewApp(vm = vm)
+                    StartupIntroOverlay(
+                        visible = showIntroOverlay,
+                        onFinished = { showIntroOverlay = false },
+                        modifier = Modifier.zIndex(999f)
+                    )
+                }
             }
         }
+    }
+
+    companion object {
+        @Volatile
+        private var hasPlayedColdIntro: Boolean = false
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
